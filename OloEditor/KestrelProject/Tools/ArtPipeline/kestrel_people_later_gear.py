@@ -497,10 +497,11 @@ def poles(bits: Bits, year: int, detail: int = 0) -> None:
             bits.rod([at(0.066), (at(0.066) + nearest) / 2 + d * 0.009, nearest], 0.0056, CELLS["strap"], joint, sides=3, flat=0.4)
 
 
-def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, tilt: float = 18.0, height: float = 0.016, wide: float = 47.0, high: float = 0.0310) -> None:
+def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, tilt: float = 18.0, height: float = 0.016, wide: float = 47.0, high: float = 0.0310, near: float = 1.0) -> None:
     """Goggles with one wide pane in a soft frame, pushed up over the brow: they lie on what is worn there (`over`), and an elastic band runs round the head.
 
-    `height` is where their middle sits above the skull's axis point, `wide` half their width in degrees, `high` half their height in metres."""
+    `height` is where their middle sits above the skull's axis point, `wide` half their width in degrees, `high` half their height in metres,
+    `near` how far they stand off against the usual depth."""
     s = wear.Skull(model, tilt=tilt)
     first = np.cumsum([0, *(len(g.bind) for g in over)])
     s.tree = wear.BVHTree.FromPolygons(np.concatenate([g.bind for g in over]).tolist(), np.concatenate([g.tris + k for g, k in zip(over, first)]).tolist())
@@ -540,9 +541,9 @@ def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, til
         away /= np.linalg.norm(away, axis=1, keepdims=True)
         angle = math.pi / 2 - (u * reach * size + away[:, 0] * grow / radius)
         h = height + v * high * size + away[:, 1] * grow
-        return s.at(angle, h, ring(angle, h) + stand)
+        return s.at(angle, h, ring(angle, h) + stand * near)
 
-    front = s.at(math.pi / 2, height, ring(math.pi / 2, height) + 0.0250)
+    front = s.at(math.pi / 2, height, ring(math.pi / 2, height) + 0.0250 * near)
     pane = [line(0.0, 0.0210)] + ([line(0.0, 0.0232, 0.62)] if detail < 2 else [])
     bits.disc(np.array(pane), front, np.array([1.0, 0, 0]), s.up, 0.092, CELLS["lens"], "Head", s.ahead)
     rows = [line(0.0, 0.0200), line(0.0030, 0.0225), line(0.0085, 0.0205), line(0.0100, 0.0120), line(0.0095, 0.0060)]
@@ -552,7 +553,7 @@ def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, til
     # The band round the head, from one end of the frame to the other.
     n = (17, 11, 7)[detail]
     angle = np.linspace(math.pi / 2 + reach * 0.96, math.pi / 2 + 2 * math.pi - reach * 0.96, n)
-    close = np.interp(np.minimum(angle - angle[0], angle[-1] - angle), [0.0, 0.30], [0.0085, 0.0052])  # it leaves the frame's end and comes down to the head
+    close = np.interp(np.minimum(angle - angle[0], angle[-1] - angle), [0.0, 0.30], [0.0085 * near, 0.0036])  # it leaves the frame's end and comes down to the head
     sag = -0.012 * np.sin(np.pi * (angle - angle[0]) / (angle[-1] - angle[0]))
     grid = [s.at(angle, height + sag + k * 0.0170, ring(angle, height + sag + k * 0.0170) + close + o) for k, o in ((-1.0, -0.0030), (-0.90, 0.0014), (0.0, 0.0026), (0.90, 0.0014), (1.0, -0.0030))]
     bits.grid(np.array(grid if detail == 0 else [grid[0], grid[2], grid[4]]), CELLS["elastic"], "Head", around=False, centre=s.centre)

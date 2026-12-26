@@ -621,35 +621,147 @@ CALYPSO = {
     "": ("#772f92", "#b4cf34", "#23a7a8", "#2a2a7c", "#772f92", "#4d206a", "#1d1c24"),
 }
 
-BAND = (17.0, 0.024, 0.078)  # a broad fleece band over hairline and ears: tilt, height, width
+BAND = (15.0, 0.020, 0.074)  # a broad fleece band over hairline and ears: tilt, height, width
+
+
+class Oval:
+    """A clean oval round the head for a band to lie on: the skull's own outline at three heights without its bumps, never inside it.
+
+    A band that follows hair or ears shows every dent of them as a corner."""
+
+    def __init__(self, model: wear.Model, tilt: float, height: float, wide: float, pad: float):
+        self.skull = wear.Skull(model, tilt=tilt, tuck=0.12)
+        self.height, self.wide = height, wide
+        rows = []
+        for h in (height - wide / 2, height, height + wide / 2):
+            raw = np.max([self.skull.outline(h + k, 96) for k in (-0.008, 0.0, 0.008)], 0)
+            wave = np.fft.rfft(raw)
+            wave[4:] = 0  # an egg, a little fuller behind, and nothing finer
+            flat = np.fft.irfft(wave, 96)
+            rows.append(flat + max(float(np.quantile(raw - flat, 0.97)), 0.0) + pad)
+        rows[1] = np.maximum(rows[1], (rows[0] + rows[2]) / 2)
+        self.table = np.array(rows)
+
+    def radius(self, angle, h):
+        """How far it is from the skull's axis at an angle (0 the person's left, a quarter ahead) and a height above the axis point."""
+        angle, h = np.broadcast_arrays(np.asarray(angle, float), np.asarray(h, float))
+        by = np.stack([np.interp(angle % (2 * math.pi), 2 * math.pi * np.arange(96) / 96, row, period=2 * math.pi) for row in self.table])
+        t = np.clip((h - self.height) / (self.wide / 2), -1.6, 1.6)
+        return by[1] + (by[2] - by[0]) / 2 * t + ((by[0] + by[2]) / 2 - by[1]) * t * t
+
+    def place(self, p: np.ndarray):
+        """Angle, height above the axis point and distance from the axis of points."""
+        q = p - self.skull.centre
+        x, ahead = q[..., 0], q @ self.skull.ahead
+        return np.arctan2(ahead, x), q @ self.skull.up, np.hypot(x, ahead)
+
+
+def fleece_oval(oval: Oval, thick: float = 0.0042, m: int = 48) -> tuple[Garment, tuple]:
+    """The headband on its oval, and its light mesh: the same rings, laid by hand."""
+    def made(count):
+        a = 2 * math.pi * np.arange(count) / count
+        rows = []
+        for k, off in ((-1.0, -0.0020), (-0.94, 0.70 * thick), (-0.45, thick), (0.45, thick), (0.94, 0.70 * thick), (1.0, -0.0020)):
+            h = oval.height + k * oval.wide / 2 * (1 - 0.10 * np.cos(2 * a)) + 0.0045 * np.cos(2 * a)  # narrower ahead and behind, lower over the ears
+            rows.append(oval.skull.at(a, h, oval.radius(a, h) + off))
+        p, f = rings(np.array(rows))
+        return p, outward(p, f, oval.skull.centre)
+    p, f = made(96)
+    return wear.rigid(p, f, "Head"), made(m)
+
+
+def curly_volume(model: wear.Model, oval: Oval, above: float = 0.020, below: float = 0.030) -> tuple[Garment, tuple, np.ndarray]:
+    """The body of curly hair that a band holds back: a round crown above it, a full round mass behind and below it, pressed flat where it runs.
+
+    All of it is one smooth surface. Curls made of it would be cut to slabs in a light mesh; they are painted on it and hang from it as strips.
+    In front its edge lies under the band, so there is no gap at the temple. Also returns, for each direction, where it ends."""
+    dome = wear.Dome(model, tuck=True)
+    n, m = 60, 112
+    a = 2 * math.pi * np.arange(m) / m
+    ahead = np.sin(a)
+    low = np.interp(ahead, [-1.0, -0.70, -0.40, -0.18, -0.02, 0.14, 0.32, 0.60, 1.0], [-50, -49, -46, -41, -31, -13, 2, 14, 19])  # behind the ear it climbs to the band
+    low = _round(low, 6)
+    share = np.linspace(0, 1, n)[:, None]
+    polar = np.radians(90 + (low - 90)[None] * share)
+    d = np.stack([np.cos(polar) * np.cos(a), np.sin(polar), np.cos(polar) * np.sin(a)], -1)
+    skin = dome.radius(d)
+    r = skin.copy()
+    r[0] = r[0].mean()
+    smooth = lambda q, rounds: [q := (np.vstack([np.full((1, m), q[1].mean()), q[:-1]]) + np.vstack([q[1:], q[-1:]]) + 2 * q + np.roll(q, 1, 1) + np.roll(q, -1, 1)) / 6 for _ in range(rounds)][-1]  # noqa: E731
+    r = smooth(r, 24)
+    r = r + np.maximum((skin - r).max() * 0.6, 0)
+    _, h, _ = oval.place(dome.centre + d * r[..., None])
+    up = (h - oval.height) / (oval.wide / 2)
+    behind = soft_step(0.12, -0.38, ahead)[None]
+    end = soft_step(0.0, 0.24, 1 - share)  # rounds off to the neck
+    puff = above * soft_step(0.85, 2.1, up) * (0.80 + 0.20 * behind) + below * soft_step(-0.80, -1.70, up) * behind * np.sqrt(np.maximum(end, 0))
+    r = smooth(r + 0.004 + puff, 7)
+    r = np.maximum(r, skin + 0.0020)
+    grid = dome.centre + d * r[..., None]
+    # Below the band it stays inside the band.
+    angle, h, far = oval.place(grid)
+    most = oval.radius(angle, h) - 0.0022
+    k = soft_step(1.16, 0.94, np.abs(h - oval.height) / (oval.wide / 2))
+    grid = grid + ((np.minimum(far, most) / np.maximum(far, 1e-6) - 1) * k)[..., None] * (grid - oval.skull.centre - ((grid - oval.skull.centre) @ oval.skull.up)[..., None] * oval.skull.up)
+    # Its lower edge rolls in to the neck; one never looks up into it.
+    inner = [dome.centre + d[-1] * (r[-1] * (1 - t) + (skin[-1] + 0.001) * t)[:, None] + np.array([0, 1.0, 0]) * (lift * (ahead < 0.35))[:, None] for t, lift in ((0.35, -0.0035), (0.75, -0.0010), (1.0, 0.008))]
+    grid = np.concatenate([grid, np.array(inner)])
+
+    def closed(rows, columns):
+        g = grid[rows][:, ::columns]
+        p, f = rings(g)
+        w = g.shape[1]
+        p = np.concatenate([p, [grid[0].mean(0)]])
+        f += [[len(p) - 1, (j + 1) % w, j] for j in range(w)]
+        return p, outward(p, f, dome.centre)
+
+    p, f = closed(list(range(1, len(grid))), 1)
+    return wear.rigid(p, f, "Head"), closed([3, 9, 15, 21, 26, 31, 36, 41, 46, 51, 55, 58, 60, 62], 4), np.stack([np.degrees(np.arctan2(np.cos(a), np.sin(a))) % 360, low])
+
+
+def curl(s, turn: float, rise: float, down: float, side: float = 0.0, wide: float = 0.016, amp: float = 0.0065, turns: float = 1.5, steps: int = 6, lift: float = 0.004, hang: float = 0.0) -> None:
+    """One loose curl: a strip that swings from side to side and in and out as it goes `down` by so many degrees, a little to one `side`."""
+    t = np.linspace(0, 1, 4 * int(math.ceil(turns)) + 1)
+    phase = s.rng.uniform(0, 2 * math.pi)
+    grow = np.minimum(1.0, 0.35 + 1.1 * t)
+    swing = np.degrees(amp / 0.10) * np.sin(2 * math.pi * turns * t + phase) * grow
+    way = np.stack([turn + side * t + swing / max(math.cos(math.radians(rise - 0.5 * down)), 0.35), rise - down * t, lift + amp * (1 + np.cos(2 * math.pi * turns * t + phase)) * grow], 1)
+    s.lock(way, wide * s.rng.uniform(0.85, 1.15), "lock" if s.rng.uniform() < 0.5 else "wave", steps, 0.70, flip=s.rng.uniform() < 0.5, hang=hang)
 
 
 def permed(m):
-    """Curls to the collar with much air in them, held off the brow by a band."""
-    hair = wear.hairdo(m, length=1.0, volume=0.0460, wave=0.0040, seed=6, band=BAND, curl=0.0120, back=True)
-    away = hair.bind - np.array([0, 1.655, -0.006 + wear._ahead(m)])
-    far = np.linalg.norm(away, axis=1, keepdims=True)
-    tilt = math.radians(BAND[0])
-    up = (away @ np.array([0, math.cos(tilt), -math.sin(tilt)]) - BAND[1]) / (BAND[2] / 2)
-    off, below = np.abs(up), soft_step(-1.0, -1.7, up) * soft_step(-3.9, -2.9, up)  # fullest at the ears' height, in again at its ends
-    behind = soft_step(0.045, -0.025, away[:, 2])
-    loose = soft_step(0.95, 1.55, off) * (0.25 + 0.75 * behind)  # not below the band, not at the temples
-    lumps = 0.0085 * wear.ripple(hair.bind, 31, 0.026) + 0.0055 * wear.ripple(hair.bind, 32, 0.013) + 0.0430 * behind * below + 0.0030 * soft_step(1.2, 2.0, up)
-    p = hair.bind + away / far * (loose * lumps)[:, None]
-    hair = wear.rigid(p, hair.faces, "Head", hair.fields)
+    """Curls to the collar, held off the face by a band."""
+    oval = Oval(m, *BAND, pad=0.0058)
+    hair, light, edge = curly_volume(m, oval)
+    band, band_light = fleece_oval(oval)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 6, hair)
-    s.ceiling = edge = lambda turn: s.below(BAND, turn)  # noqa: E731
-    for turn in np.arange(4, 60, 7.0):  # brushed to the side from under the band; a soft line over the brow
-        s.both([(turn, edge(turn) - 0.4, 0.0008), (turn + 7, edge(turn + 7) - 3.5, 0.0024), (turn + 16, edge(turn + 16) - 6.5, 0.0016)], 0.024, "lock", 3, 0.8)
-    for turn in (56, 66, 76):  # loose curls before the ear
-        s.both([(turn, edge(turn) - 1, 0.002), (turn + 5, edge(turn) - 12, 0.008), (turn - 1, edge(turn) - 22, 0.007), (turn + 5, edge(turn) - 31, 0.010)], 0.016, "wisp", 5, 0.8)
-    for turn in np.arange(100, 181, 11.0):  # curls that get away, below the band and above it
-        low = s.bottom(turn)
-        s.both([(turn - 6, low + 20, 0.006), (turn + 4, low + 11, 0.013), (turn - 4, low + 3, 0.012), (turn + 3, low - 3, 0.012)], 0.030, "wave", 4, 0.8, hang=0.016)
-    band = wear.head_band(m, hair, wide=BAND[2], tilt=BAND[0], height=BAND[1])
-    out = band.bind - np.array([0, 1.655, -0.006 + wear._ahead(m)])
-    band = wear.rigid(band.bind + out / np.linalg.norm(out, axis=1, keepdims=True) * 0.0085, band.faces, "Head", band.fields)  # a light mesh of thick hair would come through
-    return hair, band, s
+    ends = lambda turn: float(np.interp(turn % 360, *(np.append(q, q[0] + k) for q, k in zip(edge[:, np.argsort(edge[0])], (360, 0)))))  # noqa: E731
+    rim = lambda turn: s.below((BAND[0], BAND[1], BAND[2]), turn)  # noqa: E731
+    for turn in np.linspace(96, 264, 15):  # out from under the band, over the mass behind
+        for start, long in ((0.05, 0.55), (0.42, 0.60)):
+            top, low = rim(turn), ends(turn)
+            curl(s, turn + s.rng.uniform(-5, 5), top - start * (top - low), long * (top - low), s.rng.uniform(-6, 6), turns=1.6, lift=0.003)
+    for turn in np.linspace(92, 268, 17):  # the ends, which break the lower edge
+        curl(s, turn + s.rng.uniform(-3, 3), ends(turn) + 13, 15, s.rng.uniform(-5, 5), wide=0.015, amp=0.0075, turns=1.2, steps=5, lift=0.004, hang=0.012)
+    for turn in np.linspace(0, 340, 18):  # the crown: up out of the band and over
+        rise = rim(turn) + np.degrees(BAND[2] / 0.105) + 6
+        curl(s, turn, min(rise + 24, 84), 26, s.rng.uniform(-14, 14), amp=0.0060, turns=1.5, lift=0.002)
+    for sign in (1, -1):  # before the ear, where a few always get away
+        for turn, long in ((60, 20), (68, 26)):
+            curl(s, sign * turn, rim(sign * turn) + 2, long, sign * 3, wide=0.012, amp=0.0048, turns=1.7, steps=7, lift=0.0015)
+    return hair, light, band, band_light, oval, s
+
+
+def head_of_1990(f: Figurine) -> None:
+    """Band, curls, face and goggles of the woman of 1990."""
+    m = f.model
+    hair, light, band, band_light, oval, f.strips = permed(m)
+    count = lambda mesh: sum(len(q) - 2 for q in mesh[1])  # noqa: E731
+    f.add(Part("hairband", "Outfit", band, (count(band_light), 150, 60), quarters((0, 1.66, 0), (0, 0.95, -0.31)), fleece_band, fields=around_head(BAND[0]), drawn=band_light, crisp=None))
+    f.add(Part("hair", "Head", hair, (count(light), 340, 150), quarters((0, 1.655, -0.006)), permed_hair, share={"all": 0.66}, reach=0.012, drawn=light, crisp=None))
+    f.lips = 0.80
+    dress_head(f, hair=0.0, counts=(1390, 630, 306), tuck=0.12, under=[hair, band], collar=above(1.504))
+    f.worn = dict(goggles=[band], tilt=BAND[0], height=BAND[1] + 0.004, wide=42.0, high=0.0275, near=0.62)
 
 
 def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
@@ -694,12 +806,8 @@ def calypso() -> Figurine:
     f.add(Part("belt", "Outfit", waist["belt"], (140, 68, 34), front_back, webbing, share={"all": 0.8}, reach=0.010))
     f.add(Part("clip", "Outfit", waist["buckle"], (40, 20, 12), all_one, black_clip, share={"all": 1.0}, reach=0.006, subdivide=0))
     f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.990, lambda p: 0.010 * step(0.930, 0.958, p[:, 1])), (980, 480, 230), legs, padded_trousers, both_sides=(0, 1), keep=shins, **folds))
-    hair, band, f.strips = permed(m)
-    f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), fleece_band, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (820, 350, 150), quarters((0, 1.655, -0.006)), permed_hair, share={"all": 0.66}, reach=0.014, fold=0.35))
-    f.lips = 0.80
-    dress_head(f, hair=0.0, counts=(1390, 630, 306), tuck=0.15, under=[hair, band], collar=above(1.504))
-    kit.dress(f, "Nineties", "first", goggles=[band, hair], tilt=BAND[0], height=BAND[1] - 0.007)
+    head_of_1990(f)
+    kit.dress(f, "Nineties", "first", **f.worn)
     return f
 
 
