@@ -15,7 +15,8 @@
 // OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January. OLO_KESTREL_MOUNTAIN_SHOTS=9_6km_Noon_Rain,9_6km_Noon_Snowfall
 // takes these pictures alone. OLO_KESTREL_MOUNTAIN_SCENE=<file> takes them of a changed copy of KestrelStart.olo.
 // OLO_KESTREL_MOUNTAIN_PATH=Forward, ForwardPlus or Deferred draws them on another render path than the project's.
-// The day of rain also shows what is sealed (#2266): an asphalt road, a car park and a roof.
+// The day of rain also shows what is sealed (#2266): an asphalt road, a car park and a roof,
+// and the valley road at the coach stop.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/mountain/.
 
@@ -23,6 +24,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -101,6 +103,7 @@ namespace Kestrel::Tests
         const View kSealedViews[] = {
             { "12_Road", { -3.0f, 7.0f, -34.0f }, { kRoad.x, 0.0f, kRoad.y }, true },
             { "13_Roof", { -17.0f, 14.0f, -18.0f }, { kRoad.x + 15.0f, 0.0f, kRoad.y + 12.0f }, true },
+            { "14_CoachStop", { 0.0f, 38.7f, 45.9f }, { 3605.0f, 0.0f, -2875.0f }, true }, // the valley road, packed snow (#2209)
         };
 
         // A level strip of asphalt with a ticket office and the car park beside it, in winter both under snow.
@@ -307,6 +310,8 @@ namespace Kestrel::Tests
                                     auto& transform = camera.GetComponent<TransformComponent>();
                                     transform.Translation = scene->AbsoluteToRebased(eye);
                                     transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+                                    if (rain)
+                                        GuestCrowd::Present(*scene, 1.0f / 60.0f, true); // builds the valley road
                                     WinterLook::Present(*scene, 1.0f / 60.0f);
                                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                             }
