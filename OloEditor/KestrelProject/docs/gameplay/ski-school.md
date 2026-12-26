@@ -37,7 +37,7 @@ At every decision a guest who is staying (not hungry, cold or tired) asks, witho
 
 A guest who wants a lesson skis to the nearest ski school by runs that are open to it (with a
 [ski patrol](patrol.md#opening-sweeps), swept ones) and that it may ski, the way a hungry one goes to lunch
-([guests](guests.md#needs-and-breaks)), and pays when it starts. A school serves the nearest open node
+([guests](guests.md#needs-and-breaks)), and pays when it starts. A school serves every open node
 within 80 m. A shut school, one without an instructor and one on bare ground say so on the board, so nobody sets off for
 them, and they hide no school farther away; nor does one the guest would not get home from in time. Whether a place is
 free shows only at the school. **A guest who finds every place taken skis on**, and joins a class later only at a

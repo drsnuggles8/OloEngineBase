@@ -800,7 +800,14 @@ namespace Kestrel::Tests
                 std::cout << "[Opening] inside at once: " << inside << "\n[Opening] meals sold: " << Guests::Find(*scene)->Day.Meals << ", hungry: " << told(Guests::Reason::Hunger)
                           << ", cold: " << told(Guests::Reason::Cold) << ", both: " << both << ", queue: " << told(Guests::Reason::Queue) << ", run: " << told(Guests::Reason::Run)
                           << ", crowded: " << told(Guests::Reason::Crowding) << ", crash: " << told(Guests::Reason::Crash)
-                          << ", weather: " << told(Guests::Reason::Weather) << ", price: " << told(Guests::Reason::Price) << '\n';
+                          << ", no seat: " << [&]
+                {
+                    u64 missed = 0;
+                    for (const auto& place : Guests::Find(*scene)->FoodPlaces)
+                        missed = std::max<u64>(missed, place.Missed);
+                    return missed;
+                }() << ", weather: "
+                          << told(Guests::Reason::Weather) << ", price: " << told(Guests::Reason::Price) << '\n';
                 if (const auto* reputation = Reputation::Find(*scene))
                 {
                     const auto& today = reputation->Today;
