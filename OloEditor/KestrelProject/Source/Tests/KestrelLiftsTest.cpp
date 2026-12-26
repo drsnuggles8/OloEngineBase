@@ -453,7 +453,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Published<u32>(*m_Scene, 30, "Cause"), static_cast<u32>(L::StopCause::TestRun));
         std::string reason;
         EXPECT_FALSE(L::Join(*m_Scene, 30, 7, L::Skill::Expert, &reason));
-        EXPECT_NE(reason.find("Test run"), std::string::npos) << reason;
+        EXPECT_EQ(reason, L::Describe(L::StopCause::TestRun));
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy);
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Maintenance), maintenance);
 
@@ -558,7 +558,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Published<u32>(*m_Scene, 52, "Cause"), static_cast<u32>(L::StopCause::NoOperators));
         std::string reason;
         EXPECT_FALSE(L::Join(*m_Scene, 52, 1, L::Skill::Expert, &reason));
-        EXPECT_NE(reason.find("limit"), std::string::npos);
+        EXPECT_EQ(reason, L::Describe(L::StopCause::NoOperators));
         Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ first, 1, 0 });
         EXPECT_EQ(Published<u32>(*m_Scene, 51, "Cause"), static_cast<u32>(L::StopCause::TemporaryClosure));
         EXPECT_EQ(Published<u32>(*m_Scene, 52, "Staff"), 1u);

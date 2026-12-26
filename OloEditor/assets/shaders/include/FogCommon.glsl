@@ -39,6 +39,7 @@ layout(std140, binding = 17) uniform FogData
     vec4 u_FogFlags;                      // x = enabled, y = mode, z = scatteringEnabled, w = volumetricEnabled
     vec4 u_FogNoiseParams;                // x = noiseScale, y = noiseSpeed, z = noiseIntensity, w = time
     vec4 u_FogVolumetricParams;           // x = volumetricSamples, y = absorptionCoeff, z = lightShaftIntensity, w = lightShaftsEnabled
+    vec4 u_FogAirParams;                  // rgb = density of each colour over the density, w = they differ (0/1)
 };
 
 // ---------------------------------------------------------------------------
@@ -120,6 +121,20 @@ float computeDistanceFog(float dist, int mode, float density, float fogStart, fl
 }
 
 // ---------------------------------------------------------------------------
+// What each colour keeps of the light behind the fog, from what green keeps
+// (issue #2173). Clean air takes blue four times faster than red, which is what
+// turns a mountain ten kilometres away blue instead of grey. exp(-w * d) is
+// exp(-d)^w, so one stored transmittance is enough and the pass that composites
+// the half-size fog gets the same colours by the same call.
+// ---------------------------------------------------------------------------
+vec3 fogColourTransmittance(float transmittance)
+{
+    if (u_FogAirParams.w < 0.5)
+        return vec3(transmittance);
+    return max(pow(vec3(max(transmittance, 1.0e-6)), u_FogAirParams.rgb), vec3(1.0 - u_FogRayleighColorAndMaxOpacity.a));
+}
+
+// ---------------------------------------------------------------------------
 // Height-dependent fog density at a single world-space point.
 // density(h) = baseDensity * exp(-heightFalloff * (h - heightOffset))
 // ---------------------------------------------------------------------------
@@ -140,22 +155,14 @@ float computeHeightFog(vec3 worldPos, vec3 cameraPos, float density,
     if (rayLength < 0.001 || heightFalloff < 0.0001)
         return 0.0;
 
-    float camH = cameraPos.y - heightOffset;
-    float fragH = worldPos.y - heightOffset;
-    float deltaH = camH - fragH;
-
-    float camDensity = exp(-heightFalloff * camH);
-    float fragDensity = exp(-heightFalloff * fragH);
-
-    float fogIntegral;
-    if (abs(deltaH) > 0.001)
-    {
-        fogIntegral = (camDensity - fragDensity) / (heightFalloff * deltaH);
-    }
-    else
-    {
-        fogIntegral = camDensity;
-    }
+    // The density at the lower end, times the mean of exp(-falloff * h) from there up to
+    // the higher one. From the lower end the mean lies in (0, 1] whichever way the ray
+    // runs. Far below the reference height the density is more than any path needs: the
+    // limit keeps it a number.
+    float lowest = min(cameraPos.y, worldPos.y) - heightOffset;
+    float climb = heightFalloff * abs(cameraPos.y - worldPos.y);
+    float mean = climb > 0.001 ? (1.0 - exp(-climb)) / climb : 1.0 - 0.5 * climb;
+    float fogIntegral = exp(min(-heightFalloff * lowest, 40.0)) * mean;
 
     return 1.0 - exp(-density * fogIntegral * rayLength);
 }
@@ -234,7 +241,8 @@ vec3 applyFog(vec3 fragColor, vec3 worldPos, vec3 cameraPos)
         finalFogColor = min(finalFogColor, vec3(4.0));
     }
 
-    return mix(fragColor, finalFogColor, fogFactor);
+    vec3 kept = fogColourTransmittance(1.0 - fogFactor);
+    return fragColor * kept + finalFogColor * (1.0 - kept);
 }
 
 // ---------------------------------------------------------------------------

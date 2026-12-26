@@ -90,6 +90,7 @@ namespace Kestrel::GuestFlow
         u64 Construction = 0;
         Lifts::LiftState State = Lifts::LiftState::Stopped;
         Lifts::StopCause Cause = Lifts::StopCause::None;
+        u32 Closures = 0; // Construction::Closure bits of its record
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
         u32 WaitSeconds = 0;                          // Lifts::QueueWaitSeconds
@@ -112,6 +113,8 @@ namespace Kestrel::GuestFlow
     };
 
     [[nodiscard]] Reading Read(const OloEngine::Scene& scene);
+    // One operated lift and its queue, without who is on their way: no guest is counted.
+    [[nodiscard]] LiftFlow ReadQueue(const OloEngine::Scene& scene, const Lifts::Lift& lift);
     // One lift alone, without reading the runs; empty for a lift that is not operated.
     [[nodiscard]] std::optional<LiftFlow> ReadLift(const OloEngine::Scene& scene, u64 lift);
 

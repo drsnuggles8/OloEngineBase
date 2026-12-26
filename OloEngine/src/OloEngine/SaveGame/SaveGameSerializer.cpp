@@ -239,7 +239,8 @@ namespace OloEngine
         ar << s.EnableNoise << s.NoiseScale << s.NoiseSpeed << s.NoiseIntensity;
         ar << s.EnableLightShafts << s.LightShaftIntensity;
         // NOT SERIALIZED, deliberately: FogSettings' three volumetric
-        // self-shadow fields (issue #723). They are authored scene state,
+        // self-shadow fields (issue #723), AirShare and LowSunDensity (issue
+        // #2173). They are authored scene state,
         // persisted by SceneSerializer, and RestoreSceneState seeds its settings
         // structs from the LIVE scene, so a field this archive does not carry
         // keeps the value the scene was loaded with.
@@ -301,6 +302,7 @@ namespace OloEngine
         ar << s.NearFieldSpeedMin << s.NearFieldSpeedMax << s.NearFieldLifetime;
         ar << s.FarFieldExtent << s.FarFieldParticleSize;
         ar << s.FarFieldSpeedMin << s.FarFieldSpeedMax << s.FarFieldLifetime << s.FarFieldAlphaMultiplier;
+        // WindDriftLimit is the scene's own, like its camera: a loaded game keeps what the scene file says.
         ar << s.GravityScale << s.WindInfluence << s.DragCoefficient;
         ar << s.TurbulenceStrength << s.TurbulenceFrequency;
         ar << s.GroundCollisionEnabled << s.GroundY << s.CollisionBounce << s.CollisionFriction;

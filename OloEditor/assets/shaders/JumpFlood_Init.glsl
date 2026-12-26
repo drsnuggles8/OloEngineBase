@@ -83,7 +83,8 @@ void main()
 {
     ivec2 coord = ivec2(gl_FragCoord.xy);
     int entityID = texelFetch(u_EntityID, coord, 0).r;
-    bool selected = isSelected(entityID);
+    // A plant is its terrain's: -2 - id is the terrain (PlantEntityID.h).
+    bool selected = isSelected(entityID) || isSelected(-2 - entityID);
 
     // Initialize distance field:
     // xy = offset to nearest seed (start far away)

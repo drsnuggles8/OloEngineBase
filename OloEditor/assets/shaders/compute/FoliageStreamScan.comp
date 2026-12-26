@@ -1,0 +1,117 @@
+#version 450 core
+
+// Pass 4 of the foliage cull: where every visible chunk's plants go in the stream, and the draw
+// commands. ONE work group: each lane owns a contiguous range of visible chunks.
+//
+// The stream is every near plant, then every middle one, then every picture, each in table
+// order. The table keeps a layer's chunks together, so what a layer draws at one level is one run,
+// and its draws find it through BaseInstance. A stream that is too short loses pictures
+// first, from the end.
+
+layout(local_size_x = 256) in;
+#define OLO_PREFIX_SUM_GROUP_SIZE 256
+#include "../include/PrefixSum.glsl"
+#include "../include/FoliageCullCommon.glsl"
+#include "../include/GPUReadbackStats.glsl"
+
+// FoliageCullDrawArgs in FoliageGPUCuller.h. The last three words are past the command.
+struct FoliageDrawArgs
+{
+    uint Count;
+    uint InstanceCount;
+    uint FirstIndex;
+    uint BaseVertex;
+    uint BaseInstance;
+    uint Layer;
+    uint Level; // 0 near, 1 middle, 2 picture
+    uint Pad0;
+};
+
+layout(std430, binding = 17) buffer FoliageCullIndirect
+{
+    FoliageDrawArgs b_DrawArgs[];
+};
+
+const uint kMaxLayers = 64u; // FoliageTreeTable::kMaxLayers
+shared uint g_RunStart[3u * kMaxLayers];
+shared uint g_RunEnd[3u * kMaxLayers];
+
+uint oloVisibleLayer(uint index)
+{
+    return oloTreeChunkLayer(oloTreeChunk(s_Tail[s_ListOffset + index]));
+}
+
+uvec3 oloMarkCounts(uint mark)
+{
+    return uvec3(bitCount(s_Tail[mark]) + bitCount(s_Tail[mark + 1u]),
+                 bitCount(s_Tail[mark + 2u]) + bitCount(s_Tail[mark + 3u]),
+                 bitCount(s_Tail[mark + 4u]) + bitCount(s_Tail[mark + 5u]));
+}
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    if (lane < 3u * kMaxLayers)
+    {
+        g_RunStart[lane] = 0u;
+        g_RunEnd[lane] = 0u;
+    }
+    memoryBarrierShared();
+    barrier();
+
+    uint chunks = s_VisibleChunks;
+    uint perLane = chunks == 0u ? 0u : (chunks - 1u) / gl_WorkGroupSize.x + 1u;
+    uint first = min(lane * perLane, chunks);
+    uint end = min(first + perLane, chunks);
+    uvec3 counts = uvec3(0u);
+    for (uint index = first; index < end; ++index)
+        counts += oloMarkCounts(s_MarkOffset + 9u * index);
+
+    uvec3 totals;
+    uvec3 at;
+    at.x = OloPrefixSumExclusive(counts.x, totals.x);
+    at.y = OloPrefixSumExclusive(counts.y, totals.y);
+    at.z = OloPrefixSumExclusive(counts.z, totals.z);
+    at += uvec3(0u, totals.x, totals.x + totals.y);
+
+    for (uint index = first; index < end; ++index)
+    {
+        uint mark = s_MarkOffset + 9u * index;
+        uint layer = oloVisibleLayer(index);
+        bool runStarts = index == 0u || oloVisibleLayer(index - 1u) != layer;
+        bool runEnds = index + 1u == chunks || oloVisibleLayer(index + 1u) != layer;
+        uvec3 held = oloMarkCounts(mark);
+        for (uint level = 0u; level < 3u; ++level)
+        {
+            s_Tail[mark + 6u + level] = at[level];
+            if (runStarts)
+                g_RunStart[3u * layer + level] = at[level];
+            if (runEnds)
+                g_RunEnd[3u * layer + level] = at[level] + held[level];
+        }
+        at += held;
+    }
+    memoryBarrierShared();
+    barrier();
+
+    for (uint arg = lane; arg < s_ArgCount; arg += gl_WorkGroupSize.x)
+    {
+        uint run = 3u * b_DrawArgs[arg].Layer + b_DrawArgs[arg].Level;
+        uint start = min(g_RunStart[run], s_StreamCapacity);
+        b_DrawArgs[arg].BaseInstance = start;
+        b_DrawArgs[arg].InstanceCount = min(g_RunEnd[run], s_StreamCapacity) - start;
+    }
+
+    if (lane == 0u)
+    {
+        uint wanted = totals.x + totals.y + totals.z;
+        s_StreamWanted = wanted;
+        if (wanted > s_StreamCapacity)
+        {
+            oloStatOverflow(OLO_STATFLAG_FoliageCullOutput, OLO_STAT_FoliageCullDropped, wanted - s_StreamCapacity);
+            atomicMax(s_StreamDemand, wanted);
+        }
+        if (s_EmitStats != 0u)
+            oloStatAdd(OLO_STAT_FoliageCullSubmitted, min(wanted, s_StreamCapacity));
+    }
+}

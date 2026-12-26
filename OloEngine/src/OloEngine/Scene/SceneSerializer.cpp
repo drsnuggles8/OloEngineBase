@@ -663,6 +663,8 @@ namespace OloEngine
         out << YAML::Key << "EnableVolumetricSelfShadow" << YAML::Value << fog.EnableVolumetricSelfShadow;
         out << YAML::Key << "VolumetricSelfShadowStrength" << YAML::Value << fog.VolumetricSelfShadowStrength;
         out << YAML::Key << "VolumetricSelfShadowExtent" << YAML::Value << fog.VolumetricSelfShadowExtent;
+        out << YAML::Key << "AirShare" << YAML::Value << fog.AirShare;
+        out << YAML::Key << "LowSunDensity" << YAML::Value << fog.LowSunDensity;
         out << YAML::EndMap;
     }
 
@@ -702,6 +704,8 @@ namespace OloEngine
             TrySet(fog.EnableVolumetricSelfShadow, fogNode["EnableVolumetricSelfShadow"]);
             TrySet(fog.VolumetricSelfShadowStrength, fogNode["VolumetricSelfShadowStrength"]);
             TrySet(fog.VolumetricSelfShadowExtent, fogNode["VolumetricSelfShadowExtent"]);
+            TrySet(fog.AirShare, fogNode["AirShare"]);
+            TrySet(fog.LowSunDensity, fogNode["LowSunDensity"]);
 
             // Validate and sanitize deserialized fog parameters
             SanitizeFloat(fog.Density, 0.0f, 10.0f, 0.02f);
@@ -725,6 +729,8 @@ namespace OloEngine
             SanitizeFloat(fog.LightShaftIntensity, 0.0f, 100.0f, 1.0f);
             SanitizeFloat(fog.VolumetricSelfShadowStrength, 0.0f, 1.0f, 1.0f);
             SanitizeFloat(fog.VolumetricSelfShadowExtent, 4.0f, 20000.0f, 300.0f);
+            SanitizeFloat(fog.AirShare, 0.0f, 1.0f, 0.0f);
+            SanitizeFloat(fog.LowSunDensity, 0.0f, 100.0f, 1.0f);
             fog.VolumetricSamples = std::clamp(fog.VolumetricSamples, 4, 128);
             SanitizeVec3(fog.Color, glm::vec3(0.5f, 0.6f, 0.7f));
             SanitizeVec3(fog.RayleighColor, glm::vec3(0.27f, 0.51f, 0.83f));
@@ -988,6 +994,7 @@ namespace OloEngine
         out << YAML::Key << "FarFieldAlphaMultiplier" << YAML::Value << ps.FarFieldAlphaMultiplier;
         out << YAML::Key << "GravityScale" << YAML::Value << ps.GravityScale;
         out << YAML::Key << "WindInfluence" << YAML::Value << ps.WindInfluence;
+        out << YAML::Key << "WindDriftLimit" << YAML::Value << ps.WindDriftLimit;
         out << YAML::Key << "DragCoefficient" << YAML::Value << ps.DragCoefficient;
         out << YAML::Key << "TurbulenceStrength" << YAML::Value << ps.TurbulenceStrength;
         out << YAML::Key << "TurbulenceFrequency" << YAML::Value << ps.TurbulenceFrequency;
@@ -1052,6 +1059,7 @@ namespace OloEngine
             TrySet(ps.FarFieldAlphaMultiplier, psNode["FarFieldAlphaMultiplier"]);
             TrySet(ps.GravityScale, psNode["GravityScale"]);
             TrySet(ps.WindInfluence, psNode["WindInfluence"]);
+            TrySet(ps.WindDriftLimit, psNode["WindDriftLimit"]);
             TrySet(ps.DragCoefficient, psNode["DragCoefficient"]);
             TrySet(ps.TurbulenceStrength, psNode["TurbulenceStrength"]);
             TrySet(ps.TurbulenceFrequency, psNode["TurbulenceFrequency"]);
@@ -1085,6 +1093,7 @@ namespace OloEngine
             SanitizeFloat(ps.FarFieldParticleSize, 0.001f, 0.3f, 0.015f);
             SanitizeFloat(ps.GravityScale, 0.0f, 5.0f, 0.3f);
             SanitizeFloat(ps.WindInfluence, 0.0f, 2.0f, 0.7f);
+            SanitizeFloat(ps.WindDriftLimit, 0.0f, 20.0f, 0.0f);
             SanitizeFloat(ps.DragCoefficient, 0.0f, 10.0f, 1.5f);
             SanitizeFloat(ps.TurbulenceStrength, 0.0f, 5.0f, 0.4f);
             SanitizeFloat(ps.TurbulenceFrequency, 0.0f, 20.0f, 1.2f);
@@ -1660,6 +1669,38 @@ namespace OloEngine
                     layer.MeshViewDistance = std::max(v, 0.0f);
                 if (const f32 v = layerNode["MeshFadeStartDistance"].as<f32>(layer.MeshFadeStartDistance); std::isfinite(v))
                     layer.MeshFadeStartDistance = std::clamp(v, 0.0f, layer.MeshViewDistance);
+                // The middle mesh, the tree kinds and the forest's edge (issues #2092,
+                // #2093). All optional: a scene without the keys has none of the three.
+                layer.MiddleMeshPath = layerNode["MiddleMeshPath"].as<std::string>(layer.MiddleMeshPath.ToStdString());
+                if (const f32 v = layerNode["MiddleMeshDistance"].as<f32>(layer.MiddleMeshDistance); std::isfinite(v))
+                    layer.MiddleMeshDistance = std::max(v, 0.0f);
+                if (const f32 v = layerNode["MiddleMeshFadeStartDistance"].as<f32>(layer.MiddleMeshFadeStartDistance); std::isfinite(v))
+                    layer.MiddleMeshFadeStartDistance = std::clamp(v, 0.0f, layer.MiddleMeshDistance);
+                if (const f32 v = layerNode["ForestEdgeWidth"].as<f32>(layer.ForestEdgeWidth); std::isfinite(v))
+                    layer.ForestEdgeWidth = std::max(v, 0.0f);
+                if (const auto kindsNode = layerNode["Kinds"]; kindsNode && kindsNode.IsSequence())
+                {
+                    for (auto const& kindNode : kindsNode)
+                    {
+                        if (layer.Kinds.Num() >= kMaxFoliageTreeKinds)
+                        {
+                            OLO_CORE_WARN("SceneSerializer: foliage layer '{}' has more than {} kinds; the rest are dropped.",
+                                          layer.Name.ToView(), kMaxFoliageTreeKinds);
+                            break;
+                        }
+                        FoliageTreeKind kind;
+                        kind.Name = kindNode["Name"].as<std::string>(kind.Name.ToStdString());
+                        kind.MeshPath = kindNode["MeshPath"].as<std::string>(std::string{});
+                        kind.MiddleMeshPath = kindNode["MiddleMeshPath"].as<std::string>(std::string{});
+                        if (const f32 v = kindNode["Share"].as<f32>(kind.Share); std::isfinite(v))
+                            kind.Share = std::clamp(v, 0.0f, 1.0f);
+                        if (const f32 v = kindNode["EdgeShare"].as<f32>(kind.Share); std::isfinite(v))
+                            kind.EdgeShare = std::clamp(v, 0.0f, 1.0f);
+                        if (const f32 v = kindNode["HeightScale"].as<f32>(kind.HeightScale); std::isfinite(v))
+                            kind.HeightScale = std::clamp(v, 0.01f, 10.0f);
+                        layer.Kinds.Add(std::move(kind));
+                    }
+                }
                 layer.WindStrength = layerNode["WindStrength"].as<f32>(layer.WindStrength);
                 layer.WindSpeed = layerNode["WindSpeed"].as<f32>(layer.WindSpeed);
                 layer.WindStiffness = layerNode["WindStiffness"].as<f32>(0.0f);
@@ -1760,6 +1801,8 @@ namespace OloEngine
                     layer.DensityLodFadeFraction = std::clamp(v, 0.0f, 1.0f);
                 if (const f32 v = layerNode["DensityLodMaxScale"].as<f32>(layer.DensityLodMaxScale); std::isfinite(v))
                     layer.DensityLodMaxScale = std::clamp(v, 1.0f, 8.0f);
+                if (const f32 v = layerNode["MinScreenHeight"].as<f32>(layer.MinScreenHeight); std::isfinite(v))
+                    layer.MinScreenHeight = std::clamp(v, 0.0f, 256.0f);
                 layer.ImpostorFramesPerAxis = layerNode["ImpostorFramesPerAxis"].as<u32>(layer.ImpostorFramesPerAxis);
                 layer.ImpostorAtlasResolution = layerNode["ImpostorAtlasResolution"].as<u32>(layer.ImpostorAtlasResolution);
                 layer.ImpostorHemiOctahedral = layerNode["ImpostorHemiOctahedral"].as<bool>(layer.ImpostorHemiOctahedral);
@@ -5797,6 +5840,27 @@ namespace OloEngine
                     out << YAML::Key << "UseAuthoredMesh" << YAML::Value << layer.UseAuthoredMesh;
                     out << YAML::Key << "MeshViewDistance" << YAML::Value << layer.MeshViewDistance;
                     out << YAML::Key << "MeshFadeStartDistance" << YAML::Value << layer.MeshFadeStartDistance;
+                    // Middle mesh, tree kinds and the forest's edge (#2092, #2093).
+                    out << YAML::Key << "MiddleMeshPath" << YAML::Value << layer.MiddleMeshPath.ToStdString();
+                    out << YAML::Key << "MiddleMeshDistance" << YAML::Value << layer.MiddleMeshDistance;
+                    out << YAML::Key << "MiddleMeshFadeStartDistance" << YAML::Value << layer.MiddleMeshFadeStartDistance;
+                    out << YAML::Key << "ForestEdgeWidth" << YAML::Value << layer.ForestEdgeWidth;
+                    if (!layer.Kinds.IsEmpty())
+                    {
+                        out << YAML::Key << "Kinds" << YAML::Value << YAML::BeginSeq;
+                        for (const auto& kind : layer.Kinds)
+                        {
+                            out << YAML::BeginMap;
+                            out << YAML::Key << "Name" << YAML::Value << kind.Name.ToStdString();
+                            out << YAML::Key << "MeshPath" << YAML::Value << kind.MeshPath.ToStdString();
+                            out << YAML::Key << "MiddleMeshPath" << YAML::Value << kind.MiddleMeshPath.ToStdString();
+                            out << YAML::Key << "Share" << YAML::Value << kind.Share;
+                            out << YAML::Key << "EdgeShare" << YAML::Value << kind.EdgeShare;
+                            out << YAML::Key << "HeightScale" << YAML::Value << kind.HeightScale;
+                            out << YAML::EndMap;
+                        }
+                        out << YAML::EndSeq;
+                    }
                     out << YAML::Key << "WindStrength" << YAML::Value << layer.WindStrength;
                     out << YAML::Key << "WindSpeed" << YAML::Value << layer.WindSpeed;
                     out << YAML::Key << "WindStiffness" << YAML::Value << layer.WindStiffness;
@@ -5837,6 +5901,7 @@ namespace OloEngine
                     out << YAML::Key << "DensityLodMinFraction" << YAML::Value << layer.DensityLodMinFraction;
                     out << YAML::Key << "DensityLodFadeFraction" << YAML::Value << layer.DensityLodFadeFraction;
                     out << YAML::Key << "DensityLodMaxScale" << YAML::Value << layer.DensityLodMaxScale;
+                    out << YAML::Key << "MinScreenHeight" << YAML::Value << layer.MinScreenHeight;
                     out << YAML::Key << "ImpostorFramesPerAxis" << YAML::Value << layer.ImpostorFramesPerAxis;
                     out << YAML::Key << "ImpostorAtlasResolution" << YAML::Value << layer.ImpostorAtlasResolution;
                     out << YAML::Key << "ImpostorHemiOctahedral" << YAML::Value << layer.ImpostorHemiOctahedral;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
@@ -10,6 +11,43 @@
 
 namespace OloEngine
 {
+    // One more kind of plant in a layer (issue #2092): an edge tree with branches
+    // to the ground, regrowth, a dead tree. The layer's own mesh is the MAIN kind and
+    // takes whatever share the kinds leave. A kind changes the plant's geometry and
+    // height, never its position. FoliageKinds.h says how a tree's kind is chosen.
+    struct FoliageTreeKind
+    {
+        FString Name = "Kind";
+        FString MeshPath;       // like FoliageLayer::MeshPath
+        FString MiddleMeshPath; // like FoliageLayer::MiddleMeshPath
+        f32 Share = 0.1f;       // fraction of the layer's plants inside the forest
+        f32 EdgeShare = 0.1f;   // the same at the forest's edge (FoliageLayer::ForestEdgeWidth)
+        f32 HeightScale = 1.0f; // times the layer's MinHeight..MaxHeight
+
+        auto operator==(const FoliageTreeKind& other) const -> bool
+        {
+            return Name == other.Name && MeshPath == other.MeshPath && MiddleMeshPath == other.MiddleMeshPath &&
+                   Math::BitwiseEqual(Share, other.Share) && Math::BitwiseEqual(EdgeShare, other.EdgeShare) &&
+                   Math::BitwiseEqual(HeightScale, other.HeightScale);
+        }
+    };
+
+    // Three strings own external buffers; the rest are scalars.
+    template<>
+    struct TIsTriviallyRelocatable<FoliageTreeKind>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable<decltype(FoliageTreeKind::Name)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageTreeKind::MeshPath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageTreeKind::MiddleMeshPath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageTreeKind::Share)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageTreeKind::EdgeShare)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageTreeKind::HeightScale)>::Value;
+    };
+
+    // The most kinds one layer may add. Each becomes a renderer layer with its own
+    // meshes and impostor atlas, so the cap bounds draws and video memory.
+    inline constexpr i32 kMaxFoliageTreeKinds = 7;
+
     // One foliage type within a foliage system (grass, flowers, bushes, trees, etc.)
     struct FoliageLayer
     {
@@ -161,6 +199,22 @@ namespace OloEngine
         bool UseAuthoredMesh = true;       // Draw MeshPath's geometry up close
         f32 MeshViewDistance = 30.0f;      // Distance where the mesh hands over to the card
         f32 MeshFadeStartDistance = 22.0f; // Distance where that hand-over begins
+
+        // The middle level (issue #2093): a coarser mesh of the same plant, drawn
+        // between MeshPath up close and the card or impostor far away. Same authoring
+        // convention as MeshPath. Empty = no middle level, and MeshPath reaches
+        // MeshViewDistance as before. Its band must end before the far hand-over
+        // begins; FoliageRenderer clamps MiddleMeshDistance to MeshFadeStartDistance.
+        FString MiddleMeshPath;
+        f32 MiddleMeshDistance = 15.0f;          // the near mesh has fully handed over here
+        f32 MiddleMeshFadeStartDistance = 11.0f; // where that hand-over begins
+
+        // More kinds of plant in this layer, and how wide the forest's edge is
+        // (issue #2092). At the edge a kind's EdgeShare applies, ForestEdgeWidth metres
+        // inside its Share does. 0 = no edge: Share everywhere. Every layer with a
+        // width counts as forest when the edge is measured, also one without kinds.
+        TArray<FoliageTreeKind> Kinds;
+        f32 ForestEdgeWidth = 0.0f;
 
         // Wind
         f32 WindStrength = 0.3f; // Wind sway amplitude
@@ -324,6 +378,19 @@ namespace OloEngine
         // cap the layer genuinely thins, which is the honest trade.
         f32 DensityLodMaxScale = 2.0f;
 
+        // The least height in pixels a plant is drawn at (#2093): it dissolves over the last 30 % of
+        // the way there and is then left to the canopy layer. 0 = whatever ViewDistance says. In
+        // pixels, because what a far tree costs and what it adds both depend on its size on the
+        // screen, and that on the field of view and the resolution as much as on the distance.
+        f32 MinScreenHeight = 0.0f;
+
+        // Runtime (not serialized), set by FoliageKinds::Expand on the renderer's
+        // copy of the list: the layer this one is a kind of (-1 = an authored layer), and
+        // the fraction of that layer's plants it stands for where no single plant
+        // exists (the canopy beyond the playable area).
+        i32 KindOf = -1;
+        f32 PopulationShare = 1.0f;
+
         // Runtime (not serialized)
         Ref<Texture2D> AlbedoTexture;
         // Leaf maps (issue #1234), loaded by FoliageRenderer from the paths
@@ -351,12 +418,12 @@ namespace OloEngine
         // the texture authoritatively for equality purposes.
         auto operator==(const FoliageLayer& other) const -> bool
         {
-            return Name == other.Name && MeshPath == other.MeshPath && AlbedoPath == other.AlbedoPath && Math::BitwiseEqual(Density, other.Density) && SplatmapChannel == other.SplatmapChannel && Math::BitwiseEqual(MinSlopeAngle, other.MinSlopeAngle) && Math::BitwiseEqual(MaxSlopeAngle, other.MaxSlopeAngle) && Math::BitwiseEqual(MinScale, other.MinScale) && Math::BitwiseEqual(MaxScale, other.MaxScale) && Math::BitwiseEqual(MinHeight, other.MinHeight) && Math::BitwiseEqual(MaxHeight, other.MaxHeight) && RandomRotation == other.RandomRotation && Math::BitwiseEqual(SlopeFeather, other.SlopeFeather) && UseAltitudeBand == other.UseAltitudeBand && Math::BitwiseEqual(MinAltitude, other.MinAltitude) && Math::BitwiseEqual(MaxAltitude, other.MaxAltitude) && Math::BitwiseEqual(AltitudeFeather, other.AltitudeFeather) && UseMoisture == other.UseMoisture && Math::BitwiseEqual(MinMoisture, other.MinMoisture) && Math::BitwiseEqual(MaxMoisture, other.MaxMoisture) && Math::BitwiseEqual(MoistureFeather, other.MoistureFeather) && ExclusionSplatmapChannel == other.ExclusionSplatmapChannel && Math::BitwiseEqual(ExclusionThreshold, other.ExclusionThreshold) && Math::BitwiseEqual(ClumpStrength, other.ClumpStrength) && Math::BitwiseEqual(ClumpScale, other.ClumpScale) && Math::BitwiseEqual(ClumpFalloff, other.ClumpFalloff) && Math::BitwiseEqual(ClumpScaleInfluence, other.ClumpScaleInfluence) && ClumpGroup == other.ClumpGroup && Math::BitwiseEqual(GroundOffset, other.GroundOffset) && Math::BitwiseEqual(SlopeSinkFactor, other.SlopeSinkFactor) && Math::BitwiseEqual(CoverRadius, other.CoverRadius) && Math::BitwiseEqual(ViewDistance, other.ViewDistance) && Math::BitwiseEqual(FadeStartDistance, other.FadeStartDistance) && UseAuthoredMesh == other.UseAuthoredMesh && Math::BitwiseEqual(MeshViewDistance, other.MeshViewDistance) && Math::BitwiseEqual(MeshFadeStartDistance, other.MeshFadeStartDistance) && Math::BitwiseEqual(WindStrength, other.WindStrength) && Math::BitwiseEqual(WindSpeed, other.WindSpeed) && Math::BitwiseEqual(WindStiffness, other.WindStiffness) && Math::BitwiseEqual(WindBranchWeight, other.WindBranchWeight) && Math::BitwiseEqual(WindLeafWeight, other.WindLeafWeight) && WindDebugDisplacement == other.WindDebugDisplacement && Math::BitwiseEqual(InteractionResponse, other.InteractionResponse) && Math::BitwiseEqual(BaseColor, other.BaseColor) && Math::BitwiseEqual(Roughness, other.Roughness) && Math::BitwiseEqual(AlphaCutoff, other.AlphaCutoff) && NormalMapPath == other.NormalMapPath && RoughnessMapPath == other.RoughnessMapPath && ThicknessMapPath == other.ThicknessMapPath && Math::BitwiseEqual(NormalStrength, other.NormalStrength) && Math::BitwiseEqual(TransmissionStrength, other.TransmissionStrength) && Math::BitwiseEqual(TransmissionColor, other.TransmissionColor) && Math::BitwiseEqual(Thickness, other.Thickness) && Math::BitwiseEqual(TransmissionDistortion, other.TransmissionDistortion) && Math::BitwiseEqual(TransmissionPower, other.TransmissionPower) && Math::BitwiseEqual(TransmissionWrap, other.TransmissionWrap) && Math::BitwiseEqual(TransmissionAmbient, other.TransmissionAmbient) && UseImpostor == other.UseImpostor && Math::BitwiseEqual(ImpostorStartDistance, other.ImpostorStartDistance) && Math::BitwiseEqual(ImpostorTransitionBand, other.ImpostorTransitionBand) && ImpostorFramesPerAxis == other.ImpostorFramesPerAxis && ImpostorAtlasResolution == other.ImpostorAtlasResolution && ImpostorHemiOctahedral == other.ImpostorHemiOctahedral && Math::BitwiseEqual(LodTransitionSpread, other.LodTransitionSpread) && Math::BitwiseEqual(LodHysteresis, other.LodHysteresis) && LodStochasticCoverage == other.LodStochasticCoverage && UseDensityLod == other.UseDensityLod && Math::BitwiseEqual(DensityLodStartDistance, other.DensityLodStartDistance) && Math::BitwiseEqual(DensityLodEndDistance, other.DensityLodEndDistance) && Math::BitwiseEqual(DensityLodMinFraction, other.DensityLodMinFraction) && Math::BitwiseEqual(DensityLodFadeFraction, other.DensityLodFadeFraction) && Math::BitwiseEqual(DensityLodMaxScale, other.DensityLodMaxScale) && Enabled == other.Enabled && CastShadows == other.CastShadows && LodSolidFade == other.LodSolidFade && FaceDownhill == other.FaceDownhill && FollowsForest == other.FollowsForest;
+            return Name == other.Name && MiddleMeshPath == other.MiddleMeshPath && Math::BitwiseEqual(MiddleMeshDistance, other.MiddleMeshDistance) && Math::BitwiseEqual(MiddleMeshFadeStartDistance, other.MiddleMeshFadeStartDistance) && Kinds == other.Kinds && Math::BitwiseEqual(ForestEdgeWidth, other.ForestEdgeWidth) && KindOf == other.KindOf && Math::BitwiseEqual(PopulationShare, other.PopulationShare) && MeshPath == other.MeshPath && AlbedoPath == other.AlbedoPath && Math::BitwiseEqual(Density, other.Density) && SplatmapChannel == other.SplatmapChannel && Math::BitwiseEqual(MinSlopeAngle, other.MinSlopeAngle) && Math::BitwiseEqual(MaxSlopeAngle, other.MaxSlopeAngle) && Math::BitwiseEqual(MinScale, other.MinScale) && Math::BitwiseEqual(MaxScale, other.MaxScale) && Math::BitwiseEqual(MinHeight, other.MinHeight) && Math::BitwiseEqual(MaxHeight, other.MaxHeight) && RandomRotation == other.RandomRotation && Math::BitwiseEqual(SlopeFeather, other.SlopeFeather) && UseAltitudeBand == other.UseAltitudeBand && Math::BitwiseEqual(MinAltitude, other.MinAltitude) && Math::BitwiseEqual(MaxAltitude, other.MaxAltitude) && Math::BitwiseEqual(AltitudeFeather, other.AltitudeFeather) && UseMoisture == other.UseMoisture && Math::BitwiseEqual(MinMoisture, other.MinMoisture) && Math::BitwiseEqual(MaxMoisture, other.MaxMoisture) && Math::BitwiseEqual(MoistureFeather, other.MoistureFeather) && ExclusionSplatmapChannel == other.ExclusionSplatmapChannel && Math::BitwiseEqual(ExclusionThreshold, other.ExclusionThreshold) && Math::BitwiseEqual(ClumpStrength, other.ClumpStrength) && Math::BitwiseEqual(ClumpScale, other.ClumpScale) && Math::BitwiseEqual(ClumpFalloff, other.ClumpFalloff) && Math::BitwiseEqual(ClumpScaleInfluence, other.ClumpScaleInfluence) && ClumpGroup == other.ClumpGroup && Math::BitwiseEqual(GroundOffset, other.GroundOffset) && Math::BitwiseEqual(SlopeSinkFactor, other.SlopeSinkFactor) && Math::BitwiseEqual(ViewDistance, other.ViewDistance) && Math::BitwiseEqual(FadeStartDistance, other.FadeStartDistance) && UseAuthoredMesh == other.UseAuthoredMesh && Math::BitwiseEqual(MeshViewDistance, other.MeshViewDistance) && Math::BitwiseEqual(MeshFadeStartDistance, other.MeshFadeStartDistance) && Math::BitwiseEqual(WindStrength, other.WindStrength) && Math::BitwiseEqual(WindSpeed, other.WindSpeed) && Math::BitwiseEqual(WindStiffness, other.WindStiffness) && Math::BitwiseEqual(WindBranchWeight, other.WindBranchWeight) && Math::BitwiseEqual(WindLeafWeight, other.WindLeafWeight) && WindDebugDisplacement == other.WindDebugDisplacement && Math::BitwiseEqual(InteractionResponse, other.InteractionResponse) && Math::BitwiseEqual(BaseColor, other.BaseColor) && Math::BitwiseEqual(Roughness, other.Roughness) && Math::BitwiseEqual(AlphaCutoff, other.AlphaCutoff) && NormalMapPath == other.NormalMapPath && RoughnessMapPath == other.RoughnessMapPath && ThicknessMapPath == other.ThicknessMapPath && Math::BitwiseEqual(NormalStrength, other.NormalStrength) && Math::BitwiseEqual(TransmissionStrength, other.TransmissionStrength) && Math::BitwiseEqual(TransmissionColor, other.TransmissionColor) && Math::BitwiseEqual(Thickness, other.Thickness) && Math::BitwiseEqual(TransmissionDistortion, other.TransmissionDistortion) && Math::BitwiseEqual(TransmissionPower, other.TransmissionPower) && Math::BitwiseEqual(TransmissionWrap, other.TransmissionWrap) && Math::BitwiseEqual(TransmissionAmbient, other.TransmissionAmbient) && UseImpostor == other.UseImpostor && Math::BitwiseEqual(ImpostorStartDistance, other.ImpostorStartDistance) && Math::BitwiseEqual(ImpostorTransitionBand, other.ImpostorTransitionBand) && ImpostorFramesPerAxis == other.ImpostorFramesPerAxis && ImpostorAtlasResolution == other.ImpostorAtlasResolution && ImpostorHemiOctahedral == other.ImpostorHemiOctahedral && Math::BitwiseEqual(LodTransitionSpread, other.LodTransitionSpread) && Math::BitwiseEqual(LodHysteresis, other.LodHysteresis) && LodStochasticCoverage == other.LodStochasticCoverage && UseDensityLod == other.UseDensityLod && Math::BitwiseEqual(DensityLodStartDistance, other.DensityLodStartDistance) && Math::BitwiseEqual(DensityLodEndDistance, other.DensityLodEndDistance) && Math::BitwiseEqual(DensityLodMinFraction, other.DensityLodMinFraction) && Math::BitwiseEqual(DensityLodFadeFraction, other.DensityLodFadeFraction) && Math::BitwiseEqual(DensityLodMaxScale, other.DensityLodMaxScale) && Math::BitwiseEqual(MinScreenHeight, other.MinScreenHeight) && Enabled == other.Enabled && CastShadows == other.CastShadows && Math::BitwiseEqual(CoverRadius, other.CoverRadius) && LodSolidFade == other.LodSolidFade && FaceDownhill == other.FaceDownhill && FollowsForest == other.FollowsForest;
         }
     };
 
-    // All six strings own external buffers; the four Ref<Texture2D> members
-    // point to external objects. Remaining members are scalar values and glm
+    // The strings and the kinds array own external buffers; the four Ref<Texture2D>
+    // members point to external objects. Remaining members are scalar values and glm
     // vectors. None stores an address into this layer. Re-audit on member changes.
     template<>
     struct TIsTriviallyRelocatable<FoliageLayer>
@@ -399,6 +466,13 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::UseAuthoredMesh)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::MeshViewDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::MeshFadeStartDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::MiddleMeshPath)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::MiddleMeshDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::MiddleMeshFadeStartDistance)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::Kinds)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::ForestEdgeWidth)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::KindOf)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::PopulationShare)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::WindStrength)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::WindSpeed)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::WindStiffness)>::Value &&
@@ -436,6 +510,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::DensityLodMinFraction)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::DensityLodFadeFraction)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::DensityLodMaxScale)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayer::MinScreenHeight)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::AlbedoTexture)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::NormalTexture)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::RoughnessTexture)>::Value &&
@@ -444,11 +519,13 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayer::CastShadows)>::Value;
     };
 
-    // Per-instance data for GPU (must match shader layout)
+    // One plant at full precision: what the generator places, and what the ray-traced vegetation
+    // uploads for the few plants near the eye (VegetationSurfaceCache). The raster passes read
+    // the tree table instead (FoliageTreeTable.h), 16 bytes a plant.
     struct FoliageInstanceData
     {
         glm::vec4 PositionScale;  // xyz = terrain-local pos, w = uniform scale
-        glm::vec4 RotationHeight; // x = Y-axis rotation (radians), y = height, z = fade, w = stable wind phase
-        glm::vec4 ColorAlpha;     // rgb = tint, a = cutoff at placement, source slot after registration
+        glm::vec4 RotationHeight; // x = Y-axis rotation (radians), y = height, z = fade, w = wind phase
+        glm::vec4 ColorAlpha;     // rgb = tint, a = alpha cutoff
     };
 } // namespace OloEngine

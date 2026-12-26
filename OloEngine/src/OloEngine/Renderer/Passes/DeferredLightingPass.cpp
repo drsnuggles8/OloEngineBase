@@ -11,6 +11,7 @@
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/MountainShadeMap.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
@@ -575,6 +576,10 @@ namespace OloEngine
             // (BindSceneResources / intermediate passes may have disturbed the
             // binding points since ScenePass published them).
             Renderer3D::GetReflectionProbes().BindForShading();
+
+            // Shade between mountains (issue #2173): its slot number is also the fluid
+            // composite's, so this pass binds it for itself.
+            MountainShadeMap::BindForShading();
 
             // Upload per-frame controls — IBL enable + intensity + cascade-debug
             // flag. Light-probe toggle mirrors RendererSettings::Deferred

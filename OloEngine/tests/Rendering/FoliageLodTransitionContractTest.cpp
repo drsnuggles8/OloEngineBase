@@ -37,6 +37,7 @@
 
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 
 #include <gtest/gtest.h>
 
@@ -50,18 +51,20 @@ namespace OloEngine
 {
     namespace
     {
-        // A layer of plants laid out on a line, each with the hash it would get
-        // in the shader. Positions rather than indices: the hash is keyed on
-        // POSITION everywhere, which is what makes it survive compaction.
+        // A layer of plants, each with the draw it would get in the shader: the tree table's
+        // hash over the packed position of a plant somewhere in its chunk.
+        f32 PlantDraw(u32 x, u32 z)
+        {
+            const u32 plan = (x * 7919u & 0xffffu) | (z * 104729u & 0xffffu) << 16u;
+            return FoliageTreeTable::SeedFromHash(FoliageTreeTable::Hash(plan, (x / 8u) | (z / 8u) << 16u, 31u));
+        }
+
         std::vector<f32> MakeLayerHashes(u32 count)
         {
             std::vector<f32> hashes;
             hashes.reserve(count);
             for (u32 i = 0; i < count; ++i)
-            {
-                const auto fi = static_cast<f32>(i);
-                hashes.push_back(FoliageLod::InstanceHash(glm::vec3(fi * 0.37f, 1.5f, fi * -0.91f)));
-            }
+                hashes.push_back(PlantDraw(i % 97u, i / 97u));
             return hashes;
         }
     } // namespace
@@ -279,10 +282,9 @@ namespace OloEngine
         // both for SPREAD and for uniformity.
         std::vector<f32> values;
         values.reserve(80 * 80);
-        for (i32 x = 0; x < 80; ++x)
-            for (i32 z = 0; z < 80; ++z)
-                values.push_back(FoliageLod::InstanceHash(
-                    glm::vec3(static_cast<f32>(x) * 0.5f, 3.25f, static_cast<f32>(z) * 0.5f)));
+        for (u32 x = 0; x < 80; ++x)
+            for (u32 z = 0; z < 80; ++z)
+                values.push_back(PlantDraw(x, z));
 
         std::array<u32, 16> buckets{};
         for (const f32 v : values)
@@ -298,12 +300,11 @@ namespace OloEngine
             EXPECT_LT(static_cast<f32>(buckets[i]), expected * 1.25f) << "bucket " << i;
         }
 
-        // Stability: the same position hashes the same, which is what survives
-        // the GPU cull's compaction reordering the rows every frame.
-        EXPECT_FLOAT_EQ(FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.25f)),
-                        FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.25f)));
-        EXPECT_NE(FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.25f)),
-                  FoliageLod::InstanceHash(glm::vec3(12.5f, 3.0f, -7.24f)));
+        // One step of the packed position, another chunk or another layer is another draw.
+        const u32 plant = FoliageTreeTable::Hash(0x12345678u, 5u, 31u);
+        EXPECT_NE(plant, FoliageTreeTable::Hash(0x12345679u, 5u, 31u));
+        EXPECT_NE(plant, FoliageTreeTable::Hash(0x12345678u, 6u, 31u));
+        EXPECT_NE(plant, FoliageTreeTable::Hash(0x12345678u, 5u, 48u));
     }
 
     // ── 4. Hysteresis, and the bound it actually gives ──────────────────────
@@ -524,6 +525,156 @@ namespace OloEngine
         EXPECT_EQ(FoliageLod::MeshRegionReach(0.0f, 0.0f, 1.0f, 0.2f), 0.0f) << "a layer with no mesh has no region";
     }
 
+    // ── The three levels (issue #2093) ───────────────────────────────────────
+
+    TEST(FoliageLodTransitionContract, NearMiddleAndPictureSplitEveryPixelExactlyOnce)
+    {
+        // Near to middle over [30, 40], middle to picture over [85, 120], decorrelated
+        // per plant and hysteretic: whatever the distance, the plant and the direction of
+        // travel, one dither value belongs to exactly one of the three draws.
+        constexpr f32 spread = 12.0f;
+        constexpr f32 hysteresis = 0.08f;
+        std::array<u32, 3> kept{};
+        for (f32 dist = 0.0f; dist < 140.0f; dist += 0.37f)
+        {
+            for (const f32 seed : { 0.0f, 0.21f, 0.5f, 0.83f, 0.999f })
+            {
+                for (const f32 step : { -0.5f, 0.5f })
+                {
+                    const auto shares = FoliageLod::SharesAt(dist, dist - step, 30.0f, 40.0f, 85.0f, 120.0f, seed, spread, hysteresis);
+                    ASSERT_LE(shares.Near, shares.Mesh);
+                    for (f32 dither = 0.0f; dither < 1.0f; dither += 0.0625f)
+                    {
+                        const std::array owns{
+                            FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kNearLevel, shares), dither),
+                            FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kMiddleLevel, shares), dither),
+                            FoliageLod::LevelKeeps(false, FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), dither)
+                        };
+                        ASSERT_EQ(std::ranges::count(owns, true), 1)
+                            << "at " << dist << " m, plant " << seed << ", dither " << dither;
+                        for (sizet i = 0; i < owns.size(); ++i)
+                            kept[i] += owns[i] ? 1u : 0u;
+                    }
+                }
+            }
+        }
+        for (const u32 count : kept)
+            EXPECT_GT(count, 1000u) << "a level never drew, so the partition proves nothing about it";
+    }
+
+    TEST(FoliageLodTransitionContract, BandsThatTouchUnderHysteresisStillSplitExactly)
+    {
+        // The shift of a band grows with its distance, so walking in can slide the far
+        // band into the near one when the layer authored them touching.
+        for (f32 dist = 20.0f; dist < 60.0f; dist += 0.13f)
+        {
+            const auto shares = FoliageLod::SharesAt(dist, dist + 1.0f, 30.0f, 40.0f, 40.0f, 50.0f, 0.5f, 0.0f, 0.5f);
+            for (f32 dither = 0.0f; dither < 1.0f; dither += 0.03f)
+            {
+                const u32 owners = static_cast<u32>(FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kNearLevel, shares), dither)) +
+                                   static_cast<u32>(FoliageLod::LevelKeeps(true, FoliageLod::LevelShare(FoliageLod::kMiddleLevel, shares), dither)) +
+                                   static_cast<u32>(FoliageLod::LevelKeeps(false, FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), dither));
+                ASSERT_EQ(owners, 1u) << dist << " " << dither;
+            }
+        }
+    }
+
+    TEST(FoliageLodTransitionContract, WithoutAMiddleMeshTheNearMeshKeepsTheWholeMeshShare)
+    {
+        for (f32 dist = 0.0f; dist < 60.0f; dist += 0.5f)
+        {
+            const f32 before = FoliageLod::MeshCoverageLod(dist, dist, 22.0f, 30.0f, 0.4f, 6.0f, 0.0f);
+            const auto shares = FoliageLod::SharesAt(dist, dist, 11.0f, 0.0f, 22.0f, 30.0f, 0.4f, 6.0f, 0.0f);
+            EXPECT_FLOAT_EQ(FoliageLod::LevelShare(FoliageLod::kNearLevel, shares), before);
+            EXPECT_FLOAT_EQ(FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), before);
+        }
+    }
+
+    // A coarse shadow level draws cards only (#1580) and says so with a zero mesh band. The near-to-middle
+    // band is still the layer's, and once took every plant within it away from the card: no shadow near by.
+    TEST(FoliageLodTransitionContract, AViewWithoutMeshesGivesEveryPlantToThePicture)
+    {
+        for (f32 dist = 0.0f; dist < 140.0f; dist += 0.5f)
+        {
+            const auto shares = FoliageLod::SharesAt(dist, dist, 30.0f, 40.0f, 0.0f, 0.0f, 0.4f, 6.0f, 0.0f);
+            for (const f32 dither : { 0.0f, 0.5f, 0.999f })
+                ASSERT_TRUE(FoliageLod::LevelKeeps(false, FoliageLod::LevelShare(FoliageLod::kPictureLevel, shares), dither)) << dist;
+        }
+        EXPECT_GT(FoliageLod::SharesAt(35.0f, 35.0f, 30.0f, 40.0f, 85.0f, 120.0f, 0.4f, 6.0f, 0.0f).Mesh, 0.99f) << "the control: with meshes the card is empty there";
+    }
+
+    // ── Far levels (#2093) ──────────────────────────────────────────────────
+
+    TEST(FoliageLodTransitionContract, APlantStopsAtItsLeastHeightOnTheScreen)
+    {
+        // 1080 lines at a 45 degree field of view: a metre is 1304 pixels a metre away.
+        constexpr f32 kPixelScale = 1303.7f;
+        EXPECT_FLOAT_EQ(FoliageLod::ScreenReach(kPixelScale, 0.0f), 0.0f);
+        EXPECT_FLOAT_EQ(FoliageLod::ScreenReach(0.0f, 12.0f), 0.0f) << "an orthographic view has no such distance";
+        const f32 reach = FoliageLod::ScreenReach(kPixelScale, 12.0f);
+        for (const f32 height : { 4.0f, 11.0f, 24.0f })
+        {
+            const f32 gone = kPixelScale * height / 12.0f; // where it is 12 pixels tall
+            EXPECT_FLOAT_EQ(FoliageLod::ScreenSizeAlpha(0.69f * gone, height, reach), 1.0f);
+            EXPECT_FLOAT_EQ(FoliageLod::ScreenSizeAlpha(1.001f * gone, height, reach), 0.0f);
+            f32 last = 1.0f;
+            for (f32 dist = 0.6f * gone; dist < 1.1f * gone; dist += 0.001f * gone)
+            {
+                const f32 alpha = FoliageLod::ScreenSizeAlpha(dist, height, reach);
+                EXPECT_LE(alpha, last);
+                EXPECT_LT(last - alpha, 0.01f) << "a step that can be seen";
+                last = alpha;
+            }
+        }
+        // Off, no distance and no height is too much.
+        EXPECT_FLOAT_EQ(FoliageLod::ScreenSizeAlpha(1.0e6f, 0.01f, 0.0f), 1.0f);
+        // A smaller picture lets the same tree go sooner.
+        EXPECT_LT(FoliageLod::ScreenReach(0.67f * kPixelScale, 12.0f), reach);
+    }
+
+    TEST(FoliageLodTransitionContract, TheCroppedCardHoldsAllOfThePlantFromEverySide)
+    {
+        // The crop of FoliageImpostorVertexStage.glsl, over plants from a pole to a flat bush. The
+        // card is a square of half size 1 around the plant's bounding sphere.
+        const auto crop = [](f32 halfWidth, const glm::vec3& toEye)
+        {
+            const f32 distance = glm::length(toEye);
+            const f32 rise = std::abs(toEye.y) / distance;
+            const f32 halfHeight = std::sqrt(1.0f - halfWidth * halfWidth);
+            return glm::min(glm::vec2(halfWidth, halfHeight * std::sqrt(std::max(1.0f - rise * rise, 0.0f)) + halfWidth * rise) + 0.04f, glm::vec2(1.0f));
+        };
+        f32 thinnest = 1.0f;
+        for (const f32 halfWidth : { 0.1f, 0.37f, 0.7f, 0.95f })
+        {
+            // A cylinder that touches the sphere is the largest plant with this width.
+            const f32 halfHeight = std::sqrt(1.0f - halfWidth * halfWidth);
+            for (f32 elevation = -80.0f; elevation <= 90.0f; elevation += 5.0f)
+            {
+                const f32 rise = glm::radians(elevation);
+                // The nearest a cropped card gets: a 24 m tree at 220 m is 13 m to 220 m.
+                const glm::vec3 eye = 16.0f * glm::vec3(std::cos(rise), std::sin(rise), 0.0f);
+                const glm::vec3 z = glm::normalize(eye);
+                const glm::vec3 up = std::abs(z.y) > 0.999f ? glm::vec3(0.0f, 0.0f, -1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+                const glm::vec3 x = glm::normalize(glm::cross(up, z));
+                const glm::vec3 y = glm::normalize(glm::cross(z, x));
+                const glm::vec2 half = crop(halfWidth, eye);
+                thinnest = std::min(thinnest, half.x * half.y);
+                for (f32 turn = 0.0f; turn < 6.28f; turn += 0.1f)
+                    for (const f32 level : { -1.0f, 1.0f })
+                    {
+                        const glm::vec3 rim(halfWidth * std::cos(turn), level * halfHeight, halfWidth * std::sin(turn));
+                        // Where the ray from the eye through the point crosses the card.
+                        const f32 along = glm::length(eye) / glm::dot(eye - rim, z);
+                        const glm::vec3 onCard = eye + (rim - eye) * along;
+                        // A side that is not cropped is the whole card's, which perspective overruns a little.
+                        EXPECT_TRUE(half.x >= 1.0f || std::abs(glm::dot(onCard, x)) <= half.x + 1.0e-4f) << halfWidth << " at " << elevation;
+                        EXPECT_TRUE(half.y >= 1.0f || std::abs(glm::dot(onCard, y)) <= half.y + 1.0e-4f) << halfWidth << " at " << elevation;
+                    }
+            }
+        }
+        EXPECT_LT(thinnest, 0.2f) << "the crop saves nothing";
+    }
+
     // ── The solid fade (issue #2204) ────────────────────────────────────────
     //
     // KESTREL runs without temporal anti-aliasing, where a stochastic fade is a
@@ -648,5 +799,60 @@ namespace OloEngine
         EXPECT_FALSE(FoliageLod::SweepKeep(true, FoliageLod::SweepMargin(0.5f, top)));
         EXPECT_TRUE(FoliageLod::SweepKeep(false, FoliageLod::SweepMargin(0.5f, top)));
         EXPECT_FALSE(FoliageLod::SweepKeep(false, FoliageLod::SweepMargin(0.5f, foot)));
+    }
+
+    TEST(FoliageLodTransitionContract, TheThreeLevelsOfASolidLayerLeaveNoPixelOfAPlantUnowned)
+    {
+        // #2093's middle mesh under #2204's sweep: the near and middle mesh hand over along one line, the
+        // middle mesh and the picture along another, and only the strip along a line is drawn twice.
+        std::array<u32, 3> kept{};
+        u32 twice = 0;
+        u32 pixels = 0;
+        for (f32 dist = 0.0f; dist < 140.0f; dist += 0.37f)
+        {
+            for (const f32 seed : { 0.0f, 0.21f, 0.5f, 0.83f, 0.999f })
+            {
+                const auto shares = FoliageLod::SharesAt(dist, dist, 30.0f, 40.0f, 85.0f, 120.0f, seed, 12.0f, 0.08f);
+                for (f32 height = -0.85f; height <= 0.85f; height += 0.05f)
+                {
+                    const auto owns = [&](bool isMesh, f32 level)
+                    {
+                        return FoliageLod::SweepKeep(isMesh, FoliageLod::SolidHandover(FoliageLod::LevelShare(level, shares), height));
+                    };
+                    const std::array drawn{ owns(true, FoliageLod::kNearLevel), owns(true, FoliageLod::kMiddleLevel),
+                                            owns(false, FoliageLod::kPictureLevel) };
+                    const auto owners = std::ranges::count(drawn, true);
+                    ASSERT_GE(owners, 1) << "a hole at " << dist << " m, plant " << seed << ", height " << height;
+                    ASSERT_LE(owners, 2) << "at " << dist << " m, plant " << seed << ", height " << height;
+                    twice += owners == 2 ? 1u : 0u;
+                    ++pixels;
+                    for (sizet i = 0; i < drawn.size(); ++i)
+                        kept[i] += drawn[i] ? 1u : 0u;
+                }
+            }
+        }
+        for (const u32 count : kept)
+            EXPECT_GT(count, 1000u) << "a level never drew, so the partition proves nothing about it";
+        EXPECT_LT(static_cast<f32>(twice), 0.02f * static_cast<f32>(pixels)) << "two levels are drawn over each other";
+    }
+
+    TEST(FoliageLodTransitionContract, TheDrawnCoverOfASolidLayerIsWhatItsPlantsCover)
+    {
+        // The canopy takes over 1 minus this, so it has to follow the plants that shrink, not a dither.
+        const auto lod = ConiferLod();
+        const auto hashes = MakeLayerHashes(20'000);
+        for (f32 dist = 400.0f; dist <= 1400.0f; dist += 100.0f)
+        {
+            const f64 grown = FoliageLod::EvaluateDensity(lod, 0.0f, dist).ScaleCompensation;
+            f64 covered = 0.0;
+            for (const f32 hash : hashes)
+            {
+                const f64 size = grown * FoliageLod::SolidShare(lod, hash, dist, kConiferFadeStart, kConiferViewDistance);
+                covered += size * size;
+            }
+            EXPECT_NEAR(FoliageLod::DrawnCover(lod, kConiferFadeStart, kConiferViewDistance, 10.0f, 20.0f, 0.0f, dist),
+                        std::min(covered / static_cast<f64>(hashes.size()), 1.0), 0.03)
+                << "at " << dist << " m";
+        }
     }
 } // namespace OloEngine
