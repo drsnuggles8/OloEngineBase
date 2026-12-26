@@ -15,6 +15,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -381,6 +382,7 @@ namespace Kestrel::Tests
         auto& scene = *resort.World;
         auto& guests = G::Ensure(scene);
         guests.RecordActs = true;
+        Economy::Find(scene)->MarketPercent = 300; // enough people for several coaches at once
         const CalendarConfig config = Clock::ConfigOf(*Clock::Find(scene));
         const u64 stop = A::Pack(A::Places::kStop);
         const u64 station = A::Pack(PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position);

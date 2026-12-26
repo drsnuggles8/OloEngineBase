@@ -721,6 +721,7 @@ Entities:
       Tag: Resort Economy
     KestrelEconomyComponent:
       DistressSetting: 1
+      KnownBasisPoints: 6000
   - Entity: 173000000000004
     TagComponent:
       Tag: Sun

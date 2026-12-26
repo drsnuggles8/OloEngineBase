@@ -266,6 +266,9 @@ namespace Kestrel::Tests
         auto scene = PrepareGameFixtureScene(LoadDocument("cp2-first-business.json"),
                                              LoadDocument("cp2-first-business-season.json").at("configurations").at(0), kSeed);
         ResetWaterSystems();
+        // The opening money no longer pays for a tow and a restaurant (#2293).
+        const auto today = Calendar::DateOf(Clock::Now(*scene), Clock::ConfigOf(*Clock::Find(*scene)));
+        ASSERT_EQ(Ledger::ContributeCapital(Ledger::Ensure(*scene), Construction::kBook, { today.Year, today.Month }, 1'000'000), Ledger::PostingError::None);
         const auto place = FirstDescent::Restaurant(*scene);
         const auto reachable = Guests::FindFoodStop(*scene, place.Points[0].x, place.Points[0].y);
         EXPECT_NE(reachable.Node, 0u);

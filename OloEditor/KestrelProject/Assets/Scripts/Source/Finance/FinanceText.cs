@@ -175,6 +175,20 @@ namespace Kestrel
             return $"{usual}\nSold today {HudFormat.Number((long)pass.SoldToday)}, {Money(pass.RevenueToday)}";
         }
 
+        /// <summary>Word of mouth in one sentence (#2293): how many of the region think of coming, whether
+        /// that rises or falls since the last day with guests, and what most of them complained about.
+        /// <paramref name="told"/> is how many guests that day had: before the first there is no direction.</summary>
+        public static string WordOfMouth(uint known, int change, ulong told, GuestComplaint complaint, ulong complained)
+        {
+            string share = $"{(known + 50) / 100} % of the region think of coming";
+            if (told == 0)
+                return $"Word of mouth: {share}. Content guests bring more.";
+            string way = change > 0 ? "is rising" : change < 0 ? "is falling" : "holds";
+            // Named when it is why the word is not better: a quarter of the guests at least.
+            string why = complained * 4 >= told && Complaint(complaint) is string cause ? $" The last guests complained most about {cause}." : "";
+            return $"Word of mouth {way}: {share}.{why}";
+        }
+
         public static readonly string[] DayColumns = { "Day", "Came", "At home", "Day pass", "Income", "Costs", "Result", "Mood and news" };
 
         public static string Complaint(GuestComplaint complaint) => complaint switch
