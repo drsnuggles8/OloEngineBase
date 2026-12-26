@@ -21,6 +21,7 @@ sys.path.insert(0, str(HERE.parents[2] / "Tools" / "ArtPipeline"))
 
 import bpy  # noqa: E402
 import kestrel_people as people  # noqa: E402
+import kestrel_people_boards as boards  # noqa: E402
 import kestrel_people_hair as strands  # noqa: E402
 import kestrel_people_later as later  # noqa: E402
 import kestrel_people_later_gear as later_gear  # noqa: E402
@@ -30,7 +31,7 @@ import kestrel_people_staff as staff  # noqa: E402
 from kestrel_publish import publish  # noqa: E402
 
 WHITE = (1.0, 1.0, 1.0)
-RECIPES = {**outfits.OUTFITS, **staff.OUTFITS, **later.OUTFITS}  # the day skiers, who works in the resort, the guests of later years
+RECIPES = {**outfits.OUTFITS, **staff.OUTFITS, **later.OUTFITS, **boards.OUTFITS}  # the day skiers, who works in the resort, the guests of later years, snowboarders
 
 
 def build(stage: Path, name: str, motion) -> list[str]:
@@ -65,12 +66,14 @@ def main() -> None:
         # What several people share is made again when the code it came from has changed.
         record = HERE / sheets.RECORD
         made = json.loads(record.read_text(encoding="utf-8")) if record.is_file() else {}
-        stale = [s for s in ["HairStrands", *("SkierGear" + kit for kit in (*outfits.KITS, *later.WORN))] if "--gear" in argv or made.get(s) != sheets.digest(s) or not (HERE / f"{s}Color.png").is_file()]
+        stale = [s for s in ["HairStrands", *("SkierGear" + kit for kit in (*outfits.KITS, *later.WORN, *boards.KITS))] if "--gear" in argv or made.get(s) != sheets.digest(s) or not (HERE / f"{s}Color.png").is_file()]
         for sheet in stale:
             if sheet == "HairStrands":
                 files += people.save(stage, sheet, strands.sheet(), strands.write_png)
             elif sheet.removeprefix("SkierGear") in later_gear.KITS:
                 files += people.save(stage, sheet, later_gear.sheet(sheet.removeprefix("SkierGear")))
+            elif sheet.removeprefix("SkierGear") in boards.KITS:
+                files += people.save(stage, sheet, boards.sheet(sheet.removeprefix("SkierGear")))
             else:
                 files += people.save(stage, sheet, outfits.gear_set(sheet.removeprefix("SkierGear")).bake_sheet("Gear", cells=outfits.gear_cells))
             made[sheet] = sheets.digest(sheet)
