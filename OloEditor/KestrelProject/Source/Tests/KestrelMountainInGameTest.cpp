@@ -8,7 +8,7 @@
 //   Bare     the same with the simulation's snow not drawn: open ground;
 //   NoForm   bare too, the ground as the simulation has it, lit by its own slope.
 // Form alone also gets the strategy camera's own views (the first of a new game, the edge of the play
-// area to its left, the ground from near, straight down from the highest zoom) and then a day of rain,
+// area to its left, that edge from a valley, a ridge and 2.5 km, the ground from near, straight down from the highest zoom) and then a day of rain,
 // one of snowfall and one dry under cloud.
 // The horizon's heights and mesh are the same in both: for those, compare with a build from before #2173.
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
@@ -81,6 +81,11 @@ namespace Kestrel::Tests
             { "8_Down", { 0.0f, 17'000.0f, -10.0f }, { 0.0f, 800.0f, 0.0f } },
             // The tow of the first descent from 6 km, 55 degrees down: the last picture of the film plan kestrel-zoom.
             { "9_6km", { 3545.0f, 5658.0f, 637.0f }, { 3545.0f, 743.0f, -2805.0f } },
+            // Along and across the east border of the play area, x = 5000 (#2265): up from the valley, down from a ridge on
+            // it, and from 2.5 km over it.
+            { "10_EdgeFromTheValley", { 4300.0f, 260.0f, -600.0f }, { 5200.0f, 450.0f, 300.0f } },
+            { "11_EdgeFromTheRidge", { 4700.0f, 1230.0f, 2700.0f }, { 5000.0f, 500.0f, 900.0f } },
+            { "12_EdgeFrom2500m", { 4500.0f, 3300.0f, 637.0f }, { 4500.0f, 743.0f, -1153.0f } },
         };
 
         struct Hour
@@ -223,7 +228,8 @@ namespace Kestrel::Tests
                     {
                         Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
                         std::vector<View> views(std::begin(kViews), std::end(kViews));
-                        if (stage != "NoShade" && stage != "Bare" && stage != "NoForm")
+                        // Asked for by name, a game view comes in the other stages too.
+                        if (!shots.empty() || (stage != "NoShade" && stage != "Bare" && stage != "NoForm"))
                             views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
                         for (const View& view : views)
                         {
