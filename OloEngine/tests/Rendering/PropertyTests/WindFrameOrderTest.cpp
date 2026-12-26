@@ -186,6 +186,11 @@ namespace OloEngine::Tests
         Frame();
         EXPECT_LT(glm::distance(centre(), picture.Position), 1e-3f);
         EXPECT_EQ(Renderer3D::GetSceneAdvanceCounters().SceneClockSteps, steps + 1);
+        // One that only leaves the interface out has no camera of its own (#2347).
+        picture.OwnView = false;
+        ASSERT_TRUE(scene.SetPresentationOverride(picture));
+        Frame();
+        EXPECT_LT(glm::distance(centre(), game), 1e-3f);
         ASSERT_TRUE(scene.SetPresentationOverride(std::nullopt));
         Frame();
         EXPECT_LT(glm::distance(centre(), game), 1e-3f);

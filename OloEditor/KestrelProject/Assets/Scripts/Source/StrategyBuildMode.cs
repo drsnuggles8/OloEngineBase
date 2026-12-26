@@ -562,7 +562,7 @@ namespace Kestrel
             m_NameInputAtStart = false;
             m_LeftWasDown = true;
             m_PreviousControls = -1;
-            m_Trail.IgnoreHeldKeys();
+            m_Trail.LetGo();
             Vector2 viewport = Input.GetWindowSize();
             bool onScreen = viewport.X > 0 && viewport.Y > 0;
             m_Camera.Allow(keyboard: onScreen, pointerOnWorld: onScreen && StrategyCamera.IsOverViewport(Input.GetMousePosition(), viewport),

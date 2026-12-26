@@ -103,7 +103,7 @@ namespace Kestrel::Tests
             {
                 Play(*scene, 1);
                 Play(*twin, 1);
-                hidden.Frame(kFrame, {});
+                hidden.Frame(*scene, kFrame, {});
             }
         }
         EXPECT_TRUE(hidden.IsActive()) << "the player's own pause brings nothing back";
@@ -169,9 +169,9 @@ namespace Kestrel::Tests
         HiddenInterface hidden;
         EXPECT_TRUE(hidden.Hint().empty());
         ASSERT_TRUE(hidden.Hide(*scene));
-        hidden.Frame(1.9f, {});
+        hidden.Frame(*scene, 1.9f, {});
         EXPECT_NE(hidden.Hint().find("F10"), std::string_view::npos);
-        hidden.Frame(0.2f, {});
+        hidden.Frame(*scene, 0.2f, {});
         EXPECT_TRUE(hidden.Hint().empty());
         hidden.Show();
         ASSERT_TRUE(hidden.Hide(*scene));
@@ -192,11 +192,11 @@ namespace Kestrel::Tests
         HiddenInterface hidden;
         // A failure of before is known; a save that ends well is no reason.
         ASSERT_TRUE(hidden.Hide(*scene, 3));
-        hidden.Frame(kFrame, { 3, true });
+        hidden.Frame(*scene, kFrame, { 3, true });
         EXPECT_TRUE(hidden.IsActive());
-        hidden.Frame(kFrame, { 4, false });
+        hidden.Frame(*scene, kFrame, { 4, false });
         EXPECT_TRUE(hidden.IsActive());
-        hidden.Frame(kFrame, { 5, true });
+        hidden.Frame(*scene, kFrame, { 5, true });
         EXPECT_FALSE(hidden.IsActive());
 
         // An advance the player chose reaches its time.
@@ -207,22 +207,32 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < 2'000 && (i == 0 || Clock::Find(*scene)->Pacing.Advancing); ++i)
             {
                 Play(*scene, 1);
-                hidden.Frame(kFrame, { 5, true });
+                hidden.Frame(*scene, kFrame, { 5, true });
             }
             ASSERT_EQ(Clock::Find(*scene)->Pacing.LastStop.Reason, ClockStopReason::Target);
         };
         ASSERT_TRUE(hidden.Hide(*scene, 5));
         ASSERT_NO_FATAL_FAILURE(advance());
         EXPECT_TRUE(hidden.IsActive()) << "the next part of a long way starts a frame later";
-        hidden.Frame(HiddenInterface::kStopSeconds, { 5, true });
+        hidden.Frame(*scene, HiddenInterface::kStopSeconds, { 5, true });
         EXPECT_FALSE(hidden.IsActive());
 
-        // Hidden while it stands there: the player knows. The next stop is news again.
+        EXPECT_TRUE(hidden.TakeCameBack());
+        EXPECT_FALSE(hidden.TakeCameBack()) << "once";
+
+        // Hidden after it has stood there for a while: the player knows. The next stop is news again.
+        hidden.Frame(*scene, HiddenInterface::kStopSeconds, { 5, true });
         ASSERT_TRUE(hidden.Hide(*scene, 5));
-        hidden.Frame(10.0f, { 5, true });
+        hidden.Frame(*scene, 10.0f, { 5, true });
         EXPECT_TRUE(hidden.IsActive());
         ASSERT_NO_FATAL_FAILURE(advance());
-        hidden.Frame(HiddenInterface::kStopSeconds, { 5, true });
+        hidden.Frame(*scene, HiddenInterface::kStopSeconds, { 5, true });
+        EXPECT_FALSE(hidden.IsActive());
+
+        // It stopped a moment before the player hid the interface: they cannot have read why.
+        ASSERT_NO_FATAL_FAILURE(advance());
+        ASSERT_TRUE(hidden.Hide(*scene, 5));
+        hidden.Frame(*scene, HiddenInterface::kStopSeconds, { 5, true });
         EXPECT_FALSE(hidden.IsActive());
     }
 

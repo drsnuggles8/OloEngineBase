@@ -16,6 +16,7 @@
 #include "OloEngine/Core/Ref.h"
 
 #include <string_view>
+#include <utility>
 
 namespace OloEngine
 {
@@ -62,9 +63,14 @@ namespace Kestrel
             return m_Scene != nullptr;
         }
 
-        // After each drawn frame, hidden or not. A save that failed and a clock that stopped by itself
-        // bring the interface back: the player has to see why.
-        void Frame(f32 seconds, const Saves& saves);
+        // After each drawn frame of the running scene, hidden or not. A save that failed and a clock that
+        // stopped by itself bring the interface back: the player has to see why.
+        void Frame(const OloEngine::Scene& running, f32 seconds, const Saves& saves);
+        // True once after the interface came back, however it did.
+        [[nodiscard]] bool TakeCameBack()
+        {
+            return std::exchange(m_CameBack, false);
+        }
         // A key the front end is offered first. True when it ends here. The camera's and the clock's
         // keys are the scripts', which read them for themselves.
         bool KeyPressed(OloEngine::KeyCode key);
@@ -73,14 +79,16 @@ namespace Kestrel
 
       private:
         void UpdatePointer();
-        [[nodiscard]] bool HasStoppedByItself() const;
+        [[nodiscard]] static bool HasStoppedByItself(const OloEngine::Scene& scene);
 
         // Held: the host drops a scene before it says that another one runs.
         OloEngine::Ref<OloEngine::Scene> m_Scene;
         u32 m_SavesEnded = 0;
+        // How long the clock has stood since it stopped by itself, while the interface was as it is now.
         f32 m_StoppedFor = 0.0f;
         bool m_StopIsKnown = false; // the player saw this stop before they hid the interface
         f32 m_HintLeft = kHintSeconds;
         bool m_PointerHidden = false;
+        bool m_CameBack = false;
     };
 } // namespace Kestrel

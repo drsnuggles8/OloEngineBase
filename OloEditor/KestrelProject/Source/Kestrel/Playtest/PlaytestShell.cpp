@@ -1283,7 +1283,10 @@ namespace Kestrel
                 session.Opening = true;
                 return GameAppShellRequest::Open(PlaytestShell::ShellScene);
             }
-            session.Hidden.Frame(static_cast<f32>(session.Shell.FrameSeconds()), { session.SaveNotice.Finished(), session.SaveNotice.Failed() });
+            session.Hidden.Frame(running, static_cast<f32>(session.Shell.FrameSeconds()), { session.SaveNotice.Finished(), session.SaveNotice.Failed() });
+            // A failed save that could not be read, before the interface went or meanwhile, is said now.
+            if (session.Hidden.TakeCameBack())
+                (void)session.SaveNotice.ShowUnseenFailure();
             // Picture mode has the game to itself: the pause menu under it waits.
             if (session.Pictures.IsActive())
             {
