@@ -12,6 +12,7 @@ from functools import partial
 import numpy as np
 
 import kestrel_people_body as people
+import kestrel_people_cloth as cloth
 import kestrel_people_hair as strands
 import kestrel_people_later_gear as kit
 import kestrel_people_paint as paint
@@ -60,6 +61,79 @@ def straight(model: wear.Model, widths, top) -> list:
     return out + list(top)
 
 
+def stuffed(g: Garment, model: wear.Model, trunk, arm=None, rolls: float = 0.0, roll: float = 0.088, hang: tuple = ()) -> Garment:
+    """The same garment with wadding in it: nowhere closer to the body than `trunk` and `arm` say, tables of (height, metres) in the bind pose.
+
+    The cloth solver knows cloth and body and nothing between them, so padded clothes sink onto the limbs. `rolls` lets the wadding bulge in rings
+    round sleeves and shins, `roll` metres apart, by that share of its thickness. `hang` lets it sag over what holds it: (on the arm or not, height,
+    how far up it reaches, metres down)."""
+    f = model.fit
+    y = f.bind[:, 1]
+    on_arm = f.group(*wear.ARMS)
+    room = np.interp(y, *zip(*trunk)) * (1 - on_arm) + (np.interp(y, *zip(*arm)) if arm else 0.0) * on_arm
+    room = cloth._between(f, room, 0.014)  # where legs or arm and trunk face each other, half of what lies between them at most
+    points, e = g.points, wear.edges_of(g.tris)
+    h, sleeve = g.bind[:, 1], g.weights[:, [INDEX[j] for j in wear.ARMS]].sum(1)
+    ring = np.maximum(sleeve, soft_step(0.62, 0.50, h))
+    bulge = 1 + rolls * ring * np.sin(2 * math.pi * h / roll + 2.6 * wear.ripple(g.bind, 21, 0.10)) * (0.7 + 0.5 * wear.ripple(g.bind, 23, 0.12)) + 0.8 * rolls * wear.ripple(g.bind, 22, 0.080)
+    for _ in range(3):
+        n = wear.normals(points, g.tris)
+        move = np.zeros_like(points)
+        for i, q in enumerate(points):
+            at, _, face, _ = f.tree.find_nearest(q.tolist())
+            m = f.normal[f.tris[face]].mean(0)
+            m /= max(np.linalg.norm(m), 1e-9)
+            if float(m @ n[i]) > 0.1:
+                move[i] = m * max(float(room[f.tris[face]].mean()) * bulge[i] - float((q - np.array(at)) @ m), 0.0)
+        points = points + wear.smooth_field(move, e, 5)
+    points = wear.smooth_field(points, e, 1)
+    bind = wear.to_bind(points, g.weights)
+    for on_sleeve, at, reach, down in hang:
+        side = sleeve if on_sleeve else 1 - sleeve
+        k = side * soft_step(at, at + 0.35 * reach, h) * soft_step(at + reach, at + 0.45 * reach, h)
+        bind[:, 1] -= down * k * (1.25 if on_sleeve else 1 + 0.35 * soft_step(0.05, -0.08, g.bind[:, 2]))  # deepest behind
+    return Garment(wear.skin(bind, g.weights, wear.FIT), g.faces, g.weights, bind, g.fields)
+
+
+def hangs_free(g: Garment, low: float, high: float, share: float = 1.0) -> Garment:
+    """A jacket whose trunk hangs from chest and shoulder blades to `low` in one straight line and spans what the body has between them.
+
+    Thick cloth shows no bust and no waist. Round the trunk, for every direction, the farthest points between `low` and `high` are joined by the
+    shortest line that lies outside all of them, and the cloth goes out to it. Under the arms it stays where it is."""
+    x, y, z = g.bind.T
+    arm = g.weights[:, [INDEX[j] for j in wear.ARMS]].sum(1)
+    on = (arm < 0.35) & (y > low - 0.012) & (y < high + 0.012)
+    turn, far = np.arctan2(z - 0.010, x), np.hypot(x, z - 0.010)
+    angles, heights = 40, np.linspace(low, high, 25)
+    table = np.zeros((25, angles))
+    row = np.clip(np.round((y - low) / (high - low) * 24), 0, 24).astype(int)
+    column = np.floor((turn / (2 * math.pi) % 1) * angles).astype(int)
+    np.maximum.at(table, (row[on], column[on]), far[on])
+    for j in range(angles):
+        seen = np.nonzero(table[:, j] > 0)[0]
+        if len(seen) < 3:
+            continue
+        hull = []  # the outer side of a convex line through (height, distance)
+        for i in seen:
+            while len(hull) > 1 and (table[hull[-1], j] - table[hull[-2], j]) * (i - hull[-2]) <= (table[i, j] - table[hull[-2], j]) * (hull[-1] - hull[-2]):
+                hull.pop()
+            hull.append(i)
+        table[:, j] = np.interp(np.arange(25), hull, table[hull, j])
+    for _ in range(3):
+        table = np.maximum((np.roll(table, 1, 1) + 2 * table + np.roll(table, -1, 1)) / 4, 0)
+    u = (turn / (2 * math.pi) % 1) * angles - 0.5
+    j0, fj = np.floor(u).astype(int) % angles, u - np.floor(u)
+    v = np.clip((y - low) / (high - low) * 24, 0, 23.999)
+    i0, fi = v.astype(int), v - v.astype(int)
+    j1 = (j0 + 1) % angles
+    want = (table[i0, j0] * (1 - fj) + table[i0, j1] * fj) * (1 - fi) + (table[i0 + 1, j0] * (1 - fj) + table[i0 + 1, j1] * fj) * fi
+    free = share * on * soft_step(0.35, 0.10, arm) * (1 - 0.85 * np.abs(np.cos(turn)) ** 5)
+    grow = np.maximum(want / np.maximum(far, 1e-6) - 1, 0) * free
+    move = wear.smooth_field(np.stack([x * grow, 0 * x, (z - 0.010) * grow], 1), wear.edges_of(g.tris), 6)
+    bind = g.bind + move
+    return Garment(wear.skin(bind, g.weights, wear.FIT), g.faces, g.weights, bind, g.fields)
+
+
 def turned_in(g: Garment, near: float, deep: float = 0.016, down: float = 0.006) -> Garment:
     """Trousers whose hems at the height `near` are turned in, so that one never looks up a trouser leg: over the edge, in to the boot, and up inside."""
     bind, faces, weights = [g.bind], list(g.faces), [g.weights]
@@ -99,7 +173,7 @@ def consistent(faces: list) -> list:
     return out
 
 
-def open_collar(under: Garment, high: float = 0.058, gap: float = 0.24, spread: float = 0.016, thick: float = 0.0085) -> Garment:
+def open_collar(under: Garment, high: float = 0.066, gap: float = 0.34, spread: float = 0.030, thick: float = 0.0110) -> Garment:
     """The stand-up collar of a padded jacket with its zip open at the throat: it stands off the neck, and its two front corners lean away from each other.
 
     Fields: `inside` is 1 on the lining, `level` runs from the seam (0) to the edge (1)."""
@@ -116,7 +190,7 @@ def open_collar(under: Garment, high: float = 0.058, gap: float = 0.24, spread: 
     tall = high * (1 - 0.10 * corner)
     away = np.stack([np.cos(a), np.zeros(m), np.sin(a)], 1)
     rows, inside, up = [], [], []
-    for k, off, lining in ((-0.22, 0.45, 0), (0.0, 0.52, 0), (0.30, 0.62, 0), (0.62, 0.58, 0), (0.88, 0.48, 0), (1.0, 0.18, 0), (1.02, -0.10, 1), (0.92, -0.42, 1), (0.60, -0.52, 1), (0.25, -0.48, 1), (-0.18, -0.42, 1)):
+    for k, off, lining in ((-0.40, 0.10, 0), (0.0, 0.52, 0), (0.30, 0.62, 0), (0.62, 0.58, 0), (0.88, 0.48, 0), (1.0, 0.18, 0), (1.02, -0.10, 1), (0.92, -0.42, 1), (0.60, -0.52, 1), (0.25, -0.48, 1), (-0.18, -0.42, 1)):
         lean = -0.012 * np.clip(k, 0, 1) * (1 - corner) + spread * np.clip(k, 0, 1) ** 1.4 * corner
         way = radius + lean + thick * off
         p = away * way[:, None] + np.stack([np.zeros(m), level + tall * k, np.full(m, 0.004)], 1)
@@ -219,9 +293,9 @@ def nylon(c: np.ndarray, b: np.ndarray, seed: int = 0):
     crackle = paint.creases(even, 0.017, seed + 1, (0.8, 1.25, 0.8), 3.6)
     broad = paint.creases(even, 0.046, seed + 3, (0.7, 1.35, 0.7), 2.2)
     rib = np.maximum(np.sin(2 * np.pi * c[:, 0] / 0.0060), np.sin(2 * np.pi * c[:, 1] / 0.0060))
-    height = 0.0010 * crackle + 0.0024 * broad + 0.00003 * rib
+    height = 0.0008 * crackle + 0.0016 * broad + 0.00003 * rib
     tone = 1 + 0.10 * (crackle - 0.3) + 0.09 * (broad - 0.3) + 0.03 * paint.grain(even, 0.12, seed + 5)
-    return height, tone, 0.42 - 0.06 * broad
+    return height, tone, 0.68 - 0.04 * broad
 
 
 def _side(f, z, y):
@@ -239,7 +313,7 @@ def _zip_line(x, y, front, top, low):
     return 0.0016 * flap - 0.0004 * row, 1 - 0.38 * edge - 0.14 * row, flap
 
 
-def colour_block_jacket(tx, look, hem=0.885, waist=1.030, cuff=0.885):
+def colour_block_jacket(tx, look, hem=0.945, waist=1.020, cuff=0.885):
     """The padded jacket of 1990: yoke and sleeves in a second colour, a piping of a third between them, gathered at waist and cuffs, slanting zipped pockets."""
     c, b, f = tx.cloth, tx.bind, tx.fields
     x, y, z = b.T
@@ -250,9 +324,9 @@ def colour_block_jacket(tx, look, hem=0.885, waist=1.030, cuff=0.885):
     side = np.abs(x)
     # The yoke comes down from the throat to the armhole in front and lies level behind; the sleeve is of its colour to the forearm.
     yoke = np.where(front > 0.5, 1.392 - 0.42 * np.clip(side - 0.045, 0, 1), 1.352 - 0.10 * side)
-    line = (y - yoke) * trunk + (1 - trunk) * np.minimum(0.05, y - 0.945)
+    line = np.where(arm < 0.5, y - yoke, np.minimum(0.05, y - 0.945))
     second = step(-0.0008, 0.0008, line)
-    piped = ridge(y - yoke, 0.0034) * trunk
+    piped = step(0.0040, 0.0026, np.abs(y - yoke)) * step(0.52, 0.48, arm)
     color = look["jacket"] * (1 - second)[:, None] + look["second"] * second[:, None]
     color = color * (1 - piped)[:, None] + look["third"] * piped[:, None]
     h = h + 0.0010 * piped
@@ -268,7 +342,7 @@ def colour_block_jacket(tx, look, hem=0.885, waist=1.030, cuff=0.885):
     for at, wide, k in ((waist, 0.040, trunk), (hem + 0.010, 0.036, trunk), (cuff + 0.020, 0.034, arm)):
         u = np.where(arm > 0.5, c[:, 0], turn)
         gather = np.sin(2 * np.pi * u / 0.017 + 2.6 * paint.noise(b, 0.026, 411)) * ridge(np.abs(y - at), wide) * k
-        h, tone = h + 0.0017 * gather, tone * (1 + 0.10 * gather)
+        h, tone = h + 0.0011 * gather, tone * (1 + 0.06 * gather)
     # A knitted band inside the hem's edge would be another part; here the elastic shows as two rows of stitches.
     for at, k in ((cuff + 0.030, step(0.5, 0.8, arm)), (hem + 0.024, trunk), (hem + 0.012, trunk)):
         row = ridge(y - at, 0.0014) * k
@@ -296,7 +370,9 @@ def collar_nylon(tx, look):
     """Outside in the jacket's main colour, the lining in the second one, both quilted by a row of stitches along the edge."""
     f, b = tx.fields, tx.bind
     h, tone, rough = nylon(tx.cloth, b, 421)
-    inside = step(0.4, 0.6, f["inside"])[:, None]
+    neck = b * [1, 0, 1] - [0, 0, 0.004]
+    away = (f["bind_normal"] * neck).sum(1) / np.maximum(np.linalg.norm(neck, axis=1), 1e-6)
+    inside = (step(0.4, 0.6, f["inside"]) * step(0.15, -0.15, away) * step(0.42, 0.50, np.abs(np.arctan2(b[:, 2] - 0.004, b[:, 0]) - math.pi / 2)))[:, None]  # not round the corner of its front edge
     row = ridge(f["level"] - 0.80, 0.022)
     color = look["jacket"] * (1 - inside) + look["second"] * inside
     return Coat(color * (tone * (1 - 0.22 * row))[:, None], rough + 0.12 * inside[:, 0], h - 0.0009 * row)
@@ -312,12 +388,12 @@ def padded_trousers(tx, look, foot=0.228, waist=1.055):
     stripe = step(0.70, 0.78, outer) * step(foot + 0.10, foot + 0.12, y)
     front = step(-0.01, 0.02, n[:, 2])
     leg = np.abs(x) - 0.1
-    knee = front * step(0.0012, -0.0012, np.maximum(np.abs(leg + 0.006) - 0.050 - 0.10 * (y - 0.56), np.abs(y - 0.555) - 0.075))
+    knee = front * step(0.0012, -0.0012, np.maximum(np.abs(leg + 0.026 + 0.12 * (y - 0.56)) - 0.046 - 0.16 * (y - 0.56), np.abs(y - 0.560 - 0.25 * leg) - 0.072))
     knee = knee * (1 - stripe)
     color = look["trousers"] * (1 - stripe)[:, None] + look["stripe"] * stripe[:, None]
     color = color * (1 - knee)[:, None] + look["second"] * knee[:, None]
     border = ridge(outer - 0.74, 0.030) * step(foot + 0.10, foot + 0.12, y)
-    rim = front * ridge(np.maximum(np.abs(leg + 0.006) - 0.050 - 0.10 * (y - 0.56), np.abs(y - 0.555) - 0.075), 0.0020)
+    rim = front * ridge(np.maximum(np.abs(leg + 0.026 + 0.12 * (y - 0.56)) - 0.046 - 0.16 * (y - 0.56), np.abs(y - 0.560 - 0.25 * leg) - 0.072), 0.0020)
     h = h - 0.0009 * border - 0.0011 * rim
     tone = tone * (1 - 0.22 * border - 0.30 * rim)
     side = np.where(np.abs(n[:, 0]) > 0.6, z - np.interp(y, [0.24, 0.55, 0.80, 1.05], [-0.012, 0.0, 0.002, 0.012]), 1.0)
@@ -507,7 +583,7 @@ def shell_trousers(tx, look, foot=0.120):
 # --- 1990 ------------------------------------------------------------------------------------------------------------------
 CALYPSO = {
     # name: jacket, its yoke and sleeves, piping and pullers, headband, trousers, their stripe, roll-neck
-    "": ("#6a35a0", "#b9d233", "#23a7a8", "#2a2a7c", "#6a35a0", "#45237a", "#1d1c24"),
+    "": ("#772f92", "#b4cf34", "#23a7a8", "#2a2a7c", "#772f92", "#4d206a", "#1d1c24"),
 }
 
 BAND = (17.0, 0.024, 0.078)  # a broad fleece band over hairline and ears: tilt, height, width
@@ -515,10 +591,25 @@ BAND = (17.0, 0.024, 0.078)  # a broad fleece band over hairline and ears: tilt,
 
 def permed(m):
     """Curls to the collar with much air in them, held off the brow by a band."""
-    hair = wear.hairdo(m, length=1.0, volume=0.0540, wave=0.0060, seed=6, band=BAND, curl=0.0190)
+    hair = wear.hairdo(m, length=1.0, volume=0.0460, wave=0.0040, seed=6, band=BAND, curl=0.0120, back=True)
+    away = hair.bind - np.array([0, 1.655, -0.006 + wear._ahead(m)])
+    far = np.linalg.norm(away, axis=1, keepdims=True)
+    tilt = math.radians(BAND[0])
+    off = np.abs(away @ np.array([0, math.cos(tilt), -math.sin(tilt)]) - BAND[1]) / (BAND[2] / 2)
+    behind = soft_step(0.045, -0.025, away[:, 2])
+    loose = soft_step(0.95, 1.55, off) * (0.25 + 0.75 * behind)  # not below the band, not at the temples
+    lumps = 0.0085 * wear.ripple(hair.bind, 31, 0.026) + 0.0055 * wear.ripple(hair.bind, 32, 0.013) + 0.0200 * behind * soft_step(1.0, 1.5, off)
+    p = hair.bind + away / far * (loose * lumps)[:, None]
+    hair = wear.rigid(p, hair.faces, "Head", hair.fields)
     s = strands.Strips(wear.Dome(m, [hair], tuck=True), 6, hair)
-    strands.waves(s, BAND)
-    return hair, wear.head_band(m, hair, wide=BAND[2], tilt=BAND[0], height=BAND[1]), s
+    strands.swept_back(s, BAND)
+    for turn in np.arange(100, 181, 11.0):  # curls that get away, below the band and above it
+        low = s.bottom(turn)
+        s.both([(turn - 4, low + 16, 0.004), (turn + 3, low + 7, 0.009), (turn - 2, low - 1, 0.011)], 0.022, "wisp", 3, 0.9, hang=0.018)
+    band = wear.head_band(m, hair, wide=BAND[2], tilt=BAND[0], height=BAND[1])
+    out = band.bind - np.array([0, 1.655, -0.006 + wear._ahead(m)])
+    band = wear.rigid(band.bind + out / np.linalg.norm(out, axis=1, keepdims=True) * 0.0085, band.faces, "Head", band.fields)  # a light mesh of thick hair would come through
+    return hair, band, s
 
 
 def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
@@ -526,14 +617,18 @@ def nineties_cut(f: Figurine) -> tuple[Garment, Garment]:
     m, foot = f.model, 0.228
     tr = draped(wear.trousers, m, [(0.16, 0.022), (0.228, 0.026), (0.27, 0.042), (0.34, 0.050), (0.55, 0.045), (0.75, 0.042), (0.92, 0.036), (1.02, 0.020), (1.10, 0.012)],
                 [(0.228, 1), (0.34, 1), (0.45, 0.8), (0.55, 0.9), (0.70, 0.55), (0.85, 0.45), (1.0, 0.1)], foot=foot, bend=1.1)
-    tr = turned_in(over_boots(tr, 1990), foot)
+    tr = stuffed(tr, m, [(0.228, 0.016), (0.262, 0.046), (0.34, 0.060), (0.45, 0.060), (0.58, 0.056), (0.75, 0.048), (0.86, 0.034), (0.94, 0.014), (1.00, 0.008)], rolls=0.17, hang=((False, 0.232, 0.11, 0.018),))
+    tr = turned_in(over_boots(tr, 1990, 0.011), foot)
     f.say("trousers draped")
     room = [(0.84, 0.036), (0.90, 0.036), (0.96, 0.038), (1.00, 0.028), (1.03, 0.022), (1.065, 0.040), (1.13, 0.056), (1.28, 0.054), (1.38, 0.044), (1.44, 0.028), (1.48, 0.016)]
     if m.person.sex < 0.5:  # wide and boxy: hardly narrower at the belt than above and below it
-        room = straight(m, [(0.86, 0.425), (0.94, 0.425), (0.99, 0.400), (1.03, 0.375), (1.07, 0.385), (1.14, 0.390), (1.22, 0.395), (1.30, 0.400)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
+        room = straight(m, [(0.90, 0.392), (0.95, 0.392), (0.99, 0.372), (1.02, 0.358), (1.06, 0.400), (1.14, 0.405), (1.22, 0.395), (1.30, 0.400)], [(1.38, 0.046), (1.44, 0.028), (1.48, 0.016)])
     ja = draped(wear.jacket, m, room,
-                [(0.87, 0.011), (0.90, 0.012), (0.925, 0.034), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
-                [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.885, waist=1.03, hem_hold=0.5, bend=0.8, under=[(tr.points, tr.tris)])
+                [(0.87, 0.009), (0.918, 0.010), (0.946, 0.036), (1.00, 0.046), (1.12, 0.048), (1.32, 0.052), (1.40, 0.046), (1.44, 0.036)],
+                [(0.88, 0.05), (0.97, 0.07), (1.03, 0.05), (1.08, 0.22), (1.18, 0.20), (1.30, 0.12), (1.42, 0.06)], 0.22, hem=0.945, waist=1.02, hem_hold=0.8, bend=0.8, under=[(tr.points, tr.tris)])
+    ja = stuffed(ja, m, [(h, k * (0.55 if h < 1.04 else 0.90)) for h, k in room], [(0.885, 0.004), (0.922, 0.008), (0.948, 0.044), (1.00, 0.056), (1.12, 0.058), (1.30, 0.056), (1.40, 0.044), (1.45, 0.026)], rolls=0.17,
+                 hang=((False, 1.022, 0.13, 0.034), (True, 0.935, 0.09, 0.010)))
+    ja = hangs_free(ja, 1.045, 1.360)
     ja = wear.easy(ja)
     f.say("jacket draped")
     return tr, ja
@@ -551,19 +646,19 @@ def calypso() -> Figurine:
     m = f.model
     tr, ja = nineties_cut(f)
     folds = dict(bend=1.30, fold=0.18, seams=0.022)
-    f.add(Part("jacket", "Outfit", ja, (1500, 760, 380), jacket_panels, colour_block_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
+    f.add(Part("jacket", "Outfit", ja, (1470, 740, 370), jacket_panels, colour_block_jacket, cut_side={2: (-1, -0.35, -0.1)}, both_sides=(2,), reach=0.045, keep=armpits, **folds))
     f.add(Part("collar", "Outfit", open_collar(ja), (300, 110, 44), collar_faces, collar_nylon, reach=0.010))
     roll = wear.roll_neck(m, low=1.440, high=1.530)
     f.add(Part("roll", "Outfit", roll, (120, 58, 32), front_back, paint.roll_collar, fields=neck_axis))
-    waist = wear.belt(m, ja, height=1.03, wide=0.036)
+    waist = wear.belt(m, ja, height=1.016, wide=0.032)
     f.add(Part("belt", "Outfit", waist["belt"], (140, 68, 34), front_back, webbing, share={"all": 0.8}, reach=0.010))
     f.add(Part("clip", "Outfit", waist["buckle"], (40, 20, 12), all_one, black_clip, share={"all": 1.0}, reach=0.006, subdivide=0))
-    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.940, lambda p: 0.024 * step(0.860, 0.905, p[:, 1])), (900, 460, 230), legs, padded_trousers, both_sides=(0, 1), keep=crotch, **folds))
+    f.add(Part("trousers", "Outfit", wear.trimmed(tr, lambda c: c[:, 1] < 0.990, lambda p: 0.020 * step(0.920, 0.958, p[:, 1])), (860, 440, 220), legs, padded_trousers, both_sides=(0, 1), keep=crotch, **folds))
     hair, band, f.strips = permed(m)
     f.add(Part("hairband", "Outfit", band, (320, 110, 44), quarters((0, 1.66, 0), (0, 0.95, -0.31)), fleece_band, fields=around_head(BAND[0])))
-    f.add(Part("hair", "Head", hair, (900, 390, 160), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.014, fold=0.35))
+    f.add(Part("hair", "Head", hair, (800, 350, 150), quarters((0, 1.655, -0.006)), paint.hair_piece, share={"all": 0.66}, reach=0.014, fold=0.35))
     f.lips = 0.80
-    dress_head(f, hair=0.0, counts=(1420, 640, 310), tuck=0.15, under=[hair, band], collar=above(1.504))
+    dress_head(f, hair=0.0, counts=(1390, 630, 306), tuck=0.15, under=[hair, band], collar=above(1.504))
     kit.dress(f, "Nineties", "first", goggles=[band, hair], tilt=BAND[0], height=BAND[1] - 0.007)
     return f
 
@@ -604,7 +699,7 @@ def bolero() -> Figurine:
     f = dressed("Bolero", man, base, BOLERO, ("jacket", "second", "third", "trousers", "stripe", "sweater", "cap", "band", "pompom"))
     m = f.model
     tr, ja = nineties_cut(f)
-    put_on(f, tr, ja, colour_block_jacket, padded_trousers, cut=0.940, hidden=(0.860, 0.905))
+    put_on(f, tr, ja, colour_block_jacket, padded_trousers, cut=0.990, hidden=(0.920, 0.958))
     f.add(Part("collar", "Outfit", open_collar(ja), (300, 110, 44), collar_faces, collar_nylon, reach=0.010))
     f.add(Part("roll", "Outfit", wear.roll_neck(m), (112, 56, 30), front_back, paint.roll_collar, fields=neck_axis))
     cap = knitted(f, seed=3, pompom=0.032, cuff=0.050)

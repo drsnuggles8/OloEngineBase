@@ -80,7 +80,7 @@ def plastic_boot(year: int = 1990) -> dict[str, Garment]:
     a = 2 * math.pi * np.arange(m) / m
     ahead = np.sin(a)
     rows = []
-    for k, off in ((0.0, 0.0010), (0.012, 0.0048), (0.12, 0.0056), (0.30, 0.0050), (0.50, 0.0054), (0.72, 0.0074), (0.90, 0.0092), (0.985, 0.0096), (1.0, 0.0072), (0.96, 0.0020)):
+    for k, off in ((0.0, 0.0010), (0.012, 0.0072), (0.12, 0.0078), (0.30, 0.0064), (0.50, 0.0058), (0.72, 0.0074), (0.90, 0.0092), (0.985, 0.0096), (1.0, 0.0072), (0.96, 0.0020)):
         low = 0.118 + 0.034 * soft_step(-0.2, 1.0, ahead) - 0.010 * soft_step(0.2, 1.0, -ahead)
         y = low + (SHAFT_TOP[year] - 0.010 * ahead - low) * k
         half = np.interp(y, [0.10, 0.15, 0.20, 0.26, 0.31], [0.0480, 0.0465, 0.0470, 0.0520, 0.0560]) + off
@@ -90,6 +90,8 @@ def plastic_boot(year: int = 1990) -> dict[str, Garment]:
         rows.append(np.stack([0.1 + (c[:, 0] - 0.1) * half, y, (back + front) / 2 + c[:, 2] * (front - back) / 2], 1))
     p, f = rings(np.array(rows))
     cuff = rigid(p, outward(p, f), "LeftLeg", {"turn": np.tile(a, len(rows))})
+    q, g = rings(np.array(rows)[[1, 3, 5, 7, 8], ::2])  # its light mesh by hand: reduced, the edge over the shell turns into teeth
+    light = (q, outward(q, g))
     # Two blocks of hard rubber under toe and heel, with the arch free between them: the binding holds these.
     points, faces = [], []
     for back, front, half in ((-0.096, 0.002, 0.0400), (0.070, 0.206, 0.0430)):
@@ -97,7 +99,7 @@ def plastic_boot(year: int = 1990) -> dict[str, Garment]:
         faces += [[i + sum(len(k) for k in points) for i in t] for t in outward(q, g)]
         points.append(q)
     sole = rigid(np.concatenate(points), faces, "LeftFoot")
-    return {"shell": shell, "cuff": cuff, "sole": sole}
+    return {"shell": shell, "cuff": cuff, "sole": sole, "light": light}
 
 
 def buckles(bits: Bits, year: int, detail: int = 0) -> None:
@@ -220,11 +222,11 @@ def nylon_mitten(tx, look):
     """Stuffed nylon with a dark palm, a pale patch on the back of the hand and a drawn-in wrist."""
     b = tx.bind
     x, y, z = b.T
-    palm = step(0.004, -0.002, (x - 0.262) + 0.12 * (y - 0.80))
+    palm = step(-0.012, -0.018, (x - 0.262) + 0.12 * (y - 0.80))
     fold = paint.creases(b, 0.013, 321, sharp=3.4)
     up = (y - 0.801) * 0.994 - (x - 0.262) * 0.108
     patch = step(0.0012, -0.0012, np.maximum(np.abs(z - 0.034) - 0.017, np.abs(up - 0.022) - 0.016)) * step(0.018, 0.024, x - 0.262)
-    seam = paint.ridge((x - 0.262) + 0.12 * (y - 0.80), 0.0018)
+    seam = paint.ridge((x - 0.262) + 0.12 * (y - 0.80) + 0.015, 0.0018)
     wrist = paint.ridge(up - 0.074, 0.0050)
     color = look["glove"] * (1 - palm)[:, None] + look["palm"] * palm[:, None]
     color = color * (1 - patch)[:, None] + look["patch"] * patch[:, None]
@@ -376,13 +378,13 @@ def gear_set(kit: str) -> Figurine:
         year = KITS[kit]["year"]
         boot = plastic_boot(year)
         level = lambda c, n, p: np.where(n[:, 1] < -0.6, 0, np.where(n[:, 1] > 0.75, 1, 2 + (c[:, 0] < 0.1)))  # noqa: E731
-        f.add(Part("shell", "Gear", boot["shell"], (330, 150, 72), sides, shell_paint, mirror=True, reach=0.008, subdivide=1))
-        f.add(Part("cuff", "Gear", boot["cuff"], (230, 104, 44), sides, cuff_paint, mirror=True, reach=0.008, subdivide=1))
-        f.add(Part("sole", "Gear", boot["sole"], (120, 56, 28), level, rubber_sole, mirror=True, share={0: 0.35, 1: 0.25}, reach=0.006, subdivide=0))
+        f.add(Part("shell", "Gear", boot["shell"], (250, 124, 60), sides, shell_paint, mirror=True, reach=0.008, subdivide=1))
+        f.add(Part("cuff", "Gear", boot["cuff"], (160, 80, 36), sides, cuff_paint, mirror=True, reach=0.008, subdivide=1, drawn=boot["light"]))
+        f.add(Part("sole", "Gear", boot["sole"], (76, 42, 24), level, rubber_sole, mirror=True, share={0: 0.35, 1: 0.25}, reach=0.006, subdivide=0))
         if year == 1975:  # leather, as before
             f.add(Part("glove", "Gear", wear.mitten(f.model), (380, 140, 62), front_back, paint.leather_glove, mirror=True, reach=0.010, fields=crest))
         elif year == 1990:
-            f.add(Part("glove", "Gear", padded_mitten(f.model), (380, 140, 62), front_back, nylon_mitten, mirror=True, reach=0.010))
+            f.add(Part("glove", "Gear", padded_mitten(f.model), (276, 120, 54), front_back, nylon_mitten, mirror=True, reach=0.010))
         else:
             f.add(Part("glove", "Gear", padded_glove(f.model), (430, 150, 64), front_back, nylon_mitten, mirror=True, reach=0.008))
         f.lay("Gear")
@@ -439,7 +441,7 @@ def skis(bits: Bits, year: int, design: str, detail: int = 0) -> None:
         body = lambda rows: np.array([[[x + a * w, h, c + b * d] for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))] for h, w, c, d in rows])  # noqa: B023,E731
         bits.grid(body([(up, 0.029, 0.252, 0.040), (up + 0.024, 0.026, 0.248, 0.034), (up + 0.034, 0.014, 0.240, 0.020)]), bind, joint, ends=True)
         for e in (-1, 1):
-            bits.rod([(x + e * 0.010, up + 0.022, 0.216), (x + e * 0.033, up + 0.022, 0.201), (x + e * 0.040, up + 0.021, 0.184)], (0.0060, 0.0055, 0.0040), metal, joint, sides=4 if detail == 0 else 3)
+            bits.rod([(x + e * 0.010, up + 0.022, 0.216), (x + e * 0.033, up + 0.022, 0.201), (x + e * 0.040, up + 0.021, 0.184)], (0.0060, 0.0055, 0.0040), metal, joint, sides=3)
         # Heel piece: a housing behind the boot, its lever rising to the back.
         bits.grid(body([(up, 0.026, -0.142, 0.040), (up + 0.026, 0.024, -0.136, 0.034), (up + 0.044, 0.017, -0.128, 0.022)]), bind, joint, ends=True)
         bits.rod([(x, up + 0.040, -0.132), (x, up + 0.047, -0.170), (x, up + 0.050, -0.200)], (0.0110, 0.0100, 0.0075), plate, joint, sides=4 if detail == 0 else 3, flat=0.4)
@@ -467,7 +469,7 @@ def poles(bits: Bits, year: int, detail: int = 0) -> None:
         x = np.cross(d, [1.0, 0, 0])
         x /= np.linalg.norm(x)
         q = np.cross(d, x)
-        m = (12, 8, 5)[detail]
+        m = (10, 7, 5)[detail]
         a = 2 * math.pi * np.arange(m) / m
         disc = lambda k, r: at(k) + r * (np.cos(a)[:, None] * x + np.sin(a)[:, None] * q)  # noqa: B023,E731
         rows = [disc(-0.918, 0.0070), disc(-0.926, basket * 0.75), disc(-0.930, basket), disc(-0.934, basket * 0.93), disc(-0.932, 0.0070)]
@@ -479,7 +481,7 @@ def poles(bits: Bits, year: int, detail: int = 0) -> None:
             e = np.cross(up, [0, 0, 1.0])
             e /= np.linalg.norm(e)
             g = np.cross(up, e)
-            v = 2 * math.pi * np.arange(12 if detail == 0 else 8) / (12 if detail == 0 else 8)
+            v = 2 * math.pi * np.arange(8) / 8
             loop = c + e * (np.cos(v) * 0.0385)[:, None] + g * (np.sin(v) * 0.0372)[:, None] + up * (0.006 * np.cos(v - 0.6))[:, None]
             bits.grid(np.array([loop - up * 0.0085, loop + (loop - c) * 0.03, loop + up * 0.0085]), CELLS["strap"], {side + "Hand": 0.35, side + "ForeArm": 0.65}, centre=c)
             nearest = loop[np.argmin(np.linalg.norm(loop - at(0.066), axis=1))]
@@ -509,7 +511,7 @@ def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, til
         f = k - i
         return np.take_along_axis(by, i[None], 0)[0] * (1 - f) + np.take_along_axis(by, (i + 1)[None], 0)[0] * f
 
-    m = (30, 16, 10)[detail]
+    m = (24, 15, 9)[detail]
     t = 2 * math.pi * np.arange(720) / 720
     c, d = np.cos(t), np.sin(t)
     u, v = np.sign(c) * np.abs(c) ** 0.62, np.sign(d) * np.abs(d) ** 0.62  # a rounded box
@@ -539,9 +541,9 @@ def wide_goggles(model: wear.Model, bits: Bits, over: list, detail: int = 0, til
     if detail < 2:
         bits.grid(np.array([line(0.0090, 0.0065), line(0.0060, -0.0020)]), CELLS["foam"], "Head", centre=front - s.ahead * 0.05)
     # The band round the head, from one end of the frame to the other.
-    n = (22, 13, 9)[detail]
+    n = (22, 12, 8)[detail]
     angle = np.linspace(math.pi / 2 + reach * 0.96, math.pi / 2 + 2 * math.pi - reach * 0.96, n)
-    close = np.interp(np.minimum(angle - angle[0], angle[-1] - angle), [0.0, 0.30], [0.0085, 0.0032])  # it leaves the frame's end and comes down to the head
+    close = np.interp(np.minimum(angle - angle[0], angle[-1] - angle), [0.0, 0.30], [0.0085, 0.0052])  # it leaves the frame's end and comes down to the head
     sag = -0.012 * np.sin(np.pi * (angle - angle[0]) / (angle[-1] - angle[0]))
     grid = [s.at(angle, height + sag + k * 0.0170, ring(angle, height + sag + k * 0.0170) + close + o) for k, o in ((-1.0, -0.0020), (-0.94, 0.0010), (0.94, 0.0010), (1.0, -0.0020))]
     bits.grid(np.array(grid if detail == 0 else [grid[0], grid[3]]), CELLS["elastic"], "Head", around=False, centre=s.centre)
