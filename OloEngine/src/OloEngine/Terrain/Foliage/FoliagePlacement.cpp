@@ -559,6 +559,16 @@ namespace OloEngine::FoliagePlacement
                 const f32 nx = worldX / worldSizeX;
                 const f32 nz = worldZ / worldSizeZ;
 
+                const glm::vec2 root = sources.m_Ground.Origin + glm::vec2(worldX, worldZ);
+                // Open ground is known before its slope is, and costs less.
+                ForestStand stand;
+                if (sources.m_Broad)
+                {
+                    stand = sources.m_Forest->At(root, *sources.m_Broad);
+                    if (!(stand.Share(1.0f) > 0.0f))
+                        return;
+                }
+
                 // Slope check — dot(normal, up)
                 const glm::vec3 normal = TerrainData::SampleNormal(heights, resolution, nx, nz,
                                                                    worldSizeX, worldSizeZ, heightScale);
@@ -585,12 +595,11 @@ namespace OloEngine::FoliagePlacement
                 if (suitability <= 0.0f)
                     return;
 
-                const glm::vec2 root = sources.m_Ground.Origin + glm::vec2(worldX, worldZ);
                 // This mask takes the habitat in: it breaks the forest into groups
                 // where the habitat runs out.
                 if (followsTerrain)
                 {
-                    suitability = (sources.m_Broad ? sources.m_Forest->At(root, *sources.m_Broad) : sources.m_Forest->At(root, sources.m_Ground)).Share(suitability);
+                    suitability = (sources.m_Broad ? stand : sources.m_Forest->At(root, sources.m_Ground)).Share(suitability);
                     if (suitability <= 0.0f)
                         return;
                 }

@@ -58,6 +58,8 @@ namespace OloEngine
         constexpr f32 kCrownLobe5Amp = 0.18f;
         constexpr f32 kCrownLobe9Amp = 0.08f;
         constexpr f32 kCrownMaxStarFactor = 1.0f + kCrownLobe5Amp + kCrownLobe9Amp;
+        // The radius of the disk with a crown's area: the root of 1 + (kCrownLobe5Amp^2 + kCrownLobe9Amp^2) / 2.
+        constexpr f32 kCrownMeanStarFactor = 1.00966f;
 
         // Closed-form polar integral of (1 - smoothstep(kCrownSmoothStart, 1, r / (R * star(theta))))
         // over an isolated scalloped crown footprint, in units of R^2 (~1.6683).
@@ -805,10 +807,11 @@ namespace OloEngine
 
         // Paints the texels of `rect` (first, then one past the last) of a size x size map into
         // `pixels`, which holds just them. A tree outside the rectangle paints the part of its
-        // crown that is in it. `beyond` holds more trees, parallel to the layers.
+        // crown that is in it. `beyond` holds more trees, parallel to the layers. `outlined` draws the
+        // scallops of a crown. Without it a crown is a disk of the same area, for texels too wide to show them.
         bool PaintTrees(u8* pixels, const glm::ivec4& rect, u32 size, glm::vec2 extent, const TArray<FoliageLayer>& layers,
                         const TArray<glm::vec4>& crownColors, const ForestPlacements& trees, std::span<const ForestCorridor> clearings,
-                        const ForestPlacements* beyond)
+                        const ForestPlacements* beyond, bool outlined = true)
         {
             if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !(extent.x > 0.0f && extent.y > 0.0f))
                 return false;
@@ -902,10 +905,14 @@ namespace OloEngine
                                 // closed forest that is most texels, and the outline is the dear part.
                                 if ((1.0f - glm::smoothstep(kCrownSmoothStart, 1.0f, dist / (radius * (kCrownMaxStarFactor + 0.001f)))) * 255.0f <= pixel[3])
                                     continue;
-                                const f32 angle = std::atan2(delta.y, delta.x) - yaw;
-                                // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
-                                const f32 star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
-                                                 kCrownLobe9Amp * std::cos(9.0f * angle + 1.1f);
+                                f32 star = kCrownMeanStarFactor;
+                                if (outlined)
+                                {
+                                    // Scalloped 5-lobe conifer whorl outline rather than a flat polka dot.
+                                    const f32 angle = std::atan2(delta.y, delta.x) - yaw;
+                                    star = 1.0f + kCrownLobe5Amp * std::cos(5.0f * angle) +
+                                           kCrownLobe9Amp * std::cos(9.0f * angle + 1.1f);
+                                }
                                 const f32 d = dist / (radius * star);
                                 if (d < 1.0f)
                                 {
@@ -1169,6 +1176,12 @@ namespace OloEngine
         const auto clearings = m_Terrain.GetForestClearings();
         masks.Clearings.Append(clearings.data(), static_cast<i32>(clearings.size()));
         masks.Origin = glm::vec2(square) * glm::vec2(m_Dimensions);
+        // An opening reaches one and a half times its radius (ForestMask::ApplyOpenings), and most
+        // are kilometres away. Each tree would ask every one of them.
+        masks.Forest->Openings.RemoveAll([&](const glm::vec3& disk)
+                                         {
+            const glm::vec2 nearest = glm::clamp(glm::vec2(disk), masks.Origin, masks.Origin + glm::vec2(m_Dimensions));
+            return glm::distance(glm::vec2(disk), nearest) > 1.5f * disk.z; });
         return masks;
     }
 
@@ -1251,10 +1264,9 @@ namespace OloEngine
             const auto ground = tile ? tile->GetTerrainData() : nullptr;
             if (!ground || SquareOf(*tile) != square)
                 continue;
-            if (!ShowsCrowns(square))
-                return BakeHabitat(size, *ground, glm::vec2(tile->WorldOrigin.x, tile->WorldOrigin.z), m_Dimensions, m_Layers, colors,
-                                   m_Mask, m_Terrain.GetForestClearings());
             auto masks = MasksOf(square, *ground);
+            if (!ShowsCrowns(square))
+                return BakeHabitat(size, *ground, masks.Origin, m_Dimensions, m_Layers, colors, *masks.Forest, m_Terrain.GetForestClearings());
             // A post every 20 m on a 10 km tile. The field takes the slope over 60 m to each side.
             masks.Broad = ForestBroadField::Sample(m_Mask,
                                                    { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
@@ -1286,7 +1298,7 @@ namespace OloEngine
                 const f32 high = extent.y * static_cast<f32>(top + kRows) / static_cast<f32>(side) + m_Reach;
                 const ForestPlacements trees = Place(*ground, masks, { 0.0f, low }, { extent.x, high });
                 if (!PaintTrees(image.Pixels.GetData() + static_cast<sizet>(top) * size * 4u, { 0, top, side, top + kRows }, size, extent, m_Layers,
-                                colors, trees, { clearings.GetData(), static_cast<sizet>(clearings.Num()) }, &beyond))
+                                colors, trees, { clearings.GetData(), static_cast<sizet>(clearings.Num()) }, &beyond, /*outlined*/ false))
                     painted = false; });
             return painted ? std::move(image) : ForestImage{};
         }
