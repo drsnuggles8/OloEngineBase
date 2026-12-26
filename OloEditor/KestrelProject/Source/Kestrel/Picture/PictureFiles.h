@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Camera/CameraPath.h"
 
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -21,6 +22,11 @@ namespace Kestrel::Picture
     // there, whatever the case of its name. Does not create anything.
     [[nodiscard]] std::filesystem::path NextPictureFile(const std::filesystem::path& folder);
 
+    // Writes a new picture to `file`, and never over one: when another KESTREL has put a picture
+    // there since the name was chosen, the next free one is taken, and `file` names it. False with
+    // the reason otherwise. Any thread.
+    [[nodiscard]] bool WriteNewPicture(std::filesystem::path& file, u32 width, u32 height, std::span<const u8> rgb, std::string& outReason);
+
     // A place the player saved to come back to, on one map (the construction parcel's ID).
     struct SavedPlace
     {
@@ -29,6 +35,16 @@ namespace Kestrel::Picture
     };
 
     inline constexpr u32 kMaxSavedPlaces = 200;
+
+    // One saving or deleting of a place, to be made in the file as it is by then.
+    struct PlaceEdit
+    {
+        SavedPlace Place;
+        bool Deleted = false;
+    };
+    // Makes the edits in `places`, in their order. A place that is gone already is no error.
+    // Returns how many new ones found no room (kMaxSavedPlaces).
+    u32 ApplyEdits(OloEngine::TArray<SavedPlace>& places, const OloEngine::TArray<PlaceEdit>& edits);
 
     // "%LOCALAPPDATA%/KESTREL/PictureMode.json"; empty when there is no such folder.
     [[nodiscard]] std::filesystem::path PlacesFile();

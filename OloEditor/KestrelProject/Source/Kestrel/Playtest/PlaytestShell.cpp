@@ -1432,13 +1432,17 @@ namespace Kestrel
 
         bool PlaytestKeyPressed(KeyCode key, Scene& running);
 
-        // A gamepad on a screen with controls, and to bring back a hidden interface. Every frame, so a button held from before the screen
-        // opened never reads as a press on it. Unlike keys, a gamepad reaches a window without focus.
+        // A gamepad on a screen with controls, in picture mode and while the interface is hidden. Every
+        // frame, so a button held from before the screen opened never reads as a press on it.
         void TakeGamepad(PlaytestSession& session, Scene& running)
         {
             const auto keys = session.Pad.Press(Kestrel::Menu::PadKeys::Read(), session.Shell.FrameSeconds());
             auto* window = static_cast<GLFWwindow*>(Application::Get().GetWindow().GetNativeWindow());
-            if (!(session.Screens.WantsInput() || session.Hidden.IsActive()) || session.Feedback->IsOpen() || !window || glfwGetWindowAttrib(window, GLFW_FOCUSED) != GLFW_TRUE)
+            if (!Kestrel::Menu::PadKeys::HasListener({ .Controls = session.Screens.WantsInput(),
+                                                       .PictureMode = session.Pictures.IsActive(),
+                                                       .HiddenInterface = session.Hidden.IsActive(),
+                                                       .Feedback = session.Feedback->IsOpen(),
+                                                       .Focused = window && glfwGetWindowAttrib(window, GLFW_FOCUSED) == GLFW_TRUE }))
                 return;
             for (const KeyCode key : keys)
                 (void)PlaytestKeyPressed(key, running);

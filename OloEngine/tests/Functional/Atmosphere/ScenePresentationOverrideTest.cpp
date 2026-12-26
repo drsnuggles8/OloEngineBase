@@ -61,6 +61,7 @@ namespace OloEngine::Functional
         void TearDown() override
         {
             Renderer3D::GetPostProcessSettings() = m_PostBefore;
+            Renderer3D::SetFogAirLeft(1.0f);
             FunctionalTest::TearDown();
         }
 
@@ -122,6 +123,25 @@ namespace OloEngine::Functional
         EXPECT_FALSE(post.DOFEnabled);
         EXPECT_TRUE(post.VignetteEnabled);
         EXPECT_EQ(Saved(), saved);
+    }
+
+    // The air the weather leaves is the renderer's, not a setting of the scene, and in a paused
+    // scene no weather step puts it right again.
+    TEST_F(ScenePresentationOverrideTest, ThePicturesFogTakesNoAirFromTheGames)
+    {
+        TickFor(0.5f);
+        // Only thicker fog than a clear day's own haze takes air.
+        auto& clear = m_Director.GetComponent<WeatherStateComponent>().m_PresetClear;
+        clear.FogEnabled = true;
+        clear.FogDensity = 1.0e-5f;
+        Renderer3D::SetFogAirLeft(0.75f);
+        auto look = Everything();
+        look.Weather = PictureSky{ WeatherStateId::FogBank, {}, {}, {} };
+        {
+            const ScopedScenePresentation shown(GetScene(), look, 1080);
+            EXPECT_LT(Renderer3D::GetFogAirLeft(), 0.7f) << "the control: the picture's fog takes some";
+        }
+        EXPECT_NEAR(Renderer3D::GetFogAirLeft(), 0.75f, 1.0e-6f);
     }
 
     TEST_F(ScenePresentationOverrideTest, AFrameDrawnWithItLeavesTheSceneAsItWasAndMovesNoCamera)
