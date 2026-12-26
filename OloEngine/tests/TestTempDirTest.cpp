@@ -12,10 +12,12 @@
 #include <gtest/gtest.h>
 #include <gtest/gtest-spi.h> // EXPECT_NONFATAL_FAILURE
 #include "TestOptions.h"
+#include "TestStagedFiles.h"
 #include "TestTempDir.h"
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 
@@ -206,6 +208,64 @@ TEST(TestTempDir, TempFileAcceptsAnOrdinaryRelativeName)
     const std::filesystem::path got = OloEngine::Tests::TempFile("plain.txt");
     EXPECT_EQ(OloEngine::Tests::TempDir(), got.parent_path());
     EXPECT_EQ("plain.txt", got.filename().string());
+}
+
+// -----------------------------------------------------------------------------
+// StageFiles (TestStagedFiles.h): stages share one copy, never the source, and a
+// case that changes a file after Unshare() changes only its own.
+// -----------------------------------------------------------------------------
+namespace
+{
+    void PutText(const std::filesystem::path& path, const std::string& text)
+    {
+        std::ofstream(path, std::ios::binary) << text;
+    }
+
+    [[nodiscard]] std::string TextOf(const std::filesystem::path& path)
+    {
+        std::ifstream in(path, std::ios::binary);
+        return { std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>() };
+    }
+} // namespace
+
+TEST(TestStagedFiles, AnUnsharedFileChangesInItsOwnStageOnly)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir();
+    fs::create_directories(dir / "source" / "sub");
+    PutText(dir / "source" / "a.txt", "first");
+    PutText(dir / "source" / "sub" / "b.txt", "second");
+
+    OloEngine::Tests::StageFiles(dir / "source", dir / "one");
+    OloEngine::Tests::StageFiles(dir / "source", dir / "two");
+    EXPECT_TRUE(fs::equivalent(dir / "one" / "a.txt", dir / "two" / "a.txt")) << "the stages copied the file";
+    EXPECT_FALSE(fs::equivalent(dir / "one" / "a.txt", dir / "source" / "a.txt")) << "a stage links the source itself";
+
+    OloEngine::Tests::Unshare(dir / "one" / "a.txt");
+    PutText(dir / "one" / "a.txt", "changed");
+    fs::remove(dir / "one" / "sub" / "b.txt");
+    EXPECT_EQ(TextOf(dir / "one" / "a.txt"), "changed");
+    EXPECT_EQ(TextOf(dir / "two" / "a.txt"), "first");
+    EXPECT_EQ(TextOf(dir / "two" / "sub" / "b.txt"), "second");
+    EXPECT_EQ(TextOf(dir / "source" / "a.txt"), "first");
+
+    OloEngine::Tests::StageFiles(dir / "source", dir / "some", [](const fs::path& file)
+                                 { return file == fs::path("sub") / "b.txt"; });
+    EXPECT_FALSE(fs::exists(dir / "some" / "a.txt"));
+    EXPECT_EQ(TextOf(dir / "some" / "sub" / "b.txt"), "second");
+}
+
+TEST(TestStagedFiles, AWriteThroughTheLinkFailsTheNextStageAndIsNotPassedOn)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir();
+    fs::create_directories(dir / "source");
+    PutText(dir / "source" / "a.txt", "first");
+    OloEngine::Tests::StageFiles(dir / "source", dir / "one");
+    PutText(dir / "one" / "a.txt", "wrong"); // as long as the original, and at once
+
+    EXPECT_NONFATAL_FAILURE(OloEngine::Tests::StageFiles(dir / "source", dir / "two"), "Call Unshare()");
+    EXPECT_EQ(TextOf(dir / "two" / "a.txt"), "first");
 }
 
 // -----------------------------------------------------------------------------

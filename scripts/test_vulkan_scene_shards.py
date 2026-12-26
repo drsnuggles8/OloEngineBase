@@ -151,6 +151,24 @@ class ShardFilesTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn('this run has no time for it', err)
 
+    def test_a_default_weight_counts_the_suites_the_file_leaves_out(self):
+        doc = {'secondsPerSuite': {'MultiViewFoliage': 400}, 'defaultSeconds': 0.5}
+        (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+        suites = parse_listing(LISTING)
+        members, loads = partition(suites, doc['secondsPerSuite'], 2, default=0.5)
+        self.assertEqual(loads, [400, 1.5])
+        for shard in (1, 2):
+            (self.root / 'shard.txt').write_text(self.shard_listing(members[shard - 1]), encoding='utf-8')
+            code, out, err = self.run_main('--shard', str(shard), '--check', str(self.root / 'shard.txt'))
+            self.assertEqual(code, 0, out + err)
+            self.assertNotIn('::', err)
+        for bad in (-1, 'fast', True):
+            doc['defaultSeconds'] = bad
+            (self.root / 'weights.json').write_text(json.dumps(doc), encoding='utf-8')
+            code, _, err = self.run_main('--shard', '1', '--filter', FULL_FILTER)
+            self.assertEqual(code, 1)
+            self.assertIn('defaultSeconds must be', err)
+
     def test_a_together_group_shares_a_shard(self):
         groups = [['FoliageStableOrder', 'EmptyScene']]
         members, loads = partition(parse_listing(LISTING), WEIGHTS, 2, groups)
