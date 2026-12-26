@@ -623,8 +623,8 @@ namespace Kestrel::Tests
         EXPECT_FALSE(SkiClass::TeacherAt(meadow, groups));
         GuestCrowd::Proxy drawn;
         EXPECT_FALSE(GuestCrowd::MapInstructor({ 8, 0 }, world, 0.0f, drawn)) << "a school that is gone";
-        Scene scene;
-        EXPECT_EQ(PeopleAt::Describe(scene, GuestCrowd::kInstructorIds | 1), "Ski instructor\nTeaches a class");
+        const auto scene = Scene::Create();
+        EXPECT_EQ(PeopleAt::Describe(*scene, GuestCrowd::kInstructorIds | 1), "Ski instructor\nTeaches a class");
     }
 
     // One for as many pupils as the rules give one, and none beside an empty slope.

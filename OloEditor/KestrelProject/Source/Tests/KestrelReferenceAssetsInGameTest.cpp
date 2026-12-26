@@ -853,7 +853,7 @@ namespace Kestrel::Tests
                         { piste, "Piste/RaceGate/RaceGateRed", -3.0f, 8.0f, 90.0f },
                         { piste, "Piste/RaceGate/RaceGateBlue", 0.0f, 13.0f, 90.0f },
                         { piste, "Piste/RaceGate/FinishBannerSnow", -4.0f, 19.0f, 90.0f },
-                        { piste, "Piste/StrawBales/StrawWallSnow", 3.6f, 15.0f, 90.0f },
+                        { piste, "Piste/StrawBales/StrawWallSnow", 3.6f, 15.0f, 90.0f, true },
                     };
                 }
                 for (const Thing& thing : things)
@@ -861,11 +861,11 @@ namespace Kestrel::Tests
 
                 if (wanted == "buildings")
                     views = {
-                        terrace.Seen("SkiRental_Near", { 6.5f, 2.2f, 7.0f }, { 0.3f, 2.0f, -3.5f }, 44.0f),
+                        terrace.Seen("SkiRental_Near", { 7.0f, 2.2f, 8.5f }, { 0.8f, 1.7f, -3.0f }, 48.0f),
                         terrace.Seen("SkiRental_Far", { 14.0f, 6.0f, 32.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
                         terrace.Seen("MapBoard", { -6.0f, 1.7f, 5.6f }, { -8.4f, 1.4f, 1.4f }, 44.0f),
                         yard.Seen("Workshop_Near", { 7.5f, 2.6f, 8.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
-                        yard.Seen("Workshop_Far", { 14.0f, 6.0f, 32.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
+                        yard.Seen("Workshop_Far", { 9.0f, 6.0f, 30.0f }, { 0.0f, 2.0f, -4.0f }, 44.0f),
                         groomer.Seen("SummitLookout_Near", { 5.2f, 3.0f, 7.0f }, { 0.0f, 2.0f, -0.46f }, 44.0f),
                         groomer.Seen("SummitLookout_Far", { 12.0f, 5.0f, 30.0f }, { 0.0f, 2.0f, 0.0f }, 44.0f),
                         piste.Seen("RaceCourse", { 9.0f, 2.4f, 5.0f }, { -3.0f, 1.2f, 15.0f }, 48.0f),
