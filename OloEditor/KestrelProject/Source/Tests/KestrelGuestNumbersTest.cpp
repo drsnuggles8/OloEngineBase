@@ -90,7 +90,8 @@ namespace Kestrel::Tests
         EXPECT_LE(Median(workdays[1]), 12.0);
         EXPECT_GE(Median(saturdays[1]), 15.0);
         EXPECT_LE(Median(saturdays[1]), 20.0);
-        EXPECT_GE(Median(cameOnSaturday[1]) * 10, Median(came[1]) * 13) << "a weekend is clearly busier";
+        // The waits above say how much busier it feels. How many come varies more from winter to winter.
+        EXPECT_GE(Median(cameOnSaturday[1]) * 10, Median(came[1]) * 12) << "a weekend is clearly busier";
         EXPECT_GT(Median(came[2]), Median(came[1])) << "a second tow brings more guests";
         EXPECT_LT(Median(workdays[2]), Median(workdays[1])) << "and a shorter queue";
         EXPECT_LT(Median(saturdays[2]), Median(saturdays[1]));

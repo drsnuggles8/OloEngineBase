@@ -284,7 +284,7 @@ this module could not have written (out of order, an ID without the rider bit or
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 29) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 31) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 

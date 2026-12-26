@@ -100,6 +100,7 @@ namespace Kestrel::Tests
         const glm::vec2 top{ static_cast<f32>(node.X) / 100.0f, static_cast<f32>(node.Z) / 100.0f };
         const u64 end = Clock::Now(*scene) + 4 * 3'600;
         bool pointed = false;
+        u32 explained = 0;
         while (Clock::Now(*scene) < end)
         {
             ASSERT_NO_FATAL_FAILURE(runUntil(Clock::Now(*scene) / 60 * 60 + 60));
@@ -116,6 +117,15 @@ namespace Kestrel::Tests
                     {
                         person.Anchor = at;
                         person.Since = now;
+                        continue;
+                    }
+                    // Whoever stops at the top or waits for a queue to get shorter says so (#2293): that is no
+                    // standing about without a reason, and the guests' own tests bound how long it takes.
+                    if (const auto says = PeopleAt::Describe(*scene, member.StableID);
+                        says.ends_with("\nGets its breath back and looks round") || says.ends_with("\nWaits until the queue is shorter"))
+                    {
+                        person.Since = now;
+                        ++explained;
                         continue;
                     }
                     if (now - person.Since <= person.Longest)
@@ -198,10 +208,7 @@ namespace Kestrel::Tests
                       << person.Words.substr(person.Words.find('\n') + 1) << '\n';
             // Whoever is hurt lies on the piste until the patrol has treated them. Coaches come every 20 minutes (#2209).
             const bool coach = person.Words.ends_with("\nWaits for the coach") && person.Longest <= Arrival::Tuning::kEverySeconds;
-            // Whoever stops at the top or waits for a queue to get shorter says so, and not for longer than that takes (#2293).
-            const bool looks = person.Words.ends_with("\nGets its breath back and looks round") && person.Longest <= 2 * Guests::Tuning::kLookMax;
-            const bool waits = person.Words.ends_with("\nWaits until the queue is shorter") && person.Longest <= Guests::Tuning::kQueueBreakMax;
-            if (id < GuestCrowd::kAttendantIds && !coach && !looks && !waits && person.Words.find("\nHurt, ") == std::string::npos)
+            if (id < GuestCrowd::kAttendantIds && !coach && person.Words.find("\nHurt, ") == std::string::npos)
                 ADD_FAILURE() << "a guest stood still for " << person.Longest / 60 << " minutes";
             else if ((id & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember)
             {
@@ -212,6 +219,7 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(guests, 40u) << "control: there were guests to watch";
         EXPECT_GE(guards, 1u) << "the one the owner saw";
+        EXPECT_GT(explained, 20u) << "control: some stopped at the top, and said why";
         EXPECT_TRUE(pointed);
     }
 } // namespace Kestrel::Tests
