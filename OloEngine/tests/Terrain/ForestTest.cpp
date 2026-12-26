@@ -941,9 +941,9 @@ namespace OloEngine::Tests
         const auto path = dir / "local.terrain.json";
         // One opening on the border and one in the tile.
         std::ofstream(path) << R"({"Terrain":{"Heightmap":"centre.png","Forest":{"PatchMetres":0,"Seed":7,"CasterDistance":68,"Openings":[[1200,600,150],[1700,1000,60]]}}})";
-        const auto centre = TerrainData::LoadResident(path);
+        auto centre = TerrainData::LoadResident(path);
         ASSERT_TRUE(centre && centre->GetRecipe() && centre->GetRecipe()->Forest);
-        const auto tile = Ref<TerrainTile>::Create();
+        auto tile = Ref<TerrainTile>::Create();
         tile->WorldOrigin = { kSide, 0.0f, 0.0f };
         tile->SetTerrainData(TerrainData::FromCPUHeights(257u, std::move(heights)));
         // A trail that leaves the play area.

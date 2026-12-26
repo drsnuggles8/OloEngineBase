@@ -1966,7 +1966,7 @@ namespace OloEngine::Tests
             tiles.Add(tile);
         }
         const auto west = tiles[0]->GetTerrainData();
-        const auto east = tiles[1]->GetTerrainData();
+        auto east = tiles[1]->GetTerrainData();
 
         ForestCanopy canopy;
         RunInFrame([&]()
