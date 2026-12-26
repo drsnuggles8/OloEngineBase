@@ -127,7 +127,19 @@ daily forecast does not name the wind, so the guests expected tomorrow do not co
 **While placing** a lift the tool says on about how many days a winter the wind would stop it. It counts them in 40
 winters drawn from the same climate, not in the player's own weather to come (`LiftWind::EstimateStopDays`).
 `KestrelLiftWind.ARidgeLosesDaysAShelteredTowDoesNotAndTheEstimateSaysSo` holds that number against 60 other winters and
-prints the table.
+prints this table: days a winter with a stop, in the start valley's season of 15 December to 15 April (measured 2026-12-26).
+
+| line | type | average of 60 winters | calmest to windiest winter | days slower |
+|---|---|---|---|---|
+| first slope | rope tow | 0.0 | 0 to 0 | 0.3 |
+| first slope | T-bar | 0.1 | 0 to 1 | 1.2 |
+| first slope | single chairlift | 1.2 | 0 to 5 | 6.6 |
+| open ridge, 2071 m | rope tow | 0.6 | 0 to 5 | 3.6 |
+| open ridge, 2071 m | T-bar | 2.6 | 0 to 9 | 6.8 |
+| open ridge, 2071 m | single chairlift | 6.8 | 2 to 14 | 14.3 |
+
+The tool names the windiest of its winters too when that is three days or more above the average. A stop is one message
+in the feed; running slower is none, only a line in the lift's panel.
 
 ## Riders
 

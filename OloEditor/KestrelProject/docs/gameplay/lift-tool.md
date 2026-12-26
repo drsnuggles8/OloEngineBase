@@ -208,7 +208,7 @@ means (`ValleyWalk.cs`): the minutes on foot while the bottom station is placed;
 that nobody will come, behind the price and in the message once the lift is built. Until then a bus floats over the
 coach stop while the tool is open (`ArrivalMarker.cs`); out of the picture it waits at the edge and an arrow points the way.
 
-The same line of the panel says how exposed the lift is (#1864): `The wind stops it on about 12 days a winter`, or
+The same line of the panel says how exposed the lift is (#1864): `The wind stops it on about 7 days a winter, up to 14 in a windy one`, or
 `Sheltered: the wind hardly ever stops it` below half a day. [Wind](lifts.md#wind) has the rules. Which stretch of the
 line is to blame is not said.
 

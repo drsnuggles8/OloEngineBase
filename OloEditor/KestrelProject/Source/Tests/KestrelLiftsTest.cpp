@@ -989,7 +989,7 @@ namespace Kestrel::Tests
         ASSERT_NE(same, chair.Line.end());
         EXPECT_EQ(same->Since, day.Slows + 2 * (last.Since - day.Slows)) << "the rest of the way takes twice as long";
         EXPECT_EQ(same->Boarded, last.Boarded);
-        EXPECT_TRUE(L::Describe(L::StatusOf(*m_Scene, chair), 0).starts_with("Slower in wind of "));
+        EXPECT_TRUE(L::Describe(L::StatusOf(*m_Scene, chair), 0).starts_with("Slower in gusts of "));
 
         RunUntil(*m_Scene, day.Stops);
         const u32 waiting = chair.QueueLength();

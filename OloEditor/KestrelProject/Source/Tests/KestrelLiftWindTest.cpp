@@ -239,10 +239,12 @@ namespace Kestrel::Tests
             one.Days = static_cast<f32>(sum) / kWinters;
             const auto estimate = W::EstimateStopDays(*scene, one.From, one.To, machine->StopWind);
             ASSERT_TRUE(estimate);
-            one.Estimate = *estimate;
-            std::cout << std::format("[lift wind] {:24} {:5.1f} days (from {} to {}), {:5.1f} h, {:5.1f} slower; the tool says {:.1f}\n", one.Name, one.Days,
+            one.Estimate = estimate->Average;
+            std::cout << std::format("[lift wind] {:24} {:5.1f} days (from {} to {}), {:5.1f} h, {:5.1f} slower; the tool says {:.1f}, up to {}\n", one.Name, one.Days,
                                      days.front(), days.back(), static_cast<f64>(steps) * W::kStepSeconds / 3'600.0 / kWinters,
-                                     static_cast<f64>(slower) / kWinters, one.Estimate);
+                                     static_cast<f64>(slower) / kWinters, one.Estimate, estimate->Most);
+            EXPECT_NEAR(static_cast<f32>(estimate->Most), static_cast<f32>(days.back()), std::max(3.0f, 0.4f * static_cast<f32>(days.back()))) << "the windiest winter";
+            EXPECT_GE(static_cast<f32>(estimate->Most), estimate->Average);
             EXPECT_NEAR(one.Estimate, one.Days, std::max(1.0f, 0.25f * one.Days));
         }
         EXPECT_LE(cases[0].Days, 0.5f) << "a sheltered first tow";

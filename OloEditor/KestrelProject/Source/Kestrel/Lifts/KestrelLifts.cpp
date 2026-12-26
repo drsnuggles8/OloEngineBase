@@ -1098,9 +1098,9 @@ namespace Kestrel::Lifts
         if (status.State == LiftState::Closing)
             return status.Cause == StopCause::Wind ? "Too much wind: it stops when its last rider is up." : "Closing: it serves this queue, then stops.";
         if (status.Cause == StopCause::Wind && status.WindKmh > 0)
-            return std::format("Wind {} km/h across the line.", status.WindKmh);
+            return std::format("Gusts of {} km/h across the line.", status.WindKmh);
         if (status.State == LiftState::Running && status.WindKmh > 0)
-            return std::format("Slower in wind of {} km/h across the line.", status.WindKmh);
+            return std::format("Slower in gusts of {} km/h across the line.", status.WindKmh);
         if (status.Cause == StopCause::TemporaryClosure && closures != 0)
             return Construction::DescribeClosures(closures);
         return std::string(Describe(status.Cause));

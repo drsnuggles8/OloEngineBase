@@ -209,16 +209,16 @@ namespace Kestrel::LiftWind
                 for (u32 step = config.LiftsOpenSecond / kStepSeconds; step <= last / kStepSeconds; ++step)
                     share = std::max(share, GustShare(day, dayStart, step * kStepSeconds));
                 const f32 part = static_cast<f32>(share) / 1'000.0f;
-                winters.Days.Add({ day.Station.GustMetresPerSecond * part, day.Summit.GustMetresPerSecond * part, day.Station.WindDirection });
+                winters.Days.Add({ day.Station.GustMetresPerSecond * part, day.Summit.GustMetresPerSecond * part, day.Station.WindDirection, winter });
             }
         }
         return winters;
     }
 
-    f32 StopDays(const Winters& winters, const Line& line, const Climate::RegionalNormals& normals, const std::array<glm::vec2, 8>& winds, u32 stop)
+    Stops StopDays(const Winters& winters, const Line& line, const Climate::RegionalNormals& normals, const std::array<glm::vec2, 8>& winds, u32 stop)
     {
         if (winters.Count == 0)
-            return 0.0f;
+            return {};
         // Each place's share of the two stations' gusts, for each direction: the day only scales them.
         std::array<TArray<glm::vec2>, 8> shares;
         for (u32 direction = 0; direction < 8; ++direction)
@@ -236,18 +236,27 @@ namespace Kestrel::LiftWind
             }
         }
         const f32 limit = static_cast<f32>(stop) / 1'000.0f;
-        u32 stopped = 0;
+        TArray<u32> stopped;
+        stopped.SetNumZeroed(static_cast<i32>(winters.Count));
         for (const Winters::Day& day : winters.Days)
         {
-            stopped += std::ranges::any_of(shares[day.Direction % 8], [&](const glm::vec2& share)
+            stopped[static_cast<i32>(day.Winter)] += std::ranges::any_of(shares[day.Direction % 8], [&](const glm::vec2& share)
                                            { return share.x * day.ValleyGust + share.y * day.SummitGust >= limit; })
                            ? 1
                            : 0;
         }
-        return static_cast<f32>(stopped) / static_cast<f32>(winters.Count);
+        Stops stops;
+        u32 sum = 0;
+        for (const u32 days : stopped)
+        {
+            sum += days;
+            stops.Most = std::max(stops.Most, days);
+        }
+        stops.Average = static_cast<f32>(sum) / static_cast<f32>(winters.Count);
+        return stops;
     }
 
-    std::optional<f32> EstimateStopDays(const Scene& scene, glm::vec2 from, glm::vec2 to, u32 stop)
+    std::optional<Stops> EstimateStopDays(const Scene& scene, glm::vec2 from, glm::vec2 to, u32 stop)
     {
         const auto line = ReadLine(scene, from, to);
         if (!line)

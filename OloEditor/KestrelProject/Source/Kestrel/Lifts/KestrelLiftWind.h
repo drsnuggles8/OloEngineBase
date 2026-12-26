@@ -91,16 +91,24 @@ namespace Kestrel::LiftWind
             f32 ValleyGust = 0.0f; // strongest while the lifts are open, metres a second
             f32 SummitGust = 0.0f;
             u8 Direction = 0;
+            u32 Winter = 0;
         };
         OloEngine::TArray<Day> Days;
         u32 Count = 0;
     };
     [[nodiscard]] Winters DrawWinters(const OloEngine::Climate::RegionalNormals& normals, const CalendarConfig& config, u32 count);
 
+    // Days a winter with a stop: the average, and the windiest winter's.
+    struct Stops
+    {
+        f32 Average = 0.0f;
+        u32 Most = 0;
+    };
+
     // On how many days a winter a line would stop at `stop` millimetres a second. `winds`: where each of the eight
     // compass directions blows to, in world X/Z.
-    [[nodiscard]] f32 StopDays(const Winters& winters, const Line& line, const OloEngine::Climate::RegionalNormals& normals,
-                               const std::array<glm::vec2, 8>& winds, u32 stop);
+    [[nodiscard]] Stops StopDays(const Winters& winters, const Line& line, const OloEngine::Climate::RegionalNormals& normals,
+                                 const std::array<glm::vec2, 8>& winds, u32 stop);
     // The same for a line in `scene`, from winters it draws once; empty without weather.
-    [[nodiscard]] std::optional<f32> EstimateStopDays(const OloEngine::Scene& scene, glm::vec2 from, glm::vec2 to, u32 stop);
+    [[nodiscard]] std::optional<Stops> EstimateStopDays(const OloEngine::Scene& scene, glm::vec2 from, glm::vec2 to, u32 stop);
 } // namespace Kestrel::LiftWind
