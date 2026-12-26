@@ -53,6 +53,12 @@ namespace OloEngine
         return p;
     }
 
+    // Longer than any particle emitted with these settings lives.
+    static f32 DrainTime(const PrecipitationSettings& settings)
+    {
+        return std::max(settings.NearFieldLifetime, settings.FarFieldLifetime) * 1.2f;
+    }
+
     PrecipitationSystem::PrecipitationData PrecipitationSystem::s_Data;
 
     void PrecipitationSystem::Init(u32 maxNearField, u32 maxFarField)
@@ -289,8 +295,7 @@ namespace OloEngine
             if (s_Data.m_CurrentIntensity > 0.001f)
             {
                 // Start/extend drain: worst-case particle lifetime plus some margin
-                f32 maxLifetime = std::max(settings.NearFieldLifetime, settings.FarFieldLifetime) * 1.2f;
-                s_Data.m_DrainTimeRemaining = std::max(s_Data.m_DrainTimeRemaining, maxLifetime);
+                s_Data.m_DrainTimeRemaining = std::max(s_Data.m_DrainTimeRemaining, DrainTime(settings));
             }
 
             if (s_Data.m_CurrentIntensity > 0.001f || s_Data.m_DrainTimeRemaining > 0.0f)
@@ -333,10 +338,10 @@ namespace OloEngine
         f32 lerpFactor = std::clamp(settings.TransitionSpeed * deltaTime, 0.0f, 1.0f);
         s_Data.m_CurrentIntensity = std::lerp(s_Data.m_CurrentIntensity, s_Data.m_TargetIntensity, lerpFactor);
 
-        // What was emitted lives on after the intensity has faded: a pause has to know of it.
-        s_Data.m_DrainTimeRemaining = s_Data.m_CurrentIntensity > 0.001f
-                                          ? std::max(settings.NearFieldLifetime, settings.FarFieldLifetime) * 1.2f
-                                          : std::max(s_Data.m_DrainTimeRemaining - deltaTime, 0.0f);
+        // What was emitted lives on after the intensity has faded or the kind has changed: a pause
+        // has to know of it.
+        s_Data.m_DrainTimeRemaining = std::max(s_Data.m_DrainTimeRemaining - deltaTime,
+                                               s_Data.m_CurrentIntensity > 0.001f ? DrainTime(settings) : 0.0f);
 
         // 2. Apply emission reduction factor from frame budget
         f32 effectiveIntensity = s_Data.m_CurrentIntensity * s_Data.m_EmissionReductionFactor;
@@ -482,7 +487,7 @@ namespace OloEngine
             s_Data.m_CurrentIntensity = falls ? settings.Intensity : 0.0f;
             s_Data.m_TargetIntensity = s_Data.m_CurrentIntensity;
             s_Data.m_FallingType = settings.Type;
-            s_Data.m_DrainTimeRemaining = 0.0f;
+            s_Data.m_DrainTimeRemaining = falls ? DrainTime(settings) : 0.0f;
         }
         else if (!falls)
         {

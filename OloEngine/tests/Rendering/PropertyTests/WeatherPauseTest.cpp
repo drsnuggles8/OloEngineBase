@@ -249,9 +249,14 @@ namespace OloEngine::Tests
         Frames(1);
         EXPECT_GT(InTheAir(), 0u);
 
-        // Nor is one that faded before the pause and whose last flakes are still falling.
+        // Nor is one that faded at once before the pause and whose last flakes are still falling,
+        // even when what falls now lives shorter.
         GetScene().SetWeatherPaused(false);
-        GetScene().GetPrecipitationSettings().Intensity = 0.0f;
+        auto& faded = GetScene().GetPrecipitationSettings();
+        faded.Intensity = 0.0f;
+        faded.TransitionSpeed = 1000.0f;
+        faded.NearFieldLifetime = 0.1f;
+        faded.FarFieldLifetime = 0.1f;
         Frames(30);
         ASSERT_GT(InTheAir(), 0u) << "control: flakes outlive the shower";
         GetScene().SetWeatherPaused(true);
