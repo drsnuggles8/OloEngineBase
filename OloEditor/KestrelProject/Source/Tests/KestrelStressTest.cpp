@@ -606,7 +606,8 @@ namespace Kestrel::Tests
             (void)Clock::Schedule(clock->State, start.Second + 73, ClockEventClass::Scheduled, 1757);
             const auto target = start.Second + 120;
             clock->Rate.DriveLimit = target;
-            const f32 step = speed == 1 ? 0.2f : speed <= 3 ? 0.1f : 1.0f / 30;
+            const f32 step = speed == 1 ? 0.2f : speed <= 3 ? 0.1f
+                                                            : 1.0f / 30;
             for (u32 i = 0; i < 180 && Clock::Now(*world) < target; ++i)
                 world->OnUpdateRuntimeFixed(Timestep(step), step);
             const auto end = Stress::Observe(*world);

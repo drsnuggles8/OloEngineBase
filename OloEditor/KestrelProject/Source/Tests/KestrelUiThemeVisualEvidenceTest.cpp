@@ -184,7 +184,8 @@ namespace Kestrel::Tests
             const bool onSnow = arrival == "snow";
             const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
             const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
-            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{} : BareJanuary());
+            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
+                                                                                                                                        : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.
