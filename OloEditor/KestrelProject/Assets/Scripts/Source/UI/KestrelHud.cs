@@ -58,6 +58,9 @@ namespace Kestrel.UI
         private ResearchPanel m_Research; // #1752
         private FinancePanel m_Finance; // #1866
         private ResortPanel m_ResortPanel; // #2207
+        private SeasonPanel m_Season; // #2179
+        private ulong m_SeasonShownAt = ulong.MaxValue;
+        private bool m_SeasonByItself;
         private GoalsCard m_Goals; // #2285
         // What an evidence stage shows instead of the game's own goals.
         private GoalsState? m_StagedGoals;
@@ -665,6 +668,7 @@ namespace Kestrel.UI
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Finance = new FinancePanel(FindEntityByName, () => m_View, () => m_Resort.Book);
             m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today, m_Resort.Patrol.StateLine(), m_Resort.Lessons));
+            m_Season = new SeasonPanel(FindEntityByName);
             m_Problems = new ProblemsPanel(FindEntityByName, ShowProblem);
             m_Reputation = new ReputationPanel(FindEntityByName, m_Resort.Reputation, () => m_Dock?.ActiveOverlay ?? MapOverlay.None,
                                                map => m_Dock?.SetOverlay(map));
@@ -690,6 +694,7 @@ namespace Kestrel.UI
         /// 25 the card at the pointer over the selected building (#2177),
         /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu,
         /// 37 over the selected lift's panel, 38 over the list of problems, 39 the last goal,
+        /// 27 the page at the season's end and 28 the same after a poor winter (#2179),
         /// 40 two goals where an overlay's legend leaves them no room.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
@@ -702,6 +707,7 @@ namespace Kestrel.UI
             m_ResortPanel.Close();
             m_Problems.Close();
             m_Reputation.Close();
+            m_Season.Close();
             m_Advance.Close();
             // A paused HUD skips Present, which would park the dialog: park it now.
             m_Visibility.SetShown(m_AdvanceDialog, false);
@@ -758,6 +764,12 @@ namespace Kestrel.UI
                     break;
                 case 13:
                     m_Problems.SetOpen(true);
+                    break;
+                case 27:
+                case 28:
+                    if (m_View.Calendar is ResortCalendar calendar)
+                        m_Season.Open(m_View, SeasonReport.Sample(calendar, stage == 28));
+                    m_SeasonByItself = false;
                     break;
                 case 18:
                     m_Reputation.Open();
@@ -843,7 +855,7 @@ namespace Kestrel.UI
         internal string OpenPanels() =>
             $"menu={m_Dock?.IsMenuOpen} lift={m_Visibility.IsShown(m_LiftPanel)} research={m_Research.IsOpen} finance={(m_Finance.IsOpen ? m_Finance.ActiveTab.ToString() : "False")} resort={m_ResortPanel.IsOpen} " + (m_Problems.IsOpen ? "problems=True " : "") +
             $"advance={m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog)} " +
-            $"overlay={m_Dock?.ActiveOverlay}" + (m_Reputation.IsOpen ? " rating" : "") + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
+            $"overlay={m_Dock?.ActiveOverlay}" + (m_Reputation.IsOpen ? " rating" : "") + (m_Season.IsOpen ? " season" : "") + (!m_Advance.IsOpen && m_Visibility.IsShown(m_AdvanceDialog) ? " advance-widget-left-shown" : "");
 
         private void OnUpdate(float dt)
         {
@@ -887,6 +899,8 @@ namespace Kestrel.UI
                 }
                 else if (m_Dock?.IsMenuOpen == true)
                     m_Dock.SetMenuOpen(false);
+                else if (m_Season.IsOpen)
+                    m_Season.Close();
                 else if (m_Research.IsOpen)
                     m_Research.Close();
                 else if (m_Finance.IsOpen)
@@ -915,68 +929,31 @@ namespace Kestrel.UI
             HandleAdvanceInput(dt);
             bool advanceOpened = !advanceWasOpen && m_Advance.IsOpen;
             if (advanceOpened)
-            {
-                m_Problems.Close();
-                m_Research.Close();
-                m_Finance.Close();
-                m_ResortPanel.Close();
-                m_Reputation.Close();
-            }
+                CloseAllBut(m_AdvancePanel);
             bool researchOpened = m_Research.Update();
             if (researchOpened)
-            {
-                m_Problems.Close();
-                if (m_Advance.IsOpen)
-                    m_Advance.Close();
-                m_Finance.Close();
-                m_ResortPanel.Close();
-                m_Reputation.Close();
-            }
+                CloseAllBut(m_Research);
             bool financeOpened = m_Finance.Update();
             if (financeOpened)
-            {
-                m_Problems.Close();
-                if (m_Advance.IsOpen)
-                    m_Advance.Close();
-                m_Research.Close();
-                m_ResortPanel.Close();
-                m_Reputation.Close();
-            }
+                CloseAllBut(m_Finance);
             bool ratingOpened = m_Reputation.Update();
             if (ratingOpened)
-            {
-                m_Problems.Close();
-                if (m_Advance.IsOpen)
-                    m_Advance.Close();
-                m_Research.Close();
-                m_Finance.Close();
-                m_ResortPanel.Close();
-            }
+                CloseAllBut(m_Reputation);
             bool resortOpened = m_ResortPanel.Update(m_View.Revision);
             if (resortOpened)
-            {
-                m_Problems.Close();
-                if (m_Advance.IsOpen)
-                    m_Advance.Close();
-                m_Research.Close();
-                m_Finance.Close();
-                m_Reputation.Close();
-            }
+                CloseAllBut(m_ResortPanel);
             // The list stands where the selection's panel does, so opening it lets go of the selection.
             bool problemsOpened = m_Problems.Update(m_View);
             if (problemsOpened)
             {
-                m_Reputation.Close();
                 Select(-1, 0);
-                m_Research.Close();
-                m_Finance.Close();
-                m_ResortPanel.Close();
-                m_Advance.Close();
+                CloseAllBut(m_Problems);
             }
             else if (m_Problems.IsOpen && (m_SelectedLift >= 0 || m_SelectedBuilding != 0))
             {
                 m_Problems.Close();
             }
+            bool seasonOpened = UpdateSeason();
             FindDock();
             if (m_Dock != null)
             {
@@ -984,21 +961,16 @@ namespace Kestrel.UI
                 if (menuOpened)
                 {
                     Select(-1, 0);
-                    m_Research.Close();
-                    m_Finance.Close();
-                    m_ResortPanel.Close();
-                    m_Reputation.Close();
-                    m_Advance.Close();
-                    m_Problems.Close();
+                    CloseAllBut(null);
                 }
-                else if ((advanceOpened || researchOpened || financeOpened || resortOpened || ratingOpened || problemsOpened) && m_Dock.IsMenuOpen)
+                else if ((advanceOpened || researchOpened || financeOpened || resortOpened || ratingOpened || problemsOpened || seasonOpened) && m_Dock.IsMenuOpen)
                 {
                     m_Dock.SetMenuOpen(false);
                 }
                 m_PanelIsNewer |= menuOpened;
                 m_MenuWasOpen = m_Dock.IsMenuOpen;
             }
-            m_PanelIsNewer |= advanceOpened || researchOpened || financeOpened || resortOpened || ratingOpened;
+            m_PanelIsNewer |= advanceOpened || researchOpened || financeOpened || resortOpened || ratingOpened || seasonOpened;
             if (m_StyledVersion != KestrelStyle.Version)
             {
                 ApplyStyle();
@@ -1044,6 +1016,47 @@ namespace Kestrel.UI
             ShareRoom();
         }
 
+        // One contextual panel at a time.
+        private void CloseAllBut(object panel)
+        {
+            if (panel != m_Problems)
+                m_Problems.Close();
+            if (panel != m_AdvancePanel && m_Advance.IsOpen)
+                m_Advance.Close();
+            if (panel != m_Research)
+                m_Research.Close();
+            if (panel != m_Finance)
+                m_Finance.Close();
+            if (panel != m_ResortPanel)
+                m_ResortPanel.Close();
+            if (panel != m_Reputation)
+                m_Reputation.Close();
+            if (panel != m_Season)
+                m_Season.Close();
+        }
+
+        // The page at the season's end (#2179). It opens by itself once, when the clock has stopped there, and goes when
+        // the clock goes on; the resort's panel opens it again. True on the frame it opens.
+        private bool UpdateSeason()
+        {
+            bool stands = m_View.Speed == SimSpeed.Paused && !m_View.Advancing;
+            if (m_Season.Update(m_View) is AdvanceTarget target)
+                m_Advance.Go(m_View, m_Commands, target);
+            else if (m_SeasonByItself && m_Season.IsOpen && !stands)
+                m_Season.Close();
+            bool asked = m_ResortPanel.TakeSeasonClick(), ended = stands && m_View.StoppedBy == ClockEvent.SkiSeasonClose && m_SeasonShownAt != m_View.Now;
+            if (!asked && !ended)
+                return false;
+            if (!m_Season.Open(m_View))
+                return false;
+            m_SeasonByItself = !asked;
+            if (ended)
+                m_SeasonShownAt = m_View.Now;
+            CloseAllBut(m_Season);
+            Select(-1, 0);
+            return true;
+        }
+
         // The tools, maps and the problems sign follow what is open and where the readouts end.
         private void LayEdges()
         {
@@ -1056,7 +1069,7 @@ namespace Kestrel.UI
         /// <summary>Whether the wheel turns a panel under the pointer rather than the camera (#2097).</summary>
         internal bool TakesWheel(Vector2 cursor, Vector2 viewport) =>
             m_LiftFrame.TakesWheel(cursor, viewport) || AdvanceFrame.TakesWheel(cursor, viewport) || m_Problems.Frame.TakesWheel(cursor, viewport) ||
-            m_Research.Frame.TakesWheel(cursor, viewport) || m_Finance.Frame.TakesWheel(cursor, viewport) || m_ResortPanel.Frame.TakesWheel(cursor, viewport) ||
+            m_Research.Frame.TakesWheel(cursor, viewport) || m_Finance.Frame.TakesWheel(cursor, viewport) || m_ResortPanel.Frame.TakesWheel(cursor, viewport) || m_Season.Frame.TakesWheel(cursor, viewport) ||
             m_Dock?.TakesWheel(cursor, viewport) == true;
 
         /// <summary>Selects what a problem is about and turns the camera to it.</summary>
@@ -1091,6 +1104,8 @@ namespace Kestrel.UI
             if (m_Reputation != null && m_Reputation.Contains(cursor, viewport))
                 return true;
             if (m_ResortPanel != null && m_ResortPanel.Contains(cursor, viewport))
+                return true;
+            if (m_Season != null && m_Season.Contains(cursor, viewport))
                 return true;
             if (CanvasRect.Contains(m_Undo, cursor, viewport, s_Reference) || CanvasRect.Contains(m_Redo, cursor, viewport, s_Reference) ||
                 m_BuildMode?.IsPointerOverLine(cursor, viewport) == true)
@@ -1180,6 +1195,8 @@ namespace Kestrel.UI
             if (!m_Advance.IsUnderWay && m_Advance.EndedAt(m_View.Now) is string ended)
                 m_Events.Add(m_View.Date, reached == AdvanceTarget.Money ? NotificationKind.Good : NotificationKind.Warning, char.ToUpperInvariant(ended[0]) + ended.Substring(1),
                              topic: ended.Contains("money") || reached == AdvanceTarget.Money ? MessageTopic.Money : MessageTopic.Clock);
+            if (reached == AdvanceTarget.FirstSnow)
+                m_Events.Add(m_View.Date, NotificationKind.Good, $"First snow: {HudFormat.LongDay(m_View.Date)}", topic: MessageTopic.Snow);
             if (reached == AdvanceTarget.FirstRun)
             {
                 FirstRun run = m_Resort.BestRun;
@@ -1239,7 +1256,7 @@ namespace Kestrel.UI
 
         // A lift's staffing controls are open.
         private bool OperatorKeysOpen =>
-            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Problems.IsOpen &&
+            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Season.IsOpen && !m_Problems.IsOpen &&
             m_Dock?.IsMenuOpen != true && m_BuildMode?.IsToolActive != true;
 
         /// <summary>Page Up and Page Down change the shown lift's operators, so the camera leaves them alone.</summary>
@@ -1592,8 +1609,8 @@ namespace Kestrel.UI
         {
             Vector4 selection = m_LiftFrame.Box;
             bool Covers(PanelFrame frame) => selection.Z > 0 && frame != null && PanelFrame.Overlap(selection, frame.Box);
-            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), resort = Covers(m_ResortPanel.Frame), rating = Covers(m_Reputation.Frame), advance = Covers(AdvanceFrame);
-            bool any = menu || research || finance || resort || rating || advance;
+            bool menu = Covers(m_Dock?.MenuFrame), research = Covers(m_Research.Frame), finance = Covers(m_Finance.Frame), resort = Covers(m_ResortPanel.Frame), rating = Covers(m_Reputation.Frame), advance = Covers(AdvanceFrame), season = Covers(m_Season.Frame);
+            bool any = menu || research || finance || resort || rating || advance || season;
             if (m_PanelIsNewer && any)
             {
                 Select(-1, 0);
@@ -1610,6 +1627,8 @@ namespace Kestrel.UI
                     m_ResortPanel.Close();
                 if (rating)
                     m_Reputation.Close();
+                if (season)
+                    m_Season.Close();
                 if (advance)
                     m_Advance.Close();
             }
@@ -1649,6 +1668,7 @@ namespace Kestrel.UI
             Weigh(m_Finance.Frame, false);
             Weigh(m_ResortPanel.Frame, false);
             Weigh(m_Reputation.Frame, false);
+            Weigh(m_Season.Frame, false);
             // A panel on the left can be shorter while the legend is away, so once it was in the way the
             // legend stays away until something opens, closes or changes its size, or it would blink.
             var key = (open, UiText.Growth, HudLayout.Canvas.X, HudLayout.Canvas.Y, m_Dock?.ActiveOverlay ?? MapOverlay.None);
@@ -1673,7 +1693,7 @@ namespace Kestrel.UI
             float left = HudLayout.RailRight + KestrelStyle.PanelGap, right = HudLayout.Canvas.X - HudLayout.Margin, top = HudLayout.LeftTop;
             // A theme with a form lets a panel's title stand out at its sides.
             float beside = KestrelStyle.PanelGap + (KestrelChrome.HasForm ? KestrelChrome.Px(20) : 0);
-            foreach (PanelFrame frame in new[] { m_Dock?.MenuFrame, m_Research.Frame, m_Finance.Frame, m_ResortPanel.Frame, m_Reputation.Frame })
+            foreach (PanelFrame frame in new[] { m_Dock?.MenuFrame, m_Research.Frame, m_Finance.Frame, m_ResortPanel.Frame, m_Reputation.Frame, m_Season.Frame })
                 if (frame != null && frame.Box is Vector4 open && open.Z > 0)
                 {
                     left = Math.Max(left, open.Z + beside);
@@ -1768,6 +1788,7 @@ namespace Kestrel.UI
             m_Research?.ApplyStyle();
             m_Finance?.ApplyStyle();
             m_ResortPanel?.ApplyStyle();
+            m_Season?.ApplyStyle();
             m_Problems?.ApplyStyle();
             m_Reputation?.ApplyStyle();
         }

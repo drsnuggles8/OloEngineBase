@@ -218,6 +218,8 @@ namespace Kestrel.UI
             AdvanceStopConditionsAndRefusalsAreInWords();
             EveryAdvanceSaysWhereItLeads();
             AnAdvanceWatchesTheMoneyAndNewTroubleEveryEvening();
+            TheSeasonsPageSaysHowItWentAndWhatTheSummerCosts();
+            FromTheSeasonsPageToTheAutumnOrTheFirstSnow();
             LiftOperationIsInWordsAndMissingValuesAreSaid();
             TestProgressComesFromTheRunsDuration();
             AQueueIsExplainedWithSharesThatAddUp();
@@ -1300,7 +1302,7 @@ namespace Kestrel.UI
             public bool ClockAvailable { get; set; } = true;
             public ulong Now => NowSeconds;
             public ResortCalendar? Calendar => ClockAvailable ? Cal : (ResortCalendar?)null;
-            public WeatherView? Weather => null;
+            public WeatherView? Weather { get; set; }
             public long? Money { get; set; }
             public int? GuestCount;
             public readonly List<IBuildingView> Placed = new List<IBuildingView>();
@@ -1764,6 +1766,119 @@ namespace Kestrel.UI
             ExpectEqual('\r', finish, "Enter keeps it");
             ExpectEqual("12345678", AmountField.Apply("", "1234567890", out _), "no more than the field holds");
             Expect(AmountField.Amount("") == null && AmountField.Amount("25000") == 2_500_000, "nothing typed changes nothing");
+        }
+
+        // The owner, 2026-12-26 (#2179): one page at the season's end, in figures and short lines.
+        private static void TheSeasonsPageSaysHowItWentAndWhatTheSummerCosts()
+        {
+            var calendar = new ResortCalendar(1950, 11, 1, 8 * 3600 + 30 * 60);
+            SeasonReport good = SeasonReport.Sample(calendar, false), poor = SeasonReport.Sample(calendar, true);
+            ExpectEqual("Winter 1950/51", good.Title(calendar), "which winter");
+            ExpectEqual("15 December to 14 April", good.Subtitle(calendar), "its first and its last day");
+            List<(string Name, string Text)> lines = good.Lines(calendar);
+            ExpectEqual("Guests|Best day|Worst day|Rating|Built", string.Join("|", lines.ConvertAll(line => line.Name)), "what it counts");
+            ExpectEqual("18,460|+1,312 on 17 February|-418 on 9 January|3.4 (first rating 2.9 on 20 December)|2 lifts, 3 pistes, 1 building for 84,050",
+                        string.Join("|", lines.ConvertAll(line => line.Text)), "and what it says");
+            ExpectEqual("2.1 (2.9 before the season)", poor.Lines(calendar)[3].Text, "a later winter begins with a rating");
+            ExpectEqual("No wages and no lift costs until 15 December. Loan: 1,240 due before 1 November, 1,560 before 15 December.",
+                        good.CostsUntilThen(calendar, 5_000_000, out bool worry), "what the summer costs");
+            Expect(!worry, "and the money is there");
+            ExpectEqual("No wages and no lift costs until 15 December. Snow guns and groomers cost money when they work. Loan: 21,240 due before 1 November. You have 3,000: that is not enough.",
+                        poor.CostsUntilThen(calendar, 300_000, out worry), "a loan it cannot pay is said before the player goes on");
+            Expect(worry, "as a warning");
+            poor.LoansUntilAutumn = poor.LoansUntilOpening = 0;
+            poor.SnowWork = false;
+            ExpectEqual("No wages and no lift costs until 15 December.", poor.CostsUntilThen(calendar, -100, out worry), "without a loan nothing is due");
+            Expect(!worry, "and there is nothing to warn of");
+            poor.Days = 81;
+            ExpectEqual("15 December to 14 April. Only its last 81 days are known", poor.Subtitle(calendar), "totals of a part say that they are");
+            poor.Rating = null;
+            poor.Lifts = poor.Pistes = poor.Buildings = 0;
+            ExpectEqual("Guests|Best day|Worst day|Built", string.Join("|", poor.Lines(calendar).ConvertAll(line => line.Name)), "what is not known is left out");
+            ExpectEqual("Nothing new", poor.Lines(calendar)[3].Text, "nothing was built");
+        }
+
+        private static void FromTheSeasonsPageToTheAutumnOrTheFirstSnow()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay, morning = 8 * 3600 + 30 * 60, end = 165 * day; // 15 April 1951
+            uint close = ClockEvents.Bit(ClockEvent.SkiSeasonClose);
+            var view = new ClockOnly { Cal = new ResortCalendar(1950, 11, 1, (int)morning), NowSeconds = end - 6 * 3600, Money = 1_000_000 };
+            var commands = new RecordingCommands();
+            var dialog = new AdvanceDialog();
+
+            // An advance that would cross the season's end stops there; one that would not names no such stop.
+            dialog.Open(view);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[0].StopMask & close) != 0, "the last evening's next morning is after the end");
+            view.NowSeconds -= day;
+            dialog.Open(view);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[1].StopMask & close) == 0, "the morning before is not");
+            view.NowSeconds = 9 * 3600;
+            view.InSkiSeason = false;
+            dialog.Open(view);
+            dialog.StepDate(170, 0, 0);
+            dialog.Submit(view, commands);
+            Expect((commands.Advances[2].StopMask & close) != 0, "a date after the season, chosen before it began, stops at its end, too");
+
+            // Without the money to watch it is one command.
+            view.NowSeconds = end;
+            view.InSkiSeason = false;
+            view.StoppedBy = ClockEvent.SkiSeasonClose;
+            dialog = new AdvanceDialog();
+            dialog.Open(view);
+            dialog.Tick(AdvanceStop.MoneyFloor);
+            dialog.Select(AdvanceTarget.Money);
+            commands.Advances.Clear();
+            Expect(dialog.Go(view, commands, AdvanceTarget.Autumn), "it goes");
+            ExpectEqual(365 * day + morning, commands.Advances[0].Target, "to the morning of 1 November");
+            ExpectEqual(AdvanceTarget.Money, dialog.Target, "the panel keeps what the player chose there");
+            Expect(!dialog.IsOpen && !dialog.IsUnderWay, "and nothing follows");
+
+            AdvanceTarget? Arrive(ulong at)
+            {
+                view.Advancing = true;
+                dialog.Follow(view, commands, false);
+                view.Advancing = false;
+                view.StoppedBy = null;
+                view.NowSeconds = at;
+                ExpectEqual(null, dialog.Follow(view, commands, false), "one more frame for the weather");
+                return dialog.Follow(view, commands, false);
+            }
+            commands.Advances.Clear();
+            view.Weather = new WeatherView(WeatherKind.Rain, 6, null);
+            dialog.Go(view, commands, AdvanceTarget.FirstSnow);
+            ExpectEqual(334 * day + morning, commands.Advances[0].Target, "straight to the morning of 1 October");
+            Expect((commands.Advances[0].StopMask & ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) != 0, "and never past the opening");
+            ExpectEqual(null, Arrive(334 * day + morning), "rain");
+            ExpectEqual(335 * day + morning, commands.Advances[1].Target, "so on to the next morning");
+            view.Weather = new WeatherView(WeatherKind.Snowfall, -2, null);
+            ExpectEqual(AdvanceTarget.FirstSnow, Arrive(335 * day + morning), "it snows");
+            Expect(!dialog.IsUnderWay && commands.Advances.Count == 2, "there");
+
+            // A floor under the money is watched on the way to the snow, too.
+            commands.Advances.Clear();
+            view.NowSeconds = 334 * day + 6 * 3600;
+            view.Weather = new WeatherView(WeatherKind.Clear, 6, null);
+            dialog.Tick(AdvanceStop.MoneyFloor);
+            dialog.Go(view, commands, AdvanceTarget.FirstSnow);
+            ExpectEqual(null, Arrive(334 * day + morning), "no snow");
+            ExpectEqual(334 * day + AdvanceDialog.EveningSecond, commands.Advances[1].Target, "the evening comes before the next morning");
+            ExpectEqual(null, Arrive(334 * day + AdvanceDialog.EveningSecond), "nothing wrong");
+            ExpectEqual(335 * day + morning, commands.Advances[2].Target, "then the morning");
+            dialog.Tick(AdvanceStop.MoneyFloor);
+
+            // And over the summer, too: once a week.
+            commands.Advances.Clear();
+            view.NowSeconds = end;
+            dialog.Tick(AdvanceStop.MoneyFloor);
+            dialog.Go(view, commands, AdvanceTarget.Autumn);
+            ExpectEqual(end + 6 * day + AdvanceDialog.EveningSecond, commands.Advances[0].Target, "a week on");
+            ExpectEqual(null, Arrive(end + 6 * day + AdvanceDialog.EveningSecond), "nothing wrong");
+            ExpectEqual(end + 13 * day + AdvanceDialog.EveningSecond, commands.Advances[1].Target, "and another");
+            view.Money = 100_000;
+            ExpectEqual(null, Arrive(end + 13 * day + AdvanceDialog.EveningSecond), "it does not get there");
+            ExpectEqual("money fell below 2,000", dialog.EndedAt(view.Now), "and says why");
         }
 
         // The owner, 2026-12-25: advance until I have an amount of money. The clock knows no money, so every evening is

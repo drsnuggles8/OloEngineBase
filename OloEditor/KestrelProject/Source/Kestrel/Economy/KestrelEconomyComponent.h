@@ -110,8 +110,12 @@ namespace Kestrel::Economy
         [[nodiscard]] auto operator==(const Outlook&) const -> bool = default;
     };
 
-    // A little over one financial year of days is kept.
-    inline constexpr i32 kMaxBusinessDays = 400;
+    // A year and a season of days is kept: the page of the last season can be opened until
+    // the next one is over (#2179).
+    inline constexpr i32 kMaxBusinessDays = 500;
+    // The newest of them are in the state digest. An older day was, while it was newer, and
+    // nothing but that page reads it: how many days are kept changes no digest.
+    inline constexpr i32 kDigestedBusinessDays = 400;
     inline constexpr u64 kNoBusinessDay = ~0ull;
     inline constexpr u32 kMaxMarketPercent = 100'000;
 } // namespace Kestrel::Economy

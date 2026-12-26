@@ -32,12 +32,13 @@ namespace Kestrel.UI
         private readonly struct SetSpeedPayload
         {
             public readonly uint Speed;
-            public readonly uint Reserved;
+            public readonly uint StopMask;
 
             public SetSpeedPayload(SimSpeed speed)
             {
                 Speed = (uint)speed;
-                Reserved = 0;
+                // The season's end stops the clock once, for the page that says how it went (#2179).
+                StopMask = ClockEvents.Bit(ClockEvent.SkiSeasonClose);
             }
         }
 
