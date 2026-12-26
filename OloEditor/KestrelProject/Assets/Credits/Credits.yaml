@@ -347,6 +347,12 @@ Assets:
   - {Path: Materials/Library/TrimSkiSeventiesNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimSkiSeventiesORM.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimSkiSeventiesORM.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimNinetiesColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimNinetiesColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimNinetiesNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimNinetiesNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimNinetiesORM.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/TrimNinetiesORM.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimPropsColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsColor.png.oloimport, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
   - {Path: Materials/Library/TrimPropsNormal.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -464,6 +470,12 @@ Assets:
   - Path: Models/Lifts/DoubleChair/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/FastQuad/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/FastSix/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/FixedTriple/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/TubeDouble/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/Platter/
     Licence: KESTREL-Proprietary
