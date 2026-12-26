@@ -3,3 +3,4 @@ MeshImportSettings:
   AutoLOD:
     PruneIslands: true
     MaxStepError: 0.01
+  SoakingMaterials: [SnowSettled]

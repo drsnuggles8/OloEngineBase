@@ -164,7 +164,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
     int u_EnableLightProbes;
     float u_IBLIntensity;
     int u_AlphaMode;        // 0=Opaque, 1=Mask, 2=Blend
-    int _pbrClosurePad;
+    int u_SoaksRain; // 1: gravel, snow (include/WetShine.glsl)
     // Physical transmission / IOR / volume (issue #970). MUST mirror the
     // matching scalars in PBRMaterialUBO, which sit BEFORE the heap-offset
     // lanes so those stay last. Declared unconditionally -- unlike the heap
@@ -373,6 +373,7 @@ void main()
     float matAlphaCutoff       = u_AlphaCutoff;
     int   matAlphaMode         = u_AlphaMode;
 
+    bool  matSoaksRain         = u_SoaksRain != 0;
     int   matMaterialKind      = u_MaterialKind;
     int   matSkinProfileSlot   = u_SkinProfileSlot;
     bool  matUseAlbedoMap      = bool(u_UseAlbedoMap);
@@ -407,6 +408,8 @@ void main()
         matOcclusionStrength = gpuSceneMaterial.OcclusionStrength;
         matAlphaCutoff       = gpuSceneMaterial.AlphaCutoff;
         matAlphaMode         = int(gpuSceneMaterial.AlphaMode);
+
+        matSoaksRain         = (gpuSceneMaterial.Flags & OLO_GPU_SCENE_MATERIAL_SOAKS_RAIN) != 0u;
 
         // Issue #1231 — taken from the record for the same reason the closure
         // version is: one instanced draw can cover several materials, and the
@@ -566,7 +569,7 @@ void main()
     // 1=ClosureV2. RGBA16F represents small integers exactly, and the
     // deferred lighting pass reads it back with a round().
     o_GBufferEmissive = vec4(emissive, oloEncodeGBufferPbrFlagsEx(matMaterialKind, matSkinProfileSlot) +
-                                       oloEncodeGBufferWetShine(oloWetShineUnderSnow(OLO_WET_SHINE_SEALED, snowWeight))); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
+                                       oloEncodeGBufferWetShine(oloMeshWetShine(matSoaksRain, snowWeight))); // flag-lane layout: see oloEncodeGBufferPbrFlagsEx (#975, #1231)
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(velocity, 1.0, snowWeight);
     o_GBufferEntityID = instances[v_InstanceIndex].EntityID;

@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/MeshImportSettings.h"
+#include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
 
 #include <yaml-cpp/yaml.h>
@@ -19,6 +20,27 @@ namespace OloEngine
             settings.MaxStepError = *MaxStepError;
         if (MinTriangleCount)
             settings.MinTriangleCount = *MinTriangleCount;
+    }
+
+    bool MeshImportSettings::MarkSoakingMaterials(std::span<const Ref<Material>> materials) const
+    {
+        bool allFound = true;
+        for (const FString& name : SoakingMaterials)
+        {
+            bool found = false;
+            for (const Ref<Material>& material : materials)
+            {
+                if (material && material->GetName() == name)
+                {
+                    material->SetFlag(MaterialFlag::SoaksRain, true);
+                    found = true;
+                }
+            }
+            if (!found)
+                OLO_CORE_ERROR("MeshImportSettings - 'SoakingMaterials' names '{}', which the model does not have", name.ToStdString());
+            allFound &= found;
+        }
+        return allFound;
     }
 
     namespace MeshImport
@@ -48,7 +70,7 @@ namespace OloEngine
                 for (const auto& field : node)
                 {
                     const std::string key = field.first.as<std::string>();
-                    if (key != "Version" && key != "AutoLOD")
+                    if (key != "Version" && key != "AutoLOD" && key != "SoakingMaterials")
                     {
                         OLO_CORE_ERROR("MeshImport::Parse - unknown field '{}'", key);
                         return false;
@@ -87,6 +109,16 @@ namespace OloEngine
                         }
                     }
                 }
+                if (const YAML::Node soaking = node["SoakingMaterials"]; soaking)
+                {
+                    if (!soaking.IsSequence())
+                    {
+                        OLO_CORE_ERROR("MeshImport::Parse - 'SoakingMaterials' must be a list of material names");
+                        return false;
+                    }
+                    for (const auto& name : soaking)
+                        out.SoakingMaterials.Add(FString(name.as<std::string>()));
+                }
                 return true;
             }
             catch (const YAML::Exception& error)
@@ -115,6 +147,13 @@ namespace OloEngine
                 if (settings.MinTriangleCount)
                     emitter << YAML::Key << "MinTriangleCount" << YAML::Value << *settings.MinTriangleCount;
                 emitter << YAML::EndMap;
+            }
+            if (!settings.SoakingMaterials.IsEmpty())
+            {
+                emitter << YAML::Key << "SoakingMaterials" << YAML::Value << YAML::Flow << YAML::BeginSeq;
+                for (const FString& name : settings.SoakingMaterials)
+                    emitter << name.ToStdString();
+                emitter << YAML::EndSeq;
             }
             emitter << YAML::EndMap << YAML::EndMap;
             return std::string(emitter.c_str()) + "\n";

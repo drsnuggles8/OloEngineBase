@@ -100,6 +100,10 @@ namespace OloEngine
             {
                 flags |= GPUSceneMaterialFlagDisableShadowCasting;
             }
+            if (material.GetFlag(MaterialFlag::SoaksRain))
+            {
+                flags |= GPUSceneMaterialFlagSoaksRain;
+            }
             if (material.IsIBLEnabled())
             {
                 flags |= GPUSceneMaterialFlagIBL;

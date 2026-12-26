@@ -27,7 +27,10 @@ namespace OloEngine
         DepthTest = 1u << 0,
         Blend = 1u << 1,
         TwoSided = 1u << 2,
-        DisableShadowCasting = 1u << 3
+        DisableShadowCasting = 1u << 3,
+        // Rain hardly glosses it: gravel, snow (issue #2266, include/WetShine.glsl).
+        // A model sets it by name: MeshImportSettings::SoakingMaterials.
+        SoaksRain = 1u << 4
     };
 
     // Matches glTF 2.0 spec alphaMode. Encoded as i32 in shader UBOs.

@@ -184,7 +184,7 @@ namespace OloEngine
             i32 EnableLightProbes;       // Enable light probe indirect diffuse
             f32 IBLIntensity = 1.0f;     // Runtime IBL strength multiplier
             i32 AlphaMode = 0;           // 0=Opaque, 1=Mask, 2=Blend (matches AlphaMode enum)
-            i32 PadClosure = 0;
+            i32 SoaksRain = 0;           // MaterialFlag::SoaksRain
 
             // PHYSICAL TRANSMISSION / IOR / VOLUME (issue #970).
             //
@@ -3139,7 +3139,7 @@ namespace OloEngine
     // INSERTED in front of the heap offsets, never appended after them, for the
     // reason the HeapOffsets assert below states.
     static_assert(sizeof(UBOStructures::PBRMaterialUBO) == 336, "PBRMaterialUBO unexpected size — update GLSL layout");
-    static_assert(offsetof(UBOStructures::PBRMaterialUBO, PadClosure) == 92);
+    static_assert(offsetof(UBOStructures::PBRMaterialUBO, SoaksRain) == 92);
     static_assert(offsetof(UBOStructures::PBRMaterialUBO, TransmissionFactor) == 96,
                   "PBRMaterialUBO transmission block must start at 96 B — GLSL mirrors assume it");
     // The #1231 material-kind / skin-profile group sits between the physical
@@ -5205,7 +5205,7 @@ layout(std140, binding = 2) uniform PBRMaterialProperties {
     int u_EnableLightProbes;
     float u_IBLIntensity;
     int u_AlphaMode;
-    int _pbrClosurePad;
+    int u_SoaksRain;
     float u_TransmissionFactor;
     float u_IOR;
     float u_ThicknessFactor;

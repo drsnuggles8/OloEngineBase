@@ -1002,6 +1002,13 @@ def export(obj, stage: Path, destination: Path, finish: bool = False) -> Path:
 MESH_IMPORT_SETTINGS = "MeshImportSettings:\n  Version: 1\n  AutoLOD:\n    PruneIslands: true\n"
 
 
+def soaking_settings(descriptor: Path) -> str:
+    """The rest of the import settings: which of the model's materials soak up rain (Material.soaks)."""
+    names = [m["name"] for m in json.loads(descriptor.read_text(encoding="utf-8")).get("materials", [])]
+    soaking = [name for name in names if name in LIBRARY and LIBRARY[name].soaks]
+    return f"  SoakingMaterials: [{', '.join(soaking)}]\n" if soaking else ""
+
+
 def run(generator: str, parts: dict[str, Builder]) -> None:
     """Stage every part, export, print the budget report, then publish next to the generator.
 
@@ -1023,7 +1030,7 @@ def run(generator: str, parts: dict[str, Builder]) -> None:
             obj = builder.to_object(name)
             path = export(obj, stage, destination, builder.finish)
             # Saved import settings: kit-built models need island pruning to get an LOD chain.
-            (stage / (path.name + ".oloimport")).write_text(MESH_IMPORT_SETTINGS, encoding="utf-8", newline="\n")
+            (stage / (path.name + ".oloimport")).write_text(MESH_IMPORT_SETTINGS + soaking_settings(path), encoding="utf-8", newline="\n")
             names += [path.name, path.with_suffix(".bin").name, path.name + ".oloimport"]
             report.append(
                 f"  {name}: {tris} triangles, {len(builder.materials)} materials, "

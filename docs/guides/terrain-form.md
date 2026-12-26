@@ -108,14 +108,15 @@ Shadow maps end a kilometre or two from the eye. In low sun a whole valley side 
 
 ## Rain on the ground
 
-Rain darkens every surface alike and glosses only what does not soak it up (issue #2266). `atmosphereApplyWetness` takes that as a
+Rain darkens every surface, turf and plants a little less, and glosses only what does not soak it up (issue #2266). `atmosphereApplyWetness` takes that as a
 shine from 0 to 1, and `include/WetShine.glsl` holds the values:
 
 | Surface | Shine |
 |---|---|
 | meshes: roads, roofs, machines | 1 |
+| meshes of gravel or snow: a material the model's `.oloimport` lists under `SoakingMaterials` | 0.45 |
 | rock: the shares' rock and half of their scree, voxel terrain, foliage layers that do not follow the forest | 0.45, falling to a third of that where a pixel is wider than some decimetres and holds many slopes |
-| turf, forest floor, plants, snow on anything | 0.08 |
+| turf, forest floor, plants, snow on anything | 0.07 |
 
 - **A terrain without a form has its rock where it is steep**, as its fallback material does. Its layers' names are not read: a layer of
   asphalt soaks like turf. Lay a road as a mesh.

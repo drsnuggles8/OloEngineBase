@@ -5,7 +5,8 @@
 // painted panel. Turf, needles, litter and snow soak it up: they turn darker and
 // hardly glossier. Bare rock lies between. Only the caller knows which it lights,
 // so it hands atmosphereApplyWetness (include/AtmosphereShading.glsl) a SHINE:
-// 1 = the whole film, 0 = no gloss at all. The darkening does not depend on it.
+// 1 = the whole film, 0 = no gloss at all. All of them turn darker; what soaks and is
+// dark by itself, turf and trees, a little less, or a rainy noon looks like dusk.
 //
 // On the deferred path the shine travels in the G-Buffer's flags lane (RT2.a, laid
 // out in include/PBRCommon.glsl), bits 7..10, as what the surface SOAKS UP:
@@ -19,8 +20,8 @@
 #define WET_SHINE_GLSL
 
 #define OLO_WET_SHINE_SEALED 1.0
-#define OLO_WET_SHINE_ROCK 0.45
-#define OLO_WET_SHINE_SOAKED 0.08 // turf, forest floor, leaves, snow
+#define OLO_WET_SHINE_ROCK 0.45   // and a mesh of gravel or snow
+#define OLO_WET_SHINE_SOAKED (1.0 / 15.0) // turf, forest floor, leaves, snow: one step of the lane
 
 #define OLO_WET_SOAK_LEVELS 15.0
 #define OLO_WET_SOAK_FLAG_SHIFT 7
@@ -42,11 +43,24 @@ float oloWetShineUnderSnow(float shine, float snowWeight)
     return mix(shine, OLO_WET_SHINE_SOAKED, clamp(snowWeight, 0.0, 1.0));
 }
 
+// A mesh's material: sealed, unless it says that it soaks (MaterialFlag::SoaksRain).
+float oloMeshWetShine(bool soaksRain, float snowWeight)
+{
+    return oloWetShineUnderSnow(soaksRain ? OLO_WET_SHINE_ROCK : OLO_WET_SHINE_SEALED, snowWeight);
+}
+
 // Rough ground whose pixel is `metres` wide. From some decimetres on it holds many
 // slopes, each with its own highlight: together they are one wide, weak gloss.
 float oloWetShineOfManySlopes(float shine, float metres)
 {
     return shine * mix(1.0, 0.35, smoothstep(0.2, 3.0, metres));
+}
+
+// What a soaked surface that faces up keeps of its colour. From twice the shine of turf
+// on it is the same for all, so rock has one colour near and far.
+float oloWetColourKept(float shine)
+{
+    return mix(0.87, 0.72, smoothstep(OLO_WET_SHINE_SOAKED, 2.0 * OLO_WET_SHINE_SOAKED, shine));
 }
 
 #endif // WET_SHINE_GLSL

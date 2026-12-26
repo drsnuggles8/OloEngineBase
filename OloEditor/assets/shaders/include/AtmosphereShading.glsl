@@ -143,7 +143,7 @@ void atmosphereApplyWetness(inout vec3 albedo, inout float roughness, vec3 world
         return;
     float upFacing = clamp(worldNormal.y, 0.0, 1.0);
     float w = wetness * mix(0.25, 1.0, upFacing);
-    albedo *= mix(1.0, 0.72, w);
+    albedo *= mix(1.0, oloWetColourKept(shine), w);
     roughness = mix(roughness, 0.08, w * 0.85 * clamp(shine, 0.0, 1.0));
 }
 
