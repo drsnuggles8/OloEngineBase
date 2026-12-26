@@ -2,8 +2,8 @@
 
     blender -b --factory-startup --offline-mode -t 4 --python preview_line.py -- job.json
 
-job: {"lift": "Platter", "snow": false, "out": folder, "samples": 48, "size": [1600, 1000], "sun": [elevation, azimuth], "trees": 60,
-      "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30, "from": "valley" | "tower2" | "rider0" | "top", "sun": [e, a]}]}
+job: {"lift": "Platter" | "FastQuad", "hood": false, "snow": false, "out": folder, "samples": 48, "size": [1600, 1000], "sun": [elevation, azimuth], "trees": 60,
+      "shots": [{"name": ..., "eye": [x, y, z], "target": [x, y, z], "fov": 30, "from": "valley" | "tower2" | "rider0" | "chair0" | "top", "sun": [e, a]}]}
 
 A shot's `from` names the part whose own frame its numbers are in (metres, +Y up, +Z up the line). Which parts a lift has, where its ropes run and how
 its carriers hang stands in LINES below; a new lift adds its entry.
@@ -36,6 +36,13 @@ LINES = {
         "folder": "Lifts/Platter", "towers": [17.0, 44.0, 72.0], "top": 101.0, "gauge": 2.4, "up": 4.75, "back": 5.95,
         "valley": 5.00, "tilt": FALL, "pulleys": {"up": (4.75, 0.46), "back": (1.24, 0.34)}, "summit": 5.20,
         "carrier": "PlatterPole.gltf", "cut": 1.42, "out": 0.105, "disc": (3.80, 0.085), "curve": [(0.10, 0.012), (0.25, 0.078), (0.42, 0.072), (0.60, 0.022), (0.78, 0.0)], "riders": [26.0, 37.5, 52.0, 63.0, 80.0], "empty": [9.0, 22.0, 35.0, 50.0, 65.0, 83.0, 94.0],
+    },
+    # Chairs that let go of the rope: level wheels, guide wheels at `level`, towers of their own heights, chairs close together on the chain in the stations.
+    "FastQuad": {
+        "folder": "Lifts/FastQuad", "towers": [25.0, 50.0, 88.0, 122.0], "heights": [5.6, 9.5, 12.0, 8.0], "top": 160.0, "gauge": 4.8, "up": 12.0, "back": 12.0, "level": 17.0,
+        "valley": 3.42, "tilt": 0.0, "pulleys": {"up": (17.0, 1.5), "back": (17.0, 1.5)}, "summit": 3.42, "rope": 0.020,
+        "carrier": "FastQuadHoodChair.gltf" if job.get("hood") else "FastQuadChair.gltf", "open": "FastQuadHoodChairOpen.gltf" if job.get("hood") else f"FastQuadChair{SNOW or 'Open'}.gltf",
+        "seat": (-2.95, 0.20), "places": [-0.75, -0.25, 0.25, 0.75], "riders": [21.0, 44.0, 74.0, 104.0, 134.0], "empty": [30.0, 60.0, 90.0, 120.0], "slow": 5.0, "slowed": 15.0,
     },
 }
 line = LINES[job["lift"]]
@@ -82,6 +89,8 @@ def relief(x, z):
     h = 0.028 * noise(x / 2.7, z / 2.7, 1) + 0.011 * noise(x / 0.71, z / 0.71, 2) + 0.004 * noise(x / 0.19, z / 0.19, 3)
     rut = np.exp(-(((np.abs(x - line["gauge"] / 2 - 0.05 - 0.05 * np.sin(z * 0.7)) - 0.14) / 0.075) ** 4)) * smooth((z - 4.0) / 2.0) * smooth((line["top"] - 3.0 - z) / 2.0)
     wide = np.exp(-(((x - line["gauge"] / 2) / 0.75) ** 4)) * smooth((z - 3.0) / 3.0) * smooth((line["top"] - 3.0 - z) / 3.0)
+    if "seat" in line:  # nobody is pulled along under a chairlift
+        return h
     return h * (1 - 0.7 * wide) - 0.045 * wide - 0.03 * rut
 
 
@@ -190,6 +199,23 @@ def put(path, place, meshes=None):
         thing.matrix_world = place @ own
 
 
+def stretched(path, more):
+    """A tower's meshes made `more` metres taller, as the lift tool does it: only what lies between its foot and its head gets longer."""
+    out, foot, head = [], 0.9, line["up"] - 1.7
+    for mesh, own in model(path):
+        twin = mesh.copy()
+        points = np.empty(len(twin.vertices) * 3, np.float32)
+        twin.vertices.foreach_get("co", points)
+        points = points.reshape(-1, 3)
+        turn = np.array(own.to_3x3())
+        up = points @ turn.T[:, 2]
+        points += (np.clip((up - foot) / (head - foot), 0, 1) * more)[:, None] * np.linalg.inv(turn)[:, 2]
+        twin.vertices.foreach_set("co", points.ravel())
+        twin.update()
+        out.append((twin, own))
+    return out
+
+
 def at(x, y, z, yaw=0.0):
     return Matrix.Translation(engine((x, y, z))) @ Matrix.Rotation(yaw, 4, "Z")
 
@@ -200,7 +226,8 @@ put(folder / f"{name}ValleyStation{SNOW}.gltf", at(*base["valley"]))
 put(folder / f"{name}TopStation{SNOW}.gltf", at(*base["top"]))
 for k, z in enumerate(line["towers"]):
     base[f"tower{k}"] = (0.0, float(profile(z)), z)
-    put(folder / f"{name}Tower{SNOW}.gltf", at(*base[f"tower{k}"]))
+    made = folder / f"{name}Tower{SNOW}.gltf"
+    put(made, at(*base[f"tower{k}"]), stretched(made, line["heights"][k] - line["up"]) if "heights" in line else None)
 
 # --- the ropes ---------------------------------------------------------------------------------
 R, half = line["gauge"] / 2, line["gauge"] / 2
@@ -216,7 +243,8 @@ def side_path(kind):
     where, r = line["pulleys"][kind]
     points = [on_fall(0.0)[::-1], on_fall(where)[::-1]]
     cy, cz = on_fall(where, r)
-    tops = [(z, base[f"tower{k}"][1] + line[kind]) for k, z in enumerate(line["towers"])] + [(line["top"], base["top"][1] + line["summit"])]
+    tall = line.get("heights", [line[kind]] * len(line["towers"]))
+    tops = [(z, base[f"tower{k}"][1] + tall[k]) for k, z in enumerate(line["towers"])] + [(line["top"] - before, base["top"][1] + line["summit"]) for before in (line.get("level", 0.0), 0.0)[0 if "level" in line else 1:]]
     a = -line["tilt"]  # the rope's direction while it lies round the pulley's lower side
     while a < math.atan2(tops[0][1] - points[-1][1], tops[0][0] - points[-1][0]):
         a += 0.05
@@ -242,7 +270,7 @@ wheel = [(R * math.cos(t), *(lambda q: q)(on_fall(-R * math.sin(t)))) for t in n
 top_wheel = [(R * math.cos(t), base["top"][1] + line["summit"], line["top"] + R * math.sin(t)) for t in np.linspace(math.pi, 0, 40)]
 loop = [(half, y, z) for z, y in paths["up"][::-1]] + wheel + [(-half, y, z) for z, y in paths["back"]] + top_wheel
 curve = bpy.data.curves.new("rope", "CURVE")
-curve.dimensions, curve.bevel_depth, curve.bevel_resolution = "3D", 0.0105, 3
+curve.dimensions, curve.bevel_depth, curve.bevel_resolution = "3D", line.get("rope", 0.0105), 3
 spline = curve.splines.new("POLY")
 spline.points.add(len(loop) - 1)
 for point, p in zip(spline.points, loop):
@@ -274,7 +302,7 @@ def longer(metres):
 
 
 for z in line["empty"]:
-    put(folder / line["carrier"], at(-half, rope_at("back", z), z, 0.0))
+    put(folder / line.get("open", line["carrier"]), at(-half, rope_at("back", z), z, 0.0))
 people = [("LodenRust", 0.2), ("GarnetIvory", 0.5), ("LodenSand", 0.8), ("SlateGrey", 0.3), ("LodenGentian", 0.6)]
 known = {p.name[: -len("LOD0.gltf")] for p in (MODELS / "People").glob("*LOD0.gltf")}
 people = [(n if n in known else sorted(known)[k * 3 % len(known)], t) for k, (n, t) in enumerate(people)]
@@ -353,7 +381,71 @@ def ride_platter(rig, body, foot, seat, tube):
     bpy.context.view_layer.update()
 
 
-for k, ((who, _), z) in enumerate(zip(people, line["riders"] if job.get("people", True) else [])):
+pictures = {}
+
+
+def share_pictures():
+    """Every import loads its pictures anew: thirty guests took 11 GB. One copy of each file is enough."""
+    for image in list(bpy.data.images):
+        first = pictures.setdefault(bpy.path.abspath(image.filepath), image) if image.filepath else image
+        if first is not image:
+            image.user_remap(first)
+            bpy.data.images.remove(image)
+
+
+def sitting(who, place, x):
+    """A guest on a chair at `place`, on the seat `x` metres from its middle: the game's own clip, its hips set on the seat."""
+    before, actions = set(bpy.data.objects), set(bpy.data.actions)
+    bpy.ops.import_scene.gltf(filepath=str(MODELS / "People" / f"{who}LOD0.gltf"))
+    new = [o for o in bpy.data.objects if o not in before]
+    rig = next(o for o in new if o.type == "ARMATURE")
+    body = next(o for o in new if o.type == "MESH" and not o.name.startswith("Icosphere"))
+    action = next(q for q in bpy.data.actions if q not in actions and q.name.split("_")[0].split(".")[0] == "Chair")
+    rig.animation_data_clear()
+    rig.animation_data_create().action = action
+    if getattr(action, "slots", None):
+        rig.animation_data.action_slot = action.slots[0]
+    scene.frame_set(int(action.frame_range[0] + (hash_of(who, x) % 100) / 100 * (action.frame_range[1] - action.frame_range[0])))
+    bpy.context.view_layer.update()
+    hips = rig.matrix_world @ rig.pose.bones["Hips"].head
+    shape = bpy.data.meshes.new_from_object(body.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    own = body.matrix_world.copy()
+    for o in new:
+        bpy.data.objects.remove(o)
+    share_pictures()
+    seat, deep = line["seat"]
+    # Guests look the way the chair travels, -Z in its frame; their own model looks to +Z.
+    put(None, place @ Matrix.Translation(engine((x, seat + 0.13, deep))) @ Matrix.Rotation(math.pi, 4, "Z") @ Matrix.Translation(-hips), [(shape, own)])
+
+
+def hash_of(who, x):
+    return sum(ord(c) * (k + 7) for k, c in enumerate(who)) + round(x * 100)
+
+
+if "seat" in line:
+    crowd = [n for n in sorted(known) if not n.startswith("Attendant")]
+    turn = 0
+    places = [(half, z, math.pi) for z in line["riders"]]
+    # In the stations: chairs on the chain 6 m apart, and one on each row of tyres. Those past the boarding place carry guests.
+    for end, sign in (("valley", 1), ("top", -1)):
+        origin, high = base[end], line["valley"] if end == "valley" else line["summit"]
+        yaw = 0.0 if sign > 0 else math.pi
+        for x, z, turned, full in ((-half, 9.5, 0.0, False), (-half, 2.6, 0.0, False), (-half * math.sin(0.35), -half * math.cos(0.35), math.pi / 2 - 0.35, False), (half, 1.0, math.pi, sign < 0), (half, 7.0, math.pi, sign > 0), (half, 13.5, math.pi, sign > 0)):
+            full = full if sign > 0 else x < 0 and z > 2.0  # at the top the full chairs come in on the other side of the turned station
+            place = at(sign * x, origin[1] + high, origin[2] + sign * z, turned + yaw)
+            put(folder / (line["carrier"] if full and z > 8 else line["open"]), place)
+            for seat in line["places"] if full and job.get("people", True) else []:
+                sitting(crowd[turn * 5 % len(crowd)], place, seat)
+                turn += 1
+    for k, (x, z, yaw) in enumerate(places):
+        base[f"chair{k}"] = (x, rope_at("up", z), z)
+        place = at(x, rope_at("up", z), z, yaw)
+        put(folder / line["carrier"], place)
+        for seat in line["places"][: 4 if turn % 3 else 2] if job.get("people", True) else []:
+            sitting(crowd[turn * 5 % len(crowd)], place, seat)
+            turn += 1
+
+for k, ((who, _), z) in enumerate(zip(people, line["riders"] if job.get("people", True) and "disc" in line else [])):
     foot = float(level(half, z)) - 0.045
     base[f"rider{k}"] = (half + line["out"], foot, z)
     # The pole hangs from the rope well ahead of the rider; its rod grows until the disc lies behind the seat.

@@ -115,8 +115,8 @@ def chair_side(v):
     by, bz = q.BAR_PIVOT
     v.line([(bz, by), (-0.26, seat + 0.40), (-0.42, seat - 0.45)], "#444", 2.0)
     arc = lambda a0, a1: [(pz - q.HOOD_RADIUS * math.cos(math.radians(a)), py + q.HOOD_RADIUS * math.sin(math.radians(a))) for a in range(a0, a1 + 1, 5)]  # noqa: E731
-    v.line(arc(-40, 80), "#2b6f9a", 2.4)
-    v.line(arc(70, 190), "#2b6f9a", 1.4, dash="5 4")
+    v.line(arc(-38, 78), "#2b6f9a", 2.4)
+    v.line(arc(104, 220), "#2b6f9a", 1.4, dash="5 4")
     v.ring(pz, py, 0.05, "#2b6f9a", 2)
     v.text(-0.95, py - 0.75, "hood shut", 11, colour="#2b6f9a", anchor="end")
     v.text(1.15, py + 0.45, "open", 11, colour="#2b6f9a", anchor="start")

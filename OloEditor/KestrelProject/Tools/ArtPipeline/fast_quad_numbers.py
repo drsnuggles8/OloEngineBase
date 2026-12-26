@@ -29,12 +29,12 @@ SEAT = -2.95  # what the guests sit on; 0.47 m over the ground in the station
 PLACES = (-0.75, -0.25, 0.25, 0.75)
 FRAME = 1.08  # the side tubes
 TOP = -1.12  # the frame's upper tube
-BAR_PIVOT = (-2.16, 0.32)  # (y, z)
+BAR_PIVOT = (-2.16, 0.36)  # (y, z)
 HOOD_PIVOT = (-2.02, 0.14)
 HOOD_RADIUS = 0.93
 RAIL_OUT = 0.165  # the grip's rollers: outside the rope
 RAIL_TOP = -0.022
-PLATE = 0.165  # the friction plate the tyres press on: over the rope
+PLATE = 0.095  # the friction plate the tyres press on: over the rope. The validator lets nothing of a hanging part stand more than 0.1 m over its pivot
 
 TOWER_ROPE = 12.0
 

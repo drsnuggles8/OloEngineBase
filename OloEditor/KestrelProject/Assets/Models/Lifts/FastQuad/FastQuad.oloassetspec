@@ -1,0 +1,138 @@
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: FastQuadChair.gltf
+      Kind: LargeCarrier
+      Size: [2.22, 3.5, 0.89]
+      CloseUps:
+        - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
+        - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
+        - [-1.1, 0.5, -1.0, -0.2, -0.05, 0, 40]
+      Notes:
+        Good: >-
+          Four moulded seats in one bent tube, two stays, bar with footrests down, a grip with rollers, friction plate and lever that shows how it lets go.
+        Not there yet: >-
+          No photograph beside it has a free licence, so the pictures of the lift of 1985 it follows are only linked; no engine capture yet.
+    - Mesh: FastQuadChairOpen.gltf
+      Kind: LargeCarrier
+      Size: [2.22, 3.13, 1.23]
+      CloseUps:
+        - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
+        - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
+      Notes:
+        Good: >-
+          The same with the bar up over the heads, as in the stations and when nobody rides.
+        Not there yet: >-
+          The bar is no part of its own yet, so the game cannot move it.
+    - Mesh: FastQuadChairSnow.gltf
+      Kind: LargeCarrier
+      Size: [2.22, 3.13, 1.23]
+      CloseUps:
+        - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
+        - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
+      Notes:
+        Good: >-
+          Snow on seats and upper tube of a chair that stood out overnight.
+        Not there yet: >-
+          Only with the bar up.
+    - Mesh: FastQuadHoodChair.gltf
+      Kind: LargeCarrier
+      Size: [2.29, 3.5, 1.26]
+      CloseUps:
+        - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
+        - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
+        - [-1.1, 0.5, -1.0, -0.2, -0.05, 0, 40]
+      Notes:
+        Good: >-
+          The tinted hood shut before faces and knees, its edge in rubber, the lever on the hanger that a rail in the station moves.
+        Not there yet: >-
+          No source shows a hood of the 1980s from close by; its radius and joints are reasoned.
+    - Mesh: FastQuadHoodChairOpen.gltf
+      Kind: LargeCarrier
+      Size: [2.29, 3.13, 1.82]
+      CloseUps:
+        - [-2.4, -1.6, -3.4, 0, -1.9, 0, 46]
+        - [2.6, -1.2, 3.0, 0, -1.7, 0.1, 44]
+      Notes:
+        Good: >-
+          The hood behind the backrest, clear of the hanger, the bar up.
+        Not there yet: >-
+          As the shut one; hood and bar are no parts of their own yet.
+    - Mesh: FastQuadTower.gltf
+      Kind: LiftTower
+      Size: [5.11, 13.05, 3.2]
+      Footprint: [-0.8, -0.8, 0.8, 0.8]
+      CloseUps:
+        - [4.8, 12.9, 4.4, 1.2, 11.6, 0, 42]
+        - [2.8, 1.7, 4.0, 0, 1.2, 0, 48]
+      Notes:
+        Good: >-
+          A round tapered mast with bolted flanges, a box beam, six wheels a side on bogies, gratings and the lifting frame.
+        Not there yet: >-
+          Every tower carries the number 7; wheels do not turn.
+    - Mesh: FastQuadTowerSnow.gltf
+      Kind: LiftTower
+      Size: [5.11, 13.05, 3.88]
+      Footprint: [-2.1, -1.95, 2.1, 1.95]
+      CloseUps:
+        - [4.8, 12.9, 4.4, 1.2, 11.6, 0, 42]
+        - [2.8, 1.7, 4.0, 0, 1.2, 0, 48]
+      Notes:
+        Good: >-
+          Snow on beam and gratings, a drift round the block.
+        Not there yet: >-
+          As the bare one.
+    - Mesh: FastQuadValleyStation.gltf
+      Kind: LiftStation
+      Size: [10.73, 5.32, 22.2]
+      Footprint: [-0.85, -4.7, 7.1, 15.65]
+      CloseUps:
+        - [9.6, 2.0, 1.2, 1.8, 2.3, 4.5, 52]
+        - [3.4, 1.7, -7.5, 0, 2.9, 0, 56]
+        - [1.2, 1.6, 10.6, -1.4, 3.3, 3.0, 62]
+        - [-9.0, 5.6, 20.5, 0, 3.4, 9.0, 46]
+      Notes:
+        Good: >-
+          One steel frame on four columns; rail, tyres, belts and chain in view from below; a hood of ribbed sheet in the colours of the time; the attendant's cabin.
+        Not there yet: >-
+          No photograph beside it has a free licence, so the pictures of the lift of 1985 it follows are only linked; no engine capture yet.
+    - Mesh: FastQuadValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [12.84, 5.71, 22.67]
+      Footprint: [-5.6, -5.25, 7.1, 16.2]
+      CloseUps:
+        - [9.6, 2.0, 1.2, 1.8, 2.3, 4.5, 52]
+        - [3.4, 1.7, -7.5, 0, 2.9, 0, 56]
+        - [1.2, 1.6, 10.6, -1.4, 3.3, 3.0, 62]
+        - [-9.0, 5.6, 20.5, 0, 3.4, 9.0, 46]
+      Notes:
+        Good: >-
+          A winter's snow on the hood, a heap where it slid off on the empty chairs' side, the ways kept clear.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+    - Mesh: FastQuadTopStation.gltf
+      Kind: LiftStation
+      Size: [10.46, 5.32, 22.2]
+      Footprint: [-0.75, -15.65, 6.9, 4.7]
+      CloseUps:
+        - [-9.6, 2.0, 3.2, -1.8, 2.3, -4.5, 52]
+        - [9.0, 5.6, -20.5, 0, 3.4, -9.0, 46]
+        - [4.2, 1.7, 7.0, 1.2, 2.9, 0, 56]
+      Notes:
+        Good: >-
+          The return on its ram; signs to open the bar and lift the ski tips on the side of the full chairs.
+        Not there yet: >-
+          No photograph beside it has a free licence, so the pictures of the lift of 1985 it follows are only linked; no engine capture yet.
+    - Mesh: FastQuadTopStationSnow.gltf
+      Kind: LiftStation
+      Size: [12.92, 5.71, 22.67]
+      Footprint: [-5.95, -16.2, 6.9, 5.25]
+      CloseUps:
+        - [-9.6, 2.0, 3.2, -1.8, 2.3, -4.5, 52]
+        - [9.0, 5.6, -20.5, 0, 3.4, -9.0, 46]
+        - [4.2, 1.7, 7.0, 1.2, 2.9, 0, 56]
+      Notes:
+        Good: >-
+          As the bare one, under snow.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.

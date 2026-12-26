@@ -38,7 +38,7 @@ TRIMS = {
 scans.TRIMS.update(TRIMS)
 LIBRARY["TrimModern"] = _m("TrimModern", "Ribbed sheet, plastic, vinyl, zinc, tyres and signs of about 1980", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimModern", scanned=True, sheet=True)
 # A hood one looks through: scratched acrylic glass with a brown tint. The kit adds the alpha, as kestrel_machine_kit does for a windscreen.
-LIBRARY["HoodGlass"] = _m("HoodGlass", "Tinted acrylic of a weather hood, seen through", color=(0.330, 0.205, 0.110), metallic=0.6, roughness=0.10)
+LIBRARY["HoodGlass"] = _m("HoodGlass", "Tinted acrylic of a weather hood, seen through", color=(0.105, 0.078, 0.055), metallic=1.0, roughness=0.04)
 
 RIB = 0.20  # metres from rib to rib: ten to the sheet's width
 

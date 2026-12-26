@@ -3,6 +3,7 @@
 Production art for the slice's lifts (#1930): [SingleChair](SingleChair/README.md),
 [DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md);
 and the [platter lift](Platter/README.md) (#2147), whose rope and wheel differ from what is written here and which the game does not know yet.
+The [fast chairlift for four](FastQuad/README.md) of 1981 (#2353) is the first of the later decades; the game does not know it yet either.
 Each is a set of static parts; placing them along a line and running the rope and carriers is
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 
@@ -29,6 +30,7 @@ Each is a set of static parts; placing them along a line and running the rope an
 | SingleChair | 2.4 m | 8.91 m | 3.2 m | 1.2 m | 1.42 / 1.77 m |
 | DoubleChair | 4.2 m | 10.91 m | 3.6 m | 2.1 m | 2.70 / 2.70 m |
 | TBar | 3.0 m | 7.41 m | 5.0 m | 1.5 m | 2.05 / 2.05 m |
+| FastQuad | 4.8 m | 12.00 m | 3.42 m | 2.4 m | 17.00 / 17.00 m |
 | RopeTow | 1.8 m | 1.12 m (uphill), 2.37 m (return) | 1.0 m, both ropes | 0.90 m | 1.35 / 1.35 m |
 
 **Level up to:** every big wheel lies level, and small guide wheels stand this far before its axle, on the side of the line. Between

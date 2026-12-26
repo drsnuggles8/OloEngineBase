@@ -159,7 +159,7 @@ def blocked(b: Builder, station: str) -> list[str]:
     way_in = WAYS[station].get("in", [])
     ramp = heights_of(way_in) if any(y > 0 for _, y, _ in way_in) else None
     for kind, way in WAYS[station].items():
-        worst, wide = None, queue_room(2 if station.startswith(("TBar", "Double")) else 1) if kind == "queue" else ([0.0], [ROOM[kind]])
+        worst, wide = None, queue_room(2 if station.startswith(("TBar", "Double", "FastQuad")) else 1) if kind == "queue" else ([0.0], [ROOM[kind]])
         reach = max(*wide[1], ROOM_AT_END if kind == "out" else 0.0)
         w = np.array(way, float)
         for ring in faces:

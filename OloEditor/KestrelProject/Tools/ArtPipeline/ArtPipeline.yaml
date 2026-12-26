@@ -40,6 +40,15 @@ ArtPipeline:
       MinLodLevels: 2
       Height: [0.3, 4]
       Pivot: TopAnchor
+    # Carriers for four guests and more since 1981 (#2353): four seats, a bar with footrests, a hood, a grip that lets go. A lift has 60 to 130 of them,
+    # but no more than a dozen within the closest level's reach; the levels behind are as cheap as a double chair's.
+    - Kind: LargeCarrier
+      MaxTriangles: 9000
+      MaxTextureSize: 1024
+      MaxTextureMiB: 12
+      MinLodLevels: 3
+      Height: [0.3, 5]
+      Pivot: TopAnchor
     # Twice the first figure since the owner's quality pass (2026-12-22): guests stand at arm's length from wheels, joints and trodden
     # snow. Only the closest level got dearer; a resort shows two to six stations at once.
     - Kind: LiftStation
