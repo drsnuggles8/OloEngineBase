@@ -404,6 +404,22 @@ Assets:
   - {Path: Materials/ValleyRoad/YardColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/ValleyRoad/YardNormal.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/ValleyRoad/YardNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleBareColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleBareColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleBareNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/CircleBareNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneBareColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneBareColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneBareNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/LaneBareNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadBareColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadBareColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadBareNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/RoadBareNormal.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardBareColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardBareColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardBareNormal.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/ValleyRoad/YardBareNormal.png.oloimport, Licence: KESTREL-Proprietary}
   - Path: Models/Buildings/Church/
     Licence: KESTREL-Proprietary
   - Path: Models/Buildings/Farmhouse/

@@ -22,6 +22,7 @@
 #include "Kestrel/Presentation/LookAhead.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Environment.h"
@@ -85,6 +86,9 @@ namespace Kestrel::Tests
         ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening") << film;
 
         ASSERT_TRUE(!dry || film == "evening");
+        // A new game as it begins, on 1 November, and the same views once snow lies.
+        const bool autumn = Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "autumn";
+
         VisualCaptureDevice device;
         if (!dry)
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL arrival in the start valley"));
@@ -100,39 +104,42 @@ namespace Kestrel::Tests
             scene->DestroyEntity(canvas);
         scene->PinGameContent();
         auto& start = Clock::Ensure(*scene);
-        start.StartYear = 1960;
-        start.StartMonth = 1;
-        start.StartDay = 6;
+        start.StartYear = autumn ? 1950 : 1960;
+        start.StartMonth = autumn ? 11 : 1;
+        start.StartDay = autumn ? 1 : 6;
         scene->PrepareNewGameWorld({});
         auto& clock = Clock::Ensure(*scene);
         clock.Pacing.Speed = 0;
         clock.StepBudgetMicroseconds = 0;
         scene->OnUpdateRuntime(Timestep{ 0.0f });
 
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
-        const auto* site = C::Find(*scene);
-        const auto built = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
-        ASSERT_TRUE(built);
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
-        const u64 piste = site->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ built->Record }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + site->TestDurationSeconds, 0));
-        for (const u64 id : { built->Record, piste })
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));
-
-        // A clear day, seen at 11:17 while a coach stands at the stop.
         u64 today = 0;
-        for (u64 day = kFirstDay; day < kFirstDay + 40 && today == 0; ++day)
+        if (!autumn)
         {
-            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + 11 * 3'600, 0));
-            const auto sky = Weather::Sample(*scene, { FirstDescent::Metres(FirstDescent::kBase).x, 0.0f, FirstDescent::Metres(FirstDescent::kBase).y });
-            ASSERT_TRUE(sky);
-            if (sky->CloudFraction < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None)
-                today = day * kDay;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, Lifts::kSatisfyStaffingCommand, Lifts::SatisfyStaffingCommand{ 1, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, FirstDescent::kMorning, 0));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+            const auto* site = C::Find(*scene);
+            const auto built = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
+            ASSERT_TRUE(built);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+            const u64 piste = site->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ built->Record }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + site->TestDurationSeconds, 0));
+            for (const u64 id : { built->Record, piste })
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));
+
+            // A clear day, seen at 11:17 while a coach stands at the stop.
+            for (u64 day = kFirstDay; day < kFirstDay + 40 && today == 0; ++day)
+            {
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, day * kDay + 11 * 3'600, 0));
+                const auto sky = Weather::Sample(*scene, { FirstDescent::Metres(FirstDescent::kBase).x, 0.0f, FirstDescent::Metres(FirstDescent::kBase).y });
+                ASSERT_TRUE(sky);
+                if (sky->CloudFraction < 0.2f && Climate::Kind(*sky) == Climate::Precipitation::None)
+                    today = day * kDay;
+            }
+            ASSERT_NE(today, 0u) << "no clear morning in 40 days";
         }
-        ASSERT_NE(today, 0u) << "no clear morning in 40 days";
 
         scene->SetGridVisible(false);
         scene->SetWorldAxisHelperVisible(false);
@@ -373,6 +380,32 @@ namespace Kestrel::Tests
                 EXPECT_GT(number, 200u) << shot.Name;
                 later += A::Tuning::kEverySeconds; // the next shot is of the next coach
             }
+            return;
+        }
+
+        if (autumn)
+        {
+            const auto look = [&](const std::string& suffix)
+            {
+                const glm::vec3 village = onGround(Metres(A::Places::kGate));
+                const auto& street = A::Places::kRoad;
+                ASSERT_NO_FATAL_FAILURE(shoot({ "Start_Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() }, suffix));
+                ASSERT_NO_FATAL_FAILURE(shoot(strategy("Start_Stop35m", stop, 35.0f), suffix));
+                ASSERT_NO_FATAL_FAILURE(shoot(strategy("Start_Village220m", village, 220.0f), suffix));
+                ASSERT_NO_FATAL_FAILURE(shoot(standing("Start_VillageEyeHeight", village, Metres(street[street.size() - 6]) - Metres(A::Places::kGate), 34.0f), suffix));
+            };
+            const auto lies = [&]
+            { return Snow::DepthAt(*scene, Metres(A::Places::kStop)); };
+            ASSERT_NO_FATAL_FAILURE(advance(11 * 3'600));
+            std::cout << "[Arrival] 1 November: " << lies() << " m of snow at the stop\n";
+            EXPECT_LT(lies(), 0.02f) << "a green meadow";
+            ASSERT_NO_FATAL_FAILURE(look("_November"));
+            u64 day = 1;
+            for (; day < 110 && lies() < 0.15f; ++day)
+                ASSERT_NO_FATAL_FAILURE(advance(day * kDay + 11 * 3'600));
+            std::cout << "[Arrival] " << day << " days later: " << lies() << " m of snow at the stop\n";
+            ASSERT_GE(lies(), 0.15f);
+            ASSERT_NO_FATAL_FAILURE(look("_Snow"));
             return;
         }
 
