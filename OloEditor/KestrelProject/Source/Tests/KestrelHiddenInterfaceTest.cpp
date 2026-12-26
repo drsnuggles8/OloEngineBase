@@ -373,6 +373,29 @@ namespace Kestrel::Tests
         }
     }
 
+    // A key and F10 between two steps of the simulation: whichever comes first, the key acts on nothing.
+    TEST_F(KestrelHiddenHud, AKeyPressedJustBeforeTheInterfaceGoesOrComesDoesNothing)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open(14));
+        const std::string before = IsOpen();
+        Down(Key::Escape);
+        ASSERT_TRUE(m_Hidden.Hide(*m_Scene));
+        Play(*m_Scene, 2);
+        EXPECT_FALSE(Input::TakeUnconsumedTickPress(Key::Escape)) << "the pause menu would open over the hidden interface";
+        Up(Key::Escape);
+        Play(*m_Scene, 2);
+
+        Down(Key::T);
+        ASSERT_TRUE(m_Hidden.KeyPressed(Key::T));
+        ASSERT_TRUE(m_Hidden.KeyPressed(Key::F10));
+        Play(*m_Scene, 2);
+        Up(Key::T);
+        Play(*m_Scene, 2);
+        EXPECT_EQ(IsOpen(), before);
+        Press(Key::T);
+        EXPECT_NE(IsOpen(), before) << "the control: T is the piste tool";
+    }
+
     TEST_F(KestrelHiddenHud, ThePauseTheSpeedsAndTheCameraWorkOverWhereThePanelsAre)
     {
         const auto pacing = [this]() -> const KestrelClockPacing&

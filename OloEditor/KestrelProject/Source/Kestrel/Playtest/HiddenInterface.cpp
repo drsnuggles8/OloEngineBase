@@ -56,7 +56,7 @@ namespace Kestrel
 
     HiddenInterface::~HiddenInterface()
     {
-        SceneEnded();
+        Show();
     }
 
     bool HiddenInterface::Hide(Scene& running, const u32 savesEnded)
@@ -66,6 +66,9 @@ namespace Kestrel
         if (!running.SetPresentationOverride(Look()))
             return false;
         m_Scene = Ref<Scene>(&running);
+        // A key pressed before belongs to what was shown then: an Esc the HUD no longer takes would
+        // open the pause menu.
+        Input::DiscardPendingKeyPresses();
         m_SavesEnded = savesEnded;
         m_StoppedFor = 0.0f;
         m_StopIsKnown = HasStoppedByItself();
@@ -79,6 +82,9 @@ namespace Kestrel
         if (!IsActive())
             return;
         (void)m_Scene->SetPresentationOverride(std::nullopt);
+        // And one pressed while nobody saw what it does, the Esc that brings it back included, means
+        // nothing to the HUD, a tool or the pause menu.
+        Input::DiscardPendingKeyPresses();
         SceneEnded();
         OLO_CORE_INFO("[Interface] Shown again");
     }
@@ -130,12 +136,8 @@ namespace Kestrel
         switch (key)
         {
             case Key::F10:
-                Show();
-                return true;
             case Key::Escape:
                 Show();
-                // Neither the HUD nor the pause menu gets this one.
-                Input::DiscardPendingKeyPresses();
                 return true;
             case Key::F5:
                 return false;

@@ -8156,6 +8156,11 @@ namespace OloEngine
                 m_UIData->LastSample.Refreshed = refreshed;
             }
         }
+        else if (!m_UIData->Enabled)
+        {
+            // A button held since the interface went is no new press when it is back.
+            m_PreviousMouseButtonDown = Input::IsMouseButtonPressed(Mouse::ButtonLeft);
+        }
 
         if (mainCamera && m_RenderingEnabled)
         {
