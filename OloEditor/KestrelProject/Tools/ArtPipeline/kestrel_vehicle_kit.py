@@ -1142,8 +1142,8 @@ def import_settings(name: str) -> str:
     return art.MESH_IMPORT_SETTINGS + ("" if any(w in name for w in ("Wheel", "Door", "Load")) else "    MaxStepError: 0.01\n")
 
 
-def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict[str, str]]) -> None:
-    """kestrel_art.run for vehicles. `paints`: part name -> {further file name: paint} for descriptors that share its buffer."""
+def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict[str, str]], settings=import_settings) -> None:
+    """kestrel_art.run for vehicles. `paints`: part name -> {further file name: paint} for descriptors that share its buffer. `settings(name)` is a part's import settings."""
     started = time.perf_counter()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
@@ -1160,7 +1160,7 @@ def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict
             bind(path)
             files = [path] + [repaint(path, paint, other) for other, paint in paints.get(name, {}).items()]
             for f in files:
-                (stage / (f.name + ".oloimport")).write_text(import_settings(f.stem), encoding="utf-8", newline="\n")
+                (stage / (f.name + ".oloimport")).write_text(settings(f.stem), encoding="utf-8", newline="\n")
                 names += [f.name, f.name + ".oloimport"]
             names.append(path.with_suffix(".bin").name)
             report.append(f"  {name}: {tris} triangles, {len(builder.materials)} materials, bounds x[{lo.x:.3f}, {hi.x:.3f}] y[{lo.y:.3f}, {hi.y:.3f}] z[{lo.z:.3f}, {hi.z:.3f}] m, {len(files)} paints")

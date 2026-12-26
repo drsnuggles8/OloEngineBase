@@ -47,7 +47,7 @@ on every tyre on its way back; between nose and blade a frame of thick black pla
 
 ## Photographs
 
-All by Asurnipal, CC BY-SA 4.0, on Wikimedia Commons; linked, not stored.
+The first four by Asurnipal, CC BY-SA 4.0, on Wikimedia Commons; linked, not stored.
 
 1. [Machine of 1973 with blade](https://commons.wikimedia.org/wiki/File:Innsbruck-K%C3%A4ssbohrer_PB_145D-01ASD.jpg), restored, Innsbruck 2019: tracks, tyres, blade with its rams. **To follow for how it is built.**
 2. [A small one of the 1980s from the front](https://commons.wikimedia.org/wiki/File:Hochgurgl-snow_groomer-Kaessbohrer_Pb060D-01ASD.jpg): blade across, bars, lamps.
@@ -58,4 +58,8 @@ All by Asurnipal, CC BY-SA 4.0, on Wikimedia Commons; linked, not stored.
    licence, **only to look at**: the first machine of 1969 and one of about 1980 from the side, one of 1971 from the front. They confirm the proportions: a short upright cab at the very front, a
    long deck, a track loop longer than the body. It also says that **the first machine with a tiller was delivered in 1977**.
 
-Searched on 26 December without result: a free photograph of a machine of 1973 to 1985 from the side or from behind, a tiller of the 1970s from close by, a data sheet of that time.
+6. **[From behind, Lake Placid, February 1980](piste-machine-lake-placid-1980.jpg)**, Dr. John Kelley, NOAA, public domain ([Commons](https://commons.wikimedia.org/wiki/File:Snow_groomer_in_Lake_Placid,_1980.jpg)), the only one stored here: another maker's machine of
+   the right year. It has what we had built without seeing it: an amber beacon between round bright lamps on the roof, a light engine cover with louvres behind the cab, a black hitch frame with
+   rams, and tracks of bars that reach far out on both sides.
+
+Searched on 26 December without result: a free photograph of a machine of 1973 to 1985 from the side, a tiller of the 1970s from close by, a data sheet of that time.
