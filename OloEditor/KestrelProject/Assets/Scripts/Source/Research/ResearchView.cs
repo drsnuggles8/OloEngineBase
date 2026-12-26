@@ -190,6 +190,8 @@ namespace Kestrel
                 string id = IdOf(m_Keys[i]);
                 if (id == null)
                     continue; // a node of content newer than the world's pinned content
+                if (!GameContent.GetBool(id, "Offered"))
+                    continue; // what it unlocks has no effect yet
                 string[] prerequisites = GameContent.GetReferences(id, "Prerequisites");
                 var names = new string[prerequisites.Length];
                 for (int p = 0; p < prerequisites.Length; ++p)

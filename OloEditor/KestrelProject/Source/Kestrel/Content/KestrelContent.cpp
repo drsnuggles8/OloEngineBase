@@ -42,6 +42,8 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
             schema.Fields.Add(Price("Cost"));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
+            // Whether the build menu lists it. False for one that has no effect in the game yet; the commands still take it.
+            schema.Fields.Add(F::Bool("Offered").Presentation().Optional(ContentValue::MakeBool(true)));
             // The building's model (#1930): its MeshSource asset handle in decimal, drawn
             // base-down and Size across (KestrelArtPipelineTest holds the model's spec to Size).
             // "0" (the default) is no model: the tinted build box, which is how a mod adds a
@@ -219,6 +221,8 @@ namespace Kestrel::Content
             // For the Research page: the row it stands in, in the order the rows are first named, and what it brings, one or two sentences.
             schema.Fields.Add(F::String("Branch").Presentation().Optional(ContentValue::MakeString("Other")));
             schema.Fields.Add(F::String("About").Presentation().Optional(ContentValue::MakeString("Nobody has described it yet.")));
+            // Whether the Research page lists it. False while nothing it unlocks has an effect in the game.
+            schema.Fields.Add(F::Bool("Offered").Presentation().Optional(ContentValue::MakeBool(true)));
             // The first year the node can be researched.
             schema.Fields.Add(F::Integer("Year").Range(i64{ 1900 }, i64{ 2100 }));
             schema.Fields.Add(Price("ResearchCost"));

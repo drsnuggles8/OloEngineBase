@@ -183,6 +183,10 @@ namespace Kestrel
             Require(catalog.Revision == 1 && catalog.Generation != generation,
                     "an unlock alone (content unchanged) still moves the generation, so cached names rebuild");
 
+            var waits = new BuildToolCatalog(() => 1, () => (new[] { buildings[0], new BuildingDefinition("building.waits", "Waits", new Vector3(1), 1, 99, offered: false) }, null), locks);
+            waits.Load();
+            Require(waits.Buildings.Length == 1 && !waits.Select("building.waits") && waits.Defined.Length == 2, "one without an effect is not offered, but keeps its name");
+
             BuildMenuRow[] rows = BuildMenuModel.Buildings(catalog, 100);
             Require(rows.Length == 12 && Array.TrueForAll(rows, r => !r.Enabled && r.Reason == "Needs 2, funds 1" && r.Detail == "2" && r.Glyph == "$"),
                     $"an unaffordable building is greyed out with the reason in words: {rows[0].Reason}");

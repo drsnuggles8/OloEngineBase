@@ -109,5 +109,6 @@ Definitions:
     Name: Mountain first aid
     Branch: Rescue
     About: Lets you put a first-aid hut on the mountain.
+    Offered: false # with its hut
     Year: 1950
     ResearchCost: 800

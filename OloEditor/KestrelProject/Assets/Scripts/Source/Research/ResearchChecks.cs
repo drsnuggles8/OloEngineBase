@@ -86,6 +86,8 @@ namespace Kestrel
             view.Refresh();
             Require(view.Problem == null, "research view: " + view.Problem);
             Require(view.Nodes.Count <= ResearchPanel.MostNodes && view.Nodes.Select(node => node.Branch).Distinct().Count() <= ResearchPanel.MostRows, "the page has room for the whole tree");
+            Require(view.Find("kestrel.tech.first_aid") == null && BuildingCatalog.Load(out _).Count(building => !building.Offered && building.Name == "First-aid hut") == 1,
+                    "what has no effect yet is offered nowhere, and one that stands in an older game keeps its name");
             ResearchNode rope = view.Find("kestrel.tech.rope_tow");
             Require(rope != null && rope.Status == ResearchStatus.Unlocked && ResearchText.Status(rope) == "known" && rope.Branch == "Lifts" && rope.About.Length > 0, "rope tows are known");
             ResearchNode t = view.Find("kestrel.tech.t_bar");

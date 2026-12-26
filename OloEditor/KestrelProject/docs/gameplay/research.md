@@ -27,7 +27,7 @@ The slice tree, with placeholder costs:
 | Lifts | Rope tows (1950, free) → T-bar lifts (1950, 5,000) → Single chairlifts (1955, 15,000) → Double chairlifts (1958, 25,000) | the lift type of the same name |
 | Grooming | Boot packing (1950, free) → Snow rollers (1952, 3,000) → Machine grooming (1962, 20,000) | one boot crew, faster and steeper passes, depots from rollers onward ([#1738](snowpack.md#night-shifts-and-snow-guns)) |
 | Snowmaking | Snow guns (1963, 30,000), after Snow rollers | reservoirs and snow guns |
-| Services | Ski school (1950, 1,500); Mountain first aid (1950, 800) | the Ski school and First-aid hut buildings |
+| Services | Ski school (1950, 1,500); Mountain first aid (1950, 800) | the Ski school and First-aid hut buildings. The hut has no effect in the simulation yet, so neither it nor its technology is shown (`Offered: false` in the content) |
 
 ## Statuses
 
