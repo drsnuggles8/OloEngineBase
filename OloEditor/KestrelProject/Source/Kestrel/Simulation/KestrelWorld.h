@@ -31,14 +31,23 @@
 // The replay hooks key everything by the clock's simulated second, and drive the
 // clock through its KestrelClockRate drive fields.
 
+#include "Kestrel/Lifts/KestrelLifts.h"
+
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Project/GameModule/GameWorld.h"
+
+#include <optional>
 
 namespace OloEngine
 {
     class GameModuleRegistry;
     class Scene;
 } // namespace OloEngine
+
+namespace Kestrel::Construction
+{
+    struct Record;
+}
 
 namespace Kestrel::World
 {
@@ -53,6 +62,38 @@ namespace Kestrel::World
     // Throws std::invalid_argument for a malformed data value.
     void NewWorld(OloEngine::Scene& scene, const OloEngine::GameNewWorldParams& params);
 
+    // Whether guests get to a valley lift or piste and back down again (First Descent).
+    // The values are Construction_GetOperation's result.
+    enum class Link : u32
+    {
+        Connected,
+        Missing,  // no way down leads back to the bottom station, built or not
+        NoAccess, // the bottom station is too far to walk to from the coach stop
+        Closed,   // there is a way, and part of it is closed
+        Count
+    };
+
+    struct ReturnStatus
+    {
+        Link State = Link::Missing;
+        Lifts::StopCause Cause = Lifts::StopCause::None; // of the lift it goes through
+        bool LacksSnow = false;                          // Closed, and only for want of snow (#2169)
+
+        // For equal routes prefer a running lift. Otherwise its stopped
+        // neighbour's cause can hide the closure of their shared piste.
+        [[nodiscard]] constexpr bool BetterThan(ReturnStatus other) const
+        {
+            if (State == other.State)
+                return Cause == Lifts::StopCause::None && other.Cause != Lifts::StopCause::None;
+            if (State == Link::Connected || other.State == Link::Missing)
+                return true;
+            return State == Link::Closed && other.State == Link::NoAccess;
+        }
+    };
+
+    // The return of a present lift or named piste, its lift read at `at`. Empty for any
+    // other record, and in a world other than the valley, which has no coach stop.
+    [[nodiscard]] std::optional<ReturnStatus> ReturnOf(const OloEngine::Scene& scene, const Construction::Record& record, u64 at);
     // What a player's new game has beyond NewWorld (owner, 2026-12-23): reputation (#1860) and a
     // ski patrol with the automatic crew (#1857). The launcher calls it once on the started
     // world, before its clock moves. The labs on the same scene, and saves, stay as they are.

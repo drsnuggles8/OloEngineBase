@@ -128,7 +128,7 @@ namespace Kestrel::Tests::ConstructionFixture
     inline void AdvanceTo(Scene& scene, u64 when, u32 speed = 5)
     {
         Apply(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ when, 0, speed });
-        for (int i = 0; i < 10 && Clock::Now(scene) < when; ++i)
+        for (int i = 0; i < 60 && Clock::Now(scene) < when; ++i)
             scene.OnUpdateRuntime(Timestep{ 1.0f });
         ASSERT_EQ(Clock::Now(scene), when);
     }

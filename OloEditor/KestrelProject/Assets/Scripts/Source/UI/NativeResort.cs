@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // The HUD's state view over the native module (#1976, #1989): every value comes
     // from a published state view, and a value no view holds is null, never a
     // default the game did not produce. Commands are the only way out.
-    internal sealed class NativeResort : IResortStateView, IResortCommands, IRescueView, IGuestDayView, IReachView, IReadinessView
+    internal sealed class NativeResort : IResortStateView, IResortCommands, IResortProblems, IDemandView
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
@@ -107,58 +107,23 @@ namespace Kestrel.UI
         public string Lessons => SkiSchoolView.Feedback(ReadSchool("LessonsToday"), ReadSchool("LearnedToday"), ReadSchool("AverageGain"), ReadSchool("PromotedToday"));
         /// <summary>The ski patrol (#1857); unavailable in a resort without one.</summary>
         public PatrolView Patrol { get; } = new PatrolView();
-        ResortProblem? IRescueView.Casualty => Patrol.Casualty(Now, FindBuilding(Patrol.CasualtyOn)?.Name ?? "a piste");
-        private readonly HashSet<ulong> m_OutOfReach = new HashSet<ulong>();
-        public bool GuestsReach(ulong lift) => !m_OutOfReach.Contains(lift);
-        public bool NobodyReachesALift { get; private set; }
 
-        // What the lifts and pistes still need (ResortNeeds). The graph is asked again only when something was built,
-        // opened or closed, by the player, the snow or the patrol; the test's end is a moment, so it needs no asking.
+        // Why nobody comes today (NobodyComes): the day's demand and the price of a day pass.
         private readonly KestrelDemand m_Demand = new KestrelDemand();
         private readonly KestrelPassProducts m_Passes = new KestrelPassProducts();
-        private readonly Dictionary<ulong, (Readiness Is, ulong TestEnds)> m_Readiness = new Dictionary<ulong, (Readiness, ulong)>();
-        private readonly Dictionary<ulong, ulong> m_ClosedReturns = new Dictionary<ulong, ulong>();
-        private (long Construction, ulong Patrol) m_ReadinessKey;
-        DemandToday? IReadinessView.Demand => m_DemandToday;
         private DemandToday? m_DemandToday;
-        bool IReadinessView.HasPatrollers => Patrol.HasPatrollers;
+        DemandToday? IDemandView.Demand => m_DemandToday;
+        private ResortProblem? m_Nobody;
+        ResortProblem? IDemandView.Nobody => m_Nobody;
+        bool IDemandView.IsLift(ulong id) => m_Construction.IsLift(id);
+        bool IDemandView.IsPiste(ulong id) => m_Construction.IsNamedTrail(id);
+        ulong IDemandView.ClosedReturnOf(ulong lift) => InternalCalls.Construction_GetClosedReturn(lift);
 
-        private void ForgetReadiness()
+        private bool RefreshNobody()
         {
-            if (m_ReadinessKey == (m_ConstructionVersion, Patrol.Version))
-                return;
-            m_ReadinessKey = (m_ConstructionVersion, Patrol.Version);
-            m_Readiness.Clear();
-            m_ClosedReturns.Clear();
-        }
-
-        Readiness? IReadinessView.ReadinessOf(ulong id)
-        {
-            ForgetReadiness();
-            if (!m_Readiness.TryGetValue(id, out var known))
-            {
-                bool lift = m_Construction.IsLift(id);
-                if (!m_Construction.HasActions(id))
-                    return null;
-                known.Is.Kind = lift ? BuiltKind.Lift : m_Construction.IsNamedTrail(id) ? BuiltKind.Piste : BuiltKind.Building;
-                known.Is.Link = InternalCalls.Construction_GetOperation(id, out ulong remaining, out _, out uint opened, out _);
-                known.Is.EverOpened = opened != 0;
-                known.Is.Snow = m_Construction.Snow.Need(id);
-                known.Is.AwaitsPatrol = known.Is.Kind == BuiltKind.Piste && Patrol.Holds(id);
-                known.TestEnds = Now + remaining;
-                m_Readiness[id] = known;
-            }
-            Readiness it = known.Is;
-            it.TestDone = Now >= known.TestEnds;
-            return it;
-        }
-
-        ulong IReadinessView.ClosedReturnOf(ulong lift)
-        {
-            ForgetReadiness();
-            if (!m_ClosedReturns.TryGetValue(lift, out ulong next))
-                m_ClosedReturns[lift] = next = InternalCalls.Construction_GetClosedReturn(lift);
-            return next;
+            ResortProblem? before = m_Nobody;
+            m_Nobody = NobodyComes.Today(this, this, this);
+            return before?.Why != m_Nobody?.Why || before?.Advice != m_Nobody?.Advice || before?.Building != m_Nobody?.Building;
         }
 
         private void RefreshDemand()
@@ -210,9 +175,62 @@ namespace Kestrel.UI
         public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
         internal long ConstructionVersion => m_ConstructionVersion;
+        private readonly NativeProblems m_Problems = new NativeProblems();
+        /// <summary>What does not work (#2177), once RefreshProblems has read it.</summary>
+        public IReadOnlyList<ResortProblem> Problems => m_Problems.List;
+        public IReadOnlyList<ResortProblem> About(ulong construction) =>
+            ProblemList.Parse(InternalCalls.Problems_GetAbout(construction), m_Lifts.HudId);
+
+        private const float ProblemSeconds = 1.0f;
+        private float m_ProblemAge;
+        private ulong m_ProblemsAt;
+        private long m_ProblemsOf = -1;
+
+        /// <summary>Once per frame, after Refresh, by whoever shows the list. It is read about once a second: it waits for
+        /// the player and need not follow every tick of a fast clock. At once when something was built, opened or closed,
+        /// at midnight, when the day's guests are counted from nothing (the feed tells a trouble once a day), and when the
+        /// clock went back: an earlier save was loaded, and the feed must not take what it holds for news.</summary>
+        /// <returns>True when the list changed.</returns>
+        internal bool RefreshProblems(float dt)
+        {
+            m_ProblemAge += dt;
+            bool wait = m_Problems.List != null && Now >= m_ProblemsAt && m_ProblemsOf == m_ConstructionVersion && m_ProblemAge < ProblemSeconds &&
+                        Now / ResortCalendar.SecondsPerDay == m_ProblemsAt / ResortCalendar.SecondsPerDay;
+            (m_ProblemsAt, m_ProblemsOf) = (Now, m_ConstructionVersion);
+            if (wait)
+                return false;
+            m_ProblemAge = 0;
+            // Both, whatever the first says.
+            if (!(m_Problems.Refresh(m_Lifts.HudId) | RefreshNobody()))
+                return false;
+            ++Revision;
+            return true;
+        }
+
         /// <summary>Whether the player has opened a piste, and whether one of those has the snow it needs, as of this frame's
         /// Refresh. The build mode's own copy is a frame older when its script runs after the HUD's.</summary>
         internal (bool Opened, bool Snow) Runs => m_Construction.Snow.Runs(m_Buildings);
+        /// <summary>The best of the open pistes with enough snow. Asked of the module: the patrol's own view learns of
+        /// a piste a tick after it opened.</summary>
+        internal FirstRun BestRun
+        {
+            get
+            {
+                var best = FirstRun.Snow;
+                foreach (IBuildingView row in m_Buildings)
+                {
+                    if (!m_Construction.Snow.HasOpenRun(row))
+                        continue;
+                    IReadOnlyList<ResortProblem> about = About(row.Id);
+                    if (ProblemList.IsCutOff(about))
+                        continue;
+                    if (!ProblemList.IsHeld(about))
+                        return FirstRun.Open;
+                    best = FirstRun.Held;
+                }
+                return best;
+            }
+        }
         /// <summary>The book the construction site publishes, once the funds have been read.</summary>
         internal (ulong Resort, ulong Owner)? Book => m_Book;
 
@@ -226,6 +244,12 @@ namespace Kestrel.UI
             }
             SetRefusal(false, receipt.Reason);
         }
+
+        /// <summary>The goals of a new game's first weeks (#2285).</summary>
+        internal GoalsState Goals { get; private set; } = GoalsState.None;
+
+        internal void FoldGoals(bool folded) =>
+            GameCommands.Submit(GoalsState.FoldCommand, new GoalsState.FoldPayload { Folded = folded ? 1u : 0u });
 
         public void RequestAdvance(AdvanceRequest request)
         {
@@ -260,6 +284,13 @@ namespace Kestrel.UI
 
             if (Patrol.Refresh())
                 ++Revision;
+
+            GoalsState goals = GoalsState.Read();
+            if (!goals.Equals(Goals))
+            {
+                Goals = goals;
+                ++Revision;
+            }
 
             ulong guestVersion = GameState.GetVersion(GuestsView);
             if (guestVersion != m_GuestVersion)
@@ -307,26 +338,9 @@ namespace Kestrel.UI
             if (m_Construction.Version != m_ConstructionVersion)
             {
                 RefreshBuildings();
-                RefreshReach();
                 m_ConstructionVersion = m_Construction.Version;
                 ++Revision;
             }
-        }
-
-        // Only when something was built, opened or closed: the answer walks the whole network.
-        private void RefreshReach()
-        {
-            m_OutOfReach.Clear();
-            int open = 0;
-            foreach (BuildingRecord record in m_Construction.Records())
-            {
-                if (record.Lifecycle != (uint)BuildingLifecycle.Open || !m_Construction.IsLift(record.Id))
-                    continue;
-                ++open;
-                if (InternalCalls.Construction_GetOperation(record.Id, out _, out _, out _, out _) == InfoPanel.TooFarForGuests)
-                    m_OutOfReach.Add(record.Id);
-            }
-            NobodyReachesALift = open > 0 && open == m_OutOfReach.Count;
         }
 
         // Cash of the book the construction site publishes. Null without a site, a

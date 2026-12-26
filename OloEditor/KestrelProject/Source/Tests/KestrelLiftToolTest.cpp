@@ -1866,7 +1866,7 @@ namespace Kestrel::Tests
 
     // Acceptance, through the game's own clock and presentation: the same time at speed 1, 3 and
     // 5 ends in one picture, inside a tick and across ticks; a pause holds it, and it goes on
-    // from there. At the game's own speed 5 a frame is six ticks: most people get on and off
+    // from there. At the game's own speed 5 a frame is a tick: many get on and off
     // between two pictures.
     TEST_F(KestrelLiftTool, SpeedOneSpeedFiveAndAPauseShowTheSamePeopleThroughTheClock)
     {

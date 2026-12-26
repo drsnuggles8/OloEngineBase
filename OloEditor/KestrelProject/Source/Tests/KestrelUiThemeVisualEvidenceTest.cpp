@@ -5,6 +5,9 @@
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
 // midwinter (a "_Snow" in the name).
+// OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
+// "brief" those that show most, in two themes.
+// OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
 // legend, the resort's panel, the feed with events, the same with a tool's line, the snow depth map, the Advance dialog and a night shift, then, twelve days
@@ -20,8 +23,12 @@
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -49,6 +56,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -174,7 +182,10 @@ namespace Kestrel::Tests
             scene->PinGameContent();
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             const bool onSnow = arrival == "snow";
-            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : BareJanuary());
+            const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
+            const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
+            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
+                                                                                                                                        : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.
@@ -223,7 +234,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 11> kStages = { {
+            constexpr std::array<StageCase, 21> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -235,6 +246,16 @@ namespace Kestrel::Tests
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
                 { 4, "SnowOperations" },
+                { 30, "GoalsLift" },
+                { 31, "GoalsLiftAndPiste" },
+                { 32, "GoalsTicketOffice" },
+                { 33, "GoalsSeason" },
+                { 34, "GoalsFolded" },
+                { 35, "GoalsEventsAndTool" },
+                { 36, "GoalsAndBuildMenu" },
+                { 37, "GoalsAndLift" },
+                { 38, "GoalsAndProblems" },
+                { 39, "GoalsFood" },
             } };
             // These need days to show (#1866).
             constexpr std::array<StageCase, 5> kBusinessStages = { {
@@ -294,8 +315,15 @@ namespace Kestrel::Tests
                 return pixels;
             };
 
-            // Before anything stands: the first lift is planned too far up to walk to from the coach (#2209).
-            for (const ThemeCase& themeCase : kThemes)
+            if (goalsOnly) // the game's own goals
+            {
+                for (const ThemeCase& themeCase : kThemes)
+                    if (!goalsBrief || themeCase.Id == 1)
+                        (void)capture(themeCase, { 14, "NewGame" }, 0);
+            }
+            const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
+            // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
+            for (const ThemeCase& themeCase : problemsOnly || goalsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -334,7 +362,30 @@ namespace Kestrel::Tests
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
 
-            for (sizet i = 0; i < kThemes.size(); ++i)
+            if (goalsOnly)
+            {
+                // Every step in the default look, and the two that need the most room in each.
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const StageCase& stage : kStages)
+                    {
+                        const bool widest = stage.Id == 31 || stage.Id == 37;
+                        if (goalsBrief)
+                        {
+                            if (widest && (themeCase.Id == 1 || themeCase.Id == 2))
+                                (void)capture(themeCase, stage, liftId);
+                            continue;
+                        }
+                        if (stage.Id >= 30 && (themeCase.Id == 1 || widest))
+                            (void)capture(themeCase, stage, liftId);
+                        if (widest)
+                            (void)capture(themeCase, stage, liftId, 2.0f);
+                    }
+                }
+                return;
+            }
+
+            for (sizet i = 0; i < kThemes.size() && !problemsOnly; ++i)
             {
                 for (const StageCase& stage : kStages)
                 {
@@ -354,10 +405,11 @@ namespace Kestrel::Tests
             }
 
             // Large text (#2097): what grows, wraps and scrolls, in each theme.
-            for (const ThemeCase& themeCase : kThemes)
+            for (const ThemeCase& themeCase : problemsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 2.0f, 3.0f })
                     for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 8, "Lift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
-                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" } })
+                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" },
+                                                    StageCase{ 31, "GoalsLiftAndPiste" }, StageCase{ 36, "GoalsAndBuildMenu" } })
                         (void)capture(themeCase, stage, liftId, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
 
@@ -384,6 +436,45 @@ namespace Kestrel::Tests
                 const u64 test = Construction::Find(*scene)->TestDurationSeconds;
                 ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + test));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+
+                // What does not work (#2177): the tow runs above a piste without snow, then nobody operates it,
+                // somebody lies hurt and guests go home hungry.
+                if (problemsOnly)
+                {
+                    const auto said = [&](const StageCase& stage, u64 thing)
+                    {
+                        // The HUD reads the list about once a second.
+                        for (int frame = 0; frame < 70; ++frame)
+                            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                        for (const ThemeCase& themeCase : { kThemes[0], kThemes[1] })
+                            for (const f32 textScale : { 1.0f, 2.0f, 3.0f })
+                                (void)capture(themeCase, stage, thing, textScale);
+                    };
+                    // After the morning's opening, so that the lift runs.
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(10 * 3'600));
+                    said({ 25, "PointerLiftWithoutReturn" }, liftId);
+                    said({ 25, "PointerPisteWithoutSnow" }, pisteId);
+                    said({ 8, "PisteWithoutSnow" }, pisteId);
+                    said({ 13, "NobodyComes" }, liftId);
+                    ASSERT_NO_FATAL_FAILURE(submit(Lifts::kSetOperatorLimitCommand, Lifts::SetOperatorLimitCommand{ 0 }));
+                    said({ 25, "PointerStoppedLift" }, liftId);
+                    said({ 8, "StoppedLift" }, liftId);
+
+                    // The world the labs start has no patrol.
+                    auto& patrol = Patrol::Ensure(*scene);
+                    const auto* ways = PisteNetwork::Find(*scene);
+                    ASSERT_TRUE(ways);
+                    const auto corridor = std::ranges::find_if(ways->GetCorridors(), [&](const auto& entry)
+                                                               { return entry.second.Edge.ConstructionObject == pisteId; });
+                    ASSERT_TRUE(corridor != ways->GetCorridors().end());
+                    patrol.Tasks.Add({ .Id = 1, .Subject = 1, .Segment = corridor->first, .ReportedAt = Clock::Now(*scene), .Kind = Patrol::TaskKind::Crash });
+                    auto& guests = Guests::Ensure(*scene);
+                    guests.ArrivedToday = 350;
+                    guests.Day.Complaints[static_cast<sizet>(Guests::Reason::Hunger)] = 60;
+                    said({ 13, "MixedProblems" }, liftId);
+                    Accessibility::Reset();
+                    return;
+                }
                 ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene)));
                 const u64 restaurant = Construction::Find(*scene)->Records.Last().Id;
