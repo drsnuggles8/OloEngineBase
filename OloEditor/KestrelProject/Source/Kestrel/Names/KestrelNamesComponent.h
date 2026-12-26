@@ -20,11 +20,15 @@ namespace Kestrel::Names
         u64 Record = 0;
         OloEngine::FString Before;
         OloEngine::FString After;
-        // Where the construction site's own history stood: how many entries its undo stack
-        // had (its redo stack, once this one is undone) and the next record's ID. It tells
-        // which of the two histories holds the newer step.
-        u32 Depth = 0;
-        u64 NextRecord = 0;
+        // When it was done, or taken back: KestrelNamesComponent::Steps then.
+        u64 At = 0;
+    };
+
+    // When the construction site last built, took back or built again one of its records.
+    struct SiteStamp
+    {
+        u64 Record = 0;
+        u64 At = 0;
     };
 } // namespace Kestrel::Names
 
@@ -42,8 +46,7 @@ namespace OloEngine
     {
         using Row = Kestrel::Names::Change;
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Row::Record)> && TIsTriviallyRelocatable_V<decltype(Row::Before)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Row::After)> && TIsTriviallyRelocatable_V<decltype(Row::Depth)> &&
-                                      TIsTriviallyRelocatable_V<decltype(Row::NextRecord)>;
+                                      TIsTriviallyRelocatable_V<decltype(Row::After)> && TIsTriviallyRelocatable_V<decltype(Row::At)>;
     };
 } // namespace OloEngine
 
@@ -61,6 +64,12 @@ namespace Kestrel
         OloEngine::TArray<Names::Change> Undo;
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Names::Change> Redo;
+        // Counts the steps of both histories, the names' and the construction site's, since the
+        // first renaming: it tells which holds the newer one. A record without a stamp is older.
+        OLO_SERIALIZE(Skip)
+        u64 Steps = 0;
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Names::SiteStamp> Site;
         // Changes with every renaming and load; not saved.
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;

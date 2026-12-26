@@ -288,11 +288,24 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Stands(m_Kitchen));
         EXPECT_EQ(Names::NextUndo(*m_Scene), m_Lift);
 
+        // What leaves the site's history in between does not change the order: the restaurant came back
+        // after the piste's name, and the lift is gone from the list once it opens.
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Beta")));
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ m_Piste }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ m_Piste }));
+        ASSERT_TRUE(Stands(m_Kitchen));
+        EXPECT_EQ(Names::NextUndo(*m_Scene), 0u);
+        ASSERT_NO_FATAL_FAILURE(Undo());
+        EXPECT_FALSE(Stands(m_Kitchen));
+        EXPECT_EQ(Names::NextUndo(*m_Scene), m_Lift) << "the demolished piste's name is no step any more";
+
         // A name taken back does not return after something else was changed.
         ASSERT_NO_FATAL_FAILURE(Undo());
         ASSERT_EQ(Names::NextRedo(*m_Scene), m_Lift);
-        auto command = EditedRun("Larch Meadow");
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, PisteNetwork::kBuildTrail, command));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, FirstDescent::Restaurant(*m_Scene)));
         EXPECT_EQ(Names::NextRedo(*m_Scene), 0u);
     }
 
@@ -367,7 +380,7 @@ namespace Kestrel::Tests
         KestrelNamesComponent names;
         names.Given.Add({ 3, "Älpler" });
         names.Given.Add({ 5, "Bär" });
-        names.Undo.Add({ 3, "", "Älpler", 1, 4 });
+        names.Undo.Add({ 3, "", "Älpler", 1 });
         EXPECT_TRUE(reads(names));
         auto unordered = names;
         unordered.Given[1].Record = 3;

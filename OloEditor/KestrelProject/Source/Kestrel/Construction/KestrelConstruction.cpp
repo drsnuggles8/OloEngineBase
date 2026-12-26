@@ -1303,7 +1303,7 @@ namespace Kestrel::Construction
             DropRedo(transaction.Draft);
             transaction.Around = std::move(quote.Around);
             transaction.Commit();
-            Names::Follow(scene, Names::SiteStep::Built);
+            Names::DropRedo(scene);
             return Verdict::Accept();
         }
 
@@ -1471,7 +1471,7 @@ namespace Kestrel::Construction
             }
             transaction.Commit();
             if (action == Action::Undo || action == Action::Redo)
-                Names::Follow(scene, action == Action::Undo ? Names::SiteStep::Undone : Names::SiteStep::Redone);
+                Names::Follow(scene, id);
             return Verdict::Accept();
         }
 
@@ -2059,7 +2059,8 @@ namespace Kestrel::Construction
             return verdict;
         Transaction transaction(scene, *FindWritable(scene), *Ledger::Find(scene));
         Record record;
-        record.Id = transaction.Draft.NextId++;
+        const u64 id = transaction.Draft.NextId++;
+        record.Id = id;
         if (const auto verdict = DraftPlacement(transaction, record, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
             return verdict;
         DropRedo(transaction.Draft);
@@ -2067,7 +2068,8 @@ namespace Kestrel::Construction
         transaction.Draft.Records.Add(std::move(record));
         transaction.Around = std::move(quote.Around);
         transaction.Commit();
-        Names::Follow(scene, Names::SiteStep::Built);
+        Names::DropRedo(scene);
+        Names::Follow(scene, id);
         return Verdict::Accept();
     }
 
@@ -2217,7 +2219,9 @@ namespace Kestrel::Construction
             transaction.Draft.ProjectedTrails = {};
             PisteNetwork::CommitTrail(scene, std::move(draft.Network.State));
             transaction.Commit();
-            Names::Follow(scene, Names::SiteStep::Built);
+            Names::DropRedo(scene);
+            if (!command.Edit)
+                Names::Follow(scene, Find(scene)->Undo.Last());
             // Named again in its sketch: that name takes the place of the one from the panel.
             if (const auto given = command.Edit ? Names::GivenTo(scene, command.Edit) : std::string_view{}; !given.empty() && given != std::string_view(command.Name.data()))
                 Names::Forget(scene, command.Edit);

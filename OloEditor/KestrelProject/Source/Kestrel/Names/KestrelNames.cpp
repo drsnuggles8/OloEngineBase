@@ -155,15 +155,22 @@ namespace Kestrel::Names
             names.Given.RemoveAll(gone);
             names.Undo.RemoveAll(gone);
             names.Redo.RemoveAll(gone);
+            names.Site.RemoveAll(gone);
         }
 
-        void Remember(Component& names, const KestrelConstructionComponent& site, Change change)
+        void Remember(Component& names, Change change)
         {
-            change.Depth = static_cast<u32>(site.Undo.Num());
-            change.NextRecord = site.NextId;
+            change.At = ++names.Steps;
             if (names.Undo.Num() >= kMaxChanges)
                 names.Undo.RemoveAt(0, names.Undo.Num() - kMaxChanges + 1);
             names.Undo.Add(std::move(change));
+        }
+
+        // When the site last did something with the record; 0 before the first renaming.
+        u64 StampOf(const Component& names, u64 record)
+        {
+            const auto it = std::ranges::find(names.Site, record, &SiteStamp::Record);
+            return it != names.Site.end() ? it->At : 0;
         }
 
         void SerializeText(FArchive& ar, FString& text, bool mayBeEmpty)
@@ -189,7 +196,7 @@ namespace Kestrel::Names
             for (u32 i = 0; i < count && !ar.IsError(); ++i)
             {
                 Change change = ar.IsLoading() ? Change{} : changes[static_cast<i32>(i)];
-                ar << change.Record << change.Depth << change.NextRecord;
+                ar << change.Record << change.At;
                 SerializeText(ar, change.Before, true);
                 SerializeText(ar, change.After, true);
                 if (ar.IsLoading() && !ar.IsError())
@@ -229,6 +236,22 @@ namespace Kestrel::Names
             }
             SerializeChanges(ar, names.Undo);
             SerializeChanges(ar, names.Redo);
+            ar << names.Steps;
+            u32 stamps = static_cast<u32>(names.Site.Num());
+            ar << stamps;
+            if (ar.IsLoading())
+            {
+                names.Site.Reset();
+                if (stamps > kMaxGiven)
+                    ar.SetError();
+            }
+            for (u32 i = 0; i < stamps && !ar.IsError(); ++i)
+            {
+                SiteStamp stamp = ar.IsLoading() ? SiteStamp{} : names.Site[static_cast<i32>(i)];
+                ar << stamp.Record << stamp.At;
+                if (ar.IsLoading() && !ar.IsError())
+                    names.Site.Add(stamp);
+            }
             if (!ar.IsLoading())
                 return;
             if (ar.IsError())
@@ -280,7 +303,7 @@ namespace Kestrel::Names
                 change.After = FString(*name);
             Give(*names, command.Record, change.After);
             names->Redo.Reset();
-            Remember(*names, *site, std::move(change));
+            Remember(*names, std::move(change));
         }
 
         // The newest step back in `names`: of `selected`, or of anything that still stands.
@@ -289,6 +312,17 @@ namespace Kestrel::Names
             for (i32 i = names.Undo.Num() - 1; i >= 0; --i)
             {
                 if (selected != 0 ? names.Undo[i].Record == selected : FindPresent(scene, names.Undo[i].Record) != nullptr)
+                    return i;
+            }
+            return -1;
+        }
+
+        // The renaming taken back last, of what still stands.
+        i32 LastRedo(const Scene& scene, const Component& names)
+        {
+            for (i32 i = names.Redo.Num() - 1; i >= 0; --i)
+            {
+                if (FindPresent(scene, names.Redo[i].Record))
                     return i;
             }
             return -1;
@@ -304,16 +338,14 @@ namespace Kestrel::Names
 
         void ApplyUndo(Scene& scene, const HistoryCommand& command)
         {
-            const auto* site = Construction::Find(scene);
             auto* names = FindIn<Component>(scene);
             const i32 at = names ? LastUndo(scene, *names, command.Record) : -1;
-            if (!site || at < 0)
+            if (at < 0)
                 return; // validated just before
             Change change = names->Undo[at];
             names->Undo.RemoveAt(at);
             Give(*names, change.Record, change.Before);
-            change.Depth = static_cast<u32>(site->Redo.Num());
-            change.NextRecord = site->NextId;
+            change.At = ++names->Steps;
             names->Redo.Add(std::move(change));
         }
 
@@ -324,14 +356,14 @@ namespace Kestrel::Names
 
         void ApplyRedo(Scene& scene, const HistoryCommand&)
         {
-            const auto* site = Construction::Find(scene);
             auto* names = FindIn<Component>(scene);
-            if (!site || !names || names->Redo.IsEmpty())
+            const i32 at = names ? LastRedo(scene, *names) : -1;
+            if (at < 0)
                 return; // validated just before
-            Change change = names->Redo.Last();
-            names->Redo.Pop();
+            Change change = names->Redo[at];
+            names->Redo.RemoveAt(at);
             Give(*names, change.Record, change.After);
-            Remember(*names, *site, std::move(change));
+            Remember(*names, std::move(change));
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -414,25 +446,23 @@ namespace Kestrel::Names
         const i32 at = names && site && (selected == 0 || FindPresent(scene, selected)) ? LastUndo(scene, *names, selected) : -1;
         if (at < 0)
             return 0;
+        // What the construction site would undo instead goes first if it came after the renaming.
+        const u64 built = selected == 0 ? Construction::NextUndoable(scene) : site->Undo.Find(selected) >= 0 ? selected
+                                                                                                             : 0;
         const Change& change = names->Undo[at];
-        // What the construction site would undo instead. It goes first if it came after the renaming.
-        const u64 built = selected != 0 ? selected : Construction::NextUndoable(scene);
-        const i32 step = site->Undo.Find(built);
-        const bool newer = step >= 0 && (static_cast<u32>(step) >= change.Depth || built >= change.NextRecord);
-        return newer ? 0 : change.Record;
+        return built != 0 && StampOf(*names, built) > change.At ? 0 : change.Record;
     }
 
     u64 NextRedo(const Scene& scene)
     {
         const auto* names = FindIn<const Component>(scene);
         const auto* site = Construction::Find(scene);
-        if (!names || !site || names->Redo.IsEmpty())
+        const i32 at = names && site ? LastRedo(scene, *names) : -1;
+        if (at < 0)
             return 0;
-        const Change& change = names->Redo.Last();
-        // Something new was built since, or something was undone after it and comes back first.
-        if (change.NextRecord != site->NextId || static_cast<u32>(site->Redo.Num()) > change.Depth || !FindPresent(scene, change.Record))
-            return 0;
-        return change.Record;
+        // What was taken back after it returns first.
+        const Change& change = names->Redo[at];
+        return !site->Redo.IsEmpty() && StampOf(*names, site->Redo.Last()) > change.At ? 0 : change.Record;
     }
 
     u64 Revision(const Scene& scene)
@@ -453,30 +483,22 @@ namespace Kestrel::Names
         Give(*names, record, {});
     }
 
-    void Follow(Scene& scene, SiteStep step)
+    void Follow(Scene& scene, u64 record)
     {
         auto* names = FindIn<Component>(scene);
-        const auto* site = Construction::Find(scene);
-        if (!names || !site)
-            return;
-        // Entries that left the stack since a renaming would let this one pass for an older step.
-        const auto placeBefore = [](TArray<Change>& changes, i32 entries)
-        {
-            for (Change& change : changes)
-                change.Depth = std::min(change.Depth, static_cast<u32>(std::max(entries - 1, 0)));
-        };
-        switch (step)
-        {
-            case SiteStep::Built:
-                names->Redo.Reset();
-                break;
-            case SiteStep::Undone:
-                placeBefore(names->Redo, site->Redo.Num());
-                break;
-            case SiteStep::Redone:
-                placeBefore(names->Undo, site->Undo.Num());
-                break;
-        }
+        if (!names)
+            return; // the first renaming is newer than all of it
+        const auto it = std::ranges::find(names->Site, record, &SiteStamp::Record);
+        if (it != names->Site.end())
+            it->At = ++names->Steps;
+        else
+            names->Site.Add({ record, ++names->Steps });
+    }
+
+    void DropRedo(Scene& scene)
+    {
+        if (auto* names = FindIn<Component>(scene))
+            names->Redo.Reset();
     }
 
     void Register(GameModuleRegistry& registry)
