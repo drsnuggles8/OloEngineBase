@@ -78,6 +78,7 @@ namespace Kestrel::Tests
         // Late enough for the chairlift.
         auto data = World::MidwinterStart();
         data["clock_start_year"] = 1958;
+        data["opening_capital_minor"] = 10'000'000; // the research, the tow and its piste
         // Midwinter: without the snow of the autumn before it the run closes and nobody queues (#2169).
         scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = data });
         scene->OnRuntimeStart();
