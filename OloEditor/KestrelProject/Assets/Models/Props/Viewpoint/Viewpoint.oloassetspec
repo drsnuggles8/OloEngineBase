@@ -21,7 +21,7 @@ AssetSpec:
           about 20 minutes of agent session, 2026-12-26.
     - Mesh: ViewpointSnow.gltf
       Kind: Terrace
-      Size: [7.94, 1.55, 4.84]
+      Size: [7.94, 1.57, 4.84]
       Footprint: [-4, -2.35, 4, 2.5]
       CloseUps:
         - [4.6, 2.4, 5.0, 0, 0.7, 0.1, 44]

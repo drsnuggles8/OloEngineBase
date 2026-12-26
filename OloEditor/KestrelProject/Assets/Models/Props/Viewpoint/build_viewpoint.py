@@ -26,6 +26,24 @@ SEAT = -0.42  # where the bench stands
 RAIL = 1.02  # the rail over the floor: a sitter, eyes at 1.2 m, looks over it
 
 
+def cap(b: art.Builder, a, c, radius: float, deep: float, seed: float):
+    """Snow as it lies on a log: round and thick, over its shoulders on both sides, thinner to the ends, gone where someone leaned."""
+    n = math.dist(a, c)
+    ux, uz = (c[0] - a[0]) / n, (c[2] - a[2]) / n
+
+    def high(t):
+        end = min(1.0, min(t, 1 - t) * n / 0.10)
+        return deep * (0.85 + 0.55 * wild(t * n * 1.6, 1.0, seed)) * math.sqrt(max(0.0, end))
+
+    def at(u, v):
+        t, w = u, math.radians(-78 + 156 * v)
+        r = radius - 0.004 + high(t) * math.cos(w) ** 0.7 * (1 + 0.10 * wild(t * n * 7, v * 3, seed + 2))
+        x, y = r * math.sin(w), r * math.cos(w)
+        return a[0] + ux * t * n - uz * x, a[1] + (c[1] - a[1]) * t + y, a[2] + uz * t * n + ux * x
+
+    b.sheet(at, max(8, round(n / 0.07)), 8, slope.SNOW, facing=(0, 1, 0))
+
+
 def viewpoint(snow: float = 0.0) -> art.Builder:
     b = art.Builder(finish=True)
     # The crib: larch logs laid crosswise at the corners, as mountain roads are held, filled with stones and gravel.
@@ -66,7 +84,7 @@ def viewpoint(snow: float = 0.0) -> art.Builder:
         for z in (-0.80, -0.24):
             b.box((sx * (HALF + 0.36), -0.20, z), (0.24, 0.62, 0.20), "Fieldstone", bevel=0.030)
     b.push((0, FLOOR, SEAT))
-    build_bench.slatted(snow, b)
+    build_bench.slatted(snow * 0.45, b, kit.GREY)  # brushed off now and then
     b.pop()
     if snow:
         s = snow * 0.30
@@ -75,8 +93,9 @@ def viewpoint(snow: float = 0.0) -> art.Builder:
             x, z = -HALF + 2 * HALF * u, BACK + (FRONT - BACK) * v
             behind = max(0.0, 1 - math.hypot(x / 2.4, (z + 0.95) / 0.65))
             worn = math.exp(-((x / 1.35) ** 2) - ((z - SEAT - 0.55) / 0.40) ** 2)
-            lie = 0.62 + 0.50 * wild(x * 1.1, z * 1.3, 5.0) + 0.16 * wild(x * 3.7, z * 3.7, 6.0) + 0.7 * behind - 0.62 * worn
-            return s * lie + 0.010 * wild(x * 9, z * 9, 7.0) * (0.4 + worn)
+            lie = max(0.30, 0.72 + 0.50 * wild(x * 1.1, z * 1.3, 5.0) + 0.7 * behind)
+            wall = max(0.0, 1 - min(x + HALF, HALF - x, z - BACK, FRONT - z) / 0.16)  # drifted up against the logs all round
+            return s * lie * (1 - 0.88 * worn) + 0.095 * wall ** 1.5 + 0.006 * wild(x * 7, z * 7, 7.0) + 0.004  # trodden before the bench, nowhere bare
 
         slope.snow_field(b, lambda u, v: (ground(u, v), (0.0, 1.0, 0.0)), deep, 72, 42, sink=0.020)
         for (xa, za), (xc, zc) in zip(posts, posts[1:]):
@@ -86,7 +105,7 @@ def viewpoint(snow: float = 0.0) -> art.Builder:
             ox, oz = (dz / n * side, -dx / n * side)
             if ox * (xa + xc) + oz * (za + zc) < 0:
                 ox, oz = -ox, -oz
-            slope.snow_line(b, (xa + ox, FLOOR + RAIL + 0.046, za + oz), (xc + ox, FLOOR + RAIL + 0.046, zc + oz), 0.040, s * 0.55, 7.0 + xa)
+            cap(b, (xa + ox + dx / n * 0.10, FLOOR + RAIL, za + oz + dz / n * 0.10), (xc + ox - dx / n * 0.10, FLOOR + RAIL, zc + oz - dz / n * 0.10), 0.051, s * 0.85, 7.0 + xa + zc)
         for sx in (-1, 1):
             slope.snow_pad(b, *sorted((sx * (HALF + 0.22), sx * (HALF + 0.50))), -0.93, -0.11, 0.200, s * 0.8, 9.0 + sx)
             slope.snow_mound(b, sx * (HALF + 0.30), -0.50, 0.75, 1.05, 0.16, 11.0 + sx, below=1.0)

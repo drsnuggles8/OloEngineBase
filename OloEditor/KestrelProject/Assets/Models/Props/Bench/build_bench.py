@@ -21,29 +21,30 @@ IRON = "TrimJoinery:iron"
 WHITE = "TrimJoinery:white"
 
 
-def slatted(snow: float = 0.0, b: art.Builder | None = None) -> art.Builder:
-    """After the pair at Igls: two sawn frames, whitewashed slats in seat and back, bolted through. Given a builder it is drawn into that one's frame (the viewpoint)."""
+def slatted(snow: float = 0.0, b: art.Builder | None = None, wood: tuple = (WHITE,)) -> art.Builder:
+    """After the pair at Igls: two sawn frames, whitewashed slats in seat and back, bolted through. Given a builder it is drawn into that one's frame, in
+    another wood if wanted (the viewpoint's is weathered grey)."""
     b = b or art.Builder(finish=True)
     rng = random.Random(1960)
     length, half = 1.80, 0.90
     for x in (-half + 0.20, half - 0.20):
         # A frame is three pieces of plank: front leg, a back leg that runs up as the back's post, and the bearer between them.
-        b.plate([(x - 0.030, -DEEP, 0.170), (x - 0.030, -DEEP, 0.255), (x - 0.030, 0.405, 0.235), (x - 0.030, 0.405, 0.165)], (1, 0, 0), 0.060, WHITE, bevel=0.006)
-        b.plate([(x - 0.030, -DEEP, -0.235), (x - 0.030, -DEEP, -0.150), (x - 0.030, 0.400, -0.110), (x - 0.030, 0.860, -0.265), (x - 0.030, 0.860, -0.325), (x - 0.030, 0.380, -0.190)], (1, 0, 0), 0.060, WHITE, bevel=0.006)
-        b.beam((x + 0.045, 0.372, 0.250), (x + 0.045, 0.352, -0.195), 0.080, 0.032, WHITE, up=(0, 1, 0), bevel=0.005)
+        b.plate([(x - 0.030, -DEEP, 0.170), (x - 0.030, -DEEP, 0.255), (x - 0.030, 0.405, 0.235), (x - 0.030, 0.405, 0.165)], (1, 0, 0), 0.060, wood[0], bevel=0.006)
+        b.plate([(x - 0.030, -DEEP, -0.235), (x - 0.030, -DEEP, -0.150), (x - 0.030, 0.400, -0.110), (x - 0.030, 0.860, -0.265), (x - 0.030, 0.860, -0.325), (x - 0.030, 0.380, -0.190)], (1, 0, 0), 0.060, wood[0], bevel=0.006)
+        b.beam((x + 0.045, 0.372, 0.250), (x + 0.045, 0.352, -0.195), 0.080, 0.032, wood[0], up=(0, 1, 0), bevel=0.005)
         for z in (0.200, -0.140):
             b.lathe((x + 0.061, 0.365, z), (1, 0, 0), [(0.013, 0.0), (0.012, 0.004), (0.0, 0.007)], IRON, segments=8)
     for k in range(5):  # the seat falls a little to the back
         z = 0.232 - 0.092 * k
         y = 0.424 - 0.0042 * k * k * 0.9
-        b.box((rng.uniform(-0.006, 0.006), y, z), (length, 0.030, 0.076), WHITE, bevel=0.006)
+        b.box((rng.uniform(-0.006, 0.006), y, z), (length, 0.030, 0.076), wood[k % len(wood)], bevel=0.006)
         for x in (-half + 0.20, half - 0.20):
             b.lathe((x, y + 0.015, z), (0, 1, 0), [(0.0085, 0.0), (0.0075, 0.0015), (0.0, 0.0022)], IRON, segments=6)
     for k in range(3):
         y = 0.545 + 0.120 * k
         z = -0.110 - (y - 0.40) * 0.337
         with b.push((0, y, z + 0.026)):
-            b.beam((-half, 0, 0), (half, 0, 0), 0.082, 0.026, WHITE, up=(0, 1, -0.337), bevel=0.006)
+            b.beam((-half, 0, 0), (half, 0, 0), 0.082, 0.026, wood[(k + 1) % len(wood)], up=(0, 1, -0.337), bevel=0.006)
             for x in (-half + 0.20, half - 0.20):
                 b.lathe((x, 0.004, 0.013), (0, 0.32, 1), [(0.0085, 0.0), (0.0075, 0.0015), (0.0, 0.0022)], IRON, segments=6)
     if snow:
