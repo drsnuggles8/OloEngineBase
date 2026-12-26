@@ -149,6 +149,11 @@ namespace Kestrel.UI
             return string.IsNullOrEmpty(view.StopReason) ? "Paused" : $"Stopped: {view.StopReason}";
         }
 
+        /// <summary>Whether the buttons cannot tell the clock's state: they show the running speed and a pause, but
+        /// not why the game stopped by itself, nor an advance.</summary>
+        public static bool ClockStateIsNews(IResortStateView view) =>
+            !view.ClockAvailable || view.Advancing || (view.Speed == SimSpeed.Paused && !string.IsNullOrEmpty(view.StopReason));
+
         public static string SpeedRefusal(IResortStateView view) =>
             string.IsNullOrEmpty(view.SpeedRefusal) ? null : $"Speed refused: {view.SpeedRefusal}";
 

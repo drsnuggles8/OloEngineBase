@@ -839,7 +839,7 @@ namespace Kestrel.UI
             bool form = KestrelChrome.HasForm;
             float pad = form ? PanelFrame.Pad : 10, width = m_LegendFrame.Width, notes = Math.Max(1, noteLines) * NoteLineHeight;
             m_Visibility.Place(m_LegendNotes?.Entity, new Vector2(pad, m_LegendRowsHeight), new Vector2(width - 2 * pad, notes));
-            float top = m_PanelBottom > 0 ? m_PanelBottom + KestrelStyle.PanelGap : HudLayout.RightTop;
+            float top = m_PanelBottom > 0 ? m_PanelBottom + KestrelStyle.PanelGap : Math.Max(HudLayout.RightTop, HudLayout.GoalsBottom + KestrelStyle.PanelGap);
             float content = m_LegendRowsHeight + notes, foot = form ? KestrelChrome.Px(24) : 10, room = HudLayout.Canvas.Y - HudLayout.Margin - top;
             m_LegendFrame.Fit(m_LegendHead, content, foot, room);
             // It grows upwards from the lower edge, so without its least height it would cover the panel.

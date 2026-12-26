@@ -55,8 +55,6 @@ namespace Kestrel.UI
         Info,
         /// <summary>Something the player did or waited for has come true. It leaves by itself, as Info does.</summary>
         Good,
-        /// <summary>What to do next. It stays until it is clicked away.</summary>
-        Hint,
         Warning,
         Problem
     }

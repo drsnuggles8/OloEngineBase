@@ -54,6 +54,22 @@ def pr(**kw):
     return base
 
 
+FULL_REVIEW_ORDER = {"claude": ("agy", "codex"), "codex": ("claude", "agy"), "agy": ("claude", "codex")}
+_real_review_order: dict = {}
+
+
+def setUpModule():
+    """These tests check the choice between three providers. The real roster may leave one out (Codex
+    since 2026-12-25, no subscription), so they run with all three in the review order."""
+    order = st.roster().review_order
+    _real_review_order.update(order)
+    order.update(FULL_REVIEW_ORDER)
+
+
+def tearDownModule():
+    st.roster().review_order.update(_real_review_order)
+
+
 class StateFileTest(unittest.TestCase):
     def test_effort_is_optional_and_only_four_levels_are_valid(self):
         for value in ("low", "medium", "high", "xhigh", ""):

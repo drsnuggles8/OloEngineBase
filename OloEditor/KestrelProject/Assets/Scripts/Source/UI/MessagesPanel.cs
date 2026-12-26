@@ -307,8 +307,10 @@ namespace Kestrel.UI
             }
         }
 
-        // What to do first is open from the start: nobody knows yet that a message can be opened.
-        private bool IsOpen(ResortNotification message) => message.More.Length > 0 && (message.Kind == NotificationKind.Hint || m_Open.Contains(message.Id));
+        private bool IsOpen(ResortNotification message) => message.More.Length > 0 && m_Open.Contains(message.Id);
+
+        /// <summary>Narrower than this no message is shown.</summary>
+        public static float LeastWidth => KestrelChrome.Px(200) * Math.Min(UiText.Growth, 1.5f);
 
         /// <summary>Lays the lines out from the upper left corner of <paramref name="room"/> (left, top, right, bottom on
         /// the canvas) down. Where the room is, is decided in one place: KestrelHud.RoomForMessages.</summary>
@@ -324,7 +326,7 @@ namespace Kestrel.UI
             float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), room.Z - room.X);
             float tall = Math.Min(room.W - room.Y, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
             float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0;
-            bool fits = width >= KestrelChrome.Px(200) * Math.Min(g, 1.5f);
+            bool fits = width >= LeastWidth;
             m_Shown = 0;
             for (int i = 0; i < Rows; ++i)
             {

@@ -214,7 +214,11 @@ namespace Kestrel.UI
                 24 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 25 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
                 26 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
-                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-26; the pause menu is the app shell's (#1759)")
+                int goals when (goals >= 30 && goals <= 35) || goals == 39 => "menu=False lift=False research=False finance=False resort=False advance=False overlay=None",
+                36 => "menu=True lift=False research=False finance=False resort=False advance=False overlay=None",
+                37 => "menu=False lift=True research=False finance=False resort=False advance=False overlay=None",
+                38 => "menu=False lift=False research=False finance=False resort=False problems=True advance=False overlay=None",
+                _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "the HUD has visual stages 0-26 and 30-39; the pause menu is the app shell's (#1759)")
             };
             if (stage == 4 && !hud.ShowsGroomingOrder())
                 throw new InvalidOperationException("The selected piste has no grooming control or shift report");
@@ -346,7 +350,7 @@ namespace Kestrel.UI
 
         private static void EveryPresetDefinesEveryToken()
         {
-            ExpectEqual(KestrelThemeId.GlacierInstrument, KestrelThemePresets.Default.Id, "Glacier Instrument is the default theme");
+            ExpectEqual(KestrelThemeId.AlpineEnamel, KestrelThemePresets.Default.Id, "Alpine Enamel is the default theme");
             ExpectEqual(4, KestrelThemePresets.All.Count, "every approved theme exists as a preset");
 
             var ids = new HashSet<KestrelThemeId>();

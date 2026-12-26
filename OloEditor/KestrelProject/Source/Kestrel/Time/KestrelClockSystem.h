@@ -159,6 +159,10 @@ namespace Kestrel
         // Whether the world is shown at the watch speed: it runs at it, or it was
         // paused out of it (LastRunningSpeed), so a pause and a save of it show the same.
         [[nodiscard]] bool IsWatching(const KestrelClockComponent& clock) noexcept;
+        // Whether a tick takes so long on screen that nobody may be seen to wait for its end
+        // (LookAhead): five real seconds or more, at the watch speed and at speed 1 (#2283).
+        // Paused, as at the speed it was paused out of.
+        [[nodiscard]] bool LooksAhead(const KestrelClockComponent& clock) noexcept;
 
         // The scene's simulated second now (0 for a scene without a clock yet: its
         // first step gives it one at second 0).

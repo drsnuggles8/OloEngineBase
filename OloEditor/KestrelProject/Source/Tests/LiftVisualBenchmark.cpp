@@ -1505,7 +1505,7 @@ namespace Kestrel::Tests
                     const std::string name = std::string(speed == 1 ? "speed 1, " : "watched, ") + (closeBy ? "near" : "far");
                     std::cout << "[StationCost] " << name << " drawn=" << drawn << " leaving=" << worked << '\n';
                     ASSERT_NO_FATAL_FAILURE(report(name, frames));
-                    EXPECT_EQ(looks.empty(), speed == 1) << "the watch speed looks ahead at every tick";
+                    EXPECT_TRUE(!looks.empty() || speed == 1) << "the watch speed looks ahead at every tick; speed 1 too, but not in every span of frames";
                     if (!looks.empty())
                         ASSERT_NO_FATAL_FAILURE(report(name + ", frames that look ahead", looks));
                 }

@@ -25,6 +25,10 @@ namespace Kestrel
 	{
 	}
 
+	public partial class KestrelGoalsComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelGuestsComponent : OloEngine.Component
 	{
 	}

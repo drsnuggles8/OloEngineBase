@@ -33,7 +33,7 @@ every few minutes, and that starts the next session when its event happens.
 | stage | starts from | model | ends when (its goal's exit condition) |
 |---|---|---|---|
 | **A** implement + verify | `HANDOVER.md` | HANDOVER's bold model line | committed, not pushed; build and suite green; every matrix cell run or owed with a fact; `STATE.md` written |
-| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → agy, else Codex; Codex or agy work → Claude; the engine foundation work → Codex by hand, `fleet.py launch <slug> --stage B --provider codex`), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
+| **B** review | `HANDOVER.md`, `STATE.md`, the branch diff | **another provider than A** (Claude work → agy; Codex or agy work → Claude; Codex reviews nothing until the owner renews its subscription, 2026-12-25; the engine foundation work → Codex by hand, `fleet.py launch <slug> --stage B --provider codex`), read-only; when every other one is over its line or not installed, a **fresh session on A's provider** (owner, 2026-12-18), never the implementer's | its answer, the findings file, is in `FINDINGS.md`; a same-provider review opens it with the line that says so (fleet.py adds the line when the reviewer left it out, and holds the review back from FINDINGS.md and C until it can) |
 | **C** fix + open the PR | `STATE.md`, `FINDINGS.md` | a **fresh** session, never a resumed A; A's provider and model | findings fixed or dismissed, the touched tests green, the fix diff reviewed before the push (5c), pushed, PR open with the full body |
 | **D** one event | `STATE.md` + the event in its goal | short; the provider `STATE.md`'s `provider:` names, else the last hand `launch --provider` of A, C or D, else A's; A's while the named one is over its quota line or not installed | Handle the event and review any fix diff yourself and with another model (5c). For a GPU round before the PR exists, commit without pushing. Otherwise push fixes once and keep the PR body current. |
 
@@ -861,7 +861,7 @@ C, every D, and a whole-loop session answering CodeRabbit) reviews only its own 
    `<dir>/<name>.goal.txt` and run `fleet.py fix-reviewer --author <provider> [--model <agy model>]
    --prompt <file>` in the worktree (`--model` is required with `--author agy`: agy runs both
    Claude and Gemini). It picks another family (an Opus fix, Claude Code or agy's
-   Opus pool, goes to agy's Neon, else to Codex; a Codex or Gemini fix to Claude, which runs with read
+   Opus pool, goes to agy's Neon; a Codex or Gemini fix to Claude, which runs with read
    tools only), never a pool at or over its quota line (owner, 2026-12-19) or whose meter has no
    reading (one with neither window read counts as none: an empty Codex meter once passed as
    under its line while Codex stood at 100 %), and with every one

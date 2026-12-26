@@ -71,11 +71,17 @@ The numbered speeds:
 
 | speed | rate | one operating day (8 h) | one year |
 |---|---|---|---|
-| 1 | 60 | 8 min | 146 h |
-| 2 | 180 | 2 min 40 s | 49 h |
-| 3 | 600 | 48 s | 14.6 h |
-| 4 | 3 600 | 8 s | 2.4 h |
-| 5 | 21 600 | 1.3 s | 24 min |
+| 1 | 10 | 48 min | 876 h |
+| 2 | 30 | 16 min | 292 h |
+| 3 | 60 | 8 min | 146 h |
+| 4 | 600 | 48 s | 14.6 h |
+| 5 | 3 600 | 8 s | 2.4 h |
+
+Rates of 1 and 3 by the owner on 2026-12-25, after a playtest in which speed 1 ran at 60 ("The difference between watch
+speed and 1 is massive"); 2, 4 and 5 are first guesses ([#2283](https://github.com/drsnuggles8/OloEngineBase/issues/2283)).
+A longer way is what an advance is for. At speed 1 a tick takes six real seconds, so what the game shows only at the end of a tick can
+wait that long: numbers and the clock. People do not: they are shown from the [look ahead](../gameplay/guests.md#at-the-watch-speed)
+at speed 1 too.
 
 The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 
@@ -97,7 +103,7 @@ clock stops for the event it asked for (`AdvanceDialog.Follow`); any other stop,
 there. The clock knows neither the money nor the list of problems. An advance that watches one of them, or goes **until I have** an
 amount, therefore goes from evening to evening (18:00, `AdvanceDialog.EveningSecond`) and looks at both there: the same evening ends it at every
 speed. A problem counts when it is serious and was not there at the start, funds when they fall below the amount, not when they started below it.
-**Until I have** ends with the season at the latest. Before a season the panel offers its opening first, and a new game says once what to build until then.
+**Until I have** ends with the season at the latest. Before a season the panel offers its opening first, and a new game's [goals](../experience/advisors-and-onboarding.md#the-goals-of-a-new-game) say what to build until then.
 `KestrelNovemberStart.WhatIsBuiltInNovemberIsOpenOnTheOpeningDayAFewSecondsLater` measures how long that takes.
 
 ## Achieved rate and saturation
