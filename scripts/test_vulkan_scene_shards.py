@@ -303,7 +303,7 @@ class ShardFilesTest(unittest.TestCase):
         )
         # A failed fetch must turn the shards red, not skip them.
         self.assertRegex(users['lavapipe'], r'(?m)^    needs: lfs-objects$')
-        self.assertIn('    if: ${{ !cancelled() }}\n', users['lavapipe'])
+        self.assertRegex(users['lavapipe'], r'(?m)^    if: \$\{\{ !cancelled\(\) \}\}$')
 
 
 if __name__ == '__main__':
