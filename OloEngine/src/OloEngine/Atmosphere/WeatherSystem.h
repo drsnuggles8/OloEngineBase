@@ -44,6 +44,12 @@ namespace OloEngine
         // as the origin so it stays continuous.
         static void RestartTransition(WeatherStateComponent& component);
 
+        // Show `preset` at once: write it into the component's blend and apply it to the scene
+        // and the renderer. The component's own states and transition are left alone, so the
+        // next Tick or ApplyImmediate shows its weather again. ScopedScenePresentation uses it
+        // for a picture's weather and puts everything it wrote back.
+        static void ApplyPreset(Scene& scene, WeatherStateComponent& component, const WeatherPreset& preset);
+
         // ── Pure helpers (unit-tested by WeatherBlendTest.cpp) ──
 
         // Smoothstep ease used for every transition parameter.

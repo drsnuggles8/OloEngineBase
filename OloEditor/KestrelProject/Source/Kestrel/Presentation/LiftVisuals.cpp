@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -584,6 +585,13 @@ namespace Kestrel::LiftVisuals
         {
             if (scene.GetViewportWidth() == 0 || scene.GetViewportHeight() == 0)
                 return false;
+            // Picture mode's camera (#2183): people move where the player looks at them.
+            if (const auto* picture = scene.GetPresentationOverride())
+            {
+                const f32 aspect = static_cast<f32>(scene.GetViewportWidth()) / static_cast<f32>(scene.GetViewportHeight());
+                outVP = picture->Projection(aspect) * glm::inverse(picture->CameraTransform(scene));
+                return IsFiniteMat4(outVP);
+            }
             if (scene.IsRunning())
             {
                 if (TryPrimaryCameraVP(scene, outVP))
@@ -1307,6 +1315,8 @@ namespace Kestrel::LiftVisuals
         // (the headless tests) or it has no place (an orthographic view).
         std::optional<glm::vec3> CameraPosition(const Scene& scene)
         {
+            if (scene.GetPresentationOverride())
+                return ShownView::Eye(scene);
             glm::mat4 view(1.0f);
             if (!ResolveCameraViewProjection(scene, view))
                 return std::nullopt;

@@ -321,6 +321,11 @@ namespace OloEngine
         UpscaleMode Upscale = UpscaleMode::Off;
         f32 RCASSharpness = 0.5f;
 
+        // Where the view's first pixel lies in the picture it is a part of: the tone map's
+        // deband dither is drawn from that position, so the tiles of a picture continue
+        // one pattern and no seam steps where two of them meet. Zero for a whole view.
+        glm::vec2 DitherOrigin{ 0.0f };
+
         // FSR2 temporal upscale (#684). Selects which algorithm reconstructs
         // display resolution from the render scale `Upscale` picked — see
         // UpscalerTechnique for the trade-off and for what Temporal forces off.
@@ -896,8 +901,9 @@ namespace OloEngine
 
         f32 DisplayMinNits = 0.0f;
         f32 DisplayPad0 = 0.0f;
-        f32 DisplayPad1 = 0.0f;
-        f32 DisplayPad2 = 0.0f;
+        // PostProcessSettings::DitherOrigin, in the view's own pixel rows.
+        f32 DitherOriginX = 0.0f;
+        f32 DitherOriginY = 0.0f;
 
         static constexpr u32 GetSize()
         {

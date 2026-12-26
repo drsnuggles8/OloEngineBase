@@ -95,6 +95,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/command-traces.md](guides/command-traces.md) — record a game module's commands as a versioned trace and replay it to the same digests at the same simulated instants, in the editor, the console or OloServer (#1849).
 - [guides/playtest-feedback.md](guides/playtest-feedback.md) — use the KESTREL feedback form and verify delivery against the private local HTTPS fixture (#1852).
 - [guides/strategy-build-tools.md](guides/strategy-build-tools.md) — KESTREL controls and the strategy camera and build command APIs for new tools.
+- [guides/kestrel-picture-mode.md](guides/kestrel-picture-mode.md) — KESTREL's picture mode (#2183): the player's controls, the engine's presentation override, offscreen pictures at two and four times the screen, and the shared camera flight.
 - [guides/kestrel-game-ui.md](guides/kestrel-game-ui.md) — KESTREL HUD, lift info panel, notification feed, build menu and map overlays: the read-only state seam they read and where the style lives.
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/terrain-at-scale.md](guides/terrain-at-scale.md) — resident gameplay heights, grading, strategy-camera LOD and streamed horizons.

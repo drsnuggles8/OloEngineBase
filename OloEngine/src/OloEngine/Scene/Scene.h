@@ -18,6 +18,7 @@
 #include "OloEngine/Scene/Streaming/StreamingSettings.h"
 #include "OloEngine/Scene/SceneViewDriver.h"
 #include "OloEngine/Scene/WorldOriginSettings.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Scene/SceneLightmap.h"
 #include "OloEngine/Scene/SpatialAcceleration.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
@@ -491,6 +492,15 @@ namespace OloEngine
             return m_UIOverlay;
         }
 
+        // Draw the running scene as `presentation` says until this is called again with nothing
+        // (ScenePresentationOverride.h). For OnUpdateRuntime and OnUpdateRuntimeFixed. False,
+        // changing nothing, for one that cannot be drawn.
+        bool SetPresentationOverride(std::optional<ScenePresentationOverride> presentation);
+        [[nodiscard]] const ScenePresentationOverride* GetPresentationOverride() const
+        {
+            return m_PresentationOverride ? &*m_PresentationOverride : nullptr;
+        }
+
         [[nodiscard]] Entity DuplicateEntity(Entity entity);
 
         [[nodiscard("Store this!")]] Entity FindEntityByName(std::string_view name);
@@ -881,6 +891,10 @@ namespace OloEngine
             /// primary view: the one whose camera anchors the frame's render
             /// origin and the camera-following simulation windows.
             bool BeforeMainView = false;
+            /// The frustum the sun's shadow cascades are fitted to, when it is not
+            /// the view's own: a picture's tile fits them to the whole picture, so
+            /// every tile draws the same shadows and no edge steps at a seam.
+            std::optional<glm::mat4> ShadowFitProjection;
         };
         void RequestAdditionalView(const SceneViewRequest& request);
         [[nodiscard]] u32 GetPendingAdditionalViewCount() const
@@ -1895,6 +1909,7 @@ namespace OloEngine
         u32 m_ViewportHeight = 0;
         glm::vec2 m_ViewportOffset{ 0.0f, 0.0f };
         UIOverlayFn m_UIOverlay = nullptr;
+        std::optional<ScenePresentationOverride> m_PresentationOverride;
         glm::mat4 m_CameraViewProjection{ 1.0f }; // Cached for UI world-anchor projection
         struct RuntimeCameraView
         {
@@ -1985,6 +2000,7 @@ namespace OloEngine
         // does not read the first view's "now" as its "previous".
         f32 m_FramePrevAnimationTime = -1.0f;
         TArray<SceneViewRequest> m_AdditionalViewRequests; // see RequestAdditionalView
+        std::optional<glm::mat4> m_ShadowFitProjection;    // the drawing additional view's, see SceneViewRequest
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops
         // while the scene is paused. See ProcessScene3DSharedLogic.
         f32 m_AnimationClock = 0.0f;

@@ -9,6 +9,8 @@
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 
+#include <optional>
+
 namespace OloEngine
 {
     // Per-frame automatic-exposure parameters fed to the ToneMap pass by the
@@ -94,6 +96,11 @@ namespace OloEngine
         {
             m_AutoExposure = params;
         }
+
+        // The luminance the automatic exposure is adapted to (AutoExposure::ComputeExposure turns
+        // it into an exposure). Nothing while it is off or has not metered a frame. Waits for the
+        // GPU: for a single question between frames.
+        [[nodiscard]] std::optional<f32> ReadAdaptedLuminance() const;
 
         [[nodiscard]] bool IsReadyForExecution() const noexcept override
         {

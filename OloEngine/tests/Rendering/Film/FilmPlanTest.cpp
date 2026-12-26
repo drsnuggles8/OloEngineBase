@@ -180,6 +180,16 @@ namespace OloEngine::Tests::Film
         EXPECT_TRUE(Says(Refusal([](Json& d)
                                  { d["id"] = "../out"; }),
                          "id"));
+        // A picture without the interface (#2183) hides all of it, so naming some is a mistake.
+        EXPECT_EQ(Refusal([](Json& d)
+                          { d["interface"] = false; }),
+                  "");
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["interface"] = false; d["hide"] = { "Kestrel HUD" }; }),
+                         "hide"));
+        EXPECT_TRUE(Says(Refusal([](Json& d)
+                                 { d["interface"] = "off"; }),
+                         "interface"));
     }
 
     TEST(FilmPlan, PicturesAreStepsApartAndTheLastStepIsThePictureThatEndsTheFilm)
@@ -238,6 +248,25 @@ namespace OloEngine::Tests::Film
             EXPECT_NEAR(towards.YawDegrees, pose.YawDegrees, 0.05f);
             EXPECT_NEAR(towards.PitchDegrees, pose.PitchDegrees, 0.05f);
             EXPECT_GT(pose.Position.y, target.y) << "a positive pitch looks down from above";
+        }
+    }
+
+    TEST(FilmCamera, FliesAGamesOwnFlightThroughItsPlacesAndOverTheGround)
+    {
+        // The path a picture mode's flight takes (CameraPathTest has its properties).
+        CameraPlan plan;
+        plan.Move = CameraFlight{ .Places = { { .Position = { { 0, 5, 0 }, true }, .YawDegrees = 350.0f },
+                                              { .Position = { { 200, 5, 0 }, true }, .YawDegrees = 10.0f },
+                                              { .Position = { { 200, 40, 200 }, true }, .LookAt = Point{ { 0, 0, 0 } } } } };
+        const auto hill = [](f32 x, f32) -> std::optional<f32>
+        { return 100.0f + std::max(0.0f, 60.0f - std::abs(x - 100.0f)); };
+        ResolveGroundPoints(plan, hill, 3.0f);
+        EXPECT_TRUE(Near(PoseAt(plan, 0.0f, {}).Position, { 0, 105, 0 }));
+        EXPECT_TRUE(Near(PoseAt(plan, 1.0f, {}).Position, { 200, 140, 200 }));
+        for (i32 i = 0; i <= 200; ++i)
+        {
+            const auto pose = PoseAt(plan, static_cast<f32>(i) / 200.0f, {});
+            EXPECT_GE(pose.Position.y, *hill(pose.Position.x, pose.Position.z) + 2.9f);
         }
     }
 

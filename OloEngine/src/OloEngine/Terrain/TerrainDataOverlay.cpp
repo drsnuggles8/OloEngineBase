@@ -6,6 +6,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 #include "OloEngine/Task/ParallelFor.h"
 
 #include <algorithm>
@@ -21,7 +22,7 @@ namespace OloEngine
     namespace
     {
         // The overlay decal's tag. It is a direct child of the terrain it covers.
-        constexpr std::string_view kOverlayTag = "Terrain Data Overlay";
+        constexpr std::string_view kOverlayTag = kTerrainOverlayEntityName;
 
         u8 ToByte(f32 value)
         {
@@ -674,6 +675,12 @@ namespace OloEngine
 
     void RefreshTerrainOverlays(Scene& scene)
     {
+        // An overlay that is left out stands far below its terrain while the frame is drawn. Grown
+        // from there its box would reach the ground again, and stay that large afterwards.
+        if (const auto* presentation = scene.GetPresentationOverride();
+            presentation && presentation->HiddenEntities.ContainsByPredicate([](const FString& name)
+                                                                             { return name.ToView() == kOverlayTag; }))
+            return;
         auto overlays = scene.GetAllEntitiesWith<DecalComponent, TagComponent>();
         for (const auto handle : overlays)
         {

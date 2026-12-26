@@ -23,6 +23,8 @@ if(WIN32)
         Kestrel/Playtest/MenuFlow.h
         Kestrel/Playtest/MenuGamepad.cpp
         Kestrel/Playtest/MenuGamepad.h
+        Kestrel/Playtest/PictureScreen.cpp
+        Kestrel/Playtest/PictureScreen.h
         Kestrel/Playtest/PlaytestFeedback.cpp
         Kestrel/Playtest/PlaytestFeedback.h
         Kestrel/Playtest/PlaytestShell.cpp
@@ -88,6 +90,12 @@ olo_add_game_module(Kestrel
         Kestrel/Network/KestrelTrailFit.h
         Kestrel/Network/KestrelTrailTool.h
         Kestrel/Network/KestrelTrailTool.cpp
+        Kestrel/Picture/PictureCamera.cpp
+        Kestrel/Picture/PictureCamera.h
+        Kestrel/Picture/PictureFiles.cpp
+        Kestrel/Picture/PictureFiles.h
+        Kestrel/Picture/PictureMode.cpp
+        Kestrel/Picture/PictureMode.h
         Kestrel/Playtest/FrameRateCounter.cpp
         Kestrel/Playtest/FrameRateCounter.h
         Kestrel/Playtest/FrameTrace.cpp
@@ -105,6 +113,8 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/CameraObstacles.cpp
         Kestrel/Presentation/CameraObstacles.h
+        Kestrel/Presentation/ShownView.cpp
+        Kestrel/Presentation/ShownView.h
         Kestrel/Playtest/WinterNumber.cpp
         Kestrel/Playtest/NewGameMorning.h
         Kestrel/Playtest/WinterNumber.h
@@ -284,6 +294,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelPictureModeTest.cpp
+        Tests/KestrelPictureVisualEvidenceTest.cpp
         Tests/KestrelFrameRateCounterTest.cpp
         Tests/KestrelFrameTraceTest.cpp
         Tests/KestrelMenuThemeTest.cpp
