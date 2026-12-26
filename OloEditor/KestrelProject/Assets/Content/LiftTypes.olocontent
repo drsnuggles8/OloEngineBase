@@ -55,7 +55,7 @@ Definitions:
     PowerKilowatts: 30
     EnergyCostPerHour: 3
     MaintenanceCostPerHour: 2
-    BaseCost: 2000
+    BaseCost: 5500
     CostPerMetre: 5
     MaxGradientPercent: 40
     # Lets a tower hold the rope up over the edge of the top station's level ground (#2157).

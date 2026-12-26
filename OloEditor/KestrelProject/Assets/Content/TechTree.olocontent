@@ -17,6 +17,8 @@ Definitions:
     Id: kestrel.tech.rope_tow
     SchemaVersion: 2
     Name: Rope tows
+    Branch: Lifts
+    About: A rope that pulls guests up. Cheap to build and to run, but it carries few.
     Year: 1950
     ResearchCost: 0
 
@@ -24,6 +26,8 @@ Definitions:
     Id: kestrel.tech.t_bar
     SchemaVersion: 2
     Name: T-bar lifts
+    Branch: Lifts
+    About: Pulls half as many guests again as a rope tow, up steeper slopes.
     Year: 1950
     ResearchCost: 5000
     Prerequisites: [kestrel.tech.rope_tow]
@@ -32,6 +36,8 @@ Definitions:
     Id: kestrel.tech.chairlift
     SchemaVersion: 2
     Name: Single chairlifts
+    Branch: Lifts
+    About: Guests ride over trees and up slopes that no tow can climb, one on each chair.
     Year: 1955
     ResearchCost: 15000
     Prerequisites: [kestrel.tech.t_bar]
@@ -40,6 +46,8 @@ Definitions:
     Id: kestrel.tech.double_chairlift
     SchemaVersion: 2
     Name: Double chairlifts
+    Branch: Lifts
+    About: Two guests on each chair, so it carries nearly twice as many.
     Year: 1958
     ResearchCost: 25000
     Prerequisites: [kestrel.tech.chairlift]
@@ -49,6 +57,8 @@ Definitions:
     Id: kestrel.tech.boot_packing
     SchemaVersion: 2
     Name: Boot packing
+    Branch: Grooming
+    About: A crew treads the snow firm at night. Slow, and not on steep slopes.
     Year: 1950
     ResearchCost: 0
 
@@ -56,6 +66,8 @@ Definitions:
     Id: kestrel.tech.roller_packing
     SchemaVersion: 2
     Name: Snow rollers
+    Branch: Grooming
+    About: A roller packs four times as much in a night as boots do, on steeper slopes and for half the price.
     Year: 1952
     ResearchCost: 3000
     Prerequisites: [kestrel.tech.boot_packing]
@@ -64,6 +76,8 @@ Definitions:
     Id: kestrel.tech.machine_grooming
     SchemaVersion: 2
     Name: Machine grooming
+    Branch: Grooming
+    About: Machines groom ten times as much in a night as boots do, and steeper slopes than a roller.
     Year: 1962
     ResearchCost: 20000
     Prerequisites: [kestrel.tech.roller_packing]
@@ -73,6 +87,8 @@ Definitions:
     Id: kestrel.tech.snow_guns
     SchemaVersion: 2
     Name: Snow guns
+    Branch: Snow guns
+    About: Make snow beside a piste when it is cold enough, so it can open earlier and stays open longer.
     Year: 1963
     ResearchCost: 30000
     Prerequisites: [kestrel.tech.roller_packing]
@@ -82,6 +98,8 @@ Definitions:
     Id: kestrel.tech.ski_school
     SchemaVersion: 2
     Name: Ski school
+    Branch: Ski school
+    About: Lessons make beginners better skiers, and better skiers choose harder pistes.
     Year: 1950
     ResearchCost: 1500
 
@@ -89,5 +107,8 @@ Definitions:
     Id: kestrel.tech.first_aid
     SchemaVersion: 2
     Name: Mountain first aid
+    Branch: Rescue
+    About: Lets you put a first-aid hut on the mountain.
+    Offered: false # with its hut
     Year: 1950
     ResearchCost: 800

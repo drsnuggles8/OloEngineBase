@@ -121,6 +121,8 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation |
+| `Branch` | string | optional, presentation; its row on the Research page |
+| `About` | string | optional, presentation; what it brings, a sentence or two for the player |
 | `Year` | integer 1900–2100 | first calendar year it can be researched (the slice's year gate) |
 | `ResearchCost` | integer ≥ 0 | whole currency units; 0 makes the node known once its year and prerequisites have come |
 | `Prerequisites` | list of `TechNode` IDs | optional; must not form a cycle |
@@ -129,7 +131,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 ### PassProduct, LoanProduct and EconomyModel
 
-File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1750), a whole amount from 1 to 10,000 per hour. PassProduct and LoanProduct use schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`OperatorHourlyWage`, `DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
+File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1750), a whole amount from 1 to 10,000 per hour. Version 3 adds [word of mouth](../gameplay/economy.md#word-of-mouth) (#2293). PassProduct and LoanProduct use schema version 1 (#1751, [economy](../gameplay/economy.md#native-module-contract-1751)). Money amounts (`OperatorHourlyWage`, `DefaultPrice`, `ReferencePrice`, `MinDraw`, `MaxPrincipal`, `MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`) are authored in whole currency units and scaled ×100 into minor units on build ([D-8](../gameplay/economy.md#d-8)). Every value in `Economy.olocontent` is an unselected placeholder proposal under EXP-05, EXP-07 and EXP-10.
 
 `PassProduct` (`kestrel.pass.*`):
 
@@ -152,7 +154,7 @@ File: `Economy.olocontent`. EconomyModel version 2 adds `OperatorHourlyWage` (#1
 | `TermMonths` | integer 1–600 | months until principal matures |
 | `MinDraw`, `MaxPrincipal` | integer ≥ 1 | whole currency units per draw and per product |
 
-`EconomyModel` (`kestrel.economy.*`): candidate pools (`BaseDailyCandidates`, `SeasonPassCandidates`, `BeginnerSharePercent`, `IntermediateSharePercent`), choice utilities (`NoVisitUtility`, `BaseVisitUtility`, `MatchedTerrainUtility`, `CapacityReferenceRidersPerHour`, `CapacityUtilityMax`, `DailyNoisePoints`, `PriceMoodPenaltyPerReference`), returning-guest parameters (`SatisfiedReturnThreshold`, `ReturnRateBasisPoints`, `ReturnDailyVisitBasisPoints`, `ReturnLoyaltyUtility`, `SeasonPassDailyVisitBasisPoints`), snow and weather modifiers (`GoodSnowWaterMm`, `MinSkiableSnowWaterMm`, `PowderSnowUtility`, `ThinSnowPenalty`, `StormWindMetresPerSecond`, `ColdDayCelsius`, `RainTemperatureCelsius`, `BadWeatherPenalty`, `ClearWeatherBonus`), calendar multipliers (`WeekdayDemandBp`, `FridayDemandBp`, `SaturdayDemandBp`, `SundayDemandBp`, `EarlySeasonDemandBp`, `PeakSeasonDemandBp`, `SpringSeasonDemandBp`) and distress caps (`MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`, `DistressGraceMonths`). No field represents a star rating.
+`EconomyModel` (`kestrel.economy.*`): candidate pools (`BaseDailyCandidates`, `SeasonPassCandidates`, `BeginnerSharePercent`, `IntermediateSharePercent`), choice utilities (`NoVisitUtility`, `BaseVisitUtility`, `MatchedTerrainUtility`, `CapacityReferenceRidersPerHour`, `CapacityUtilityMax`, `DailyNoisePoints`, `PriceMoodPenaltyPerReference`), returning-guest parameters (`SatisfiedReturnThreshold`, `ReturnRateBasisPoints`, `ReturnDailyVisitBasisPoints`, `ReturnLoyaltyUtility`, `SeasonPassDailyVisitBasisPoints`), snow and weather modifiers (`GoodSnowWaterMm`, `MinSkiableSnowWaterMm`, `PowderSnowUtility`, `ThinSnowPenalty`, `StormWindMetresPerSecond`, `ColdDayCelsius`, `RainTemperatureCelsius`, `BadWeatherPenalty`, `ClearWeatherBonus`), calendar multipliers (`WeekdayDemandBp`, `FridayDemandBp`, `SaturdayDemandBp`, `SundayDemandBp`, `EarlySeasonDemandBp`, `PeakSeasonDemandBp`, `SpringSeasonDemandBp`), word of mouth (`KnownLeastBasisPoints` 0–10 000, `WordPoorSatisfaction` 0–999, `WordGoodSatisfaction` 1–1000, above the poor one, `WordOfMouthDays` 1–1000, `WordOfMouthGuests` ≥ 1) and distress caps (`MaxStandardDebt`, `IlliquidityCashThreshold`, `SoftDistressCreditLimit`, `DistressGraceMonths`). No field represents a star rating.
 
 ### SkiSchoolModel
 

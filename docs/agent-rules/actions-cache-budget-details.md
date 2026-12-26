@@ -224,18 +224,19 @@ in the next section is from September; this one replaces its totals.
 | `sccache-windows-2025-release` | 3431 | 3431 | 3712, its budget |
 | `sccache-asan-windows-2025` | 1497 | 1500 | 1900, its budget |
 | `sccache-{asan-lsan,ubsan,tsan}-linux` | 3876 | 4400 | about 5540, an estimate: three budgets of 2400 on disk at the 0.77 these entries compressed to |
-| `kestrel-sccache-windows-2025-release` | none | 170 | 400, its budget |
+| `kestrel-sccache-windows-2025-release` | none | 409, measured 2026-12-25 | 800, its budget |
 | `codeql-trap` | 1294, two of them | 650 | 1300 |
 | LFS, Vulkan SDKs, shader toolchain, FFmpeg, `cflite-vcpkg` | 1392 | 1392 | 1392 |
-| **sum, MiB** | **17620** | **12693** | **16544** |
-| a second Windows toolchain during an image roll | deleted | 3431 | 3712 |
-| **sum during a roll** | | **16124** | **20256** |
+| **sum, MiB** | **17620** | **12932** | **16944** |
+| a second Windows toolchain during an image roll, with its KESTREL entry | deleted | 3840 | 4512 |
+| **sum during a roll** | | **16772** | **21456** |
 
 The budgets limit the size on disk, and nothing enforces the 0.77. Without any compression the three
-Linux sanitizer entries could take 7200 MiB, and the sums would be 18204 and 21916.
+Linux sanitizer entries could take 7200 MiB, and the sums would be 18604 and 23116.
 
 The last figure of the table is over the 20000 MiB ceiling, which is why `cache-prune.yml` keeps the second
-toolchain only when it fits and says so when it does not.
+toolchain only when it fits and says so when it does not. It weighs the main entry first, then the
+KESTREL one.
 
 **The vcpkg entries never forgot anything.** A manifest or image change restores the previous
 archives, builds the changed ports and saves all of it. One generation is ~720 MiB on Windows and
@@ -256,6 +257,13 @@ entry comes from the vcpkg trim. No limit was raised.
 configuration builds. Moving the one save behind both builds would have put it half an hour closer
 to the job limit on exactly the runs that are cold, and a run that never saves leaves the next one
 cold too.
+
+Its budget was 400 MiB until 2026-12-26, for ~110 objects at an estimated 1.5 MiB. They take 2.25 MiB,
+and 63 new source files between two master runs on 24 December took the set from 254 to 397 MiB. From the next
+morning every master run left out 4 to 11 objects. A pull request compiles those again: at the
+24.5 s average of run 51859962171 that is 1.6 to 4.5 minutes of compiler time, up to about a minute on the
+runner's four cores. The cost would have grown with every new file, so the budget is now 800 MiB. The
+store held 11819 MiB of its 20000 that day.
 
 ## The arithmetic, so the next person does not have to re-derive it
 

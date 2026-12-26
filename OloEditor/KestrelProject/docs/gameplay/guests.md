@@ -28,6 +28,7 @@ Code: `Source/Kestrel/Guests/` (`KestrelGuests.h` is the API).
 | mood | 600 to 800 at arrival, 0 to 1000; unhappy below 250 |
 | where | the node it decides at, the run it skis (with its start and end second, and the node it ends at as it was when the guest set off, so a corridor edited under a skier does not move its end), the lift that holds it, or a rest stop |
 | committed | whether it already diverted from a queue since its last ride |
+| standing | why it stands about or sits inside: it stops at the top, or waits for a queue to get shorter. With it, how many breaks a queue has cost it today ([breaks and queues](#breaks-and-queues)) |
 | lateral | where across a run it skis, for presentation ([on screen](#on-screen)) |
 
 Snow quality and scenery are wants without an input yet, so neither is in the record: #2021 adds them
@@ -123,8 +124,30 @@ A closed run or lift changes the routing tables; a guest whose target is gone or
 again at its next node (`ReroutedToday`), and a run that closed is never started again. Guests already on
 a run when it closes finish it.
 
+<a id="breaks-and-queues"></a>
+
+**A stop at the top (#2293).** After every ride a guest may stay at the top for a while: it gets its breath back, looks round,
+waits for friends. The mean lies between 2 and 7 minutes, longer the less stamina and the more patience it has
+(`Guests::MeanLookSeconds`), and each stop is drawn from nothing to twice that. Hunger and cold go on, fatigue does not.
+Nobody stops who could not get home after it. Without these stops a guest skis a short tow 22 times an hour.
+
+**A queue that is too long (#2293).** A guest looks at the queue of a station it stands at before it joins. The longest it
+joins is 16 minutes for the most impatient and 34 for the most patient (`Guests::QueueLimitSeconds`). Beyond that it does one of
+these, in this order:
+
+1. it takes another lift it can reach, as in a diversion;
+2. it takes a break of 10 to 20 minutes, or of 20 inside a restaurant or hut that stands by that node, and looks again. Shelter is free
+   and sells no meal: a queue never does (see [needs](#needs-and-breaks));
+3. after two such breaks in a day it goes home (`Departure::Queue`).
+
+A break costs 30 points of mood and going home 200, both as a `Queue` complaint with the lift's ID. Whoever goes home also counts
+in the [reputation](reputation.md#how-long-the-queues-were) with the wait it saw. A guest already in a queue stays in it.
+`Guest::Day.Standing` and `QueueLift` say why somebody stands where they do, and the words beside the pointer over a guest
+(`PeopleAt`) tell the player: *Catches their breath and looks around*, *Waits for the queue to get shorter*, *On the way home: the queue
+was too long*. The panel of a single guest is G-12's (not built).
+
 **Leaving.** A guest leaves when exhausted (`Tired`), hungry, cold or below 250 mood (`Unhappy`), or
-the lifts have closed (`Closing`). It then routes home (destination routing, G-06): down safe runs
+the lifts have closed (`Closing`), or a queue stays too long (`Queue`). It then routes home (destination routing, G-06): down safe runs
 whenever it can ski home from where it stands, each run shortening the ski-only way home; otherwise among
 the ways that still get it home with every lift boarded before closing (the latest-moment table, a lift
 at its station counted with the queue the guest sees there), each
@@ -138,7 +161,9 @@ visitor never stays the night.
 
 **Moving.** A run takes its `TravelSeconds` x (1300 - 0.6 x skill) / 1000: beginners 1.3 times as long,
 experts 0.7. A run adds up to 6 mood points, less one per fit point: a run easier than the guest wants
-adds at least 0 (dull, not miserable), a harder one at least -12. A queue costs
+adds at least 0 (dull, not miserable), a harder one at least -12. The first runs of a day count most: with the
+[surface](#crashes-and-satisfaction) added, the points are multiplied by 8 / (8 + runs so far today), so a day on poor snow costs a guest
+about as much as its first ten runs would, however many it skis (#2293). A queue costs
 one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue costs 30.
 
 ## Needs and breaks
@@ -163,6 +188,22 @@ costs 100 minor units from the remaining budget and clears hunger. Each visitor 
 Cold, exhaustion, crowding and crashes never set the price or unlock a meal. Shelter, rest and recovery
 are free, even with no money. Sales go to the [resort book](ledger.md#rules) as direct
 `FoodAndBeverage` revenue. A refused posting stays in `UnpostedFood` for retry, separately from passes.
+
+<a id="d-36"></a>
+
+### D-36
+
+**Disposition:** Accepted (owner decision, 2026-12-26). Not built yet: seats, terrace and extension are [#2318](https://github.com/drsnuggles8/OloEngineBase/issues/2318), supplies are [#2334](https://github.com/drsnuggles8/OloEngineBase/issues/2334).
+
+**Huts and restaurants have a limited number of seats, and the place decides how good they are.**
+
+1. A hut seats 30 inside and 40 on its terrace, a restaurant 120 and 120. When one is full, guests go on to the next one, or home hungry.
+2. The terrace only counts with sun, little wind and no snowfall.
+3. Before building, the preview shows hours of sun, the view and how many guests pass.
+4. Supplies come by themselves and cost more with height and distance. A goods ropeway makes them cheap; a restaurant far from any road needs one.
+5. A hut can be extended to about 60 seats inside.
+
+Left out: menus, food prices, opening hours for each hut, leasing.
 
 ## Lessons
 
@@ -212,6 +253,11 @@ whether it was crowded, and midnight reads the day report before it is reset. Ne
 
 ## Lifts
 
+**Guests a day.** `Guests::GuestsADay` says about how many guests a lift keeps moving in a day without a long queue: the riders
+it carries an hour (the machine's seats, less those that beginners miss) times what a round takes a guest: 2 minutes of queue, the ride, the mean stop
+at the top, and the way down at 5 m of lift line a second. It is known before the lift is built, the same in the build tool
+(`Construction_GetLiftGuestsADay`) and in the `Kestrel.Lifts` view, and it limits nothing: more guests can come, and then they wait.
+
 Guests join a lift through `Lifts::JoinAt` at their decision second, with their loading skill
 (beginner, intermediate, expert by band), so G-07's loading disruption sees them. A guest's rider ID is
 its guest ID, `Lifts::kGuestRiderBit` set. The lift hands a guest rider back
@@ -243,18 +289,18 @@ rider is at the bottom station and makes its own next choice there.
 `AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`, `RecoveredLastNight`. The HUD's guest indicator reads
 `Present`. The same row publishes `Resting`, `Learning` (in a ski lesson), `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
-ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue.
+ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue, `LeftQueueToday` and `QueueBreaksToday`.
 The resort's panel in the HUD shows satisfaction as a percentage, the meals and how many guests complained about what. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
 
 ## Save and digest
 
-The guests are a save-game block (format 3, including needs, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
+The guests are a save-game block (format 4, including needs, breaks because of a queue, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
 figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing
 tables are rebuilt on load. The [digest section](../validation/deterministic-core.md#the-state-digest)
-`Kestrel.Guests` (digest version 29) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
+`Kestrel.Guests` (digest version 31) covers the same fields. `KestrelReplayTest`'s `Guests` scenario
 replays guest commands to the same digest at every speed, budget, camera and preset, and on the
 editor's fixed-step path.
 
@@ -279,7 +325,7 @@ and its riders share one grip transform (#1744).
 
 | activity | drawn as |
 |---|---|
-| deciding at a node | standing (`Queue` clip) in its own place by the node, on the snow there: 2-6 m from a plain junction, 5-13 m from a lift station and clear of the station, its queue, its line and its way out ([at the lifts](#at-the-lifts)). Now and then it looks round, stamps, beats its gloves or talks |
+| deciding at a node, or stopping there | standing (`Queue` clip) in its own place by the node, on the snow there: 2-6 m from a plain junction, 5-13 m from a lift station and clear of the station, its queue, its line and its way out ([at the lifts](#at-the-lifts)). Now and then it looks round, stamps, beats its gloves or talks |
 | skiing a run | on the run's centre line, from its own place at the upper node to its own place at the lower one: it sets off at the end of the clock tick it chose in, gets up to speed, and arrives in its simulated second, or later if that would take more than twice the run's pace (always before its next act is known). It glides off from standing (`SetOff`), rides straight for a few metres (`Straight`), turns, and at the end does the same backwards. Between, offset by its `lateral` lane and a weave of linked turns, as many whole ones as fit. How it turns depends on its skill (beginner below 250, intermediate, good from 520, expert from 820) and on the run's mean fall (steep from 26 %): eight clips of two turns each, every one with the length and width of the line it was made for (`GuestMotion::Set::TurnsOf`), a tenth more or less. The clip is held at the weave's own phase, so the lean, the edges and the swing of the pole come where the turn is. The turns are as long as the speed needs that guests ski at (6 m/s, 4.6 to 8.6 by skill): a bend pulls with a third of a beginner's weight and most of an expert's, and they lean as far. Where a run is too narrow for that, good skiers and experts make the expert's short swings instead. A turning clip is entered and left at one phase only, through `JoinGentle` or `JoinSteep`. The skis lie on the slope. No carving skis in the slice era |
 | injured on a run | skis, falls part-way down (30-70 % of the run, moved to where its next turn begins) sliding on at the speed it had over the snow, and stays down, lifting its head and wiping the snow off now and then (`Lie`), for 14 to 22 s. Then it gets up (`GetUp`, `RestOnBack`, `StepBackIn`) and skis on to the run's end, all within the time the run takes, so it skis a little faster than others; the simulation knows nothing of it. On a run of less than 47 s it stays down until the patrol's recovery at the run's end. Whoever hands `MapGuest` a `Casualty` (#1857's ski patrol) keeps the guest down where it fell for as long as it takes, and can have it drawn down the run on a sled: a beginner sits down backwards (`FallBack`); a fast skier (7 m/s) goes over the front (`FallForward`) or head over heels (`FallTumble`); others go down on their side (`Fall`), slide on the back (`FallSlide`), are spun round (`FallSpin`) or lose a ski (`FallLoseSki`). Which of them is the guest's own draw; for now `Movement.json` plays `Fall` and `FallForward` for the rarer four (#1928). It rises out of the turn first, and slides on until it stops. In a resort with a [ski patrol](patrol.md#on-screen) it stays down until the sled brings it down |
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
@@ -311,7 +357,7 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 |---|---|
 | coming to the queue | in steps over the snow from where the guest stood or its run ended, round the station and not through it |
 | the queue | one file (two at a T-bar or double chair) that widens to four, along a way past the station's walls and straight on for as many as there are. A guest's file comes from its number among the day's riders, so nobody changes sides. When one leaves, the rest move up a place as a wave. In between they now and then stand on the other leg, lean on their poles, stamp their skis or beat their gloves, each mostly in a way of their own. Two who have stood side by side in the inner files for a while talk: turned to each other, one telling while the other listens |
-| going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
+| going to the carrier | 8 to 13 s before it: past the wheel (up a ramp of packed snow to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
 | getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow in front of the notice, well away from the wheel, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
@@ -321,6 +367,9 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 Presentation only (#2209). Code: `Source/Kestrel/Presentation/ValleyVisuals.h`. It shows the road, the coach stop, the
 village (the models of #2147), the coaches on the map and everybody between them and the lifts.
+
+Whoever waits at the coach stop has a place of their own there, given out in the order people come. A save does not
+hold that order, so after a load they stand elsewhere at the stop.
 
 **Nobody and nothing appears or disappears in the open.** A coach comes out of a gallery at the edge of the map whose
 far end is closed, and goes back into it. People step out of its door or out of a house, and leave through one. The coaches

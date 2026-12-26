@@ -435,7 +435,8 @@ namespace Kestrel::Tests
                 EXPECT_LT(outcomes[i].Satisfaction, outcomes[i - 1].Satisfaction)
                     << "Raising day-pass price from " << outcomes[i - 1].DayPrice << " to " << outcomes[i].DayPrice << " did not lower satisfaction";
         }
-        EXPECT_GT(outcomes.back().PriceComplaints, outcomes.front().PriceComplaints);
+        EXPECT_GT(outcomes.back().PriceComplaints * outcomes.front().Visitors, outcomes.front().PriceComplaints * outcomes.back().Visitors)
+            << "more of those who come mind a dear pass";
         EXPECT_GT(outcomes[1].PassSalesRevenue, 0);
 
         // Season-pass pricing response and multi-day holder visits without double-charging.
@@ -890,7 +891,7 @@ namespace Kestrel::Tests
             ASSERT_FALSE(writer.IsError());
         }
 
-        for (const u32 badVersion : { 0u, 1u, 3u })
+        for (const u32 badVersion : { 0u, 2u, 4u })
         {
             auto wrongVer = blockBytes;
             std::memcpy(wrongVer.data(), &badVersion, sizeof(badVersion));
@@ -2817,6 +2818,8 @@ namespace Kestrel::Tests
         YAML::Node filtered(YAML::NodeType::Sequence);
         for (YAML::Node def : doc["Definitions"])
         {
+            if (def["Id"].as<std::string>() == "kestrel.economy.slice_1950s")
+                def["SeasonPassCandidates"] = 100; // enough holders for a visit the next day
             if (def["Id"].as<std::string>() != "kestrel.pass.day_pass")
                 filtered.push_back(def);
         }

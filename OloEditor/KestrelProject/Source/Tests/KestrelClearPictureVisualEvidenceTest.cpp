@@ -11,8 +11,9 @@
 //   pictures  strategy distance, 50 m and 10 m, clear and snowing, every preset, _After and _Before.
 //             "Before" is the build of the owner's playtest: Ultra with depth of field, motion blur and
 //             colour fringes, flakes on the lens, the dithered tree fade.
-//   trees     a camera that backs away from 60 m to 1,500 m over every distance a tree fades at, as
-//             numbered frames of the middle 1920x1080 pixels, both ways. Join them with
+//   trees     a camera that backs away from 60 m to past the trees' view distance, over every distance a
+//             tree fades at, as numbered frames of the middle 1920x1080 pixels, both ways. Over bare
+//             ground: against snow every outline is single-pixel grain to the hole count. Join them with
 //             ffmpeg -framerate 30 -i KestrelClearPicture_OpenGL_Trees_After_%04d.png trees.mp4
 //   blotches  the place of the playtest's pictures through a January day, and then every suspect
 //             switched off in turn at OLO_KESTREL_CLEAR_PICTURE_HOUR (15.75): shadows, soft shadows,
@@ -26,6 +27,8 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -126,7 +129,8 @@ namespace Kestrel::Tests
         }
 
         // The share of the frame, in 32 x 32 tiles, that direct light reaches: brighter than the same
-        // frame under a sun and moon of no strength.
+        // frame without the light of sun and moon. Every pixel counts: a few of them say more about where
+        // a twig was in each frame than about the light.
         f64 DirectlyLit(const std::vector<u8>& frame, const std::vector<u8>& unlit)
         {
             constexpr u32 kTile = 32;
@@ -138,12 +142,12 @@ namespace Kestrel::Tests
                 for (u32 tx = 0; tx + kTile <= kWidth; tx += kTile, ++count)
                 {
                     f64 gain = 0.0;
-                    for (u32 y = ty; y < ty + kTile; y += 4)
+                    for (u32 y = ty; y < ty + kTile; ++y)
                     {
-                        for (u32 x = tx; x < tx + kTile; x += 4)
+                        for (u32 x = tx; x < tx + kTile; ++x)
                             gain += Luminance(frame, x, y) - Luminance(unlit, x, y);
                     }
-                    lit += gain / 64.0 > kStep ? 1u : 0u;
+                    lit += gain / static_cast<f64>(kTile * kTile) > kStep ? 1u : 0u;
                 }
             }
             return static_cast<f64>(lit) / static_cast<f64>(count);
@@ -196,7 +200,7 @@ namespace Kestrel::Tests
                 for (const auto& layer : scene->GetAllEntitiesWith<FoliageComponent>().get<FoliageComponent>(entity).m_Layers)
                 {
                     if (!layer.MeshPath.Contains("Conifers"))
-                        continue; // grass and heath: they end at the feet of a camera near the ground
+                        continue; // rock keeps its dither (#2166); grass and heath end at the feet of a near camera
                     EXPECT_TRUE(layer.LodSolidFade) << file << ": " << layer.Name.ToView();
                     ++layers;
                 }
@@ -248,6 +252,8 @@ namespace Kestrel::Tests
         Renderer3D::OnWindowResize(kWidth, kHeight);
         SceneTransition::ApplySceneRenderSettings(*scene);
         scene->PinGameContent();
+        // The playtest's winter: 1 January, with the snow since October. A new game starts in November now.
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -267,12 +273,23 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < frames; ++i)
                 scene->OnUpdateRuntime(Timestep{ dt });
         };
-        const auto render = [&](u32 frames)
+        // The game module's frame hook puts the snowpack on the ground; it needs a running application, which a
+        // test has not, so every rendered frame presents it here. Without it the winter was drawn as bare grass.
+        bool presentWinter = true;
+        // Between pictures the clock stands still so that the hour holds. A standing clock holds the weather too
+        // (#2281), and the pictures are of a game that runs: the snow falls and lands on the lens as it does there.
+        // At the slowest speed a minute of the day goes by in a second of pictures.
+        const auto render = [&](u32 frames, u32 speed = 1)
         {
             scene->SetRenderingEnabled(true);
+            clock->Pacing.Speed = speed;
             for (u32 i = 0; i < frames; ++i)
                 device.Frame([&]
-                             { tick(1); });
+                             {
+                                 if (presentWinter)
+                                     Kestrel::WinterLook::Present(*scene, 1.0f / 60.0f);
+                                 tick(1); });
+            clock->Pacing.Speed = 0;
             scene->SetRenderingEnabled(false);
         };
         const auto advanceTo = [&](u64 when)
@@ -337,11 +354,20 @@ namespace Kestrel::Tests
             tick(240); // past the director's 2.5 s transition
         };
 
+        // The layers the scene draws with the solid fade: the trees, not its rock and its grass.
+        std::vector<i32> treeLayers;
+        for (i32 i = 0; i < foliage.m_Layers.Num(); ++i)
+        {
+            if (foliage.m_Layers[i].LodSolidFade)
+                treeLayers.push_back(i);
+        }
+        ASSERT_FALSE(treeLayers.empty());
+
         // The two states of the game that are compared. The blotches' "before" is a shader (see above).
         const auto setClear = [&](bool clear)
         {
-            for (auto& layer : foliage.m_Layers)
-                layer.LodSolidFade = clear;
+            for (const i32 i : treeLayers)
+                foliage.m_Layers[i].LodSolidFade = clear;
             foliage.m_NeedsRebuild = true;
             render(4); // the forest is planted again on a worker thread
             for (u32 i = 0; i < 2'000 && (foliage.m_NeedsRebuild || foliage.m_Renderer->IsRebuilding()); ++i)
@@ -451,9 +477,18 @@ namespace Kestrel::Tests
         if (wants("trees"))
         {
             applyPreset(QualityPreset::High, true);
+            // Holes are counted over bare ground. Against snow every outline of a tree and every gap between
+            // two is a step of more than the count's threshold, so the count rose from 0.02 % to 0.3 % of the
+            // pixels in both fades alike and measured the snow instead of the fade.
+            presentWinter = false;
+            const Ref<SnowSurfaceMap> snowCover = scene->GetSnowSurface();
+            scene->SetSnowSurface(nullptr);
             constexpr u32 kFrames = 240;
+            // Every distance comes from the scene's own trees, so the film follows them when they change.
+            const auto tree = foliage.m_Layers[treeLayers.front()];
             constexpr f32 kNearest = 60.0f;
-            constexpr f32 kFarthest = 1'500.0f;
+            const f32 farthest = 1.05f * tree.ViewDistance;
+            ASSERT_LT(kNearest, tree.MeshFadeStartDistance);
             struct Range
             {
                 const char* Name;
@@ -462,7 +497,9 @@ namespace Kestrel::Tests
                 std::array<f64, 2> Speckles{};
                 std::array<u32, 2> Frames{};
             };
-            std::array<Range, 3> ranges{ { { "mesh to card", 85.0f, 125.0f }, { "thinning", 600.0f, 900.0f }, { "far end", 900.0f, 1'350.0f } } };
+            std::array<Range, 3> ranges{ { { "mesh to card", tree.MeshFadeStartDistance, tree.MeshViewDistance },
+                                           { "thinning", tree.DensityLodStartDistance, tree.FadeStartDistance },
+                                           { "far end", tree.FadeStartDistance, tree.ViewDistance } } };
             for (const bool clear : { true, false })
             {
                 setClear(clear);
@@ -470,7 +507,7 @@ namespace Kestrel::Tests
                 render(60);
                 for (u32 frame = 0; frame < kFrames; ++frame)
                 {
-                    const f32 distance = kNearest * std::pow(kFarthest / kNearest, static_cast<f32>(frame) / static_cast<f32>(kFrames - 1));
+                    const f32 distance = kNearest * std::pow(farthest / kNearest, static_cast<f32>(frame) / static_cast<f32>(kFrames - 1));
                     look(forest, distance);
                     render(1);
                     const auto pixels = read();
@@ -485,8 +522,9 @@ namespace Kestrel::Tests
                     }
                 }
                 // Standing still, where the dither was as visible as in motion.
-                for (const f32 distance : { 100.0f, 700.0f, 1'100.0f })
+                for (const auto& range : ranges)
                 {
+                    const f32 distance = 0.5f * (range.From + range.To);
                     look(forest, distance);
                     render(16);
                     (void)save(std::format("TreesStill_{:04.0f}m_{}", distance, clear ? "After" : "Before"));
@@ -499,9 +537,18 @@ namespace Kestrel::Tests
                 const f64 before = range.Speckles[1] / range.Frames[1];
                 std::cout << std::format("[ClearPicture] {} trees, {} ({:.0f} to {:.0f} m): {:.3f} % single-pixel holes and grains, {:.3f} % with the dither\n",
                                          backend, range.Name, range.From, range.To, 100.0 * after, 100.0 * before);
-                EXPECT_LT(after, 0.6 * before) << range.Name << ": the trees are still see-through";
+                // Where the old fade left almost no holes either, there is nothing to halve. In the thinning
+                // the few plants fading out at any distance are a few pixels across, so both films show only
+                // grain there (0.03 % of the pixels, the dither's included). Such a range must stay that solid.
+                constexpr f64 kSolid = 0.001;
+                if (before < kSolid)
+                    EXPECT_LT(after, kSolid) << range.Name << ": holes where the old fade had none";
+                else
+                    EXPECT_LT(after, 0.6 * before) << range.Name << ": the trees are still see-through";
             }
             setClear(true);
+            scene->SetSnowSurface(snowCover);
+            presentWinter = true;
         }
 
         if (!wants("blotches"))
@@ -513,28 +560,37 @@ namespace Kestrel::Tests
         constexpr f32 kViewDistance = 145.0f;
         auto suns = scene->GetAllEntitiesWith<DirectionalLightComponent, TimeOfDayComponent>();
         ASSERT_NE(suns.begin(), suns.end());
-        auto& light = suns.get<DirectionalLightComponent>(*suns.begin());
-        auto& sky = suns.get<TimeOfDayComponent>(*suns.begin());
+        Entity sun{ *suns.begin(), scene.get() };
+        // Looked up at every use: shootUnlit takes the component away and puts it back.
+        const auto light = [&sun]() -> DirectionalLightComponent&
+        { return sun.GetComponent<DirectionalLightComponent>(); };
+        const auto& sky = sun.GetComponent<TimeOfDayComponent>();
+        // Frames that are compared are of one moment: in a pause trees, clouds and their shadows stand still
+        // (#2281). In running weather the trees move between the two, and that was counted as light (#2324).
+        constexpr u32 kPause = 0;
         const auto shoot = [&](const std::string& name)
         {
             render(24);
+            render(24, kPause);
             return save(name + suffix);
         };
-        // The same view with a sun and a moon of no strength: only the light of the sky.
-        const auto shootUnlit = [&]
+        // The same view without the directional light that stands for sun and moon: only the light of the
+        // sky. A sun of no strength would not do, it leaves no sky either (#2190).
+        const auto shootUnlit = [&](const std::string& name)
         {
-            const f32 sun = std::exchange(sky.m_SunIntensityMax, 0.0f);
-            const f32 moon = std::exchange(sky.m_MoonIntensityMax, 0.0f);
-            render(24);
-            auto pixels = read();
-            sky.m_SunIntensityMax = sun;
-            sky.m_MoonIntensityMax = moon;
+            const DirectionalLightComponent kept = light();
+            sun.RemoveComponent<DirectionalLightComponent>();
+            render(24, kPause);
+            auto pixels = save(name + "_Unlit" + suffix);
+            sun.AddComponent<DirectionalLightComponent>(kept);
             return pixels;
         };
-        // How much of the ground in view the mountains really shade, from the height map alone.
-        const auto trulyShaded = [&]
+        // How much of the ground in view the mountains really shade from the light that lit the frame
+        // (the sun, or the moon at night), from the height map alone. The light is read before the unlit
+        // frame, which takes the light away and puts it back.
+        const auto trulyShaded = [&](const glm::vec3& lightDirection)
         {
-            const glm::vec3 toLight = -glm::normalize(light.m_Direction);
+            const glm::vec3 toLight = -glm::normalize(lightDirection);
             if (toLight.y <= 0.0f)
                 return 1.0f;
             u32 shaded = 0;
@@ -577,16 +633,34 @@ namespace Kestrel::Tests
             render(24);
             const auto name = std::format("Blotches_{:05.2f}h", hour);
             const auto frame = shoot(name);
-            const auto unlit = shootUnlit();
-            ASSERT_FALSE(frame.empty() || unlit.empty());
+            const glm::vec3 litDirection = light().m_Direction;
+            const f32 litStrength = light().m_Intensity;
+            // The time of day points the light away from the sun or the moon, whichever gives more.
+            const bool moonLit = glm::length(litDirection + sky.m_SunDirection) > 1.0e-3f;
+            // The same frame again: what the measure finds here is not light.
+            render(24, kPause);
+            const auto again = read();
+            const auto unlit = shootUnlit(name);
+            ASSERT_FALSE(frame.empty() || again.empty() || unlit.empty());
+            const f64 control = std::max(DirectlyLit(again, frame), DirectlyLit(frame, again));
             const f64 lit = DirectlyLit(frame, unlit);
-            const f32 shaded = trulyShaded();
-            std::cout << std::format("[ClearPicture] {} {:05.2f} h: sun {:.1f} degrees high, light strength {:.3f}; the mountains shade {:.0f} % of the ground, "
+            const f32 shaded = trulyShaded(litDirection);
+            std::cout << std::format("[ClearPicture] {} {:05.2f} h: sun {:.1f} degrees high, {} light strength {:.3f}; the mountains shade {:.0f} % of the ground, "
                                      "direct light reaches {:.0f} % of the picture\n",
-                                     backend, hour, sky.m_SunElevationDegrees, light.m_Intensity, 100.0f * shaded, 100.0 * lit);
+                                     backend, hour, sky.m_SunElevationDegrees, moonLit ? "moon" : "sun", litStrength, 100.0f * shaded, 100.0 * lit);
+            if (!baseline)
+                EXPECT_LT(control, 0.002) << hour << " h: something moves between two frames of a pause, so no difference means light";
             if (shaded > 0.99f)
             {
                 ++evenlyShaded;
+                // Treetops leave the shade earlier than the ground they stand on, so say what the ground alone gets.
+                foliage.m_Enabled = false;
+                const auto bare = shoot(name + "_Bare");
+                const auto bareUnlit = shootUnlit(name + "_Bare");
+                foliage.m_Enabled = true;
+                ASSERT_FALSE(bare.empty() || bareUnlit.empty());
+                std::cout << std::format("[ClearPicture] {} {:05.2f} h, all of it in the shade: control {:.2f} %, direct light reaches {:.2f} %, without trees {:.2f} %\n",
+                                         backend, hour, 100.0 * control, 100.0 * lit, 100.0 * DirectlyLit(bare, bareUnlit));
                 if (!baseline)
                     EXPECT_LT(lit, 0.02) << hour << " h: light on ground that lies behind a mountain";
             }
@@ -598,7 +672,7 @@ namespace Kestrel::Tests
             {
                 off();
                 const auto pixels = shoot(name + "_Without" + suspect);
-                const auto dark = shootUnlit();
+                const auto dark = shootUnlit(name + "_Without" + suspect);
                 on();
                 ASSERT_FALSE(pixels.empty() || dark.empty());
                 std::cout << std::format("[ClearPicture] {} {:05.2f} h without {}: {:.1f} % of the pixels change, direct light reaches {:.0f} %\n", backend, hour,
@@ -620,8 +694,8 @@ namespace Kestrel::Tests
             const bool snowLayerOn = snowLayer.Enabled;
 
             ASSERT_NO_FATAL_FAILURE(without("Shadows", [&]
-                                            { light.m_CastShadows = false; }, [&]
-                                            { light.m_CastShadows = true; }));
+                                            { light().m_CastShadows = false; }, [&]
+                                            { light().m_CastShadows = true; }));
             ASSERT_NO_FATAL_FAILURE(without("SoftShadows", [&]
                                             { tier([](QualityTieringSettings& s)
                                                    { s.SoftShadows = false; }); }, ultra));
@@ -640,13 +714,13 @@ namespace Kestrel::Tests
             // What is left with all of them off is the ground's own normals and materials.
             ASSERT_NO_FATAL_FAILURE(without("AnyOfThem", [&]
                                             {
-                                                light.m_CastShadows = false;
+                                                light().m_CastShadows = false;
                                                 deck.m_CastCloudShadows = false;
                                                 foliage.m_Enabled = false;
                                                 tier([](QualityTieringSettings& s)
                                                      { s.AO = AOTechnique::None; }); }, [&]
                                             {
-                                                light.m_CastShadows = true;
+                                                light().m_CastShadows = true;
                                                 deck.m_CastCloudShadows = true;
                                                 foliage.m_Enabled = true;
                                                 ultra(); }));

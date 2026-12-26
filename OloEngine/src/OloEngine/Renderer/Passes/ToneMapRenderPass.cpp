@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 namespace OloEngine
 {
@@ -111,6 +112,18 @@ namespace OloEngine
             m_ExposureStateBuffer->SetData(initial.data(), static_cast<u32>(initial.size() * sizeof(f32)));
         }
         m_AutoExposureActiveLastFrame = false;
+    }
+
+    std::optional<f32> ToneMapRenderPass::ReadAdaptedLuminance() const
+    {
+        if (!m_AutoExposureActiveLastFrame || !m_ExposureStateBuffer)
+            return std::nullopt;
+        // No barrier here: this is outside a frame. The metering ends with the one for a readback.
+        f32 luminance = 0.0f;
+        if (!m_ExposureStateBuffer->GetData(&luminance, static_cast<u32>(sizeof(f32)), static_cast<u32>(sizeof(f32))) ||
+            !std::isfinite(luminance) || luminance <= 0.0f)
+            return std::nullopt;
+        return luminance;
     }
 
     void ToneMapRenderPass::CreateFramebuffer(u32 width, u32 height)
@@ -220,7 +233,7 @@ namespace OloEngine
         m_ExposureStateBuffer->Bind();
         RenderCommand::DispatchCompute(1u, 1u, 1u);
         // Make the exposure write visible to the tone-map fragment shader's SSBO read.
-        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
+        RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage | MemoryBarrierFlags::BufferUpdate);
     }
 
     void ToneMapRenderPass::Execute(RGCommandContext& context)

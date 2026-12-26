@@ -116,6 +116,7 @@ namespace OloEngine::Tests
         const std::string bad[] = {
             "",                                                                // no Version key
             "Version: " + std::to_string(SceneSerializer::CurrentVersion + 1), // newer
+            "Version: " + std::to_string(SceneSerializer::CurrentVersion - 1), // the one before
             "Version: 0",                                                      // older
             "Version: notanumber",                                             // not an integer
             "Version: [1]",                                                    // not a scalar
@@ -134,6 +135,7 @@ namespace OloEngine::Tests
         const std::string bad[] = {
             "",
             "Version: " + std::to_string(SceneSerializer::CurrentVersion + 1),
+            "Version: " + std::to_string(SceneSerializer::CurrentVersion - 1),
         };
         for (const auto& line : bad)
         {

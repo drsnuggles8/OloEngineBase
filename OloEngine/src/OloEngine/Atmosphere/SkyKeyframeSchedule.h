@@ -25,6 +25,11 @@ namespace OloEngine
     // scrub, a loaded save, a year wrap) or a change to any other bake input
     // restarts the pair with one bake at the clock, which shows unblended.
     //
+    // The light also follows what no clock foretells: the weather and the viewer's
+    // height (issue #2190). Retarget turns what is shown into the earlier keyframe
+    // and blends to a keyframe for the new weather over kDriftSeconds of real time,
+    // whether the clock runs or stands.
+    //
     // Time is continuous game hours: (day of year - 1) * 24 + hour of day.
     // Pure CPU state, pinned by SkyKeyframeScheduleTest.
     class SkyKeyframeSchedule
@@ -32,6 +37,8 @@ namespace OloEngine
       public:
         // The real-time floor between bakes while the clock runs.
         static constexpr f64 kMinRealSecondsBetweenBakes = 0.25;
+        // How long the light takes to follow a change of weather or height.
+        static constexpr f64 kDriftSeconds = 0.3;
 
         enum class Action : u8
         {
@@ -39,7 +46,8 @@ namespace OloEngine
             Restart,        // bake once at BakeHours; it is both keyframes
             ExtendForward,  // the later keyframe becomes the earlier; bake the new later one at BakeHours
             ExtendBackward, // the earlier keyframe becomes the later; bake the new earlier one at BakeHours
-            AdoptPrepared   // the later keyframe becomes the earlier; the prepared one, at BakeHours, is the new later
+            AdoptPrepared,  // the later keyframe becomes the earlier; the prepared one, at BakeHours, is the new later
+            Settle          // a Retarget has run its course: the later keyframe is both keyframes
         };
 
         struct Step
@@ -69,8 +77,19 @@ namespace OloEngine
             return m_LaterHours + SpanHours(minSpanHours);
         }
 
-        // Where the clock sits between the keyframes, in [0, 1]. 0 with a
-        // single keyframe (after a restart).
+        // The caller has made what it shows now the earlier keyframe and has baked a
+        // later one for `targetHours`, a little ahead of the clock (at the clock when
+        // it stands). `realSeconds` is this frame's. Until the blend is over, no
+        // keyframe is asked for; then Update answers Settle once.
+        void Retarget(f64 targetHours, f64 realSeconds);
+        [[nodiscard]] bool IsRetargeting() const
+        {
+            return m_Retargeting;
+        }
+
+        // How much of the later keyframe is shown, in [0, 1]: where the clock sits
+        // between the two, or how far a Retarget has got. 0 with a single keyframe
+        // (after a restart).
         [[nodiscard]] f32 BlendFactor() const;
 
         [[nodiscard]] f64 EarlierHours() const
@@ -106,5 +125,8 @@ namespace OloEngine
         bool m_LastSampleStill = false;
         f64 m_RateHoursPerSecond = 0.0;
         f64 m_FrameSeconds = 0.0;
+
+        bool m_Retargeting = false;
+        f64 m_RetargetStart = 0.0;
     };
 } // namespace OloEngine

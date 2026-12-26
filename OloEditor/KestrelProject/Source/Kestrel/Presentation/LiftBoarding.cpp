@@ -193,7 +193,7 @@ namespace Kestrel::LiftBoarding
 
     void Way::Add(const Waypoint& point)
     {
-        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most eight points");
+        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most ten points");
         if (Count >= Points.size())
             return;
         Along[Count] = Count ? Along[Count - 1] + glm::distance(Points[Count - 1].At, point.At) : 0.0f;
@@ -213,8 +213,15 @@ namespace Kestrel::LiftBoarding
         out.Floor = 0.5f * (back.Floor + front.Floor);
         const f32 step = std::max(reach, 0.05f);
         const glm::vec3 heading = OnLine(*this, distance + step).At - OnLine(*this, distance - step).At;
-        if (glm::length(glm::vec2(heading.x, heading.z)) > 1e-4f)
+        const glm::vec2 level(heading.x, heading.z);
+        if (const f32 run = glm::length(level); run > 1e-4f)
+        {
             out.Yaw = std::atan2(heading.x, heading.z);
+            // By the way gone: in a bend the line across it is shorter, and would make the ramp steeper than it is.
+            const f32 gone = std::min(distance + step, length) - std::max(distance - step, 0.0f);
+            const f32 flat = std::sqrt(std::max(gone * gone - heading.y * heading.y, 1e-6f));
+            out.Slope = level * (heading.y / (run * flat));
+        }
         return out;
     }
 
@@ -267,28 +274,31 @@ namespace Kestrel::LiftBoarding
                 plan.TakeSeconds = 0.8f;
                 if (plan.Seats > 1)
                 {
-                    // In at the side door, up the steps to the deck, out through the open front.
+                    // In at the side door, up a ramp of packed snow to the deck (#2332: guests keep their skis on, so there
+                    // are no steps), out through the open front.
                     plan.Mark = { g, 1.06f, 2.3f };
                     plan.MarkFloor = 1.0f;
-                    plan.Queue.Add(Snow(5.05f, -0.55f)); // so far back that whoever leaves it to the left is past the next one's place
+                    // A ski's length before the ramp, or the tips of who waits there are in it.
                     plan.Queue.Add(Snow(5.3f, -1.6f));
                     plan.Queue.Add(Snow(6.4f, -5.0f));
                     plan.Queue.Add(Snow(6.4f, -400.0f));
+                    plan.Path.Add(Snow(5.3f, -1.6f));
                     plan.Path.Add(Snow(5.05f, -0.55f));
-                    plan.Path.Add(Snow(4.85f, 0.5f));
-                    plan.Path.Add(Snow(4.2f, 0.73f));
-                    plan.Path.Add(Built(3.4f, 0.46f, 0.73f));
-                    plan.Path.Add(Built(2.6f, 0.46f, 0.80f));
-                    plan.Path.Add(Built(2.6f, 1.06f, 1.50f));
+                    plan.Path.Add(Built(4.85f, 0.20f, 0.5f));
+                    plan.Path.Add(Built(4.2f, 0.38f, 0.73f));
+                    plan.Path.Add(Built(3.4f, 0.59f, 0.73f));
+                    plan.Path.Add(Built(2.6f, 0.80f, 0.80f));
+                    plan.Path.Add(Built(2.6f, 0.99f, 1.50f));
                     plan.Path.Add(Built(2.75f, 1.06f, 2.10f));
                     plan.Attendant = { 1.25f, 1.06f, 3.0f };
                     plan.AttendantFloor = 1.0f;
                     plan.AttendantYaw = 0.5f * std::numbers::pi_v<f32>;
                     plan.Footprint = { -3.8f, -3.8f, 4.3f, 3.8f };
+                    plan.Ramp = { 4.3f, -0.2f, 5.7f, 2.1f };
                 }
                 else
                 {
-                    // Round to the front edge and up its two steps.
+                    // Round to the front edge, up a ramp of packed snow.
                     plan.Mark = { g, 0.62f, 2.5f };
                     plan.MarkFloor = 1.0f;
                     plan.Queue.Add(Snow(3.3f, 5.0f));
@@ -296,13 +306,15 @@ namespace Kestrel::LiftBoarding
                     plan.Queue.Add(Snow(4.4f, -3.0f));
                     plan.Queue.Add(Snow(4.4f, -400.0f));
                     plan.Path.Add(Snow(3.3f, 5.0f));
-                    plan.Path.Add(Snow(1.9f, 5.2f));
-                    plan.Path.Add(Built(1.75f, 0.62f, 4.1f));
+                    plan.Path.Add(Snow(2.8f, 5.07f)); // level as far as the skis of those in the queue reach
+                    plan.Path.Add(Built(1.9f, 0.30f, 5.2f));
+                    plan.Path.Add(Built(1.75f, 0.60f, 4.1f));
                     plan.Path.Add(Built(1.85f, 0.62f, 2.7f));
                     plan.Attendant = { 0.45f, 0.62f, 3.3f };
                     plan.AttendantFloor = 1.0f;
                     plan.AttendantYaw = 0.5f * std::numbers::pi_v<f32>;
                     plan.Footprint = { -6.4f, -2.9f, 2.4f, 4.9f };
+                    plan.Ramp = { 0.2f, 4.1f, 2.65f, 6.6f };
                 }
                 break;
         }
@@ -624,7 +636,7 @@ namespace Kestrel::LiftBoarding
         if (const Episode episode = EpisodeAt(person, seconds); episode.Start >= from && episode.End() <= until && seconds >= episode.Start && seconds < episode.End())
             Play(episode, seconds, out);
         else
-            StandOwnWay(person, episode, seconds, std::min(seconds - from, until - seconds), out);
+            StandOwnWay(person, episode, seconds, std::max(std::min(seconds - from, until - seconds), 0.0), out);
     }
 
     Moment Waiting(const Valley& plan, std::span<const Departure> departures, u32 index, u64 ordinal, u64 rider, f64 time, const Row& row)
@@ -715,6 +727,8 @@ namespace Kestrel::LiftBoarding
             // Turn out of the row at the start and to the line at the end.
             out.Place.Yaw = MixAngle(from.Yaw, out.Place.Yaw, Ease(gone / 0.6f));
             out.Place.Yaw = MixAngle(out.Place.Yaw, 0.0f, Ease((gone - length + 0.7f) / 0.7f));
+            // Onto the ramp from the level, and off it onto the deck.
+            out.Place.Slope *= Ease(gone / 0.6f) * Ease((length - gone) / 0.7f);
             // Whole steps, and the first goes on from the shuffle it was in.
             const f32 begun = StepPhase(left);
             const f32 strides = std::max(std::round(2.0f * (begun + length / kStride)), std::floor(2.0f * begun) + 1.0f) * 0.5f;
@@ -942,16 +956,19 @@ namespace Kestrel::LiftBoarding
     Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to)
     {
         const glm::vec4& built = plan.Footprint;
+        const bool ramp = plan.Ramp.z > plan.Ramp.x;
         const glm::vec2 place = to;
-        constexpr f32 clear = 0.3f;   // nobody brushes the wall
-        constexpr f32 corner = 1.0f;  // and corners are taken this wide
+        constexpr f32 clear = 0.3f;     // nobody brushes the wall
+        constexpr f32 corner = 1.0f;    // and corners are taken this wide
+        constexpr f32 rampClear = 0.1f; // a ramp's bank is low at its edge, and the queue's head stands beside it
+        constexpr f32 rampCorner = 0.5f;
         constexpr f32 inFront = 8.0f; // metres of detour that are better than crossing the line
-        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+        const auto through = [](const glm::vec4& box, f32 room, glm::vec2 a, glm::vec2 b)
         {
             f32 enter = 0.0f, leave = 1.0f;
             for (i32 axis = 0; axis < 2; ++axis)
             {
-                const f32 low = built[axis] - clear, high = built[axis + 2] + clear;
+                const f32 low = box[axis] - room, high = box[axis + 2] + room;
                 const f32 way = b[axis] - a[axis];
                 if (std::abs(way) < 1e-6f)
                 {
@@ -965,50 +982,75 @@ namespace Kestrel::LiftBoarding
             }
             return enter < leave;
         };
+        const auto blocked = [&](glm::vec2 a, glm::vec2 b)
+        { return through(built, clear, a, b) || (ramp && through(plan.Ramp, rampClear, a, b)); };
+        const auto holds = [](const glm::vec4& box, f32 room, glm::vec2 at)
+        { return at.x > box.x - room && at.y > box.y - room && at.x < box.z + room && at.y < box.w + room; };
         const auto within = [&](glm::vec2 at)
-        { return at.x > built.x - clear && at.y > built.y - clear && at.x < built.z + clear && at.y < built.w + clear; };
+        { return holds(built, clear, at) || (ramp && holds(plan.Ramp, rampClear, at)); };
         for (f32 back = 0.0f; within(to) && back < 20.0f; back += 0.25f)
         {
             const auto gate = plan.Queue.At(back).At;
             if (!within({ gate.x, gate.z }))
                 to = { gate.x, gate.z };
         }
-        // Clockwise from behind on the left; the last two are in front.
-        const std::array<glm::vec2, 4> corners{ glm::vec2(built.x - corner, built.y - corner), glm::vec2(built.z + corner, built.y - corner),
-                                                glm::vec2(built.z + corner, built.w + corner), glm::vec2(built.x - corner, built.w + corner) };
-        const auto price = [&](sizet at)
-        { return at < 2 ? 0.0f : inFront; };
-        f32 best = std::numeric_limits<f32>::max();
-        std::array<sizet, 2> chosen{ 4, 4 };
-        if (blocked(from, to))
+        // Round each of them clockwise from behind on the left; the last two are in front.
+        std::array<glm::vec2, 8> corners{};
+        const auto round = [&corners](sizet first, const glm::vec4& box, f32 wide)
         {
-            for (sizet one = 0; one < 4; ++one)
+            corners[first] = { box.x - wide, box.y - wide };
+            corners[first + 1] = { box.z + wide, box.y - wide };
+            corners[first + 2] = { box.z + wide, box.w + wide };
+            corners[first + 3] = { box.x - wide, box.w + wide };
+        };
+        round(0, built, corner);
+        if (ramp)
+            round(4, plan.Ramp, rampCorner);
+        const sizet known = ramp ? 8 : 4;
+        // The shortest way over at most so many corners: by[n][at] is the shortest to corner `at` over n others.
+        constexpr sizet most = 4;
+        const sizet turns = ramp ? most : 2;
+        constexpr f32 never = std::numeric_limits<f32>::max();
+        std::array<std::array<f32, 8>, most> by{};
+        std::array<std::array<sizet, 8>, most> before{};
+        f32 best = never;
+        std::array<sizet, most> chosen{};
+        sizet used = 0;
+        for (sizet n = 0; n < turns && blocked(from, to); ++n)
+        {
+            for (sizet at = 0; at < known; ++at)
             {
-                if (blocked(from, corners[one]))
+                const f32 price = at % 4 < 2 ? 0.0f : inFront;
+                by[n][at] = never;
+                if (n == 0 && !blocked(from, corners[at]))
+                    by[n][at] = glm::distance(from, corners[at]) + price;
+                for (sizet last = 0; n > 0 && last < known; ++last)
+                {
+                    if (last == at || by[n - 1][last] >= best)
+                        continue;
+                    const f32 length = by[n - 1][last] + glm::distance(corners[last], corners[at]) + price;
+                    if (length < by[n][at] && !blocked(corners[last], corners[at]))
+                    {
+                        by[n][at] = length;
+                        before[n][at] = last;
+                    }
+                }
+                if (by[n][at] >= best)
                     continue;
-                if (const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], to) + price(one); !blocked(corners[one], to) && length < best)
+                if (const f32 length = by[n][at] + glm::distance(corners[at], to); length < best && !blocked(corners[at], to))
                 {
                     best = length;
-                    chosen = { one, 4 };
-                }
-                for (const sizet two : { (one + 1) % 4, (one + 3) % 4 })
-                {
-                    const f32 length = glm::distance(from, corners[one]) + glm::distance(corners[one], corners[two]) + glm::distance(corners[two], to) + price(one) + price(two);
-                    if (!blocked(corners[two], to) && length < best)
-                    {
-                        best = length;
-                        chosen = { one, two };
-                    }
+                    used = n + 1;
+                    chosen[n] = at;
+                    for (sizet back = n; back > 0; --back)
+                        chosen[back - 1] = before[back][chosen[back]];
                 }
             }
         }
         Way way;
         way.Add(Snow(from.x, from.y));
-        for (const sizet at : chosen)
-        {
-            if (at < corners.size())
-                way.Add(Snow(corners[at].x, corners[at].y));
-        }
+        for (sizet i = 0; i < used; ++i)
+            way.Add(Snow(corners[chosen[i]].x, corners[chosen[i]].y));
         way.Add(Snow(to.x, to.y));
         if (glm::distance(place, to) > 0.0f)
             way.Add(Snow(place.x, place.y));
@@ -1028,6 +1070,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 room = 0.8f;
         const f32 g = plan.HalfGauge;
         areas.Add({ origin, forward, { plan.Footprint.x - room, plan.Footprint.y - room, plan.Footprint.z + room, plan.Footprint.w + room } });
+        if (plan.Ramp.z > plan.Ramp.x)
+            areas.Add({ origin, forward, { plan.Ramp.x - room, plan.Ramp.y - room, plan.Ramp.z + room, plan.Ramp.w + room } });
         // The queue's four files along its way, and the line going up.
         f32 low = plan.Queue.Points[0].At.x;
         f32 high = low;

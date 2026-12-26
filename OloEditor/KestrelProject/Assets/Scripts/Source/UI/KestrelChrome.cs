@@ -281,6 +281,217 @@ namespace Kestrel.UI
             panel.Pill = false;
         }
 
+        /// <summary>A plate over the mountain that can be pressed: a message, the bell. One that cannot be pressed is
+        /// still read, so it keeps the plate's own colours.</summary>
+        public static void Plate(UIButtonComponent button)
+        {
+            Control(button);
+            if (button == null)
+                return;
+            if (HasForm)
+            {
+                PartPaint plate = Paint(UiPart.Station, UiPaint.Plain);
+                Dress(button, UiPart.Station, plate);
+                button.DisabledColor = plate.Fill;
+                button.BorderColor = plate.Rim;
+                return;
+            }
+            // Over snow it needs the panel's opacity, and its own shadow.
+            button.NormalColor = KestrelStyle.Surface;
+            button.DisabledColor = KestrelStyle.Surface;
+            button.ShadowBlur = Px(14);
+            button.ShadowOffset = new Vector2(0, Px(4));
+            button.ShadowColor = ShadowColor;
+            button.DisabledDashed = false;
+        }
+
+        /// <summary>The sign of a message (#2288): what it is about as its icon, how serious it is as its shape and
+        /// colour. The same three shapes in every theme, in the theme's colours.</summary>
+        public static void MessageSign(UIPanelComponent sign, UIImageComponent icon, string name, MessageLevel level)
+        {
+            Vector4 card = KestrelStyle.CompositeOver(KestrelStyle.SurfaceRaised, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop));
+            card.W = 1;
+            Vector4 fill = card, rim, ink;
+            switch (level)
+            {
+                case MessageLevel.Serious:
+                    rim = KestrelStyle.StateClosed;
+                    ink = InkOver(KestrelStyle.StateClosedText, card);
+                    break;
+                case MessageLevel.Warning:
+                    fill = KestrelStyle.Tone(BadgeTone.Caution);
+                    rim = ink = KestrelStyle.ToneGlyph(BadgeTone.Caution);
+                    break;
+                case MessageLevel.Good:
+                    rim = KestrelStyle.Tone(BadgeTone.Good);
+                    ink = InkOver(KestrelStyle.ToneText(BadgeTone.Good), card);
+                    break;
+                default:
+                    rim = KestrelStyle.Accent;
+                    ink = InkOver(KestrelStyle.Accent, card);
+                    break;
+            }
+            Icon(icon, name, ink);
+            if (sign == null)
+                return;
+            Clear(sign);
+            sign.Pill = false;
+            sign.BackgroundColor = fill;
+            sign.BorderWidth = Px(level == MessageLevel.Serious ? 3 : 2.6f);
+            sign.BorderColor = rim;
+            sign.DashedBorder = false;
+            sign.Outline = (int)(level == MessageLevel.Serious ? UIOutline.Triangle : level == MessageLevel.Warning ? UIOutline.Diamond : UIOutline.Ellipse);
+            sign.OutlineSize = 0;
+            sign.CornerRadii = Corners(Px(4));
+        }
+
+        /// <summary>A technology on the Research page: known, to be had now, or later; the words under its name say which.</summary>
+        public static void Technology(UIButtonComponent button, UITextComponent name, UITextComponent note, bool chosen, bool known, bool now)
+        {
+            Strong(name);
+            Small(note, muted: false);
+            Vector4 card = KestrelStyle.CompositeOver(KestrelStyle.SurfaceRaised, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop)), fill = card, rim = AccentInk;
+            card.W = fill.W = 1;
+            if (known)
+                (fill, rim) = (KestrelStyle.CompositeOver(new Vector4(KestrelStyle.StateOpen.X, KestrelStyle.StateOpen.Y, KestrelStyle.StateOpen.Z, 0.16f), card), KestrelStyle.StateOpen);
+            else if (!now)
+                (fill, rim) = (KestrelStyle.CompositeOver(new Vector4(0.45f, 0.45f, 0.45f, 0.22f), card), KestrelStyle.Tone(BadgeTone.Neutral));
+            Vector4 ink = InkOver(known || now ? KestrelStyle.Text : KestrelStyle.TextMuted, fill);
+            if (chosen)
+            {
+                Part(button, name, UiPart.Button, true);
+                ink = name?.Color ?? ink;
+            }
+            else if (HasForm)
+                Dress(button, UiPart.Button, new PartPaint(fill, KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.3f), fill), KestrelStyle.CompositeOver(new Vector4(0, 0, 0, 0.12f), fill), rim, Vector4.Zero, ink));
+            else if (button != null)
+            {
+                Shape(button, rim, pill: false);
+                button.NormalColor = fill;
+                button.HoveredColor = KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.12f), fill);
+                button.PressedColor = KestrelStyle.CompositeOver(new Vector4(0, 0, 0, 0.2f), fill);
+            }
+            foreach (UITextComponent text in new[] { name, note })
+            {
+                if (text == null)
+                    continue;
+                text.Color = ink;
+                text.Alignment = 4;
+            }
+            if (name != null)
+                name.FontSize = BodyType;
+        }
+
+        /// <summary>A switch (SwitchControl): green with its knob on the right while it is on, grey while it is off.</summary>
+        public static void Switch(UIButtonComponent button, UIPanelComponent knob, UITextComponent state, bool on)
+        {
+            Vector4 fill = on ? KestrelStyle.StateOpen : KestrelStyle.CompositeOver(KestrelStyle.Tone(BadgeTone.Neutral), KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop));
+            fill.W = 1;
+            if (button != null)
+            {
+                Shape(button, KestrelStyle.BorderStrong, pill: true);
+                button.NormalColor = button.DisabledColor = fill;
+                button.HoveredColor = KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.12f), fill);
+                button.PressedColor = Darken(fill, 0.85f);
+            }
+            if (state != null)
+            {
+                Strong(state);
+                state.Color = KestrelStyle.ContrastInkOn(fill);
+                state.Alignment = 4;
+            }
+            Pill(knob, new Vector4(1, 0.99f, 0.96f, 1), new Vector4(0, 0, 0, 0.45f));
+        }
+
+        /// <summary>The box of a CheckControl: filled with a tick, or empty.</summary>
+        public static void CheckBox(UIPanelComponent box, UIImageComponent tick, bool on)
+        {
+            Vector4 fill = on ? KestrelStyle.Accent : KestrelStyle.SurfaceRaised;
+            if (box != null)
+            {
+                Clear(box);
+                box.Pill = false;
+                box.BackgroundColor = fill;
+                box.CornerRadii = Corners(Px(3));
+                box.BorderWidth = Px(2.5f);
+                box.BorderColor = on ? KestrelStyle.Accent : KestrelStyle.BorderStrong;
+                box.DashedBorder = false;
+            }
+            Icon(tick, "check", on ? KestrelStyle.ContrastInkOn(fill) : Vector4.Zero);
+        }
+
+        /// <summary>A field to type in: light with a dark edge, thicker while it has the keyboard.</summary>
+        public static void Field(UIButtonComponent button, UITextComponent text, bool typing)
+        {
+            Vector4 fill = KestrelStyle.CompositeOver(KestrelStyle.SurfaceRaised, KestrelStyle.CompositeOver(KestrelStyle.Surface, Backdrop));
+            fill.W = 1;
+            if (button != null)
+            {
+                Shape(button, typing ? KestrelStyle.Tone(BadgeTone.Caution) : AccentInk, pill: false);
+                button.CornerRadii = Corners(Px(2));
+                button.BorderWidth = Px(typing ? 3.5f : 2.2f);
+                button.NormalColor = button.PressedColor = button.DisabledColor = fill;
+                button.HoveredColor = KestrelStyle.CompositeOver(new Vector4(1, 1, 1, 0.25f), fill);
+            }
+            if (text != null)
+            {
+                Strong(text);
+                text.Color = InkOver(KestrelStyle.Text, fill);
+                text.Alignment = 4;
+            }
+        }
+
+        /// <summary>A plain stretch of colour with an edge: a bar and its parts.</summary>
+        public static void Bar(UIPanelComponent panel, Vector4 fill, Vector4 border)
+        {
+            if (panel == null)
+                return;
+            Clear(panel);
+            panel.Pill = false;
+            panel.CornerRadii = Vector4.Zero;
+            panel.BackgroundColor = fill;
+            panel.BorderWidth = border.W > 0 ? Px(2) : 0;
+            panel.BorderColor = border;
+            panel.DashedBorder = false;
+        }
+
+        /// <summary>What helps, on a plate of its own.</summary>
+        public static void Tip(UIPanelComponent plate, UITextComponent words)
+        {
+            Small(words, muted: false);
+            if (HasForm)
+            {
+                PartPaint paint = Paint(UiPart.Tip, UiPaint.Map);
+                Dress(plate, UiPart.Tip, paint);
+                if (words != null)
+                    words.Color = paint.Ink;
+                return;
+            }
+            Inset(plate, KestrelStyle.CompositeOver(KestrelStyle.ToneSoft(BadgeTone.Caution), KestrelStyle.CompositeOver(KestrelStyle.SurfaceInset, KestrelStyle.Surface)), KestrelStyle.ToneBorder(BadgeTone.Caution));
+        }
+
+        /// <summary>A button that shows only what stands on it, and a tint under the pointer.</summary>
+        public static void Bare(UIButtonComponent button)
+        {
+            if (button == null)
+                return;
+            KestrelStyle.Button(button);
+            Shape(button, Vector4.Zero, pill: false);
+            button.BorderWidth = 0;
+            button.DisabledDashed = false;
+            Vector4 tint = KestrelStyle.Text;
+            button.NormalColor = button.DisabledColor = Vector4.Zero;
+            button.HoveredColor = WithAlpha(tint, 0.08f);
+            button.PressedColor = WithAlpha(tint, 0.16f);
+        }
+
+        /// <summary>The exclamation mark on a serious message's sign.</summary>
+        public static void Bang(UIPanelComponent disc, UITextComponent mark)
+        {
+            KestrelStyle.BadgeGlyph(mark, BadgeTone.Alert);
+            Pill(disc, KestrelStyle.Tone(BadgeTone.Alert), Vector4.Zero);
+        }
+
         /// <summary>A badge or lamp: a pill in a fill colour with an optional border.</summary>
         public static void Pill(UIPanelComponent panel, Vector4 fill, Vector4 border)
         {

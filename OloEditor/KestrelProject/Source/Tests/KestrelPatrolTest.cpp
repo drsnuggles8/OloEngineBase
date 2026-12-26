@@ -894,7 +894,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(P::Find(*m_Scene), nullptr) << "a refusal switches nothing on";
         Hire(*m_Scene, 1);
         ExpectRefused(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ 101, 1, 0 }, "piste");
-        ExpectRefused(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ kNearRun, 3, 0 }, "sweep");
+        ExpectRefused(*m_Scene, P::kSetRunSweepCommand, P::SetRunSweepCommand{ kNearRun, 3, 0 }, "checked");
         ExpectRefused(*m_Scene, G::kInjureSkierCommand, G::InjureSkierCommand{ kNearRun }, "No uninjured guest");
     }
 

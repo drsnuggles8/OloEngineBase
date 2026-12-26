@@ -104,11 +104,11 @@ darker the darkest twelfth of the ground is than the sky above it. **Saturation*
 
 Now has half the haze of round one, as the owner asked. That is the clear end of the photographs, and past 16 km clearer than the
 clearest. The settings: 1.75 · 10⁻⁵ per metre at 1500 m, three times that on the valley floor, up to 2.2 times that with the sun
-below 25°, and 55 % of it clean air (`KestrelStart.olo`).
+below 25°, and 55 % of it clean air (`KestrelStart.olo`; 35 % since 2026-12-26, see below).
 
 **Changed since that table was measured**: the haze by distance alone is off. On 2026-12-24 the owner saw a haze by distance in the game and
 allowed at most 8 % of it, because more hid the valley from high above. What is left lies in the valleys. Share of the ground it covers in green light on
-a clear day (blue light: 1.6 times that):
+a clear day (blue light: 1.4 times that):
 
 | Sight line | Noon | Low sun |
 |---|---:|---:|
@@ -120,16 +120,19 @@ a clear day (blue light: 1.6 times that):
 The far ranges get less than the previews showed (30 % at 20 km). **Approved by the owner on 2026-12-25** from pictures of the game, with half the
 haze under cloud (3.5 · 10⁻⁵ per metre at 1500 m), in rain (7.5 · 10⁻⁵) and in snowfall (1.1 · 10⁻⁴), green far slopes, and rock where the survey found it.
 
+**Less blue since 2026-12-26** (owner: "halfway"): the sky computed from the air (#2190) lights the haze with its own blue, and with 55 % clean air the
+shaded mountains behind the first view were much bluer than in the pictures he had approved. At 35 % they are halfway back, and trees up to 700 m stay green.
+
 ## Sun and sky
 
-**A proposal, seen only in previews.** The game does not have it, and the owner has not judged it. The settings belong to #2166, the new sky
-to #2190 ([design note](../../../../docs/design/clear-air-sky.md)).
+**This was the proposal; both steps are in the game now.** The settings came with #2166 and #2215, the sky computed from the air with #2190
+([how it works](../../../../docs/guides/clear-air-sky.md), [design note](../../../../docs/design/clear-air-sky.md)). What follows is why.
 
 What the start scene used on 2026-12-23, before #2215 gave it a stronger sun, another tone curve and an automatic exposure: the engine's day sky (Preetham's formulas of 1999) with its default
 turbidity 2.5 and sky exposure 0.1, a sun of strength 2.1, and no tone curve or exposure of its own, so the engine's
 defaults: the Reinhard curve at exposure 1. Worked out from those formulas for a sun 27° high:
 
-| | In the game today | A clear day | Proposal |
+| | On 2026-12-23 | A clear day | Proposal |
 |---|---|---|---|
 | Snow facing the sun: light from the sun over light from the sky | 0.9 | 7 to 10 | 9 |
 | Sky 15° up, away from the sun, on screen | 139, 157, 175 | 68 to 98, 122 to 141, 163 to 226 in three photographs | 89, 134, 181 |
@@ -246,7 +249,6 @@ just below the crests, which shape alone does not give away.
   size has 7 %.
 - **The forest in the previews is a stand-in**: cones placed by a rule of their own. The real one belongs to #2092 and #2093.
 - **Snow edges in the game**: written, [not seen yet](#snow).
-- **Sun and sky in the game**: [see above](#sun-and-sky).
 - **The forest still follows the old slope.** Trees are planted by the slope of the satellite model, so false steep edges leave
   bald spots in a wood. Planting by the surveyed slope is a change to the forest and belongs to #2166.
 - **Far mountains** are surveyed every 39 m. Their ledges and snow edges below that size are a pattern, not the place.

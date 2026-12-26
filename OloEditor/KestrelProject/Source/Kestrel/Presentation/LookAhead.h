@@ -35,7 +35,9 @@ namespace Kestrel::LookAhead
         Unknown, // before anyone looked (a loaded save): GuestCrowd's rule decides
         Run,     // skiing: it goes on without stopping
         Lift,    // off a lift, at its top
-        Other,   // out of a building, turned away by a lift, or just arrived
+        Other,   // from a lesson, turned away by a lift, or just arrived
+        Stood,   // from its own place at the node, where it stood about (#2293)
+        Walked,  // on foot to its own place by the station (#2209) or back from a hut, in the picture all the way
     };
 
     // The trail tool lays runs a metre long, before a station and after it, and the clock gives each a

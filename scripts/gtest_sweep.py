@@ -253,7 +253,9 @@ class Sweep:
         for event in self.events:
             print(f"  {event}")
         # A crashed process proves nothing either way: only finished ones are compared.
-        nothing_on_vulkan = self.without_vulkan > 0 and self.without_vulkan == self.completed
+        # With nothing to repeat no process ran at all, and that is no proof either.
+        asked = self.without_vulkan > 0 or "--olo-require-vulkan" in self.extra
+        nothing_on_vulkan = asked and self.without_vulkan == self.completed
         if nothing_on_vulkan:
             print("  no process of this sweep used Vulkan, and --olo-require-vulkan asks for it")
         return 1 if missing or self.bad_exits or nothing_on_vulkan or any(counts[status] for status in BAD) else 0

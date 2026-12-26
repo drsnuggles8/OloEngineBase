@@ -95,11 +95,14 @@ BUILD_PATTERNS = (
     (
         "dotnet build",
         re.compile(
-            # The installed path has a space in it, so it is always quoted.
-            r"(?:" + _STATEMENT + _PATH + r"|&\s*[\"'][^\"'\r\n]*[\\/])"
+            # The installed path has a space in it, so it is always quoted: after `&` in
+            # PowerShell, straight at the start of a statement in Bash.
+            r"(?:" + _STATEMENT + _PATH + r"|(?:^|[;|&(){}\n])\s*[\"'][^\"'\r\n]*[\\/])"
             + r"dotnet(?:\.exe)?[\"']?\s+"
             + r"(?:(?:build|publish|pack|msbuild)(?![\w.\-])"
-            + r"|(?:run|test)(?![\w.\-])(?![^\r\n;|&]*--no-build(?![\w.\-])))",
+            # Only dotnet's own --no-build: not the program's after ` -- `, not a comment's.
+            + r"|(?:run|test)(?![\w.\-])"
+            + r"(?!(?:(?!\s--\s)[^\r\n;|&#])*\s--no-build(?![\w.\-])))",
             re.IGNORECASE,
         ),
     ),
@@ -299,6 +302,12 @@ SELF_TEST_CASES = (
     ("dotnet test a.csproj", True),
     ("dotnet test a.csproj --no-build", False),
     ("dotnet test a.csproj; echo --no-build", True),
+    ('"C:/Program Files/dotnet/dotnet.exe" build a.csproj', True),
+    ('cd x && "C:/Program Files/dotnet/dotnet.exe" build a.csproj', True),
+    ('echo "see C:/dotnet/dotnet.exe build for more"', False),
+    ("dotnet run -- --no-build", True),
+    ("dotnet run # --no-build", True),
+    ("dotnet run --no-build -- --fast", False),
     ("dotnet --version", False),
     ("dotnet restore a.csproj", False),
     ("dotnet tools/report.dll build", False),
@@ -407,6 +416,8 @@ def main():
         "concurrently, so builds must serialise through {lock}.\n\n"
         "Re-run it as:\n"
         "  pwsh -NoProfile -File {lock} -Command '{quoted}'\n\n"
+        "A program that keeps running afterwards (`dotnet run`) would hold the queue: build it "
+        "there, then start it with --no-build.\n\n"
         "If this command does NOT actually build (it only mentions the word), add the literal "
         "marker {notabuild}, or use the Grep tool instead.\n\n"
         "If you deliberately want to run this build UNLOCKED, that needs the user's explicit "

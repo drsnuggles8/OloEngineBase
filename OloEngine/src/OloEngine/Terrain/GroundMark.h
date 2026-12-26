@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -160,7 +161,12 @@ namespace OloEngine
     // needs one. A structural scene change: call it outside every registry iteration. A script goes through
     // Scene::ScriptSetGroundMark. Returns false, changing nothing, for an invalid
     // placement, a missing texture or an ID another kind of entity has.
-    bool SetGroundMark(Scene& scene, UUID id, const Ref<Texture2D>& texture, const GroundMarkPlacement& placement);
+    // `name` is a new mark's entity name; Scene::ScriptSetGroundMark gives a script's kScriptGroundMarkName,
+    // so a picture can leave a tool's drawing out (ScenePresentationOverride::HiddenEntities).
+    inline constexpr std::string_view kGroundMarkName = "Ground Mark";
+    inline constexpr std::string_view kScriptGroundMarkName = "Script Ground Mark";
+    bool SetGroundMark(Scene& scene, UUID id, const Ref<Texture2D>& texture, const GroundMarkPlacement& placement,
+                       std::string_view name = kGroundMarkName);
 
     // Fades a mark without touching anything else. False when there is no such mark.
     bool SetGroundMarkOpacity(Scene& scene, UUID id, f32 opacity);

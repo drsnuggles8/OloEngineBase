@@ -12,6 +12,7 @@
 
 #include "Kestrel/Lifts/KestrelLiftStation.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -193,9 +194,10 @@ namespace Kestrel::Tests
             for (i32 angle = 0; angle < 360; angle += 10)
             {
                 const glm::vec2 from = 9.0f * glm::vec2(std::sin(glm::radians(static_cast<f32>(angle))), std::cos(glm::radians(static_cast<f32>(angle))));
-                for (const f32 ahead : { 0.0f, 3.0f, 12.0f, 80.0f })
+                // Both who stand abreast at the head: one of them is nearer to the ramp.
+                for (const auto& [ordinal, ahead] : { std::pair{ 0u, 0.0f }, std::pair{ 1u, 0.0f }, std::pair{ 0u, 3.0f }, std::pair{ 0u, 12.0f }, std::pair{ 0u, 80.0f } })
                 {
-                    const auto place = LB::QueuePlace(valley, 0, ahead, glm::vec2(0.5f)).At;
+                    const auto place = LB::QueuePlace(valley, ordinal, ahead, glm::vec2(0.5f)).At;
                     const glm::vec2 to(place.x, place.z);
                     const auto way = LB::WayToQueue(valley, from, to);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(0.0f).At.x, way.At(0.0f).At.z), from), 0.0f, 1e-3f);
@@ -209,10 +211,89 @@ namespace Kestrel::Tests
                         for (f32 back = 0.0f; back < 12.0f; back += 0.1f)
                             besideQueue = std::min(besideQueue, Flat(here, valley.Queue.At(back).At));
                         ASSERT_TRUE(!Inside(here, built) || besideQueue < 0.7f) << "angle " << angle << ", " << ahead << " ahead, " << at << " m along";
+                        ASSERT_FALSE(Inside(here, valley.Ramp)) << "through the snow ramp, angle " << angle << ", " << ahead << " ahead, " << at << " m along";
                     }
                 }
             }
             EXPECT_GT(round, 10u) << "control: the straight line often leads through it";
+            // To somebody already on the ramp: by the queue's head, never through the walls.
+            for (i32 angle = 0; valley.Ramp.z > valley.Ramp.x && angle < 360; angle += 10)
+            {
+                const glm::vec2 from = 9.0f * glm::vec2(std::sin(glm::radians(static_cast<f32>(angle))), std::cos(glm::radians(static_cast<f32>(angle))));
+                const auto& up = std::ranges::find_if(valley.Path.Points, [](const LB::Waypoint& point)
+                                                      { return point.Floor > 0.0f; })
+                                     ->At;
+                const auto way = LB::WayToQueue(valley, from, { up.x, up.z });
+                ASSERT_LT(Flat(way.At(way.Length()).At, up), 1e-3f);
+                for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
+                    ASSERT_FALSE(Inside(way.At(at).At, built)) << "to the ramp, angle " << angle << ", " << at << " m along";
+            }
+        }
+    }
+
+    // Whoever waits at the head stands on level snow, a ski's length of it before the ramp, or beside it
+    // by more than the 0.15 m the skis are wide (#2332).
+    TEST(LiftBoarding, NobodyInTheQueueHasTheirSkisInTheRamp)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            f32 level = 0.0f;
+            while (level < valley.Path.Length() && valley.Path.At(level).At.y < 0.01f)
+                level += 0.05f;
+            if (valley.Ramp.z <= valley.Ramp.x)
+            {
+                EXPECT_GE(level, valley.Path.Length()) << "control: no ramp";
+                continue;
+            }
+            const auto climbs = valley.Path.At(level).At;
+            for (u32 person = 0; person < 12; ++person)
+            {
+                const auto place = LB::QueuePlace(valley, person, static_cast<f32>(person), { LB::Unit(person, 21), LB::Unit(person, 22) });
+                for (const f32 along : { -0.9f, 0.0f, 1.0f })
+                {
+                    const glm::vec3 ski = place.At + along * glm::vec3(std::sin(place.Yaw), 0.0f, std::cos(place.Yaw));
+                    EXPECT_FALSE(Inside(ski, valley.Ramp)) << "person " << person << ", " << along;
+                    EXPECT_GT(Flat(ski, climbs), 0.25f) << "person " << person << ", " << along;
+                }
+            }
+        }
+    }
+
+    // A ramp is no snow the terrain knows of: skis lie along it only if the way itself says how it climbs (#2332).
+    TEST(LiftBoarding, SkisLieAlongARampAndNotLevelInIt)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            const bool chair = valley.Type == LB::Kind::Chair;
+            for (const LB::Way* way : { &valley.Path, &summit.Path })
+            {
+                f32 steepest = 0.0f;
+                for (f32 at = 0.5f; at < way->Length() - 0.5f; at += 0.05f)
+                {
+                    const auto here = way->At(at);
+                    steepest = std::max(steepest, glm::length(here.Slope));
+                    // Half a metre on and back, where the ski is; over the edge of a ramp it bridges, by at most
+                    // half of what the steepest climbs there (0.108). A level ski would be 0.116 m off on the gentlest ramp.
+                    for (const f32 end : { -0.5f, 0.5f })
+                    {
+                        const auto there = way->At(at + end).At;
+                        const f32 tip = here.At.y + glm::dot(here.Slope, glm::vec2(there.x - here.At.x, there.z - here.At.z));
+                        ASSERT_NEAR(tip, there.y, 0.11f) << at << " m along, " << end;
+                    }
+                }
+                EXPECT_EQ(steepest > 0.2f, chair) << "control: only a chair's deck has ramps";
+                EXPECT_LT(steepest, 0.5f);
+            }
+            // The snow under the skis takes it over, on level ground and on a hillside alike.
+            Kestrel::LiftVisuals::Station station;
+            LB::Stance stance;
+            stance.Floor = 1.0f;
+            stance.Slope = { 0.25f, 0.0f };
+            const glm::vec3 up = station.NormalAt(stance, 0.0f);
+            EXPECT_NEAR(-up.x / up.y, 0.25f, 1e-4f);
+            EXPECT_NEAR(up.z, 0.0f, 1e-5f);
         }
     }
 
@@ -1080,6 +1161,14 @@ namespace Kestrel::Tests
                         << "somebody may wait on the way out, at " << place.x << ", " << place.z;
                 }
             }
+            // Nobody waits in the snow ramp of a way in.
+            TArray<LB::Area> kept;
+            LB::AddAreas(valley, glm::vec2(0.0f), glm::vec2(0.0f, 1.0f), kept);
+            const glm::vec4& ramp = valley.Ramp;
+            for (const glm::vec2 at : { glm::vec2(ramp.x, ramp.y), glm::vec2(ramp.z, ramp.y), glm::vec2(ramp.z, ramp.w), glm::vec2(ramp.x, ramp.w) })
+                EXPECT_TRUE(ramp.z <= ramp.x || std::ranges::any_of(kept, [&](const LB::Area& area)
+                                                                    { return area.Contains(at); }))
+                    << at.x << ", " << at.y;
             // The attendant is not in the way of the people it helps.
             EXPECT_GT(Flat(valley.Attendant, valley.Mark), 0.6f);
             EXPECT_GT(Flat(valley.Attendant, valley.Path.Points[valley.Path.Count - 1].At), 0.35f);

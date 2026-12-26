@@ -19,7 +19,14 @@ namespace Kestrel::WinterNumber
     // A random number whose first winter `isGood` accepts (Snow::IsGoodFirstWinter). About
     // two numbers in ten pass; after kMostRolls misses the last one is offered as it is.
     inline constexpr u32 kMostRolls = 64;
-    [[nodiscard]] u64 Offer(const std::function<u32()>& roll, const std::function<bool(u64)>& isGood);
+    struct Offered
+    {
+        u64 Number = 0;
+        bool Good = false; // `isGood` accepted it
+    };
+    [[nodiscard]] Offered Offer(const std::function<u32()>& roll, const std::function<bool(u64)>& isGood);
+    // What the New game page says about the number: a snowy winter only when a check has confirmed one.
+    [[nodiscard]] std::string_view Describe(bool good);
     // A typed number: digits, with spaces around or between them. Empty for anything else.
     [[nodiscard]] std::optional<u64> Parse(std::string_view typed);
 } // namespace Kestrel::WinterNumber

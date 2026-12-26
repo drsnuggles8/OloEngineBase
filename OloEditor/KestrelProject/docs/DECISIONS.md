@@ -261,6 +261,9 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-32 | Accepted; owner decision 2026-12-25; replaces the place in D-28 (#2301) | [D-32](gameplay/geography.md#d-32) |
 | D-33 | Accepted as a direction; owner decision 2026-12-25; later (#2302) | [D-33](gameplay/geography.md#d-33) |
 | D-34 | Accepted; owner decision 2026-12-25, delivered by #2293 | [D-34](gameplay/economy.md#d-34) |
+| D-35 | Accepted; owner decision 2026-12-25 (#2307) | [D-35](experience/mockups/2026-12-piste-ui/README.md#d-35) |
+| D-36 | Accepted; owner decision 2026-12-26 (#2318, #2334) | [D-36](gameplay/guests.md#d-36) |
+| D-37 | Accepted; owner decision 2026-12-26 (#1727, #2340) | [D-37](gameplay/time-and-history.md#d-37) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
 
@@ -279,5 +282,9 @@ D-26 and D-27 are owner decisions of 2026-12-22 on runs without snow and on ever
 D-29 is an owner decision of 2026-12-23 on where guests come from, recorded [on #2209](https://github.com/drsnuggles8/OloEngineBase/issues/2209#issuecomment-7989372743).
 
 D-30 to D-34 are owner decisions of 2026-12-25 on places, villages, arrival and the number of guests, recorded in [geography.md](gameplay/geography.md#d-30) and [economy.md](gameplay/economy.md#d-34).
+
+D-35 is an owner decision of 2026-12-25 on where things stand on the screen, recorded on [#2307](https://github.com/drsnuggles8/OloEngineBase/issues/2307). D-36 is an owner decision of 2026-12-26 on huts and restaurants, recorded on [#2318](https://github.com/drsnuggles8/OloEngineBase/issues/2318) and [#2334](https://github.com/drsnuggles8/OloEngineBase/issues/2334).
+
+D-37 is an owner decision of 2026-12-26 on the years the version for mid-2027 covers, recorded on [#1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727) and [#2340](https://github.com/drsnuggles8/OloEngineBase/issues/2340).
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

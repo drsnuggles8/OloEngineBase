@@ -98,15 +98,7 @@ namespace Kestrel::Tests
 
         C::PlacementCommand TicketOffice(const Scene& scene)
         {
-            // On the ground the restaurant of the business lab takes: it is larger.
-            auto command = FirstDescent::Restaurant(scene);
-            const glm::vec2 at = command.Points[0];
-            command = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), 0, at.x, at.y);
-            const auto quote = C::QuotePlacement(scene, command);
-            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
-            command.QuotedCost = quote.Cost;
-            command.Uses = quote.Required;
-            return command;
+            return FirstDescent::Restaurant(scene, "kestrel.building.ticket_office");
         }
     } // namespace
 
@@ -167,9 +159,9 @@ namespace Kestrel::Tests
             scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
         EXPECT_EQ(StepOf(*scene), Step::FeedGuests);
 
-        // A restaurant counts once it is open and guests get to it: the piste needs its snow.
+        // A hut counts once it is open and guests get to it: the piste needs its snow.
         ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*scene));
-        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut"))); // what is left after the office pays for (#2293)
         const u64 kitchen = site->Records.Last().Id;
         EXPECT_EQ(StepOf(*scene), Step::FeedGuests) << "built and closed";
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ kitchen }));

@@ -13,6 +13,8 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -831,6 +833,21 @@ namespace Kestrel::Tests
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 101, 60'000, 0, 0 });
         Arrivals(*m_Scene, 300);
         (void)Reputation::Ensure(*m_Scene);
+        // Nobody joins such a queue of its own accord (#2293), so those at the station are put into it.
+        RunUntil(*m_Scene, At(10));
+        auto& waiting = G::Ensure(*m_Scene);
+        for (G::Guest& guest : waiting.Present)
+        {
+            if (guest.Act != G::Activity::Deciding || guest.Where != 10 || !L::Join(*m_Scene, 101, guest.Id, G::LiftSkillOf(guest.Skill)))
+                continue;
+            guest.Act = G::Activity::WithLift;
+            guest.Where = 101;
+            guest.Target = 101;
+            guest.Since = Clock::Now(*m_Scene);
+            guest.WakeAt = 0;
+            guest.Day.Standing = G::Halt::None;
+        }
+        G::Recount(waiting);
         RunUntil(*m_Scene, At(23, 59));
         ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u) << "guests are still in the queue before midnight";
         // Their queues count with the day's, as long as they were (#1860): hours, the worst there is,
@@ -1000,6 +1017,49 @@ namespace Kestrel::Tests
         EXPECT_GT(diverted * 2, controlDiverted * 3) << "by half more than on a day without the queue, whose own waits are short (#2191)";
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
         RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
+    }
+
+    // #2293: where one valley lift feeds several upper lifts, everybody goes through it, so
+    // its queue is the long one and the game names it, not one of the lifts it feeds.
+    TEST_F(KestrelGuests, TheValleyLiftThatFeedsTheUpperLiftsIsNamedAsTheBottleneck)
+    {
+        StartWorld(*m_Scene);
+        Economy::Ensure(*m_Scene).MarketPercent = 0; // only the arrivals below
+        Mountain mountain(*m_Scene);
+        // The valley lift has the last ID, so the first in the list is another.
+        constexpr N::Id kValley = 190, kHub = 11;
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(kHub, 20'000, 60'000);
+        mountain.Lift(kValley, 10, kHub, "kestrel.lift.rope_tow");
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(203, kHub, 10, 300, 1);
+        for (N::Id i = 1; i <= 3; ++i)
+        {
+            const N::Id bottom = 20 * i, top = bottom + 1;
+            const auto x = static_cast<i32>(i) * 25'000 + 5'000;
+            mountain.Node(bottom, x, 70'000);
+            mountain.Node(top, x, 140'000);
+            mountain.Lift(100 + i, bottom, top, "kestrel.lift.t_bar");
+            mountain.Run(300 + i, kHub, bottom, 60, 1);
+            mountain.Run(320 + i, bottom, kHub, 60, 1);
+            mountain.Run(340 + i, top, bottom, 300, static_cast<u32>(i));
+        }
+        Arrivals(*m_Scene, 2'400);
+        RunUntil(*m_Scene, At(12));
+
+        const auto wait = [&](N::Id lift)
+        { return L::AverageWaitSecondsToday(*L::FindLift(*L::Find(*m_Scene), lift)); };
+        ASSERT_GT(wait(kValley), G::Tuning::kToleratedWaitSeconds) << "control: guests mind the queue in the valley";
+        for (N::Id i = 1; i <= 3; ++i)
+        {
+            EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 100 + i)->BoardedToday, 50u) << "control: the lifts above are used";
+            EXPECT_LT(wait(100 + i), wait(kValley));
+        }
+        const auto& ahead = Economy::Find(*m_Scene)->Ahead;
+        EXPECT_EQ(ahead.BottleneckLift, kValley);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(Economy::kOutlookView, "BottleneckLift")[0], kValley);
+        ExpectConserved(*m_Scene);
     }
 
     // Closing time (G-05, G-14): every guest is home after the lifts close, by a
@@ -1684,8 +1744,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
-        for (const u32 other : { 0u, 2u, 4u })
+        ASSERT_EQ(savedVersion, 4u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u, 3u, 5u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1708,6 +1768,10 @@ namespace Kestrel::Tests
         };
         refused([](KestrelGuestsComponent& broken)
                 { broken.Day.DepartedMood = 1; }, "departed score without a departure");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.Standing = G::Halt::Count; }, "a reason to stand about that does not exist");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.QueueBreaks = G::Tuning::kQueueBreaks + 1; }, "more breaks than a guest takes");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Day.Complaints[0] = 1; }, "queue complaint without a complainant");
         refused([](KestrelGuestsComponent& broken)
