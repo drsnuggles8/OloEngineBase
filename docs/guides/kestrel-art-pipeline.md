@@ -156,9 +156,10 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | kind | LOD 0 triangles | largest own map | own maps | LOD levels | height | pivot |
 |---|---:|---:|---:|---:|---|---|
 | LiftTower | 12,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
+| LargeLiftTower | 17,000 | 1024 | 12 MiB | 3 | 2.5–30 m | BaseCentre |
 | LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
 | LargeCarrier | 9,000 | 1024 | 12 MiB | 3 | 0.3–5 m | TopAnchor |
-| Cabin | 10,000 | 1024 | 12 MiB | 3 | 0.3–5 m | TopAnchor |
+| Cabin | 11,000 | 1024 | 12 MiB | 3 | 0.3–5 m | TopAnchor |
 | LiftStation | 48,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
 | Prop | 16,000 | 1024 | 8 MiB | 3 | 0.2–6 m | BaseCentre |
