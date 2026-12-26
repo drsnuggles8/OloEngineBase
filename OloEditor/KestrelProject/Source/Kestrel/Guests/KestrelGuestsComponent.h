@@ -105,6 +105,22 @@ namespace Kestrel::Guests
         u8 Injured = 0; // 0, or one of the three above while on the run
         Halt Standing = Halt::None;
         u8 QueueBreaks = 0; // breaks taken today because of a queue
+        // Where to sit down (#2318). All but Missed start afresh once it has sat.
+        u64 SeekSeatAt = 0; // every place was full: it skis on, and looks again from this second on
+        u8 Outside = 0;     // 1: it sits on the terrace of Facility
+        u8 FullLooks = 0;   // how often it looked and found every place full, at most Tuning::kFullLooks
+        u8 SentOn = 0;      // 1: it stood before a full place and is on its way to another
+        u8 MissedToday = 0; // 1: it is counted in FoodPlace::Missed
+    };
+
+    // A restaurant or hut that somebody sits in, or found full today (#2318).
+    struct FoodPlace
+    {
+        u64 Building = 0;
+        u32 Missed = 0;  // state: today's guests who looked for a seat when this, the nearest, was full
+        u32 AtNoon = 0;  // state: how many of them between 11:00 and 14:00
+        u32 Inside = 0;  // derived: who sits there now
+        u32 Terrace = 0; // derived
     };
 
     struct DayReport
@@ -228,6 +244,15 @@ namespace Kestrel::Guests
         u32 Next = ~0u; // next ski segment toward Stop
     };
 
+    // The seats of an open restaurant or hut, and the node its guests come from (#2318).
+    struct SeatStop
+    {
+        u64 Building = 0;
+        u32 Node = 0; // dense node index
+        u32 Inside = 0;
+        u32 Terrace = 0;
+    };
+
     // A ski school and the node its pupils come from (#1859).
     struct LessonStop
     {
@@ -259,7 +284,9 @@ namespace Kestrel::Guests
         // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
         // on runs the tier may ski, kUnreachable when none.
         OloEngine::TArray<u32> SkiToLift;
-        // Nearest open restaurant or hut by safe runs, [tier][node].
+        // The open restaurants and huts a guest can walk to, in the order they were built, and
+        // the way to the nearest by safe runs, [tier][node]. Both empty without one.
+        OloEngine::TArray<SeatStop> SeatStops;
         OloEngine::TArray<ServiceRoute> Service;
         // The ski schools that can teach and a guest can walk to, and the way to the
         // nearest by safe runs, [tier][node] (#1859). Both empty without one.
@@ -313,6 +340,9 @@ namespace Kestrel
         i64 UnpostedFood = 0;
         OLO_SERIALIZE(Skip)
         Guests::DayReport Day;
+        // Sorted by Building. Only Missed and AtNoon are state.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::FoodPlace> FoodPlaces;
 
         // The runs of the valley's coaches that guests come or go with, in the order they stop.
         OLO_SERIALIZE(Skip)
