@@ -415,6 +415,33 @@ namespace OloEngine::Automation::Tests
         EXPECT_TRUE(m_Host->History.CanUndo());
     }
 
+    // Play runs a copy of the scene under the same name: a client that checked one scene object
+    // names it, and a write into another is refused in the same job, changing nothing (#2161).
+    TEST_F(McpAutomationSceneLifecycle, AFieldWriteForAnotherSceneObjectChangesNothing)
+    {
+        AutomationRegistry registry;
+        MCP::RegisterBuiltinCommands(registry);
+        const auto invoke = [&](const std::string& name, const Json& arguments = Json::object())
+        { return registry.Invoke(*m_Host, name, arguments, AutomationWriteConsent::Granted); };
+        invoke("olo_scene_new", { { "name", "Checked" } });
+        const auto light = invoke("olo_entity_create", { { "name", "Light" } }).Result.StructuredContent.at("entity").get<std::string>();
+        invoke("olo_component_add", { { "entity", light }, { "component", "PointLightComponent" } });
+        const auto summary = invoke("olo_scene_summary").Result.StructuredContent;
+        ASSERT_TRUE(summary.contains("sceneInstance")) << summary.dump();
+        const std::string instance = summary.at("sceneInstance").get<std::string>();
+        const auto write = [&](f64 value, const std::string& expected)
+        { return invoke("olo_entity_set_field", { { "entity", light }, { "component", "PointLightComponent" }, { "field", "Intensity" }, { "value", value }, { "expectSceneInstance", expected } }); };
+
+        EXPECT_FALSE(write(2.0, instance).Result.IsError);
+        EXPECT_TRUE(write(9.0, "").Result.IsError) << "an empty token is no token";
+        const auto refused = write(9.0, instance + "0");
+        EXPECT_TRUE(refused.Result.IsError);
+        EXPECT_NE(refused.Result.Content.dump().find("not the one expected"), std::string::npos) << refused.Result.Content.dump();
+        const auto after = write(3.0, instance);
+        ASSERT_FALSE(after.Result.IsError) << after.Result.Content.dump();
+        EXPECT_NEAR(after.Result.StructuredContent.at("previousValue").get<f64>(), 2.0, 1.0e-6) << "the refused write changed the field";
+    }
+
     TEST_F(McpAutomationSceneLifecycle, RegisteredAuthoringCommandsBuildSaveAndReopenScene)
     {
         AutomationRegistry registry;

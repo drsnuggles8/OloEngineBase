@@ -88,7 +88,10 @@ to be, with three reference assets and the budgets' reasons, in the
    `Kestrel-Tests --gtest_filter=KestrelPisteSignsEvidence.*` with `OLO_KESTREL_SIGNS=vulkan` or `gl`, into
    `OloEditor/assets/tests/visual/signs/`. `OLO_KESTREL_SIGNS_COST=1` measures a
    thousand markers and 60 signposts instead, with and without all work for signs.
-5. Register the new models, the pictures they name and the library maps, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
+   The road, the coaches, the village and the people between them and the lifts (#2209):
+   `KestrelArrivalEvidence.*` with `OLO_KESTREL_ARRIVAL=vulkan` or `gl`, into `OloEditor/assets/tests/visual/arrival/`;
+   `OLO_KESTREL_ARRIVAL_FILM=morning`, `afternoon` or `gathering` writes the frames of a film of one coach instead.
+5. Register the new models, the pictures they name, the library maps, the road's sheets and the maps of the start valley, or a packed game finds the pictures only on the PC that packed it. A new file's handle comes from its path, so two branches give it the same one.
    Git cannot merge the registry: take one side and join the other with `--merge`.
 
    ```powershell

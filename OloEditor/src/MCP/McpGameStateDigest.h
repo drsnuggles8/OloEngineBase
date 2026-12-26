@@ -33,6 +33,9 @@ namespace OloEngine::MCP::GameStateDigestTool
         bool IsPlaying = false;
         // The scene's simulation tick: a digest is a statement about one step.
         u64 SimulationTick = 0;
+        // The game's own simulated instant (GameReplayHooks::Instant); empty when no
+        // active module has a clock.
+        std::optional<u64> Instant;
         std::string ModuleName; // empty when no module is active
         std::optional<GameStateDigest> Digest;
         // Why there is no digest, as a sentence (no scene, no module, no digest).
@@ -52,6 +55,7 @@ namespace OloEngine::MCP::GameStateDigestTool
             .Prop("reason", Schema::String().Desc("Why no digest is available (only when available is false)."))
             .Prop("module", Schema::String().Desc("The active game module's name (only when one is active)."))
             .Prop("simulationTick", Schema::Int().Min(0).Desc("The scene's simulation tick the digest describes (only when a scene is loaded)."))
+            .Prop("instant", Schema::String().Desc("The game's simulated instant, in the module's own units, as a decimal string (only when the active module has a clock)."))
             .Prop("digest", Schema::String().Desc("The digest as '<scheme>-v<version>:<16 hex digits>', the form OloServer's `digest` command and the module's tests print (only when available)."))
             .Prop("scheme", Schema::String().Desc("The digest definition's name (only when available)."))
             .Prop("version", Schema::Int().Min(0).Desc("The digest definition's version; digests of different versions never compare equal (only when available)."))
@@ -74,6 +78,8 @@ namespace OloEngine::MCP::GameStateDigestTool
             j["module"] = facts.ModuleName;
         if (facts.HasActiveScene)
             j["simulationTick"] = facts.SimulationTick;
+        if (facts.Instant)
+            j["instant"] = std::to_string(*facts.Instant); // past JSON's 2^53
         if (facts.Digest)
         {
             j["digest"] = facts.Digest->ToString();

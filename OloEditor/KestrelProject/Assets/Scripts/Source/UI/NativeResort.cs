@@ -245,6 +245,12 @@ namespace Kestrel.UI
             SetRefusal(false, receipt.Reason);
         }
 
+        /// <summary>The goals of a new game's first weeks (#2285).</summary>
+        internal GoalsState Goals { get; private set; } = GoalsState.None;
+
+        internal void FoldGoals(bool folded) =>
+            GameCommands.Submit(GoalsState.FoldCommand, new GoalsState.FoldPayload { Folded = folded ? 1u : 0u });
+
         public void RequestAdvance(AdvanceRequest request)
         {
             CommandReceipt receipt = GameCommands.Submit(AdvanceToCommand, request);
@@ -278,6 +284,13 @@ namespace Kestrel.UI
 
             if (Patrol.Refresh())
                 ++Revision;
+
+            GoalsState goals = GoalsState.Read();
+            if (!goals.Equals(Goals))
+            {
+                Goals = goals;
+                ++Revision;
+            }
 
             ulong guestVersion = GameState.GetVersion(GuestsView);
             if (guestVersion != m_GuestVersion)

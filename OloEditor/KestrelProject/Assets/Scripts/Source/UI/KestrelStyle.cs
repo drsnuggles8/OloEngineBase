@@ -8,7 +8,7 @@ namespace Kestrel.UI
     // Build menu, Overlay legend, Lift/Building panel, Research panel, Theme popover,
     // and Build readout) reads its colours, fonts, and metrics from the active
     // KestrelTheme here, so switching themes restyles everything at once with no
-    // restart. Default theme is Direction 3 (Glacier Instrument).
+    // restart. A new player starts in KestrelThemePresets.Default.
     public static class KestrelStyle
     {
         private static KestrelTheme s_Active = KestrelThemePresets.Default;

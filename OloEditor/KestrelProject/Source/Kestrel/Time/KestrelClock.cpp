@@ -12,6 +12,16 @@ namespace Kestrel
 {
     namespace
     {
+        WallClockMicroseconds s_WallClockForTesting = nullptr;
+
+        [[nodiscard]] u64 WallNow()
+        {
+            if (s_WallClockForTesting)
+                return s_WallClockForTesting();
+            return static_cast<u64>(
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+        }
+
         [[nodiscard]] bool Before(const ClockEvent& a, const ClockEvent& b) noexcept
         {
             return a.Due != b.Due ? a.Due < b.Due : a.Sequence < b.Sequence;
@@ -148,6 +158,11 @@ namespace Kestrel
                 return "MonthCloseFailed";
         }
         return "?";
+    }
+
+    void SetWallClockForTesting(WallClockMicroseconds clock)
+    {
+        s_WallClockForTesting = clock;
     }
 
     namespace Clock
@@ -352,7 +367,7 @@ namespace Kestrel
         {
             OLO_CORE_ASSERT(IsCalendarConfigUsable(config) && state.Now % config.TickSeconds == 0, "Clock::Advance with an unusable calendar or off its grid");
             const u64 tick = config.TickSeconds;
-            const auto wallStart = std::chrono::steady_clock::now();
+            const u64 wallStart = WallNow();
 
             Run run{ state, config, request, listener, {}, false, NextCalendarBoundary(state.CalendarCursor, config), std::min(request.MaxEventsPerInstant, kMaxEventsPerInstant) };
 
@@ -394,8 +409,7 @@ namespace Kestrel
                 // nanoseconds; an instant with work costs far more.)
                 if (request.WallBudgetMicroseconds != 0 && run.Result.Instants != 0)
                 {
-                    const auto spent = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - wallStart);
-                    if (static_cast<u64>(spent.count()) >= request.WallBudgetMicroseconds)
+                    if (WallNow() - wallStart >= request.WallBudgetMicroseconds)
                     {
                         run.Result.Stop = AdvanceStop::WallBudget;
                         break;

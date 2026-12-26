@@ -42,5 +42,9 @@ namespace Kestrel
     //     queue missed, #2191).
     // 16: construction 9 (level pads: several deltas a record, ground sources, #2157).
     // 17: snowpack 4 (whether each run has the snow it needs, #2169).
-    inline constexpr u32 kSaveVersion = 17;
+    // 19: goals 1 (how far a new game's goals are, #2285), and slower speeds in the clock's
+    //     block (#2283).
+    // 20: guests 3 (their way in and out and the coaches' runs, #2209). It was planned as 18,
+    //     a number no build on master ever wrote.
+    inline constexpr u32 kSaveVersion = 20;
 } // namespace Kestrel

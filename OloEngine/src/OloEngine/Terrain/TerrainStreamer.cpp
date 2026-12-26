@@ -63,6 +63,9 @@ namespace OloEngine
             !std::isfinite(heightScale) || heightScale <= 0.0f)
             return;
         m_Centre = centre;
+        m_MountainGround = {};
+        m_MountainTiles = 0;
+        m_MountainTransform = glm::mat4(0.0f);
         m_CentreRevision = centre->GetHeightRevision();
         const auto& recipe = *centre->GetRecipe();
         const i32 radius = recipe.Radius;
@@ -254,7 +257,7 @@ namespace OloEngine
     // Share the centre's layers, but never its splatmap or VT address.
     // Each tile owns only two small weight maps. Extend rules that
     // touch an endpoint to the signed horizon's full height range.
-    void TerrainStreamer::PrepareHorizonWeights(const TArray<TerrainLayerRule>& source)
+    void TerrainStreamer::PrepareHorizonWeights(const TArray<TerrainLayerRule>& source, const TerrainFormLayers& formLayers)
     {
         TUniqueLock<FSharedMutex> lock(m_TileMutex);
         TArray<TerrainLayerRule> rules;
@@ -278,9 +281,100 @@ namespace OloEngine
             }
             auto weights = Ref<TerrainMaterial>::Create();
             TerrainGenerator::GenerateSplatmap(*weights, *tile->GetTerrainData(), rules, tile->TileResolution,
-                                               tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale);
+                                               tile->WorldSizeX, tile->WorldSizeZ, tile->HeightScale, formLayers);
             tile->SetMaterial(weights);
         }
+    }
+
+    const MountainGround& TerrainStreamer::GetMountainGround(const glm::mat4& terrainTransform)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        // Heights still on their way back from the GPU: the old ground stays.
+        if (!m_Centre || !m_Centre->HasCurrentCPUHeights())
+            return m_MountainGround;
+        const u32 tiles = GetLoadedTileCount();
+        const bool moved = !Math::BitwiseEqual(terrainTransform, m_MountainTransform);
+        const bool graded = m_Centre->GetHeightRevision() != m_MountainRevision;
+        if (!moved && !graded && tiles == m_MountainTiles)
+            return m_MountainGround;
+
+        const glm::vec3 scale{ glm::length(glm::vec3(terrainTransform[0])), glm::length(glm::vec3(terrainTransform[1])),
+                               glm::length(glm::vec3(terrainTransform[2])) };
+        const auto along = [&terrainTransform, &scale](i32 axis)
+        { return scale[axis] > 0.0f && terrainTransform[axis][axis] > 0.9999f * scale[axis]; };
+        const glm::vec2 extent{ m_HorizonExtent.x * scale.x, m_HorizonExtent.y * scale.z };
+        // A grade moves a few metres of ground, which changes no shade ten kilometres away:
+        // the wide field keeps the heights it was made with.
+        const bool rebuildWide = moved || tiles != m_MountainTiles;
+        m_MountainTransform = terrainTransform;
+        m_MountainRevision = m_Centre->GetHeightRevision();
+        m_MountainTiles = tiles;
+        if (!along(0) || !along(1) || !along(2) || std::abs(extent.x - extent.y) > 0.001f * extent.x)
+        {
+            OLO_CORE_ERROR("TerrainStreamer: the mountains cast no shade: the terrain is turned, mirrored or not square");
+            m_MountainGround = {};
+            return m_MountainGround;
+        }
+
+        const f32 metres = m_Config.HeightScale * scale.y;
+        const f32 base = terrainTransform[3].y;
+        const auto toWorld = [metres, base](f32 height)
+        { return height * metres + base; };
+
+        MountainGround ground;
+        ground.Centre = glm::vec2(terrainTransform[3].x, terrainTransform[3].z) + 0.5f * extent;
+        ground.Near = Ref<MountainHeights>::Create();
+        ground.Near->Posts = m_Centre->GetResolution();
+        ground.Near->ExtentMetres = extent.x;
+        const auto& heights = m_Centre->GetHeightData();
+        ground.Near->Metres.SetNum(heights.Num());
+        for (i32 i = 0; i < heights.Num(); ++i)
+            ground.Near->Metres[i] = toWorld(heights[i]);
+
+        if (!rebuildWide)
+            ground.Wide = m_MountainGround.Wide;
+        else if (tiles != 0)
+        {
+            const i32 radius = static_cast<i32>(m_Config.LoadRadius);
+            const u32 across = static_cast<u32>(2 * radius + 1);
+            // At most 2049 posts: a tile finer than that gives every second or fourth of its own.
+            u32 perTile = m_Config.TileResolution - 1;
+            while (perTile > 1 && perTile * across > 2048)
+                perTile /= 2;
+            ground.Wide = Ref<MountainHeights>::Create();
+            ground.Wide->Posts = perTile * across + 1;
+            ground.Wide->ExtentMetres = extent.x * static_cast<f32>(across);
+            const u32 posts = ground.Wide->Posts;
+            ground.Wide->Metres.SetNum(static_cast<i32>(posts * posts));
+            TSharedLock<FSharedMutex> lock(m_TileMutex);
+            for (i32 tileZ = -radius; tileZ <= radius; ++tileZ)
+            {
+                for (i32 tileX = -radius; tileX <= radius; ++tileX)
+                {
+                    const TerrainData* data = m_Centre.Raw();
+                    if (tileX != 0 || tileZ != 0)
+                    {
+                        const auto found = m_Tiles.find({ tileX, tileZ });
+                        data = found != m_Tiles.end() ? found->second->GetTerrainData().Raw() : nullptr;
+                    }
+                    const u32 firstX = static_cast<u32>(tileX + radius) * perTile;
+                    const u32 firstZ = static_cast<u32>(tileZ + radius) * perTile;
+                    for (u32 z = 0; z <= perTile; ++z)
+                    {
+                        for (u32 x = 0; x <= perTile; ++x)
+                        {
+                            const f32 height = data ? data->GetHeightAt(static_cast<f32>(x) / static_cast<f32>(perTile), static_cast<f32>(z) / static_cast<f32>(perTile))
+                                                    : 0.0f;
+                            // A missing tile casts nothing.
+                            ground.Wide->Metres[static_cast<i32>((firstZ + z) * posts + firstX + x)] = toWorld(height);
+                        }
+                    }
+                }
+            }
+        }
+        m_MountainGround = ground;
+        return m_MountainGround;
     }
 
     void TerrainStreamer::StitchLoadedTiles()
@@ -424,14 +518,23 @@ namespace OloEngine
         tile->SetState(TerrainTile::State::Loading);
 
         const bool horizon = static_cast<bool>(m_Centre);
+        const std::string formPath = horizon && m_Centre->GetRecipe() && m_Centre->GetRecipe()->HorizonForm
+                                         ? (m_Centre->GetRecipe()->HorizonDirectory / TerrainRecipe::FormName(gridX, gridZ)).string()
+                                         : std::string{};
+        const std::string coverPath = !formPath.empty() && m_Centre->GetRecipe()->Form && m_Centre->GetRecipe()->Form->Ground
+                                          ? (m_Centre->GetRecipe()->HorizonDirectory / TerrainRecipe::CoverName(gridX, gridZ)).string()
+                                          : std::string{};
 
         // Async load: CPU heightmap parsing happens on background thread
         // GPU upload deferred to ProcessCompletedLoads on the main thread
-        auto loadTask = Tasks::Launch("TerrainTileLoad", [tile, tilePath, horizon]() mutable -> bool
+        auto loadTask = Tasks::Launch("TerrainTileLoad", [tile, tilePath, horizon, formPath, coverPath]() mutable -> bool
                                       {
                 if (horizon)
                 {
                     const bool loaded = tile->LoadHorizon(tilePath.ToStdString(), tile->TileResolution);
+                    // Without its shares the mountain is still there, by the height and slope rules.
+                    if (loaded && !formPath.empty() && !tile->LoadHorizonForm(formPath, coverPath))
+                        OLO_CORE_ERROR("TerrainStreamer: Tile[{},{}] is drawn without its form", tile->GridX, tile->GridZ);
                     tile->SetState(loaded ? TerrainTile::State::Loaded : TerrainTile::State::Unloaded);
                     return loaded;
                 }

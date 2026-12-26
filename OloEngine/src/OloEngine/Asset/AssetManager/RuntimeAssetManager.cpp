@@ -207,7 +207,9 @@ namespace OloEngine
                 const AssetType type = GetAssetTypeFromPacks(assetHandle);
                 if (Ref<Asset> placeholder = PlaceholderAssetManager::GetPlaceholderAsset(type))
                 {
-                    m_LoadedAssets[assetHandle] = placeholder;
+                    // Not one made without a graphics device: it would stay empty once one is there.
+                    if (PlaceholderAssetManager::MayKeepPlaceholder(type))
+                        m_LoadedAssets[assetHandle] = placeholder;
                     if (m_WarnedUnresolvableHandles.insert(assetHandle).second)
                     {
                         OLO_CORE_WARN("RuntimeAssetManager::GetAsset - Asset {} ({}) is indexed but could not be "

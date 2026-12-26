@@ -17,7 +17,8 @@
 # (GTEST_TOTAL_SHARDS / GTEST_SHARD_INDEX in the entry's environment), so no
 # single entry grows past a few minutes under a sanitizer and the width stays
 # usable. Each entry's TIMEOUT scales with its case count, and its COST is its
-# case count so ctest schedules the big suites first.
+# case count so ctest schedules the big suites first. The few suites whose cases
+# are slow themselves are listed in SLOW_SUITES below and split into smaller chunks.
 #
 # What stays the same for a test author: cases still get their own TempDir()
 # (keyed per case beneath a per-process root -- see
@@ -56,6 +57,13 @@ endif()
 if(NOT DEFINED DEFAULT_TIMEOUT)
 	set(DEFAULT_TIMEOUT 1800)
 endif()
+
+# Suites split into chunks of SLOW_CHUNK_SIZE cases. KestrelArtPipeline has fewer than
+# CHUNK_SIZE cases, but most stage and validate a copy of the art project, about 65 s each
+# under TSan: as one entry it took 1116 s on master and reached the 1800 s limit on a
+# slower runner.
+set(SLOW_SUITES "KestrelArtPipeline")
+set(SLOW_CHUNK_SIZE 10)
 
 if(NOT EXISTS "${TEST_EXECUTABLE}")
 	message(FATAL_ERROR "OloSuiteDiscovery: test executable does not exist: '${TEST_EXECUTABLE}'")
@@ -151,12 +159,15 @@ foreach(id IN LISTS suites)
 		continue()
 	endif()
 	math(EXPR cases "${cases} + ${count}")
-	math(EXPR chunks "(${count} + ${CHUNK_SIZE} - 1) / ${CHUNK_SIZE}")
+	set(chunk_size ${CHUNK_SIZE})
+	if(suite IN_LIST SLOW_SUITES)
+		set(chunk_size ${SLOW_CHUNK_SIZE})
+	endif()
+	math(EXPR chunks "(${count} + ${chunk_size} - 1) / ${chunk_size}")
 	math(EXPR per_chunk "(${count} + ${chunks} - 1) / ${chunks}")
 	# Generous: a light case is ~1 s under ASan and ~2-3 s under TSan, and this is a
 	# ceiling for a hang, not a budget.
-	# The floor covers the suites that read real models: KestrelArtPipeline takes 5 min in
-	# Debug and passed 600 s under TSan at half of its cases.
+	# The floor covers the suites that read real models (SLOW_SUITES above).
 	math(EXPR timeout "120 + 8 * ${per_chunk}")
 	if(timeout LESS DEFAULT_TIMEOUT)
 		set(timeout ${DEFAULT_TIMEOUT})

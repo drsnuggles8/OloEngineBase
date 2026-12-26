@@ -5,6 +5,8 @@
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
 // midwinter (a "_Snow" in the name).
+// OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
+// "brief" those that show most, in two themes.
 // OLO_KESTREL_THEME_PROBLEMS=1 takes only the pictures of what does not work, in two themes (#2177).
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/: fifteen stages per theme
 // (the normal view, the list of problems, the mockup view with the Build menu and a testing lift, Research with an overlay
@@ -180,7 +182,10 @@ namespace Kestrel::Tests
             scene->PinGameContent();
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             const bool onSnow = arrival == "snow";
-            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : BareJanuary());
+            const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
+            const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
+            scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
+                                                                                                                                        : BareJanuary());
             scene->OnRuntimeStart();
             // A fatal assertion returns early: stop Play while the scene and the device are alive, so
             // the shared script runtime lets go of this scene before it is destroyed.
@@ -229,7 +234,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 11> kStages = { {
+            constexpr std::array<StageCase, 21> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -241,6 +246,16 @@ namespace Kestrel::Tests
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
                 { 4, "SnowOperations" },
+                { 30, "GoalsLift" },
+                { 31, "GoalsLiftAndPiste" },
+                { 32, "GoalsTicketOffice" },
+                { 33, "GoalsSeason" },
+                { 34, "GoalsFolded" },
+                { 35, "GoalsEventsAndTool" },
+                { 36, "GoalsAndBuildMenu" },
+                { 37, "GoalsAndLift" },
+                { 38, "GoalsAndProblems" },
+                { 39, "GoalsFood" },
             } };
             // These need days to show (#1866).
             constexpr std::array<StageCase, 5> kBusinessStages = { {
@@ -300,9 +315,15 @@ namespace Kestrel::Tests
                 return pixels;
             };
 
+            if (goalsOnly) // the game's own goals
+            {
+                for (const ThemeCase& themeCase : kThemes)
+                    if (!goalsBrief || themeCase.Id == 1)
+                        (void)capture(themeCase, { 14, "NewGame" }, 0);
+            }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : problemsOnly || goalsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -341,6 +362,29 @@ namespace Kestrel::Tests
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             ASSERT_EQ(scene->GetGameState().Commands.GetOutcome(open.Id).Status, GameCommandStatus::Applied);
 
+            if (goalsOnly)
+            {
+                // Every step in the default look, and the two that need the most room in each.
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const StageCase& stage : kStages)
+                    {
+                        const bool widest = stage.Id == 31 || stage.Id == 37;
+                        if (goalsBrief)
+                        {
+                            if (widest && (themeCase.Id == 1 || themeCase.Id == 2))
+                                (void)capture(themeCase, stage, liftId);
+                            continue;
+                        }
+                        if (stage.Id >= 30 && (themeCase.Id == 1 || widest))
+                            (void)capture(themeCase, stage, liftId);
+                        if (widest)
+                            (void)capture(themeCase, stage, liftId, 2.0f);
+                    }
+                }
+                return;
+            }
+
             for (sizet i = 0; i < kThemes.size() && !problemsOnly; ++i)
             {
                 for (const StageCase& stage : kStages)
@@ -364,7 +408,8 @@ namespace Kestrel::Tests
             for (const ThemeCase& themeCase : problemsOnly ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 2.0f, 3.0f })
                     for (const StageCase& stage : { StageCase{ 0, "BuildAndLift" }, StageCase{ 8, "Lift" }, StageCase{ 13, "Problems" }, StageCase{ 1, "ResearchAndLegend" },
-                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" } })
+                                                    StageCase{ 14, "Normal" }, StageCase{ 16, "EventsAndTool" }, StageCase{ 24, "HungryAndCold" }, StageCase{ 2, "Resort" },
+                                                    StageCase{ 31, "GoalsLiftAndPiste" }, StageCase{ 36, "GoalsAndBuildMenu" } })
                         (void)capture(themeCase, stage, liftId, textScale);
             ASSERT_FALSE(::testing::Test::HasFailure());
 

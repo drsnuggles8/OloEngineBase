@@ -611,6 +611,9 @@ namespace OloEngine::MCP
             Json meta;
             meta["sceneState"] = capturedWhilePlaying ? "play" : "edit-or-simulate";
             meta["camera"] = capturedWhilePlaying ? "runtime primary CameraComponent" : "editor camera";
+            // The warning above as a field: a client that reads the structured result alone (the
+            // Python one drops text blocks then) must not take this image as fresh.
+            meta["settleTimedOut"] = waitTimedOut;
             // The RESOLVED absolute path, not the argument: the whole point of
             // the argument is that the caller does not know where the captures
             // root is, so echoing its own string back would tell it nothing.
@@ -814,6 +817,7 @@ namespace OloEngine::MCP
                                     .Prop("relativePath", Schema::String().Desc("Present only when 'path' was given — the same file relative to the editor's working directory (OloEditor/)."))
                                     .Prop("bytesWritten", Schema::Int().Min(0).Desc("Present only when 'path' was given — the size of the PNG written."))
                                     .Prop("frameIndex", Schema::Int().Min(0).Desc("Editor frame the image came from. Two captures reporting the SAME frameIndex came from the same frame, whatever changed between the calls."))
+                                    .Prop("settleTimedOut", Schema::Bool().Desc("True when the wait for the new pose (or forceFrame's fresh frames) timed out, so the image may show an older frame. A leading warning text block says so too."))
                                     .Prop("stale", Schema::Bool().Desc("True when the editor's loop was parked, so this image is the last frame drawn before it stopped — not a current one. A leading STALE FRAME text block says so too."))
                                     .Prop("liveness", EditorLiveness::SchemaNode())
                                     .Required({ "sceneState", "camera" });

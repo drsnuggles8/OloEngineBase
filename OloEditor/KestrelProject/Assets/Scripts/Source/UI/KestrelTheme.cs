@@ -5,8 +5,8 @@ using OloEngine;
 namespace Kestrel.UI
 {
     /// <summary>
-    /// The visual themes: the three approved in #2071, and Map &amp; Notebook from #2095. Glacier
-    /// Instrument is the default; players can switch between them at runtime without restarting.
+    /// The visual themes: the three approved in #2071, and Map &amp; Notebook from #2095. Alpine
+    /// Enamel is the default (#2283); players can switch between them at runtime without restarting.
     /// </summary>
     public enum KestrelThemeId
     {
@@ -474,7 +474,8 @@ namespace Kestrel.UI
             edgeMargin: 20.0f,
             form: KestrelForm.Notebook);
 
-        public static KestrelTheme Default => GlacierInstrument;
+        /// <summary>A new player's (owner decision of 2026-12-25, #2283). MenuTheme.cpp names the same one.</summary>
+        public static KestrelTheme Default => AlpineEnamel;
 
         public static readonly IReadOnlyList<KestrelTheme> All = new[]
         {
@@ -486,10 +487,11 @@ namespace Kestrel.UI
 
         public static KestrelTheme Get(KestrelThemeId id) => id switch
         {
+            KestrelThemeId.GlacierInstrument => GlacierInstrument,
             KestrelThemeId.AlpineEnamel => AlpineEnamel,
             KestrelThemeId.TimberAndBrass => TimberAndBrass,
             KestrelThemeId.MapAndNotebook => MapAndNotebook,
-            _ => GlacierInstrument
+            _ => Default
         };
 
         public static bool TryParseKey(string key, out KestrelThemeId id)
@@ -507,7 +509,7 @@ namespace Kestrel.UI
                     }
                 }
             }
-            id = KestrelThemeId.GlacierInstrument;
+            id = Default.Id;
             return false;
         }
 

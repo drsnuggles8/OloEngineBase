@@ -68,7 +68,7 @@ namespace Kestrel::World
     {
         Connected,
         Missing,  // no way down leads back to the bottom station, built or not
-        NoAccess, // the bottom station is out of reach of the base area
+        NoAccess, // the bottom station is too far to walk to from the coach stop
         Closed,   // there is a way, and part of it is closed
         Count
     };
@@ -92,7 +92,7 @@ namespace Kestrel::World
     };
 
     // The return of a present lift or named piste, its lift read at `at`. Empty for any
-    // other record, and in a world other than the valley, which has no base area.
+    // other record, and in a world other than the valley, which has no coach stop.
     [[nodiscard]] std::optional<ReturnStatus> ReturnOf(const OloEngine::Scene& scene, const Construction::Record& record, u64 at);
     // What a player's new game has beyond NewWorld (owner, 2026-12-23): reputation (#1860) and a
     // ski patrol with the automatic crew (#1857). The launcher calls it once on the started

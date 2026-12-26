@@ -91,8 +91,37 @@ namespace Kestrel::PeopleAt
             return "Hurt, waits for help";
         }
 
+        // On the way into the valley or out of it (#2209).
+        [[nodiscard]] std::string_view OnTheWay(const Guests::Guest& guest)
+        {
+            using Guests::Errand;
+            switch (guest.About)
+            {
+                case Errand::Skis:
+                    return guest.Act == Guests::Activity::Travelling ? "Comes by coach" : "Just arrived, takes the skis from the coach";
+                case Errand::Office:
+                    return "Walks to the ticket office";
+                case Errand::Paying:
+                    return "Buys a ticket";
+                case Errand::Station:
+                    return "Walks to the lift";
+                case Errand::Opening:
+                    return "Waits for the lift to open";
+                case Errand::Home:
+                    return guest.Leaving != Guests::Departure::None ? GoesHome(guest.Leaving) : "On the way home";
+                case Errand::Coach:
+                    return guest.Act == Guests::Activity::Travelling ? "Goes home by coach" : "Waits for the coach";
+                case Errand::None:
+                case Errand::Count:
+                    break;
+            }
+            return "On the way";
+        }
+
         [[nodiscard]] std::string_view Doing(const Scene& scene, const Guests::Guest& guest)
         {
+            if (guest.Act == Guests::Activity::Brought)
+                return guest.Leaving == Guests::Departure::Recovered ? "Is brought down to the coach" : "Hurt, is brought to the coach";
             if (guest.Day.Injured == Guests::kDown)
                 return Hurt(scene, guest);
             switch (guest.Act)
@@ -105,6 +134,11 @@ namespace Kestrel::PeopleAt
                     return "Takes a break";
                 case Guests::Activity::Departed:
                     return "Goes home";
+                case Guests::Activity::Travelling:
+                case Guests::Activity::Walking:
+                case Guests::Activity::Waiting:
+                case Guests::Activity::Brought:
+                    return OnTheWay(guest);
                 case Guests::Activity::Skiing:
                 case Guests::Activity::Deciding:
                     break;

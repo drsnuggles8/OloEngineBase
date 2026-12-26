@@ -177,12 +177,12 @@ def alone():
     for name, speed, slide, down in (("RunsInto", 6.0, 1.1, .24), ("IsRunInto", 3.4, 1.5, .26)):
         touch = .24 * SECONDS["RunsInto"]
         rows.append(clip(name, grade=GENTLE, way=lambda t, v=speed, touch=touch, slide=slide: v * min(t, touch) + 4.2 * slide * (lambda u: u - .5 * u * u)(min(max(t - touch, 0) / slide, 1)), down=((down * SECONDS[name], SECONDS[name]),)))
-    for name, length in (("Walk", 1.16), ("WalkUnderArm", 1.16), ("WalkUpright", 1.16)):
+    for name, length in (("Walk", 1.16), ("WalkUnderArm", 1.16), ("WalkInHand", 1.16)):
         rows.append(clip(name, length / SECONDS[name], tags=("boots", "carries"), used="preview scene" if name == "Walk" else "no", steps=2 / SECONDS[name]))
     rows.append(clip("PutOnSkis", tags=("carries",)))
     foot = ("boots", "bare")
     rows += [clip("WalkShoes", 1.30 / SECONDS["WalkShoes"], tags=foot, steps=2 / SECONDS["WalkShoes"]), clip("Stand", tags=foot), clip("Talk", tags=foot), clip("SitDown", tags=(*foot, "seated")), clip("Sit", tags=(*foot, "seated")), clip("SitTalk", tags=(*foot, "seated")),
-             clip("Eat", tags=(*foot, "seated")), clip("StopSignal", tags=foot), clip("Sled", 3.0, STEEP, tags=("drawn",)), clip("Instruct"), clip("PullRoller", .84 / SECONDS["PullRoller"], tags=(*foot, "drawn"), steps=2 / SECONDS["PullRoller"]), clip("Shovel", tags=foot)]
+             clip("Eat", tags=(*foot, "seated")), clip("StopSignal", tags=foot), clip("Sled", 3.0, STEEP, tags=("drawn",)), clip("OnSled", tags=("boots", "drawn")), clip("Instruct"), clip("PullRoller", .84 / SECONDS["PullRoller"], tags=(*foot, "drawn"), steps=2 / SECONDS["PullRoller"]), clip("Shovel", tags=foot)]
     return rows
 
 

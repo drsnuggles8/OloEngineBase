@@ -47,8 +47,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(themes[2].Key, "timber-and-brass");
         EXPECT_EQ(themes[3].Key, "map-and-notebook");
         EXPECT_EQ(&Menu::ThemeFor("Alpine-Enamel"), &themes[1]) << "keys match case-insensitively, as KestrelThemePresets.TryParseKey";
-        EXPECT_EQ(&Menu::ThemeFor(""), &themes[0]) << "no setting is the default theme";
-        EXPECT_EQ(&Menu::ThemeFor("neon"), &themes[0]) << "an unknown key is the default theme";
+        EXPECT_EQ(&Menu::ThemeFor(""), &themes[1]) << "no setting is the default theme, Alpine Enamel (#2283)";
+        EXPECT_EQ(&Menu::ThemeFor("neon"), &themes[1]) << "an unknown key is the default theme";
+        EXPECT_EQ(&Menu::ThemeFor("glacier-instrument"), &themes[0]) << "a look that was chosen stays";
         EXPECT_FALSE(Menu::IsThemeKey("neon"));
         EXPECT_TRUE(Menu::IsThemeKey("timber-and-brass"));
         // What KestrelThemePresets.TryParseKey also accepts, so the HUD and the menus read one
@@ -349,7 +350,7 @@ namespace Kestrel::Tests
                 Fn();
             }
         } restore{ [&]
-                   { applyTheme(0); } };
+                   { applyTheme(1); } };
 
         // OloRuntime's player settings, fresh: no theme chosen yet.
         ASSERT_FALSE(UserSettings::IsInstalled());
@@ -358,7 +359,7 @@ namespace Kestrel::Tests
         hud.AddComponent<ScriptComponent>().ClassName = "Kestrel.UI.KestrelHud";
         ScriptEngine::OnCreateEntity(hud);
         RunFrames(1);
-        EXPECT_EQ(activeTheme(), 0) << "no setting starts the HUD on the default theme";
+        EXPECT_EQ(activeTheme(), 1) << "no setting starts the HUD on the default theme";
 
         // Settings' Apply changes the one setting.
         auto chosen = UserSettings::Get();
@@ -368,9 +369,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(activeTheme(), 2) << "the HUD follows the setting on its next update";
 
         // A theme set without the setting (the visual evidence stages) is not undone.
-        applyTheme(1);
+        applyTheme(0);
         RunFrames(2);
-        EXPECT_EQ(activeTheme(), 1) << "the HUD reacts to a change of the setting, not to its value each frame";
+        EXPECT_EQ(activeTheme(), 0) << "the HUD reacts to a change of the setting, not to its value each frame";
     }
 
     TEST_F(KestrelMenuThemeScript, AScriptsThemeChoiceIsSavedAsThePlayersThemeAlone)

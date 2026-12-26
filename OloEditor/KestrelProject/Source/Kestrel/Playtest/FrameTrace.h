@@ -1,0 +1,155 @@
+#pragma once
+
+#include "OloEngine/Core/Base.h"
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace OloEngine
+{
+    class Scene;
+} // namespace OloEngine
+
+// One CSV row for each displayed frame (#2281): what the game's clock did, what the frame cost on
+// the processor and on the graphics card, and what it was spent on. A session's report has only the
+// distribution of its frame times; this says which frames were slow and what they did.
+//
+// Off unless the playtest client is started with --playtest-frame-trace=<file>.
+// --playtest-speed-tour=<seconds> plays the comparison by itself: the newest save, or a new game
+// where there is none, at every speed state below for that long, from two distances, on the day it
+// finds and on a day with snowfall; then it quits. A Dist build has no scopes to write.
+namespace Kestrel
+{
+    struct KestrelClockComponent;
+
+    // "watch", "paused from watch", "60 a second", "paused from 60 a second", "advance": the rate, as
+    // the speeds' numbers have changed what they mean. A pause carries the speed it was entered
+    // from: the picture goes on showing that one's.
+    [[nodiscard]] std::string SpeedState(const KestrelClockComponent& clock);
+
+    class FrameTrace
+    {
+      public:
+        // False, with the reason in the log, when the file cannot be written.
+        [[nodiscard]] bool Open(const std::filesystem::path& file);
+        // The frame that ended took `frameMs` milliseconds. Between two frames only: it reads the
+        // profiler's finished frame.
+        void Write(OloEngine::Scene& scene, f32 frameMs);
+
+      private:
+        std::ofstream m_File;
+        u64 m_Frame = 0;
+        f64 m_Seconds = 0.0;
+    };
+
+    // Seconds in which the game was slow throughout, not a single long frame.
+    class SlowSeconds
+    {
+      public:
+        // Slower than this on average over a second is slow: under 30 frames a second.
+        static constexpr f32 kSlowMs = 1000.0f / 30.0f;
+        // A second of fewer frames than this is a hitch or a load.
+        static constexpr u32 kFewestFrames = 4;
+
+        // Whether the second this frame completes was slow; nothing while it goes on.
+        [[nodiscard]] std::optional<bool> Add(f32 frameMs);
+
+      private:
+        f32 m_Ms = 0.0f;
+        u32 m_Frames = 0;
+    };
+
+    // A stretch of slow seconds, and what the game did in it (#2281): the owner should not have to
+    // remember which tool was open when it said 15.
+    struct SlowStretch
+    {
+        f64 At = 0.0; // seconds of play before it
+        f64 Seconds = 0.0;
+        u32 Frames = 0;
+        std::string State; // SpeedState
+        std::string Doing; // the open tool, panels and overlay, as the HUD names them
+        f32 Steps = 0.0f;  // simulation steps, and what they took, over all of it
+        f32 StepsMs = 0.0f;
+        f32 GpuMs = 0.0f; // of all frames that have it
+        u32 GpuFrames = 0;
+        f32 CameraDistance = 0.0f;
+        f32 Snowfall = 0.0f;
+        f32 FogDensity = 0.0f;
+        u32 Guests = 0;
+        std::map<std::string, f32> Scopes; // processor milliseconds by scope
+
+        [[nodiscard]] std::string Text() const;
+    };
+
+    // The open tool, panels and overlay, as the build mode's script names them; empty where there is none.
+    // Asked for, never told: scripts have getters only (KestrelBoundaryTest).
+    [[nodiscard]] std::string WhatIsOpen();
+
+    // Finds them while the game runs: each is one line in the log and one entry in the session report.
+    class SlowFrames
+    {
+      public:
+        static constexpr sizet kMost = 64;
+
+        // Between two frames, like FrameTrace::Write.
+        void Add(OloEngine::Scene& scene, f32 frameMs);
+        // Ends a stretch that is still going on.
+        void Close();
+        [[nodiscard]] std::span<const SlowStretch> Found() const
+        {
+            return m_Found;
+        }
+
+      private:
+        SlowSeconds m_Seconds;
+        SlowStretch m_Second;              // the second that goes on
+        std::optional<SlowStretch> m_Slow; // the stretch that goes on
+        std::vector<SlowStretch> m_Found;
+        f64 m_Played = 0.0;
+    };
+
+    // Goes through the speed states on its own.
+    class SpeedTour
+    {
+      public:
+        // What one leg shows, in this order. A state comes round twice, so a drift over the run
+        // (heat, another program) does not read as a difference between two states. The speeds are
+        // the watch speed and those of kRates the clock offers.
+        struct Leg
+        {
+            u32 Speed = 0; // the clock's number for it; 0: a pause of the one before
+            bool Far = false;
+            bool Snowfall = false;
+        };
+        [[nodiscard]] static std::vector<Leg> Plan(const KestrelClockComponent& clock);
+
+        explicit SpeedTour(f32 secondsPerLeg);
+        // Once a frame, before the running game's update. True when the tour is over.
+        [[nodiscard]] bool Frame(OloEngine::Scene& scene, f32 frameSeconds);
+
+      private:
+        // Simulated seconds a real second.
+        static constexpr std::array<u64, 2> kRates{ 10, 60 };
+        // A winter without a snowfall in this many days is reported, not searched on.
+        static constexpr u32 kMostDays = 90;
+        // How much further away the second view is.
+        static constexpr f32 kFarther = 4.0f;
+
+        [[nodiscard]] bool Fail(const char* why);
+        [[nodiscard]] bool Begin(OloEngine::Scene& scene);
+
+        std::vector<Leg> m_Plan;
+        f32 m_SecondsPerLeg = 0.0f;
+        f32 m_InLeg = 0.0f;
+        sizet m_Leg = 0;
+        u32 m_Days = 0;
+        bool m_Started = false;
+        bool m_Far = false;
+    };
+} // namespace Kestrel

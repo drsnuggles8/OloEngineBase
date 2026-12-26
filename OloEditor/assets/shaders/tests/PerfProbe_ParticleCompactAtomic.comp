@@ -69,6 +69,10 @@ layout(std140, binding = 61) uniform ParticleSimParams
     float u_CollisionBounce;
     float u_CollisionFriction;
     vec2  _particlePad0;
+    vec3  u_WrapMin;
+    int   u_EnableWrap;
+    vec3  u_WrapSize;
+    float u_WindDriftLimit;
 };
 
 void main()

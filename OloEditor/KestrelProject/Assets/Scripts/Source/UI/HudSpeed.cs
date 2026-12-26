@@ -3,7 +3,8 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
-    // The clock's state in words, pause and the speeds, and Advance, at the top right. In Glacier
+    // Pause and the speeds, and Advance, at the top right, and the clock's state in words while the buttons
+    // cannot tell it: why the game stopped by itself, or that it advances. In Glacier
     // Instrument a segmented track in a card (#2071): the running speed's segment is filled and
     // underlined. In a theme with a form (#2095) each speed is a disc, the running one larger, with a
     // painted ring. In Timber & Brass a brass dial hangs from the upper edge and its hand points at the
@@ -20,6 +21,7 @@ namespace Kestrel.UI
         private readonly Entity m_PauseIcon;
         private readonly UITextComponent m_State, m_AdvanceLabel;
         private (string State, SimSpeed Speed, bool Available, bool Marker, int Max, float Text, int Style, int Layout, float Beside, float Below) m_Laid;
+        private bool m_Said; // whether the state in words is shown
         private const float AuthoredTop = 9;
         // Where the next sign at the right edge can start, from the controls' top; negative: below them.
         private float m_SignTop = -1;
@@ -85,6 +87,10 @@ namespace Kestrel.UI
             if (now.Equals(m_Laid))
                 return;
             m_Laid = now;
+            // The way to the season is two advances: the words stay between them.
+            m_Said = HudFormat.ClockStateIsNews(view) || state != HudFormat.ClockState(view);
+            m_Visibility.SetShown(m_State?.Entity, m_Said);
+            m_Visibility.SetShown(m_Lamp, m_Said);
             var rect = PanelRect;
             float top = below > 0 ? below : AuthoredTop;
             if (rect != null && Math.Abs(rect.AnchoredPosition.Y - top) > 0.25f)
@@ -140,15 +146,15 @@ namespace Kestrel.UI
             // as it needs, wrapped before the controls pass half the screen. Words too large for that stand
             // under the track, so that the controls leave the readouts their room.
             float fixedWidth = 19 + 1 + trackWidth + 6 + advance + 6, want = UiText.Width(m_State) + 2, most = HudLayout.Canvas.X * 0.62f - fixedWidth;
-            bool under = most < Math.Min(want, 60 * g);
-            float room = under ? trackWidth + 6 + advance - 11 : Math.Max(46, Math.Min(want, most));
+            bool under = m_Said && most < Math.Min(want, 60 * g);
+            float room = !m_Said ? 0 : under ? trackWidth + 6 + advance - 11 : Math.Max(46, Math.Min(want, most));
             // Words larger than the track is tall push the state's line down.
-            float text = UiText.Wrap(m_State, room), row = Math.Max(32, Math.Max(trackHeight, UiText.Line(m_AdvanceLabel)) + 8);
+            float text = m_Said ? UiText.Wrap(m_State, room) : 0, row = Math.Max(32, Math.Max(trackHeight, UiText.Line(m_AdvanceLabel)) + 8);
             float height = under ? row + text + 6 : Math.Max(row, text + 6), middle = (under ? row : height) * 0.5f;
             float line = under ? row + text * 0.5f : middle;
             m_Visibility.Place(m_State?.Entity, new Vector2(19, under ? row : 0), new Vector2(room, under ? text : height));
             m_Visibility.Place(m_Lamp, new Vector2(10, line - 2.5f), new Vector2(5, 5));
-            float x = under ? 8 : 19 + room + 1;
+            float x = under || !m_Said ? 8 : 19 + room + 1;
             m_Visibility.Place(m_Track, new Vector2(x, middle - trackHeight * 0.5f), new Vector2(trackWidth, trackHeight));
             for (int i = 0; i < Buttons; ++i)
             {
@@ -184,11 +190,12 @@ namespace Kestrel.UI
             float pad = KestrelChrome.Px(14), lamp = KestrelChrome.Px(11);
             float want = UiText.Width(m_State) + 2 * pad + lamp + KestrelChrome.Px(8);
             float controls = discs + advance, limit = HudLayout.Canvas.X * 0.56f;
-            bool under = controls + gap + want > limit;
+            bool under = m_Said && controls + gap + want > limit;
             float plate = under ? Math.Min(want, Math.Max(controls, KestrelChrome.Px(200))) : want;
             float textWidth = plate - 2 * pad - lamp - KestrelChrome.Px(8);
-            float plateHeight = UiText.Wrap(m_State, textWidth) + KestrelChrome.Px(16);
-            float width = under ? Math.Max(controls, plate) : controls + gap + plate, row = Math.Max(running, plateHeight);
+            float plateHeight = m_Said ? UiText.Wrap(m_State, textWidth) + KestrelChrome.Px(16) : 0;
+            float width = !m_Said ? controls : under ? Math.Max(controls, plate) : controls + gap + plate;
+            float row = Math.Max(Math.Max(running, plateHeight), available ? advanceHeight : 0);
             if (under)
                 row = Math.Max(running, available ? advanceHeight : 0);
             float middle = row * 0.5f, x = width - controls;
@@ -226,7 +233,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_AdvanceLabel?.Entity, new Vector2(before, 0), new Vector2(advance - before - tip, advanceHeight));
             }
             KestrelChrome.Dress(m_Track?.GetComponent<UIPanelComponent>(), UiPart.Figure, UiPaint.Plain);
-            m_Visibility.SetShown(m_Track, true);
+            m_Visibility.SetShown(m_Track, m_Said);
             float plateX = under ? width - plate : 0, plateY = under ? row + KestrelChrome.Px(8) : middle - plateHeight * 0.5f;
             m_Visibility.Place(m_Track, new Vector2(plateX, plateY), new Vector2(plate, plateHeight));
             m_Visibility.Place(m_Lamp, new Vector2(plateX + pad, plateY + (plateHeight - lamp) * 0.5f), new Vector2(lamp, lamp));
@@ -309,7 +316,12 @@ namespace Kestrel.UI
 
             // The state in words on a small board under the dial.
             KestrelChrome.Dress(m_Track?.GetComponent<UIPanelComponent>(), UiPart.Button, UiPaint.Plain);
-            m_Visibility.SetShown(m_Track, true);
+            m_Visibility.SetShown(m_Track, m_Said);
+            if (!m_Said)
+            {
+                Resize(width, Math.Max(up + radius, available ? advanceHeight : 0));
+                return;
+            }
             float pad = KestrelChrome.Px(14), lamp = KestrelChrome.Px(11), before = pad + lamp + KestrelChrome.Px(8);
             float board = Math.Min(UiText.Width(m_State) + before + pad, 2 * radius), textWidth = board - before - pad;
             float boardHeight = UiText.Wrap(m_State, textWidth) + KestrelChrome.Px(12), boardX = radius - board * 0.5f, boardY = up + radius + KestrelChrome.Px(8);
@@ -333,7 +345,10 @@ namespace Kestrel.UI
             button.LineWidth = 0;
             button.ShadowBlur = 0;
             button.ShadowColor = Vector4.Zero;
+            // Depth and a round shade are painted whatever the fill: they made a black disc of a clear one.
             button.Sheen = 0;
+            button.Depth = 0;
+            button.Radial = false;
         }
 
         private void Resize(float width, float height)

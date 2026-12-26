@@ -574,6 +574,11 @@ if(OLO_WITH_USD)
 	# it at runtime to map .usda/.usdc/.usdz -> file-format plugin (see UsdMeshImporter). The exe
 	# CMake (OloEditor/OloRuntime) POST_BUILD-copies OLO_USD_PLUGIN_TREE to <exe dir>/usd.
 	set(OLO_USD_PLUGIN_TREE "${OloEngine_USD_PLUGIN_TREE}" CACHE INTERNAL "USD plugInfo tree to stage next to exes")
+	# OloEngine-Tests is added above this line, so it reads the tree from this property at generate time.
+	if(NOT OloEngine_USD_PLUGIN_TREE)
+		message(FATAL_ERROR "OLO_WITH_USD is ON but cmake/vendor/OpenUSD.cmake set no OloEngine_USD_PLUGIN_TREE")
+	endif()
+	set_property(TARGET OloEngine PROPERTY OLO_USD_PLUGIN_TREE "${OloEngine_USD_PLUGIN_TREE}")
 	message(STATUS "OLO_WITH_USD: OpenUSD (.usd/.usda/.usdc/.usdz) import enabled")
 endif()
 
