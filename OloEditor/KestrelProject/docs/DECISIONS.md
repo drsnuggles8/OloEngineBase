@@ -261,7 +261,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-32 | Accepted; owner decision 2026-12-25; replaces the place in D-28 (#2301) | [D-32](gameplay/geography.md#d-32) |
 | D-33 | Accepted as a direction; owner decision 2026-12-25; later (#2302) | [D-33](gameplay/geography.md#d-33) |
 | D-34 | Accepted; owner decision 2026-12-25, delivered by #2293 | [D-34](gameplay/economy.md#d-34) |
-| D-35 | Accepted; owner decision 2026-12-25 (#2307) | [the whole screen](experience/mockups/2026-12-piste-ui/README.md#the-whole-screen-2307) |
+| D-35 | Accepted; owner decision 2026-12-25 (#2307) | [D-35](experience/mockups/2026-12-piste-ui/README.md#d-35) |
 | D-36 | Accepted; owner decision 2026-12-26 (#2318, #2334) | [D-36](gameplay/guests.md#d-36) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).

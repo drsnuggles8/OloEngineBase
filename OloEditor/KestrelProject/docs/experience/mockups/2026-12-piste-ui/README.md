@@ -19,7 +19,13 @@ in the Alpine Enamel look over pictures from the game. All names and numbers in 
 
 ## The whole screen (#2307)
 
-Approved by the owner on 2026-12-25 ([D-35](../../../DECISIONS.md)): every corner answers one question, and the middle stays free
+<a id="d-35"></a>
+
+### D-35
+
+**Disposition:** Accepted (owner decision, 2026-12-25).
+
+Every corner answers one question, and the middle stays free
 for the mountain. Where a picture above puts a panel somewhere else, these places count.
 
 | Corner | Question | What stands there |
