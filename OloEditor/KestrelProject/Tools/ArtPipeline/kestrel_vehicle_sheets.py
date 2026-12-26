@@ -84,6 +84,21 @@ WORK = {
 COLOURS = {**PAINTS, **{name: livery for name, (livery, _) in WORK.items()}}
 CELLS = {**{name: tuple((text, BLACK, WHITE) for text in numbers) for name, numbers in PLATES.items()}, **{name: cells for name, (_, cells) in WORK.items()}}
 
+# The cars after 1965 (#2353), one paint for each year they stand for; plates in the order of MODERN_SHAPES, black on white from 1990 on.
+MODERN = {
+    "Mandarin": ((0.820, 0.330, 0.060), (0.820, 0.330, 0.060), (0.225, 0.150, 0.100)),
+    "Marine": ((0.075, 0.120, 0.225), (0.075, 0.120, 0.225), (0.250, 0.265, 0.290)),
+    "Silver": ((0.640, 0.655, 0.665), (0.640, 0.655, 0.665), (0.085, 0.085, 0.090)),
+}
+MODERN_SHAPES = ("Angular", "Wedge", "Tall")
+_INK, _FIELD = (0.030, 0.031, 0.034), (0.860, 0.860, 0.845)
+COLOURS.update(MODERN)
+CELLS.update({
+    "Mandarin": (("R 31.482", BLACK, WHITE), ("TAL 904 C", _FIELD, _INK), ("TAL 118 FB", _FIELD, _INK), ("", BLACK, WHITE)),
+    "Marine": (("R 28.067", BLACK, WHITE), ("TAL 263 A", _FIELD, _INK), ("TAL 541 GS", _FIELD, _INK), ("", BLACK, WHITE)),
+    "Silver": (("R 35.719", BLACK, WHITE), ("TAL 387 B", _FIELD, _INK), ("TAL 692 KM", _FIELD, _INK), ("", BLACK, WHITE)),
+})
+
 scans.TRIMS.update(TRIMS)
 LIBRARY["TrimVehicle"] = _m("TrimVehicle", "Chrome, rubber, tyre, frame, cloth and lamps of vehicles", repeat=SHEET_METRES, size=SHEET * MAP_SCALE, maps="TrimVehicle", scanned=True, sheet=True)
 for _name in COLOURS:

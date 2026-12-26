@@ -1,6 +1,6 @@
 # KESTREL vehicles
 
-Cars and working vehicles of the 1950s for the car park and the valley road, all generated, all invented. Each folder has its own README
+Cars and working vehicles for the car park and the valley road, all generated, all invented: those of the 1950s, and one car each for 1975, 1990 and 2015. Each folder has its own README
 that says what keeps the shape from being anybody's real vehicle.
 
 | Folder | Models | Length | Triangles, whole and bare |
@@ -11,6 +11,9 @@ that says what keeps the shape from being anybody's real vehicle.
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
 | [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
 | [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
+| [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 29,700 |
+| [WedgeEstate](WedgeEstate/README.md) | `WedgeEstate`: five-door estate of about 1990 | 4.45 m | 26,300 |
+| [TallTourer](TallTourer/README.md) | `TallTourer`: tall five-door car of about 2015 | 4.44 m | 28,000 |
 
 These are the closest level's figures.
 
@@ -20,7 +23,8 @@ These are the closest level's figures.
 
 - **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs), `Body` (without its wheels; the coach also without its door).
 - **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
-- **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour.
+- **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour. The three cars after 1965 have
+  paints of their own: `Mandarin`, `Marine`, `Silver`.
 - `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
 
 The six paints of a state share one `.bin`: a further paint is a descriptor of a few kilobytes. In the game the same can be done
@@ -33,6 +37,9 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 | RoundSaloon | 1.130, -1.090 | 0.640 | 0.274 m | 0.302 m |
 | BubbleCar | 0.795, -0.785 | 0.580, 0.560 | 0.210 m | 0.238 m |
 | FamilySaloon, FamilyEstate | 1.330, -1.240 | 0.700 | 0.294 m | 0.322 m |
+| AngularSaloon | 1.235, -1.185 | 0.668 | 0.264 m | 0.292 m |
+| WedgeEstate | 1.335, -1.285 | 0.722 | 0.277 m | 0.305 m |
+| TallTourer | 1.330, -1.315 | 0.768 | 0.324 m | 0.352 m |
 | PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
 | DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
 | FarmTractor | 1.030, -0.690 | 0.610, 0.665 | 0.302, 0.587 m | 0.330, 0.615 m |

@@ -31,6 +31,7 @@ from kestrel_scans import SHEET, TRIMS
 from kestrel_shell import Faces, Field, Leg, Shell, Spline, rounded, unit
 
 ALPHA = {"CarGlass": 0.38, "CarLens": 0.30}
+PLAIN: dict[str, str] = {}  # tokens of materials without maps, for whoever adds some: token -> name in the library (kestrel_modern_car_kit)
 SUNK = 0.028  # how deep a tyre stands in trodden snow
 
 # --- strips along the curves of a body ----------------------------------------------------------
@@ -88,6 +89,8 @@ def arch_band(z: float, y: float, radius: float, height: float, step: float = 0.
 
 
 def named(token: str, paint: str) -> str:
+    if token in PLAIN:
+        return PLAIN[token]
     if token == "glass":
         return "CarGlass"
     if token == "lens":
@@ -105,6 +108,8 @@ def named(token: str, paint: str) -> str:
 
 def rect(token: str) -> tuple[float, float, float, float]:
     """A strip's or cell's (u0, v0, u1, v1), a pixel inside its edges."""
+    if token in PLAIN:
+        return 0.0, 0.0, 1.0, 1.0
     token = "headlamp" if token == "lens" else token
     b = sheets.PAINT_TRIM["body" if token in ("paint", "night") else token] if token in sheets.PAINT_TRIM or token in ("paint", "night") else sheets.TRIMS["TrimVehicle"][token]
     x0, x1 = b.cell or (0, SHEET)
@@ -118,7 +123,7 @@ def body_uv(token: str, p: np.ndarray, n: np.ndarray, chart: np.ndarray, spray=0
     if token == "snow":
         return np.stack([p[:, 0] / 2, -p[:, 2] / 2], -1)
     u = chart[:, 0] / 2.0
-    if token == "glass":
+    if token == "glass" or token in PLAIN:
         return chart / 2.0
     u0, v0, u1, v1 = rect(token)
     t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + 0.35 * np.maximum(0, chart[:, 1] - 0.2)
@@ -137,7 +142,7 @@ def strip_uv(token: str, p: np.ndarray, n: np.ndarray, along: np.ndarray, across
         t = np.maximum(p[:, 1] - spray, sheets.SILL - 0.02 + 0.02 * p[:, 1]) + across * 0.5
         k = np.interp(np.where(t > 2.6, 5.2 - t, t), [sheets.SILL - 0.05, sheets.DIRT_TOP, 2.6], [0.0, 1 - sheets.CLEAN_ROW / 600, 1.0])
         return np.stack([along / 2, v0 + (v1 - v0) * k], -1)
-    if token == "snow":
+    if token == "snow" or token in PLAIN:
         return np.stack([along / 2, across / 2], -1)
     u0, v0, u1, v1 = rect(token)
     return np.stack([along / 2, v0 + np.minimum(across / 2, (v1 - v0)) + 0.1 * (v1 - v0) * 0], -1)
@@ -1173,10 +1178,10 @@ def run(generator: str, parts: dict[str, VehicleBuilder], paints: dict[str, dict
     print(f"generator time {time.perf_counter() - started:.1f} s")
 
 
-def states(generator: str, stem: str, body: Faces, rolling: Faces, wheel_alone: Faces, snow: Snow, rack, first=("Dove", "Wine", "Reed")) -> None:
+def states(generator: str, stem: str, body: Faces, rolling: Faces, wheel_alone: Faces, snow: Snow, rack, first=("Dove", "Wine", "Reed"), paints=tuple(sheets.PAINTS)) -> None:
     """Every file of one car: bare, under snow and with skis on the roof, each in all paints; and the body and a wheel by themselves.
 
-    `rack(builder, paint)` adds the ski rack. `first`: the paint each state is built in; the others are descriptors."""
+    `rack(builder, paint)` adds the ski rack. `first`: the paint each state is built in; the others are descriptors. `paints`: all it is made in."""
     def car(paint: str, *faces: Faces) -> VehicleBuilder:
         b = VehicleBuilder()
         for f in faces:
@@ -1187,5 +1192,5 @@ def states(generator: str, stem: str, body: Faces, rolling: Faces, wheel_alone: 
     bare, snowed, skied = first
     parts = {f"{stem}{bare}": car(bare, body, rolling), f"{stem}Snow{snowed}": car(snowed, uncovered(body, snow), rolling, snow), f"{stem}Skis{skied}": car(skied, body, rolling), f"{stem}Body{bare}": car(bare, body), f"{stem}Wheel": car(bare, wheel_alone)}
     rack(parts[f"{stem}Skis{skied}"], skied)
-    others = lambda s, one: {f"{s}{p}": p for p in sheets.PAINTS if p != one}  # noqa: E731
+    others = lambda s, one: {f"{s}{p}": p for p in paints if p != one}  # noqa: E731
     run(generator, parts, {f"{stem}{bare}": others(stem, bare), f"{stem}Snow{snowed}": others(f"{stem}Snow", snowed), f"{stem}Skis{skied}": others(f"{stem}Skis", skied), f"{stem}Body{bare}": others(f"{stem}Body", bare)})

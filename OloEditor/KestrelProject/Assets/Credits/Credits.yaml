@@ -385,6 +385,12 @@ Assets:
   - {Path: Materials/Library/CarPaintPostColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintReedColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintMandarinColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintMandarinColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintMarineColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintMarineColor.png.oloimport, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintSilverColor.png, Licence: KESTREL-Proprietary}
+  - {Path: Materials/Library/CarPaintSilverColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintWineColor.png, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/CarPaintWineColor.png.oloimport, Licence: KESTREL-Proprietary}
   - {Path: Materials/Library/TrimVehicleColor.png, Licence: CC0-1.0, Notice: Materials/Library/NOTICE.txt}
@@ -564,6 +570,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Skier/
     Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/AngularSaloon/
+    Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/BubbleCar/
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/DeliveryLorry/
@@ -577,6 +585,10 @@ Assets:
   - Path: Models/Vehicles/README.md
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/RoundSaloon/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/TallTourer/
+    Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/WedgeEstate/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
     Licence: KESTREL-Proprietary
