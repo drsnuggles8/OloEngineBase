@@ -36,6 +36,13 @@ namespace Kestrel::PeopleAt
 
         [[nodiscard]] bool Rides(const Scene& scene, const Guests::Guest& guest)
         {
+            // Whoever is drawn on a carrier rides, also before the simulation has boarded them.
+            if (const auto* drawn = GuestCrowd::LiftFrame(scene))
+            {
+                const auto rider = drawn->Riders.find(guest.Id);
+                if (rider != drawn->Riders.end() && rider->second.Grip >= 0)
+                    return true;
+            }
             const auto* lifts = Lifts::Find(scene);
             const auto* lift = lifts ? Lifts::FindLift(*lifts, guest.Where) : nullptr;
             if (!lift)
@@ -155,8 +162,7 @@ namespace Kestrel::PeopleAt
         { return std::string(who) + '\n' + std::string(what); };
         if (member < GuestCrowd::kAttendantIds)
         {
-            const auto* guests = Guests::Find(scene);
-            const auto* guest = guests ? Guests::FindGuest(*guests, Lifts::kGuestRiderBit | member) : nullptr;
+            const auto* guest = GuestCrowd::GuestShown(scene, Lifts::kGuestRiderBit | member);
             return guest ? words(SkillOf(guest->Skill), Doing(scene, *guest)) : std::string();
         }
         const auto* patrol = Patrol::Find(scene);

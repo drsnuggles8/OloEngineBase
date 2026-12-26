@@ -141,6 +141,31 @@ namespace Kestrel::Tests
             }
         }
 
+        // At the watch speed the picture is ahead of the simulation, and the words go with the picture.
+        clock.Pacing.Speed = Clock::kWatchSpeed;
+        u32 ahead = 0;
+        for (u32 i = 0; i < 1'800 && ahead < 20; ++i)
+        {
+            scene->OnUpdateRuntime(Timestep{ 0.1f });
+            GuestCrowd::Present(*scene, 0.1f, false);
+            for (const auto& body : GuestCrowd::Members(*scene))
+            {
+                for (const auto& member : body)
+                {
+                    const u64 id = Lifts::kGuestRiderBit | member.StableID;
+                    const auto* live = member.StableID < GuestCrowd::kAttendantIds ? Guests::FindGuest(*Guests::Find(*scene), id) : nullptr;
+                    const auto* shown = live ? GuestCrowd::GuestShown(*scene, id) : nullptr;
+                    if (!shown || shown->Act == live->Act || shown->Day.Injured == Guests::kDown)
+                        continue;
+                    const std::string words = PeopleAt::Describe(*scene, member.StableID);
+                    const bool byLift = words.ends_with("s the lift") || words.ends_with("for the lift");
+                    EXPECT_EQ(byLift, shown->Act == Guests::Activity::WithLift) << words;
+                    ++ahead;
+                }
+            }
+        }
+        EXPECT_GE(ahead, 20u) << "control: somebody was drawn ahead of the simulation";
+
         u32 guests = 0, guards = 0;
         for (const auto& [id, person] : seen)
         {
