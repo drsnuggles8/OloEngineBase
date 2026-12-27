@@ -332,10 +332,10 @@
   {
    "bufferView": 16,
    "componentType": 5126,
-   "count": 1665,
+   "count": 1775,
    "max": [
     0.8794775009155273,
-    1.627596139907837,
+    1.6278483867645264,
     2.138361930847168
    ],
    "min": [
@@ -348,19 +348,19 @@
   {
    "bufferView": 17,
    "componentType": 5126,
-   "count": 1665,
+   "count": 1775,
    "type": "VEC3"
   },
   {
    "bufferView": 18,
    "componentType": 5126,
-   "count": 1665,
+   "count": 1775,
    "type": "VEC2"
   },
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 7032,
+   "count": 7182,
    "type": "SCALAR"
   }
  ],
@@ -463,32 +463,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 19980,
+   "byteLength": 21300,
    "byteOffset": 1104592,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19980,
-   "byteOffset": 1124572,
+   "byteLength": 21300,
+   "byteOffset": 1125892,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13320,
-   "byteOffset": 1144552,
+   "byteLength": 14200,
+   "byteOffset": 1147192,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14064,
-   "byteOffset": 1157872,
+   "byteLength": 14364,
+   "byteOffset": 1161392,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1171936,
+   "byteLength": 1175756,
    "uri": "FamilyEstateSnowNight.bin"
   }
  ],

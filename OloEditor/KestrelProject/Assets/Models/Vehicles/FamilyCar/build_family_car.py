@@ -234,7 +234,7 @@ def build(estate: bool) -> None:
     else:
         lids += [((0.0, -0.360), (0.575, 0.690), 0.075, 3.6, ((3, 0.016, 1.9), (5, 0.012, 1.0), (9, 0.010, 0.4))), ((0.0, -1.800), (0.640, 0.215), 0.038, 3.4, ((2, 0.03, 0.2), (5, 0.03, 1.4), (8, 0.02, 0.6)))]
     skis = ((-0.30, 2.05, "blueLacquer", 0.008), (-0.21, 2.05, "blueLacquer", -0.010), (0.16, 2.00, "hickory", 0.010), (0.25, 2.00, "hickory", -0.006))
-    kit.states(__file__, "FamilyEstate" if estate else "FamilySaloon", whole, kit.set_of_wheels((FRONT, REAR), (TRACK, TRACK), AXLE, wheel), wheel, kit.night_of_snow(body(estate), CHART, shell, *lids),
+    kit.states(__file__, "FamilyEstate" if estate else "FamilySaloon", whole, kit.set_of_wheels((FRONT, REAR), (TRACK, TRACK), AXLE, wheel), wheel, kit.night_of_snow(body(estate), {**CHART, "sizes": (0.025, 0.100), "chord": 0.0024}, shell, *lids),
         lambda b, paint: kit.ski_rack(b, shell, paint, (0.02, -0.80), 1.490, 0.66, skis), first=("Fawn", "Night", "Ivory") if estate else ("Reed", "Dove", "Wine"))
 
 

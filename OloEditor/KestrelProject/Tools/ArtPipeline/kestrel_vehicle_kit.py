@@ -795,15 +795,25 @@ def snow_caps(body: Field, chart: dict, *caps) -> Snow:
     for centre, half, height, power, wobble in caps:
         thickness, well_in, outline = mound(centre, half, height, power, wobble, min(0.20, 0.75 * min(half)))
         even = evened(bare, centre)
+
         top = bare.grown(lambda p, t=thickness, w=well_in, even=even: even(t(p)) + w(p) * np.clip(bare(p) - filled(p), 0, 0.09))
         s = BodyShell(top, **{"chord": 0.0021, "sizes": (0.024, 0.090), "turn": 0.30, **chart})  # a long roof may ask for a coarser net in its chart
         middle = centre[0] == 0
         ring = outline(np.linspace(math.pi / 2, -math.pi / 2, 480) if middle else np.linspace(0, math.tau, 481)[:-1])
         if middle:
             ring[[0, -1], 0] = 0.0
-        s.curve("rim", s.lift("top", ring), [], 0.0, closed=not middle, inside=(centre[0], 1.6, centre[1]), chord=0.0009)
+        rim = s.curve("rim", s.lift("top", ring), [], 0.0, closed=not middle, inside=(centre[0], 1.6, centre[1]), chord=0.0035)
         s.seed("top", (max(centre[0], 0.02), centre[1]), "snow")
         out.extend(s.build())
+        # The snow ends in a lip 8 to 14 mm high. A skirt from its edge down into the body closes it: without one the shadow under the snow shows as a black line.
+        n = bare.normal(rim.points)
+        foot = bare.onto(rim.points) - n * 0.010
+        foot[rim.points[:, 0] == 0.0, 0] = 0.0
+        away = unit(n * 0.3 - rim.inward)
+        along = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(rim.points, axis=0), axis=1))]) / 2.0
+        turn = [*range(len(along)), *([0] if rim.closed else [])]
+        along = np.append(along, along[-1] + np.linalg.norm(rim.points[0] - rim.points[-1]) / 2.0)[: len(turn)]
+        out.grid(np.stack([foot, rim.points])[:, turn], np.stack([away, away])[:, turn], np.stack([np.stack([along, np.full_like(along, v)], -1) for v in (0.0, 0.010)]), "snow")
         out.tops.append(top)
     return out.extend(out.mirrored())
 
@@ -853,6 +863,70 @@ def window_ledge(shell: "BodyShell", curve, width: float = 0.030, height: float 
     line, n = line[low], n[low]
     n[:, 1] = 0
     return snow_ledge(line, unit(n), width, height)
+
+
+# A sign painter's capitals, 1 high: (width, bare edges left and right that decide the spacing, bars). A bar is a line down its middle, `STROKE` broad, or, as a
+# tuple, its two edges. Bars touch and never overlap: two in one plane shade each other.
+STROKE = 0.170
+
+
+def _bow(cx: float, cy: float, rx: float, ry: float, start: float, end: float, steps: int):
+    return [(cx + rx * math.cos(math.radians(a)), cy + ry * math.sin(math.radians(a))) for a in np.linspace(start, end, steps)]
+
+
+def _capitals() -> dict:
+    h, top, mid = STROKE / 2, 1 - STROKE / 2, 0.510
+    ry = (top - 0.500) / 2
+    w, lean = 0.180, 0.330  # an A's leg: its level width, and how far it leans over its height
+    apex, inner = (0.430 - w) / lean, lambda y: w + lean * y
+    steep = 0.322  # how high an N's slanted bar is where it meets a stem: as broad as the stems, measured across it
+    return {
+        "A": (0.860, 0.015, 0.015, [([(0.0, 0.0), (lean * apex, apex), (lean, 1.0)], [(w, 0.0), (0.430, apex), (0.430, 1.0)]), ([(0.860 - w, 0.0), (0.430, apex), (0.430, 1.0)], [(0.860, 0.0), (0.860 - lean * apex, apex), (0.860 - lean, 1.0)]),
+                                     ([(inner(0.350), 0.350), (0.860 - inner(0.350), 0.350)], [(inner(0.200), 0.200), (0.860 - inner(0.200), 0.200)])]),
+        "E": (0.610, 0.095, 0.050, [[(h, 0.0), (h, 1.0)], [(STROKE, top), (0.600, top)], [(STROKE, mid), (0.560, mid)], [(STROKE, h), (0.610, h)]]),
+        "F": (0.590, 0.095, 0.025, [[(h, 0.0), (h, 1.0)], [(STROKE, top), (0.590, top)], [(STROKE, mid - 0.02), (0.540, mid - 0.02)]]),
+        "H": (0.740, 0.095, 0.095, [[(h, 0.0), (h, 1.0)], [(0.740 - h, 0.0), (0.740 - h, 1.0)], [(STROKE, mid), (0.740 - STROKE, mid)]]),
+        "I": (STROKE, 0.095, 0.095, [[(h, 0.0), (h, 1.0)]]),
+        "N": (0.760, 0.095, 0.095, [[(h, 0.0), (h, 1.0)], [(0.760 - h, 0.0), (0.760 - h, 1.0)], ([(STROKE, 1.0), (0.760 - STROKE, steep)], [(STROKE, 1.0 - steep), (0.760 - STROKE, 0.0)])]),
+        "R": (0.720, 0.095, 0.025, [[(h, 0.0), (h, 1.0)], [(STROKE, top), (0.420, top), *_bow(0.420, (top + 0.460) / 2, 0.205, (top - 0.460) / 2, 78, -78, 7), (0.420, 0.460), (STROKE, 0.460)],
+                                    [(0.395, 0.375), (0.620, 0.0)]]),
+        "S": (0.680, 0.050, 0.050, [[*_bow(0.340, top - ry, 0.255, ry, 22, 270, 11), *_bow(0.340, h + ry, 0.255, ry, 90, -158, 11)[1:]]]),
+        "T": (0.660, 0.020, 0.020, [[(0.0, top), (0.660, top)], [(0.330, 0.0), (0.330, 1 - STROKE)]]),
+    }
+
+
+def sign_writing(shell: "BodyShell", text: str, z: float, y: float, cap: float, token: str, off: float = 0.0025, word: float = 0.42) -> Faces:
+    """`text` in capitals `cap` metres high, painted on both flanks with its middle at (z, y), forwards on each. Flat shapes in one colour: every bar is as
+    broad as the next, the ground is the body's own paint, and no map is needed. Letters end level: a slanted bar is cut off at the line it stands on."""
+    glyphs, at, bars = _capitals(), 0.0, []
+    for g in text:
+        if g == " ":
+            at += word
+            continue
+        wide, before, after, strokes = glyphs[g]
+        at += before
+        for line in strokes:
+            if isinstance(line, tuple):
+                bars.append(tuple(np.array(edge, float) + (at, 0) for edge in line))
+                continue
+            p = np.array(line, float)
+            d = unit(np.diff(p, axis=0))
+            t = unit(np.concatenate([d[:1], d[:-1] + d[1:], d[-1:]]))
+            m = np.stack([-t[:, 1], t[:, 0]], -1) * STROKE / 2 / np.clip(np.einsum("ij,ij->i", t, np.concatenate([d, d[-1:]])), 0.5, 1)[:, None]
+            if len(p) == 2 and abs(d[0, 0]) > 1e-6 and abs(d[0, 1]) > 1e-6:  # slanted: level ends
+                m = np.array([[-STROKE / 2 / abs(d[0, 1]) * math.copysign(1, d[0, 1]), 0.0]] * 2)
+            bars.append((p + m + (at, 0), p - m + (at, 0)))
+        at += wide + after
+    u0, v0, u1, v1 = rect(token)
+    clean = np.array([(u0 + u1) / 2, v0 + 0.90 * (v1 - v0)])  # above the road's dirt; letters in a large part's own material simplify with it
+    out = Faces()
+    for way in (1, -1):
+        for above, below in bars:
+            q = np.concatenate([below, above]) - (at / 2, 0.5)
+            p = shell.lift("side", np.stack([z - way * q[:, 0] * cap, y + q[:, 1] * cap], -1))
+            n = shell.field.normal(p)
+            out.grid(((p + n * off) * (way, 1, 1)).reshape(2, -1, 3), (n * (way, 1, 1)).reshape(2, -1, 3), (clean + q * cap / 4.0).reshape(2, -1, 2), token)
+    return out
 
 
 def bumper_ledge(path: np.ndarray, front: bool, height: float = 0.088) -> Faces:

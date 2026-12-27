@@ -332,10 +332,10 @@
   {
    "bufferView": 16,
    "componentType": 5126,
-   "count": 1815,
+   "count": 2041,
    "max": [
     0.8122185468673706,
-    1.5329276323318481,
+    1.5329288244247437,
     1.8173145055770874
    ],
    "min": [
@@ -348,19 +348,19 @@
   {
    "bufferView": 17,
    "componentType": 5126,
-   "count": 1815,
+   "count": 2041,
    "type": "VEC3"
   },
   {
    "bufferView": 18,
    "componentType": 5126,
-   "count": 1815,
+   "count": 2041,
    "type": "VEC2"
   },
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 7896,
+   "count": 8538,
    "type": "SCALAR"
   }
  ],
@@ -463,32 +463,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 21780,
+   "byteLength": 24492,
    "byteOffset": 1063256,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 21780,
-   "byteOffset": 1085036,
+   "byteLength": 24492,
+   "byteOffset": 1087748,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 14520,
-   "byteOffset": 1106816,
+   "byteLength": 16328,
+   "byteOffset": 1112240,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15792,
-   "byteOffset": 1121336,
+   "byteLength": 17076,
+   "byteOffset": 1128568,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1137128,
+   "byteLength": 1145644,
    "uri": "RoundSaloonSnowWine.bin"
   }
  ],

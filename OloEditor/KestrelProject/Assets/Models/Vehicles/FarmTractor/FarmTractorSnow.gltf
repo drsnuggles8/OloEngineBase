@@ -274,11 +274,11 @@
   {
    "bufferView": 12,
    "componentType": 5126,
-   "count": 838,
+   "count": 892,
    "max": [
     0.824999988079071,
     1.459805965423584,
-    1.0815054178237915
+    1.0781335830688477
    ],
    "min": [
     -0.824999988079071,
@@ -290,19 +290,19 @@
   {
    "bufferView": 13,
    "componentType": 5126,
-   "count": 838,
+   "count": 892,
    "type": "VEC3"
   },
   {
    "bufferView": 14,
    "componentType": 5126,
-   "count": 838,
+   "count": 892,
    "type": "VEC2"
   },
   {
    "bufferView": 15,
    "componentType": 5123,
-   "count": 4038,
+   "count": 4206,
    "type": "SCALAR"
   }
  ],
@@ -381,32 +381,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 10056,
+   "byteLength": 10704,
    "byteOffset": 1628308,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10056,
-   "byteOffset": 1638364,
+   "byteLength": 10704,
+   "byteOffset": 1639012,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 6704,
-   "byteOffset": 1648420,
+   "byteLength": 7136,
+   "byteOffset": 1649716,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8076,
-   "byteOffset": 1655124,
+   "byteLength": 8412,
+   "byteOffset": 1656852,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1663200,
+   "byteLength": 1665264,
    "uri": "FarmTractorSnow.bin"
   }
  ],

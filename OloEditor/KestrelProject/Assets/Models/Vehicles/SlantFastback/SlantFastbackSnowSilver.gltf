@@ -433,7 +433,7 @@
   {
    "bufferView": 24,
    "componentType": 5126,
-   "count": 1614,
+   "count": 1766,
    "max": [
     0.828859806060791,
     1.4759074449539185,
@@ -449,19 +449,19 @@
   {
    "bufferView": 25,
    "componentType": 5126,
-   "count": 1614,
+   "count": 1766,
    "type": "VEC3"
   },
   {
    "bufferView": 26,
    "componentType": 5126,
-   "count": 1614,
+   "count": 1766,
    "type": "VEC2"
   },
   {
    "bufferView": 27,
    "componentType": 5123,
-   "count": 6948,
+   "count": 7398,
    "type": "SCALAR"
   }
  ],
@@ -612,32 +612,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 19368,
+   "byteLength": 21192,
    "byteOffset": 992260,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 19368,
-   "byteOffset": 1011628,
+   "byteLength": 21192,
+   "byteOffset": 1013452,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12912,
-   "byteOffset": 1030996,
+   "byteLength": 14128,
+   "byteOffset": 1034644,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13896,
-   "byteOffset": 1043908,
+   "byteLength": 14796,
+   "byteOffset": 1048772,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1057804,
+   "byteLength": 1063568,
    "uri": "SlantFastbackSnowSilver.bin"
   }
  ],

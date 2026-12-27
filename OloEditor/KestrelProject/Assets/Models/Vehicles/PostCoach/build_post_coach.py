@@ -479,7 +479,7 @@ def build() -> None:
 
     wheel, twin = kit.heavy_wheel(RADIUS, TYRE, RIM), kit.heavy_wheel(RADIUS, TYRE, RIM, TWIN)
     rolling = kit.set_of_wheels((FRONT,), (TRACK_FRONT,), AXLE, wheel).extend(kit.set_of_wheels((REAR,), (TRACK_REAR,), AXLE, twin))
-    roof = kit.night_of_snow(box(), BOX, shell, ((0.0, -0.930), (0.960, 2.580), 0.105, 5.0, ((3, 0.008, 0.4), (7, 0.006, 2.0), (13, 0.005, 1.0))))
+    roof = kit.night_of_snow(box(), {**BOX, "sizes": (0.027, 0.130), "chord": 0.0026}, shell, ((0.0, -0.930), (0.960, 2.580), 0.105, 5.0, ((3, 0.008, 0.4), (7, 0.006, 2.0), (13, 0.005, 1.0))))
     lid = kit.night_of_snow(nose(), NOSE, front, ((0.0, 3.120), (0.440, 0.560), 0.050, 3.4, ((3, 0.020, 1.2), (5, 0.024, 0.3), (8, 0.016, 2.2))), ((0.880, 3.060), (0.190, 0.420), 0.036, 2.8, ((3, 0.030, 0.2), (5, 0.03, 1.4))))
     under = kit.uncovered(kit.uncovered(whole, roof), lid)
 

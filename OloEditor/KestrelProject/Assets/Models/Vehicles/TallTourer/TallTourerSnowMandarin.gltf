@@ -433,7 +433,7 @@
    "min": [
     -0.792434573173523,
     0.37501662969589233,
-    -2.1982669830322266
+    -2.1982650756835938
    ],
    "type": "VEC3"
   },
@@ -560,15 +560,15 @@
   {
    "bufferView": 32,
    "componentType": 5126,
-   "count": 1331,
+   "count": 1507,
    "max": [
     0.8107978105545044,
     1.742515206336975,
-    2.055933952331543
+    2.0543594360351562
    ],
    "min": [
     -0.8107978105545044,
-    0.9354049563407898,
+    0.9179168343544006,
     -2.159731149673462
    ],
    "type": "VEC3"
@@ -576,19 +576,19 @@
   {
    "bufferView": 33,
    "componentType": 5126,
-   "count": 1331,
+   "count": 1507,
    "type": "VEC3"
   },
   {
    "bufferView": 34,
    "componentType": 5126,
-   "count": 1331,
+   "count": 1507,
    "type": "VEC2"
   },
   {
    "bufferView": 35,
    "componentType": 5123,
-   "count": 6192,
+   "count": 6708,
    "type": "SCALAR"
   }
  ],
@@ -787,32 +787,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 15972,
+   "byteLength": 18084,
    "byteOffset": 1067268,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15972,
-   "byteOffset": 1083240,
+   "byteLength": 18084,
+   "byteOffset": 1085352,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 10648,
-   "byteOffset": 1099212,
+   "byteLength": 12056,
+   "byteOffset": 1103436,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12384,
-   "byteOffset": 1109860,
+   "byteLength": 13416,
+   "byteOffset": 1115492,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1122244,
+   "byteLength": 1128908,
    "uri": "TallTourerSnowMandarin.bin"
   }
  ],

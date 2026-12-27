@@ -401,7 +401,7 @@
   {
    "bufferView": 20,
    "componentType": 5126,
-   "count": 2098,
+   "count": 2311,
    "max": [
     1.0843876600265503,
     2.25515079498291,
@@ -417,19 +417,19 @@
   {
    "bufferView": 21,
    "componentType": 5126,
-   "count": 2098,
+   "count": 2311,
    "type": "VEC3"
   },
   {
    "bufferView": 22,
    "componentType": 5126,
-   "count": 2098,
+   "count": 2311,
    "type": "VEC2"
   },
   {
    "bufferView": 23,
    "componentType": 5123,
-   "count": 8808,
+   "count": 9444,
    "type": "SCALAR"
   }
  ],
@@ -556,32 +556,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 25176,
+   "byteLength": 27732,
    "byteOffset": 1322064,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 25176,
-   "byteOffset": 1347240,
+   "byteLength": 27732,
+   "byteOffset": 1349796,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 16784,
-   "byteOffset": 1372416,
+   "byteLength": 18488,
+   "byteOffset": 1377528,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 17616,
-   "byteOffset": 1389200,
+   "byteLength": 18888,
+   "byteOffset": 1396016,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1406816,
+   "byteLength": 1414904,
    "uri": "DeliveryLorrySnow.bin"
   }
  ],

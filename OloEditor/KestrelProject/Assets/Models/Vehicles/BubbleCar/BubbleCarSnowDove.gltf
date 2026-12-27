@@ -332,7 +332,7 @@
   {
    "bufferView": 16,
    "componentType": 5126,
-   "count": 1051,
+   "count": 1121,
    "max": [
     0.6926022171974182,
     1.422699213027954,
@@ -348,19 +348,19 @@
   {
    "bufferView": 17,
    "componentType": 5126,
-   "count": 1051,
+   "count": 1121,
    "type": "VEC3"
   },
   {
    "bufferView": 18,
    "componentType": 5126,
-   "count": 1051,
+   "count": 1121,
    "type": "VEC2"
   },
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 4080,
+   "count": 4290,
    "type": "SCALAR"
   }
  ],
@@ -463,32 +463,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 12612,
+   "byteLength": 13452,
    "byteOffset": 964348,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 12612,
-   "byteOffset": 976960,
+   "byteLength": 13452,
+   "byteOffset": 977800,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8408,
-   "byteOffset": 989572,
+   "byteLength": 8968,
+   "byteOffset": 991252,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8160,
-   "byteOffset": 997980,
+   "byteLength": 8580,
+   "byteOffset": 1000220,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1006140,
+   "byteLength": 1008800,
    "uri": "BubbleCarSnowDove.bin"
   }
  ],

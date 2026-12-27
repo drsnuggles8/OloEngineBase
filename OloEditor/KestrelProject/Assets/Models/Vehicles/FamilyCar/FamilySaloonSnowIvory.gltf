@@ -332,10 +332,10 @@
   {
    "bufferView": 16,
    "componentType": 5126,
-   "count": 1748,
+   "count": 1881,
    "max": [
     0.8794775605201721,
-    1.6234153509140015,
+    1.6238081455230713,
     2.138361930847168
    ],
    "min": [
@@ -348,19 +348,19 @@
   {
    "bufferView": 17,
    "componentType": 5126,
-   "count": 1748,
+   "count": 1881,
    "type": "VEC3"
   },
   {
    "bufferView": 18,
    "componentType": 5126,
-   "count": 1748,
+   "count": 1881,
    "type": "VEC2"
   },
   {
    "bufferView": 19,
    "componentType": 5123,
-   "count": 7584,
+   "count": 7746,
    "type": "SCALAR"
   }
  ],
@@ -463,32 +463,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 20976,
+   "byteLength": 22572,
    "byteOffset": 1091236,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 20976,
-   "byteOffset": 1112212,
+   "byteLength": 22572,
+   "byteOffset": 1113808,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 13984,
-   "byteOffset": 1133188,
+   "byteLength": 15048,
+   "byteOffset": 1136380,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 15168,
-   "byteOffset": 1147172,
+   "byteLength": 15492,
+   "byteOffset": 1151428,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1162340,
+   "byteLength": 1166920,
    "uri": "FamilySaloonSnowDove.bin"
   }
  ],
