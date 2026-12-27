@@ -5,8 +5,8 @@ Needles in tufts, a crown one looks through, and four faces in a year ([environm
 
 | Mesh | What it is | Real size | Triangles | Middle level (`...Mid`) |
 |---|---|---|---:|---:|
-| `LarchOld…` | old and free-standing, for pastures and the tree line: a stout stem, long limbs that swing down and lift their ends | 15 m, stem 72 cm | 12,482 | 4,476 |
-| `LarchYoung…` | with room: a full cone, branches almost to the ground | 9 m, stem 17 cm | 10,422 | 4,848 |
+| `LarchOld…` | old and free-standing, for pastures and the tree line: a stout stem, few heavy crooked limbs, a second leader | 15 m, stem 72 cm | 12,338 | 4,074 |
+| `LarchYoung…` | with room: a slender cone that runs out into one long shoot | 9 m, stem 17 cm | 9,116 | 3,042 |
 
 Each comes as `…Green`, `…Gold`, `…Bare` and `…Snow`. **The four are one mesh** (`LarchOld.bin`) with another colour map: green from May, golden in October,
 bare from November, and bare with snow on limbs and twigs. A game that can exchange a layer's colour map needs only one of the four. **The engine cannot do that yet.**
@@ -18,11 +18,13 @@ Give each a layer height near its real size: its stem and twigs are drawn for it
 `python build_larch.py` (numpy, scipy, Pillow; no Blender; about 90 seconds on six cores, seconds with `--trees-only`; `--season Bare Snow` draws only those).
 `--check` fails when a published file differs.
 
-- **Sprays** (`kestrel_larch.py`): a side branch from beside, with twigs hanging from it in three depths, and one from above. Each twig has a spur every 23 mm
-  and a tuft of 20 to 32 needles on each; the last part of a shoot has single needles; cones sit on the older wood. A spray is grown once and drawn once for each season.
-- **Trees**: a larch has hardly any whorls, so branches stand almost evenly along the stem. Limbs are tubes of wood, because in winter one sees them.
+- **Sprays** (`kestrel_larch.py`): a side branch from beside, with shoots up and ahead and long ones that fall like a curtain, and the same in any other plane through its line.
+  Each twig has a spur every 31 mm and a tuft of 17 to 26 needles on each; the last part of a shoot has single needles; cones sit on the older wood. A spray is grown once and drawn
+  once for each season. In the pictures without needles it has more fine twigs, which nobody would see among needles.
+- **Trees**: every limb is a tube of wood, because in winter one sees it. The old tree has few heavy limbs that bend and fork, gaps, and a second leader; the young one many thin
+  branches and a long shoot at its top. Side branches stand **all round** a limb, on cards that are never level: level cards make a crown of shelves, as a cedar has.
   A limb's strip of bark meets on its upper side: there the winter picture has its snow.
-- **Middle level**: the same limbs with fewer, larger cards.
+- **Middle level**: the same limbs with a third of the side branches, each larger.
 
 ## Using it in a foliage layer
 

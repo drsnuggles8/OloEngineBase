@@ -33,18 +33,18 @@ STEM, LIMB = tree.Patch(0, 0, 316, SIZE, 0.0, 0.0), tree.Patch(320, 0, 400, SIZE
 BARK_METRES = 4.0  # what the strip's height shows
 M = X + 822  # the two columns
 P = {
-    "hangA": tree.Patch(X, 0, M, 424, 1.50, 0.774),
-    "hangB": tree.Patch(M + 4, 0, SIZE, 424, 1.50, 0.777),
-    "hangC": tree.Patch(X, 428, M, 852, 1.50, 0.774),
-    "hangD": tree.Patch(M + 4, 428, SIZE, 852, 1.50, 0.777),
-    "flatA": tree.Patch(X, 856, M, 1256, 1.45, 0.706),
-    "flatB": tree.Patch(M + 4, 856, SIZE, 1256, 1.45, 0.709),
-    "flatC": tree.Patch(X, 1260, M, 1660, 1.45, 0.706),
-    "flatD": tree.Patch(M + 4, 1260, SIZE, 1660, 1.45, 0.709),
-    "tip": tree.Patch(X, 1664, M, SIZE, 1.20, 0.561),
+    "besideA": tree.Patch(X, 0, M, 424, 1.50, 0.774),
+    "besideB": tree.Patch(M + 4, 0, SIZE, 424, 1.50, 0.777),
+    "besideC": tree.Patch(X, 428, M, 852, 1.50, 0.774),
+    "besideD": tree.Patch(M + 4, 428, SIZE, 852, 1.50, 0.777),
+    "aroundA": tree.Patch(X, 856, M, 1256, 1.40, 0.681),
+    "aroundB": tree.Patch(M + 4, 856, SIZE, 1256, 1.40, 0.684),
+    "aroundC": tree.Patch(X, 1260, M, 1660, 1.40, 0.681),
+    "aroundD": tree.Patch(M + 4, 1260, SIZE, 1660, 1.40, 0.684),
+    "tip": tree.Patch(X, 1664, M, SIZE, 1.30, 0.607),
     "dead": tree.Patch(M + 4, 1664, SIZE, SIZE, 2.0, 0.939),
 }
-HANGS, FLATS = [P[f"hang{c}"] for c in "ABCD"], [P[f"flat{c}"] for c in "ABCD"]
+BESIDES, AROUNDS = [P[f"beside{c}"] for c in "ABCD"], [P[f"around{c}"] for c in "ABCD"]
 
 
 def images(season: str) -> list[str]:
@@ -95,15 +95,18 @@ def bark_strip():
     return color, normal / np.linalg.norm(normal, axis=-1, keepdims=True)
 
 
-SEEDS = {"hangA": (11, 0.0), "hangB": (23, 0.10), "hangC": (31, 0.22), "hangD": (47, 0.06), "flatA": (53, 0.04), "flatB": (61, 0.10), "flatC": (71, 0.20), "flatD": (83, 0.10), "tip": (7, 0.05)}
+SEEDS = {"besideA": (11, 0.0), "besideB": (23, 0.10), "besideC": (31, 0.20), "besideD": (47, 0.05), "aroundA": (53, 0.04), "aroundB": (61, 0.10), "aroundC": (71, 0.18), "aroundD": (83, 0.08), "tip": (7, 0.05)}
+
+
+TINTS = {"B": (1.0, 0.84, 0.70), "C": (0.90, 1.08, 1.30), "D": (1.02, 0.94, 0.90)}  # more orange, still a little green, in between
 
 
 def spray(name: str) -> larch.Spray:
     p, (seed, thin) = P[name], SEEDS[name]
     rng = np.random.default_rng(seed)
-    if name == "tip":
-        return larch.flat(rng, p.length * 0.97, p.width * 0.66, spacing=0.056, full=0.20, cones=0.02)
-    return larch.hanging(rng, p.length * 0.965, p.width * 0.86, thin=thin) if name.startswith("hang") else larch.flat(rng, p.length * 0.965, p.width * 0.86, thin=thin)
+    if name.startswith("beside"):
+        return larch.beside(rng, p.length * 0.965, (p.width - larch.RISE) * 0.86, thin=thin)
+    return larch.around(rng, p.length * 0.97, p.width * 0.86, thin=thin, slender=name == "tip")
 
 
 def on_top(strip):
@@ -127,9 +130,9 @@ def cell(job: tuple[str, str]):
         strokes, share = needles.Strokes(), 1.5
         needles.grow_dead(strokes, needles.NeedleStyle(), np.random.default_rng(9), p.length * 0.985, p.width * 0.95)
     else:
-        strokes, share = spray(name).strokes(season), 1.35 if leafless else 1.0
+        strokes, share = spray(name).strokes(season, TINTS.get(name[-1], (1, 1, 1)) if season == "Gold" else (1, 1, 1)), 1.30 if leafless else 0.92
     w, h = p.x1 - p.x0, p.y1 - p.y0
-    c = needles.draw(strokes, (w, h), (0.0, 0.004 if name.startswith("hang") else p.width / 2), w / p.length, depth_shade=0.40 if leafless else 0.60)
+    c = needles.draw(strokes, (w, h), (0.0, 0.0 if name.startswith("beside") else p.width / 2), w / p.length, depth_shade=0.40 if leafless else 0.38)
     a = needles.solidify(c.alpha, target=share)
     a[:2], a[-2:], a[:, -2:] = 0, 0, 0
     return season, name, needles.bleed(c.color, c.alpha), a, needles.bleed(c.normal, c.alpha), c.thickness * a, c.snow * a
@@ -174,34 +177,39 @@ def paint(stage: Path, seasons) -> list[str]:
 # --- the trees ----------------------------------------------------------------------------------
 
 SHAPES = {
-    # A larch has hardly any whorls: its branches stand almost evenly along the stem, unlike a spruce's.
-    # A free-standing old tree on a pasture or at the tree line: a stout stem, long heavy limbs that swing down and lift their ends, a broad ragged cone.
-    "LarchOld": (tree.TreeShape(height=15, dbh=0.72, crown_base=0.15, crown_radius=6.2, whorl_gap=0.255, per_whorl=(2, 2), between=0.9, top_angle=44, mid_angle=8, low_angle=-12, sag=0.19, upturn=0.36,
-                                fullness=0.60, ragged=0.11, lost=0.05, dead=3, lean=(0.45, -0.25), seed=21), larch.Habit(spacing=0.56, reach=0.36, longest=1.35, shortest=0.60, drop=0.85, limb=0.0098, crook=0.045, flats=0.7)),
-    # A young one with room: a slender cone with branches to the ground, its top shoot bare.
-    "LarchYoung": (tree.TreeShape(height=9, dbh=0.17, crown_base=0.09, crown_radius=2.45, whorl_gap=0.112, per_whorl=(2, 2), between=1.1, top_angle=52, mid_angle=18, low_angle=-12, sag=0.18, upturn=0.36,
-                                  fullness=0.66, ragged=0.085, lost=0.04, dead=0, lean=(0.10, 0.06), seed=5), larch.Habit(spacing=0.31, reach=0.44, longest=1.0, shortest=0.42, drop=0.72, limb=0.0070, crook=0.025, hangs=0.62, flats=0.7)),
+    # A free-standing old tree on a pasture or at the tree line: a stout stem, few heavy crooked limbs, gaps between them, a second leader.
+    "LarchOld": (tree.TreeShape(height=15, dbh=0.74, crown_base=0.17, crown_radius=6.1, lean=(0.55, -0.25), seed=21), larch.Habit(spacing=0.262, longest=1.45, shortest=0.66, share=0.36)),
+    # A young one with room: a slender cone, full to the ground, that runs out into one long thin shoot.
+    "LarchYoung": (tree.TreeShape(height=9, dbh=0.17, crown_base=0.15, crown_radius=2.40, fullness=0.84, lean=(0.10, 0.06), seed=5), larch.Habit(spacing=0.064, longest=0.70, shortest=0.26, share=0.30, curtain=0.95, beside=0.50, around=0.90, size=0.62)),
 }
+SHOOT = 1.25  # metres of bare shoot at the young tree's top
 
 
-def build(shape: tree.TreeShape, habit: larch.Habit, level: int) -> tree.Mesh:
+def build(name: str, shape: tree.TreeShape, habit: larch.Habit, level: int) -> tree.Mesh:
     mesh, near, H, green = tree.Mesh(), level == 0, shape.height, "LarchFoliage"
     foot = -min(0.5, 0.03 * H)
-    rings = [foot, 0.0, 0.14, 0.34, 0.75, 1.6] + [H * t for t in (0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.88, 0.975)]
+    rings = [foot, 0.0, 0.14, 0.34, 0.75, 1.6] + [H * t for t in (0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.88, 0.999)]
     if not near:
-        rings = [foot, 0.0, 0.4] + [H * t for t in (0.25, 0.56, 0.95)]
+        rings = [foot, 0.0, 0.4] + [H * t for t in (0.25, 0.56, 0.999)]
     larch.add_stem(mesh, shape, STEM, SIZE, "Bark", 12 if near else 6, sorted(rings), BARK_METRES)
-    for i, b in enumerate(tree.grow(shape)):
-        if b.kind == "dead":
-            if near or i % 2 == 0:
-                tree.add_bough(mesh, shape, b, P["dead"], SIZE, green, 2 if near else 1, wings=1)
-            continue
-        path = larch.limb_path(shape, habit, b, 9)
-        if near or b.length > 1.4:
-            steps = [0, 1, 2, 4, 6, 8] if near and b.length > 3 else [0, 3, 6, 8] if near and b.length > 1.8 else [0, 4, 8]
-            larch.add_limb(mesh, path[steps], 0.006 + habit.limb * b.length, LIMB, SIZE, "Bark", 3)
-        larch.dress(mesh, shape, habit, b, path, HANGS, FLATS, P["tip"], SIZE, green, near)
-    tree.add_leader(mesh, shape, P["tip"], SIZE, green, min(0.9, H * 0.09), 3 if near else 2)
+    old = name == "LarchOld"
+    if old:
+        limbs, leader = larch.old_tree(shape)
+        larch.add_limb(mesh, leader[:: 1 if near else 3], 0.15, LIMB, SIZE, "Bark", 5 if near else 3, end=0.10)
+    else:
+        limbs = larch.young_tree(shape, SHOOT)
+    for limb in limbs:
+        n = len(limb.path) - 1
+        if near:
+            keep = [0, 1, 2, 3, 4, 6, 8, 10] if limb.heavy else [0, n // 3, 2 * n // 3, n] if limb.length > 1.5 else [0, n // 2, n]
+        elif limb.length < 1.2:
+            keep = []
+        else:
+            keep = [0, n // 3, 2 * n // 3, n] if limb.heavy else [0, n]
+        if len(keep):
+            larch.add_limb(mesh, limb.path[list(keep)], limb.radius, LIMB, SIZE, "Bark", 4 if near and limb.radius > 0.068 else 3)
+        larch.dress(mesh, shape, habit, limb, BESIDES, AROUNDS, SIZE, green, near)
+    larch.add_shoot(mesh, shape, P["tip"], SIZE, green, SHOOT if not old else 0.8, 3 if near else 2)
     return mesh
 
 
@@ -219,7 +227,7 @@ def main() -> int:
             print(f"atlas: {time.perf_counter() - started:.1f} s")
         for name, (shape, habit) in SHAPES.items():
             for level, suffix in ((0, ""), (1, "Mid")):
-                mesh = build(shape, habit, level)
+                mesh = build(name, shape, habit, level)
                 for season in larch.SEASONS:  # one mesh, four .gltf that differ in the picture they name
                     file, shared = stage / f"{name}{season}{suffix}.gltf", stage / f"{name}{suffix}.bin"
                     tree.write_gltf(mesh, file, 1.0 / shape.height, MATERIALS, images(season))

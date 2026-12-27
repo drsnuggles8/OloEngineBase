@@ -3,7 +3,7 @@
     blender -b --factory-startup --offline-mode --python preview_nature.py -- <out.png> [options] <model.gltf>:<x>,<z>,<yaw>,<scale> ...
 
 Options: --eye=x,y,z --look=x,y,z (engine space, metres) --lens=35 --size=960x1280 --samples=16
---sun=elevation,azimuth --exposure=0 --sky=0.42,0.56,0.80 --ground=snow|litter|none --threads=8 --hanging=0.25 (light through needles).
+--sun=elevation,azimuth --exposure=0 --view=AgX --contrast=1 --sunpower=4.2 --sky=0.42,0.56,0.80 --ground=snow|litter|none --threads=8 --hanging=0.25 (light through needles).
 CPU rendering only, so it can run beside a build. `scale` turns a unit-height tree into metres.
 """
 
@@ -95,7 +95,7 @@ background = world.node_tree.nodes["Background"]
 background.inputs["Color"].default_value = (*triple("sky", "0.42,0.56,0.80"), 1)
 background.inputs["Strength"].default_value = 0.9
 bpy.ops.object.light_add(type="SUN", rotation=(math.radians(90 - elevation), 0, math.radians(azimuth)))
-bpy.context.object.data.energy, bpy.context.object.data.angle = 4.2, math.radians(0.6)
+bpy.context.object.data.energy, bpy.context.object.data.angle = float(options.get("sunpower", "4.2")), math.radians(0.6)
 bpy.context.object.data.color = (1.0, 0.94, 0.84)
 
 camera = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
@@ -109,10 +109,12 @@ scene.render.engine = "CYCLES"
 scene.cycles.device = "CPU"
 scene.cycles.samples = int(options.get("samples", "16"))
 scene.cycles.use_denoising, scene.cycles.denoiser = True, "OPENIMAGEDENOISE"
-scene.cycles.max_bounces, scene.cycles.transparent_max_bounces = 4, 24
+scene.cycles.max_bounces, scene.cycles.transparent_max_bounces = 4, 512  # with few, a crown seen through many cards gets solid lumps
 scene.render.threads_mode, scene.render.threads = "FIXED", int(options.get("threads", "8"))
 scene.render.resolution_x, scene.render.resolution_y = (int(v) for v in options.get("size", "960x1280").split("x"))
 scene.render.filepath = str(out)
-scene.view_settings.view_transform = "AgX"
+scene.view_settings.view_transform = options.get("view", "AgX").replace("_", " ")  # "Khronos PBR Neutral" keeps bright colours, AgX bleaches them
 scene.view_settings.exposure = float(options.get("exposure", "0"))
+if options.get("contrast") == "1":
+    scene.view_settings.look = "AgX - Punchy"
 bpy.ops.render.render(write_still=True)
