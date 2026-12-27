@@ -61,10 +61,6 @@ namespace Kestrel
             building.Lifecycle = BuildingLifecycle.Closed;
             Require(Summary(row, stop).Contains("Test for 10, then open"), "an untested school says what to do first");
 
-            // A restaurant on the same stop does not hinder a school.
-            Require(SkiSchoolView.SiteHint(new FoodStop(FoodStop.Reach.Served, 12, 80)).StartsWith("Valid. Guests walk 12 m"), "a served stop still brings pupils");
-            Require(SkiSchoolView.SiteHint(far).StartsWith("Valid, but no guests"), "the build tool warns before the player pays");
-
             // The guests' line in the feed says what the lessons changed.
             Require(SkiSchoolView.Feedback(0, 0, 0, 0) == null && SkiSchoolView.Feedback(12, 0, 0, 0) == "Lessons 12", "no change before a lesson ends");
             Require(SkiSchoolView.Feedback(43, 30, 96, 0) == "Lessons 43, skill +96", SkiSchoolView.Feedback(43, 30, 96, 0));

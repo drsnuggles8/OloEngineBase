@@ -225,7 +225,7 @@ def main(argv: list[str] | None = None) -> int:
             f"\n{len(errors)} vendor-golden twin error(s). The AMD nightly compares against the twin, so it "
             "fails after the merge. Rebake the twins from this branch:\n"
             "    gh workflow run gpu-conformance-amd.yml --ref <branch> -f golden_rebase=true\n"
-            "and commit the changed PNGs from its gpu_amd_rebaked_baselines artifact. If the change cannot "
+            "and commit the changed PNGs from its gpu_amd_rebaked_baselines artifacts. If the change cannot "
             f"reach that vendor, add '<path> <blob id> <reason>' to {WAIVERS} "
             "(blob id: git hash-object <path>). See docs/ops/self-hosted-gpu-runner.md."
         )

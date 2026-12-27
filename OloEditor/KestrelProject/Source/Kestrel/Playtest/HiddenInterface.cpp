@@ -70,8 +70,10 @@ namespace Kestrel
         // open the pause menu.
         Input::DiscardPendingKeyPresses();
         m_SavesEnded = savesEnded;
+        // A stop of a moment ago is news still.
+        m_StopIsKnown = HasStoppedByItself(running) && m_StoppedFor >= kStopSeconds;
         m_StoppedFor = 0.0f;
-        m_StopIsKnown = HasStoppedByItself();
+        m_CameBack = false;
         UpdatePointer();
         OLO_CORE_INFO("[Interface] Hidden");
         return true;
@@ -86,6 +88,7 @@ namespace Kestrel
         // nothing to the HUD, a tool or the pause menu.
         Input::DiscardPendingKeyPresses();
         SceneEnded();
+        m_CameBack = true;
         OLO_CORE_INFO("[Interface] Shown again");
     }
 
@@ -94,30 +97,31 @@ namespace Kestrel
         if (!IsActive())
             return;
         m_Scene.Reset();
+        m_StoppedFor = 0.0f;
         // Said once, also when the player did not wait for its end.
         m_HintLeft = 0.0f;
         UpdatePointer();
     }
 
-    bool HiddenInterface::HasStoppedByItself() const
+    bool HiddenInterface::HasStoppedByItself(const Scene& scene)
     {
-        const auto* clock = m_Scene ? Clock::Find(*m_Scene) : nullptr;
+        const auto* clock = Clock::Find(scene);
         if (!clock || clock->Pacing.Advancing || clock->Pacing.Speed != 0)
             return false;
         const auto reason = clock->Pacing.LastStop.Reason;
         return reason != ClockStopReason::None && reason != ClockStopReason::Cancelled;
     }
 
-    void HiddenInterface::Frame(const f32 seconds, const Saves& saves)
+    void HiddenInterface::Frame(const Scene& running, const f32 seconds, const Saves& saves)
     {
+        const f32 passed = std::isfinite(seconds) && seconds > 0.0f ? seconds : 0.0f;
+        const bool stopped = HasStoppedByItself(running);
         if (IsActive())
         {
-            const f32 passed = std::isfinite(seconds) && seconds > 0.0f ? seconds : 0.0f;
             m_HintLeft = m_HintLeft > passed ? m_HintLeft - passed : 0.0f;
 
             const bool saveFailed = saves.Ended != m_SavesEnded && saves.Failed;
             m_SavesEnded = saves.Ended;
-            const bool stopped = HasStoppedByItself();
             m_StopIsKnown = m_StopIsKnown && stopped;
             m_StoppedFor = stopped && !m_StopIsKnown ? m_StoppedFor + passed : 0.0f;
             if (saveFailed || m_StoppedFor >= kStopSeconds)
@@ -126,6 +130,8 @@ namespace Kestrel
                 Show();
             }
         }
+        else
+            m_StoppedFor = stopped ? m_StoppedFor + passed : 0.0f;
         UpdatePointer();
     }
 

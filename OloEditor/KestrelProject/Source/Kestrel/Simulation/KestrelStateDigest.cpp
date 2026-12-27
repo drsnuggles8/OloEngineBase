@@ -95,9 +95,10 @@ namespace Kestrel::StateDigest
             "UnpostedFood:i64,DepartedMood:u64,Crashes:u64,Meals:u64,FoodRevenue:i64,Complaints:u64[9],"
             "Sources:u64[Node:u64,VisitorsPerDay:u32,BeginnerPercent:u32,IntermediatePercent:u32,Credit:u64],"
             "Coaches:u64[At:u64,In:u32,Out:u32,Coaches:u32],"
+            "FoodPlaces:u64[Building:u64,Missed:u32,AtNoon:u32],"
             "Guests:u64[Id:u64,Home:u64,Where:u64,Destination:u64,Target:u64,Since:u64,WakeAt:u64,Recent:u64[2],Budget:i64,SkiedSeconds:u32,"
             "StaminaSeconds:u32,Skill:u16,Challenge:u16,Patience:u16,Variety:u16,Mood:u16,Runs:u16,Rides:u16,Lateral:u8,Act:u8,Leaving:u8,Committed:u8,About:u8,FromVillage:u8,HoldsPass:u8,Spot:u64,"
-            "QueueLift:u64,PoorRun:u64,Facility:u64,Hunger:u32,Cold:u32,Fatigue:u32,Complaints:u16,Ate:u8,Injured:u8,Standing:u8,QueueBreaks:u8];"
+            "QueueLift:u64,PoorRun:u64,Facility:u64,Hunger:u32,Cold:u32,Fatigue:u32,Complaints:u16,Ate:u8,Injured:u8,Standing:u8,QueueBreaks:u8,SeekSeatAt:u64,Outside:u8,FullLooks:u8,SentOn:u8,MissedToday:u8];"
             "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,NextAssetId:u64,"
             "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
@@ -106,8 +107,8 @@ namespace Kestrel::StateDigest
             "Kestrel.Lifts:Staffing:u8,LoadingDisruption:bool,NextTestRider:u64,UnpostedEnergy:i64,UnpostedMaintenance:i64,"
             "OperatorLimit:u32,WageRemainder:u64,UnpostedWages:i64,"
             "Lifts:u64[Id:u64,Type:string,ConstructionObject:u64,LengthMetres:u32,RiseMetres:u32,RegisteredAt:u64,"
-            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],CarrierPhaseMs:u32,LoadCredit:u32,FrontOfferedMs:u64,FrontOfferedSeat:u32,"
-            "Queue:u64[Rider],Line:u64[Rider],EnergyRemainder:u64,MaintenanceRemainder:u64,BoardedToday:u64,DeliveredToday:u64,"
+            "DemandPerHour:u32,BeginnerPercent:u32,IntermediatePercent:u32,DemandCredit:u64[3],SpeedPercent:u32,CarrierPhaseMs:u32,LoadCredit:u32,FrontOfferedMs:u64,FrontOfferedSeat:u32,"
+            "Queue:u64[Rider],Line:u64[Rider,Boarded:u64],EnergyRemainder:u64,MaintenanceRemainder:u64,BoardedToday:u64,DeliveredToday:u64,"
             "TurnedAwayToday:u64,SeatsOfferedToday:u64,SeatsMissedToday:u64,WaitSecondsToday:u64,CostToday:i64,"
             "RecentMinutes:u64[Minute:u64,Riders:u32]],Rider=[Id:u64,Since:u64,Level:u8];"
             "Kestrel.Patrol:Present:u8,AutomaticCrew:bool,Patrollers:u32,Sweeps:u32,Started:bool,NextTask:u64,Today:Day,Yesterday:Day,"
@@ -148,7 +149,7 @@ namespace Kestrel::StateDigest
         constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kEconomySection, kGuestsSection, kLedgerSection, kLiftsSection, kPatrolSection, kPisteNetworkSection, kProbeSection, kReputationSection, kResearchSection, kSimulationSection, kSkiSchoolSection, kSnowSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 18> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 19> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelEconomyComponent", kEconomySection, {} },
@@ -157,6 +158,7 @@ namespace Kestrel::StateDigest
             { "KestrelGuestsComponent", kGuestsSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelLiftsComponent", kLiftsSection, {} },
+            { "KestrelNamesComponent", {}, "presentation: what the player calls a lift, a piste or a building; no rule reads it (#2286)" },
             { "KestrelPatrolComponent", kPatrolSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },

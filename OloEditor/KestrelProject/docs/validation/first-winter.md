@@ -57,14 +57,27 @@ Before #2293 the first open Friday brought 347 guests and a wait of 38 minutes a
 | Word of mouth: worst, best | satisfaction 200, 700 | about what a day on ice without food and a good day come to |
 | Stops at the top | 2 to 7 minutes on average | the same tow keeps more guests moving |
 
-Food decides how that goes on. A hut beside the bottom station can be paid on the first morning (1,390 are left), and serves guests as a
-restaurant does:
+Food decides how that goes on. A hut beside the bottom station can be paid on the first morning (1,390 are left):
 
 | One tow | No food | A hut |
 |---|---|---|
 | Guests who go home hungry or cold, first three days | nearly all | about 5 in 100 |
 | Word of mouth after four weeks | about 47 % | about 68 % |
 | Guests inside at once, first three days | none | 20 to 35 |
+
+**Seats (#2318).** From the first open day to the end of its first weekend, the worst day of each of the same five winters, the middle one
+of them (`KestrelGuestNumbers.OneHutFeedsTheFirstWeekendAndIsFullWithMoreLifts`):
+
+| | Guests seated at once | who found no free seat | who went home hungry |
+|---|---|---|---|
+| One tow, a hut | 30 (28 to 37) | 5 (0 to 18) | 9 |
+| Two tows, a hut | 30 | 12 (1 to 51) | 10 |
+| Two tows, two huts | 35 (30 to 42) | 0 | 12 |
+| Two tows, a restaurant | 35 (30 to 42) | 0 | 12 |
+
+One hut is enough for one tow, and full with two; a second hut or a restaurant seats everybody. Those who still go hungry pass no hut in time.
+The first weekends were windy, wet or cold, so all sat inside. Over the winter the terrace is open on 28 of 100 middays (21 to 34); then a hut
+has seats for more than twice as many. The waits, the next tow after 6 open days and word of mouth after four weeks (67 to 70 %) stay as they were. Three lifts were not measured.
 
 Over a whole season with one tow and no food word of mouth settles at about 43 % of the region. A resort known to everybody that builds nothing
 falls to about half in six weeks, while 200 to 380 guests a day still come; one with a bad name (15 %), two tows and a restaurant is back at

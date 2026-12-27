@@ -786,7 +786,7 @@ namespace Kestrel::Picture
 
     bool Mode::BorrowSpeed(const u32 speed) const
     {
-        return m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, /*Borrowed=*/1 }).Accepted;
+        return m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ .Speed = speed, .StopMask = Clock::kSpeedStops, .Borrowed = 1 }).Accepted;
     }
 
     void Mode::SetRunning(const bool run)

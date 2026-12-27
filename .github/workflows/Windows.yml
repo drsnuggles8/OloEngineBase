@@ -1275,7 +1275,8 @@ jobs:
     - name: Run Kestrel-Tests
       shell: pwsh
       working-directory: ${{github.workspace}}
-      timeout-minutes: 15
+      # The suite takes 11 to 15 minutes, by how fast the hosted machine is.
+      timeout-minutes: 30
       run: |
         $ErrorActionPreference = 'Stop'
         $tests = Join-Path '${{github.workspace}}' 'build/GameModule/KestrelProject/${{env.BUILD_TYPE}}/Kestrel-Tests.exe'

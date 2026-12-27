@@ -333,17 +333,31 @@ namespace Kestrel::World
 
         // Where a restaurant or hut at an absolute X/Z point finds its guests, as
         // Guests::FoodStopState. The build tool and the building panel ask before the
-        // player pays; `building` is the placed one that asks, or 0.
-        u32 ReadFoodStop(f32 x, f32 z, u64 building, f32* metres, u32* walk)
+        // player pays.
+        u32 ReadFoodStop(f32 x, f32 z, f32* metres, u32* walk)
         {
             *metres = 0.0f;
             *walk = Guests::Tuning::kWalkMetres;
             const auto* scene = ScriptEngine::GetSceneContext();
             if (!scene || !std::isfinite(x) || !std::isfinite(z))
                 return 0;
-            const auto stop = Guests::FindFoodStop(*scene, x, z, building);
+            const auto stop = Guests::FindFoodStop(*scene, x, z);
             *metres = stop.Metres;
             return static_cast<u32>(stop.State);
+        }
+
+        // The seats of a restaurant or hut now (#2318); false for any other building.
+        bool ReadSeating(u64 building, u32* insideTaken, u32* inside, u32* terraceTaken, u32* terrace, u32* outdoors)
+        {
+            const auto* scene = ScriptEngine::GetSceneContext();
+            const auto seating = scene ? Guests::SeatingOf(*scene, building) : std::nullopt;
+            const auto now = seating.value_or(Guests::Seating{});
+            *insideTaken = now.InsideTaken;
+            *inside = now.Inside;
+            *terraceTaken = now.TerraceTaken;
+            *terrace = now.Terrace;
+            *outdoors = static_cast<u32>(now.Outdoors);
+            return seating.has_value();
         }
 
         // How guests come to a station at an absolute X/Z point: 0 where they have no coach to
@@ -536,6 +550,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetSeating", reinterpret_cast<const void*>(&ReadSeating));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));

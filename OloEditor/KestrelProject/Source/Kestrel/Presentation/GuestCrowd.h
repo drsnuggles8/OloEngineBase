@@ -147,6 +147,7 @@ namespace Kestrel::GuestCrowd
         u64 Since = 0;   // of one who will join (ProxyWorld::Joining): the second it does
         // In the queue: since when the neighbour it talks to stands there too (LiftBoarding::LaterOfTwo).
         f64 Together = std::numeric_limits<f64>::infinity();
+        f32 Slower = 1.0f; // on the line: how many times longer its lift takes now than its type does
     };
 
     // Everything MapGuest reads besides the guest: derived from the piste
@@ -238,11 +239,12 @@ namespace Kestrel::GuestCrowd
     [[nodiscard]] bool MapGuest(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out, const Patrol::Task* rescue,
                                 const Passage& passage = {});
 
-    // Every patroller wears this body, or the last one there is; the guests wear all of them.
-    inline constexpr u8 kPatrolBody = 1; // Garnet
-    // The people at work have IDs above every guest serial: the lifts' attendants, then the
-    // patrol's crew by place, then the rescuers by call.
+    // The people at work have IDs above every guest serial, and bodies no guest wears (GuestMotion::Library): the
+    // lifts' attendants, the ski schools' instructors by school and group, the patrol's crew by place, then the
+    // rescuers by call.
     inline constexpr u64 kAttendantIds = 1ull << 62;
+    inline constexpr u64 kInstructorIds = kAttendantIds | (1ull << 60);
+    inline constexpr u64 kStaffSerial = kInstructorIds - kAttendantIds - 1; // of a lift, or a school's group, below those bits
     inline constexpr u64 kPatrolMember = kAttendantIds | (1ull << 61);
     inline constexpr u64 kRescuerMember = kPatrolMember | (1ull << 60);
     inline constexpr u64 kHelperMember = kRescuerMember | (1ull << 59); // | the serial of the guest on the sled
@@ -254,6 +256,11 @@ namespace Kestrel::GuestCrowd
     // the run to where it lies (Proxy::Along, not the simulation's share of the run),
     // beside it while treating, then ahead of the sled. False before it is on that run.
     [[nodiscard]] bool MapRescuer(const Patrol::Task& task, const Guests::Guest& casualty, const ProxyWorld& world, f64 now, f32 animation, Proxy& out);
+
+    // ── The ski schools' instructors (#1748) ────────────────────────────────
+
+    // Beside the class: teaches (Clip::Instruct), then watches for a while. False once the school is gone.
+    [[nodiscard]] bool MapInstructor(const SkiClass::Teaching& teaching, const ProxyWorld& world, f32 animation, Proxy& out);
 
     // ── Crowd members ───────────────────────────────────────────────────────
 
@@ -271,6 +278,8 @@ namespace Kestrel::GuestCrowd
     // ground as it is drawn (Construction::WithDrawnHeights).
     using GroundHeight = std::function<std::optional<f32>(glm::vec2)>;
     void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy);
+    // Where a point of the clip's own space is in the world on somebody drawn like that (not rolled).
+    [[nodiscard]] glm::vec3 BodyPoint(const Proxy& proxy, const glm::vec3& local);
 
     // The crowd member for a proxy: transform, previous transform (`previous`, or
     // the transform itself for a guest that just appeared), clip and phase.

@@ -10,6 +10,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Playtest/HiddenInterface.h"
@@ -25,6 +26,7 @@
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SeasonEnd/KestrelSeasonEnd.h"
 #include "Kestrel/Signs/PisteSigns.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -52,15 +54,17 @@ namespace OloEngine
         Kestrel::Construction::RegisterSiteSetup(registry);
         Kestrel::RegisterClock(registry);
         // Before the probe: the guest view publishes ahead of "Scripts" for the
-        // HUD, as the goals are followed ahead of it, and the scheduler breaks ties by
+        // HUD, as the goals are followed and the season's end is published ahead of it, and the scheduler breaks ties by
         // registration order, so a later registration would let every module system
         // registered before it run ahead of the scripts too.
         Kestrel::Guests::Register(registry);
         Kestrel::Goals::Register(registry);
+        Kestrel::SeasonEnd::Register(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
+        Kestrel::Names::Register(registry);
         Kestrel::Research::Register(registry);
         Kestrel::Economy::Register(registry);
         Kestrel::Reputation::Register(registry);

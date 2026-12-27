@@ -42,8 +42,10 @@
 #include "OloEngine/Renderer/PathTracing/ReferenceScene.h"
 #include "OloEngine/Renderer/SkinProfile.h"
 #include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
+#include "OloEngine/Renderer/UniformBuffer.h"
 
 #include <glm/geometric.hpp>
 #include <glm/vec3.hpp>
@@ -1455,6 +1457,50 @@ namespace OloEngine::Tests
                 EXPECT_FLOAT_EQ(pixels[idx + 3], static_cast<f32>(row));
             }
         }
+    }
+
+    // =========================================================================
+    // Rain on a rough surface (issue #2266): every surface turns darker, and only one
+    // that is sealed turns glossy. Turf used to get the roughness of a wet floor.
+    TEST(WetSurfaceTest, OnlySealedGroundTakesTheWholeGloss)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kWidth = 20;
+        PbrProbeHarness harness(kWidth, 2, "assets/shaders/tests/ShaderUnit_WetSurface.glsl");
+        UBOStructures::AtmosphereShadingUBO rain{};
+        rain.Params0.x = 1.0f;
+        auto block = UniformBuffer::Create(UBOStructures::AtmosphereShadingUBO::GetSize(), ShaderBindingLayout::UBO_ATMOSPHERE_SHADING);
+        block->SetData(&rain, UBOStructures::AtmosphereShadingUBO::GetSize());
+        block->Bind();
+        harness.Draw();
+
+        std::vector<f32> pixels;
+        harness.ReadOutputRgbaFloat(pixels);
+        ASSERT_EQ(pixels.size(), static_cast<std::size_t>(kWidth) * 2 * 4);
+        const auto at = [&](u32 column, u32 row, u32 channel)
+        { return pixels[(static_cast<std::size_t>(row) * kWidth + column) * 4 + channel]; };
+        constexpr f32 kDry = 0.92f;
+
+        for (u32 column = 0; column < kWidth; ++column)
+        {
+            SCOPED_TRACE(column);
+            const bool soaks = column < 2 || column == 19;
+            EXPECT_NEAR(at(column, 0, 1), soaks ? 0.435f : 0.36f, 2.0e-3f) << "the colour a wet surface keeps";
+            EXPECT_FLOAT_EQ(at(column, 0, 3), 1.0f) << "the shine disturbed the other flags";
+            EXPECT_GE(at(column, 1, 0), at(column, 0, 0)) << "a wall is glossier than the ground";
+            if (column < 16)
+                EXPECT_NEAR(at(column, 0, 2), static_cast<f32>(column) / 15.0f, 1.0e-3f);
+            if (column > 0 && column < 16)
+                EXPECT_LT(at(column, 0, 0), at(column - 1, 0, 0));
+        }
+        EXPECT_NEAR(at(0, 0, 0), kDry, 1.0e-3f) << "a surface that cannot shine keeps its roughness";
+        const f32 sealed = at(16, 0, 0), rock = at(17, 0, 0), farRock = at(18, 0, 0), soaked = at(19, 0, 0);
+        EXPECT_LT(sealed, 0.25f);
+        EXPECT_GT(soaked, 0.8f) << "wet turf and snow are polished";
+        EXPECT_GT(rock, sealed + 0.2f);
+        EXPECT_GT(farRock, rock + 0.1f) << "many slopes in one pixel gloss like one";
+        EXPECT_GE(soaked, farRock);
     }
 
     // =========================================================================
