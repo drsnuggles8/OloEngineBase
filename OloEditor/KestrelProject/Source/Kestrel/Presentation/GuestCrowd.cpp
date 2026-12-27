@@ -2060,6 +2060,7 @@ namespace Kestrel::GuestCrowd
                     break;
                 }
                 case ValleyVisuals::Look::OnFoot:
+                    out.Yields = Ease(figure->Walked / 3.0f) * Ease(figure->Left / 3.0f);
                     OnFoot(Clip::OnFoot, figure->Walked / kStepsWithout, world.Watching, out);
                     break;
                 case ValleyVisuals::Look::Carry:

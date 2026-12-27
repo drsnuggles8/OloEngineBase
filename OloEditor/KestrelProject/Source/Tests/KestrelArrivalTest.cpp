@@ -1539,4 +1539,80 @@ namespace Kestrel::Tests
         EXPECT_LT(inQueue, 20u) << "through the people in the queue";
         EXPECT_GT(most, 20u) << "control: a queue to go round";
     }
+
+    // The same at the coach stop, in the morning when they get out and in the evening when they get in (#2377, step 2):
+    // nobody goes through a coach, and few through somebody who stands there.
+    TEST(KestrelArrival, NobodyGoesThroughAnotherAtTheStop)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        constexpr f32 kStep = 0.2f;
+        constexpr f32 kBodies = 0.4f; // two people nearer than that are in each other
+        u64 looked = 0, inCoach = 0, inEachOther = 0, most = 0;
+        std::set<std::pair<u64, u64>> pairs;
+        for (const auto& [from, to] : { std::pair{ At(8, 50), At(9, 5) }, std::pair{ At(16, 0), At(16, 45) } })
+        {
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, from));
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            GC::ProxyWorld world;
+            world.Watching = true;
+            world.Cableways.Joining = &world.Ahead.Joining;
+            world.Cableways.ForecastSeconds = 20.0;
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+            for (auto& body : clips)
+                body.Duration.fill(1.0f);
+            GC::Frame previous, frame;
+            for (u32 i = 0; i < 20'000 && Clock::Now(scene) < to; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ kStep });
+                const f64 now = GC::PresentationSeconds(scene);
+                LookAhead::Refresh(scene, world.Ahead);
+                LiftVisuals::Present(scene, world.Cableways, now, false);
+                GC::Refresh(scene, world);
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                std::vector<std::pair<u64, glm::vec3>> here;
+                for (const auto& body : frame.Members)
+                {
+                    for (const auto& member : body)
+                    {
+                        const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                        if (member.StableID < GC::kAttendantIds && glm::distance(at, world.Valley.Circle) < 45.0f)
+                            here.emplace_back(member.StableID, at);
+                    }
+                }
+                looked += here.size();
+                most = std::max<u64>(most, here.size());
+                for (sizet one = 0; one < here.size(); ++one)
+                {
+                    const auto& [id, at] = here[one];
+                    for (const auto& coach : frame.Coaches)
+                    {
+                        const glm::vec2 away(at.x - coach.At.Position.x, at.z - coach.At.Position.z), ahead(std::sin(coach.At.Yaw), std::cos(coach.At.Yaw));
+                        const f32 along = glm::dot(away, ahead), left = glm::dot(away, glm::vec2(ahead.y, -ahead.x));
+                        const bool door = left < 0.0f && std::abs(along - 2.1f) < 1.2f;
+                        if (!coach.Hidden && std::abs(left) < 0.95f && std::abs(along) < 4.0f && !door && ++inCoach <= 5)
+                            ADD_FAILURE() << "guest " << id << " is in coach " << coach.Index << " at " << now;
+                    }
+                    for (sizet other = one + 1; other < here.size(); ++other)
+                    {
+                        const glm::vec3 apart = at - here[other].second;
+                        if (std::abs(apart.y) > 1.2f || glm::length(glm::vec2(apart.x, apart.z)) >= kBodies)
+                            continue;
+                        ++inEachOther;
+                        if (pairs.emplace(std::min(id, here[other].first), std::max(id, here[other].first)).second && pairs.size() <= 20)
+                            std::cout << std::format("[Stop] {} and {} at {:.1f}, {:.1f} {:.1f} from the circle", id, here[other].first, now, at.x - world.Valley.Circle.x, at.z - world.Valley.Circle.z)
+                                      << DoesWhat(scene, world, id) << DoesWhat(scene, world, here[other].first) << "\n";
+                    }
+                }
+                std::swap(previous, frame);
+            }
+        }
+        std::cout << "[Stop] looked at " << looked << " people, " << most << " at once: " << inCoach << " in a coach, " << inEachOther << " in each other, " << pairs.size() << " pairs\n";
+        EXPECT_EQ(inCoach, 0u);
+        EXPECT_GT(most, 10u) << "control: people to go round";
+        // 107 before; what is left stands close together behind the coach for the skis.
+        EXPECT_LT(inEachOther, 40u);
+    }
 } // namespace Kestrel::Tests

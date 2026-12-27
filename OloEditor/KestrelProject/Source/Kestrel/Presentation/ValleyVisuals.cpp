@@ -1595,7 +1595,7 @@ namespace Kestrel::ValleyVisuals
         };
 
         // On round the outside of the circle to `place`, past the coaches and not through them.
-        void RoundTheCircle(const World& world, const glm::vec3& place, Path& way)
+        void RoundTheCircle(const World& world, const glm::vec3& place, f32 further, Path& way)
         {
             const glm::vec3 start = way.Points[way.Count - 1];
             const auto polar = [&](const glm::vec3& at)
@@ -1609,7 +1609,7 @@ namespace Kestrel::ValleyVisuals
             f32 turn = to.y - from.y;
             turn -= 2.0f * kPi * std::round(turn / (2.0f * kPi));
             // As far out as the coaches' doors open, and a step more.
-            const f32 clear = std::max(kTurn + 3.4f, from.x);
+            const f32 clear = std::max(kTurn + 3.4f + further, from.x);
             const f32 low = start.y - level({ start.x, start.z }), high = place.y - level({ place.x, place.z });
             constexpr i32 kRound = 13;
             for (i32 i = 0; i < kRound; ++i)
@@ -1642,8 +1642,10 @@ namespace Kestrel::ValleyVisuals
         {
             Path way;
             way.Add(DoorOf(coach, kDoorInside));
-            way.Add(ByCoach(coach, -2.3f, kDoorForward));
-            way.Add(ByCoach(coach, -2.3f, -4.9f));
+            // Each on a line of their own, or all of them walk through whoever waits for the skis.
+            const f32 lane = -2.1f - 1.5f * Unit(guest, 52);
+            way.Add(ByCoach(coach, lane, kDoorForward));
+            way.Add(ByCoach(coach, lane, -4.9f - 0.8f * Unit(guest, 53)));
             way.Add(RackOf(coach, guest).Position);
             return way;
         }
@@ -1651,8 +1653,8 @@ namespace Kestrel::ValleyVisuals
         {
             Path way;
             way.Add(RackOf(coach, guest).Position);
-            way.Add(ByCoach(coach, -2.0f, -5.0f));
-            RoundTheCircle(world, place, way);
+            way.Add(ByCoach(coach, -2.0f - 0.8f * Unit(guest, 53), -5.6f - 0.9f * Unit(guest, 52)));
+            RoundTheCircle(world, place, 1.6f * Unit(guest, 53), way);
             return way;
         }
 
@@ -1662,7 +1664,9 @@ namespace Kestrel::ValleyVisuals
             const f32 length = way.Length(), at = back ? length - done : done;
             // Round its corners, not on the spot.
             const glm::vec3 heading = (way.At(std::min(at + 0.4f, length)) - way.At(std::max(at - 0.4f, 0.0f))) * (back ? -1.0f : 1.0f);
-            return { { way.At(at), YawOf(heading) }, look, done };
+            Figure figure{ { way.At(at), YawOf(heading) }, look, done };
+            figure.Left = length - done;
+            return figure;
         }
 
         // From the coach to `place`: on foot to the rack, the skis down onto the shoulder, and on with them. Backwards
