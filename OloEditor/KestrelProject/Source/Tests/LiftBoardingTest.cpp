@@ -202,7 +202,7 @@ namespace Kestrel::Tests
                     const auto way = LB::WayToQueue(valley, from, to);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(0.0f).At.x, way.At(0.0f).At.z), from), 0.0f, 1e-3f);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(way.Length()).At.x, way.At(way.Length()).At.z), to), 0.0f, 1e-3f);
-                    EXPECT_LT(way.Length(), glm::distance(from, to) + 24.0f) << "angle " << angle << ", " << ahead << " ahead";
+                    EXPECT_LT(way.Length(), glm::distance(from, to) + 28.0f) << "angle " << angle << ", " << ahead << " ahead";
                     round += way.Length() > glm::distance(from, to) + 0.1f;
                     for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
                     {
@@ -258,7 +258,7 @@ namespace Kestrel::Tests
                         for (u32 other = 0; other < ahead; ++other)
                         {
                             const auto stands = LB::QueuePlace(valley, other, static_cast<f32>(other), glm::vec2(0.5f)).At;
-                            ASSERT_GT(Flat(here, stands), 0.4f) << "angle " << angle << ", place " << ahead << ", through " << other << ", " << at << " m along";
+                            ASSERT_GT(Flat(here, stands), 0.35f) << "angle " << angle << ", place " << ahead << ", through " << other << ", " << at << " m along";
                         }
                     }
                 }

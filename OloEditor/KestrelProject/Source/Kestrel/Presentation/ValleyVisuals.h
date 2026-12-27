@@ -178,6 +178,7 @@ namespace Kestrel::ValleyVisuals
         f32 Walked = 0.0f;                // metres on this way, for the step
         glm::vec3 Up{ 0.0f, 1.0f, 0.0f }; // the ground's
         f32 Share = 0.0f;                 // of TakeSkis and PutOnSkis
+        f32 Left = 0.0f;                  // metres to the end of this way
     };
 
     // What Person needs besides the record: from which second the picture may show it, the

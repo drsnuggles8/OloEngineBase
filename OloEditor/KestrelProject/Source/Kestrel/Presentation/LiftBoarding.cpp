@@ -1130,7 +1130,7 @@ namespace Kestrel::LiftBoarding
             const glm::vec3 a = plan.Queue.Points[i].At;
             const glm::vec3 b = glm::mix(a, plan.Queue.Points[i + 1].At, (ends - plan.Queue.Along[i]) / std::max(plan.Queue.Along[i + 1] - plan.Queue.Along[i], 1e-3f));
             const f32 half = glm::mix(plan.HeadSpread, 1.5f * kFileWidth + kRowAside, Ease((ends - narrow) / (wide - narrow)));
-            add(box(std::min(a.x, b.x) - half, std::min(a.z, b.z), std::max(a.x, b.x) + half, std::max(a.z, b.z)), kBodyRoom, 0.7f);
+            add(box(std::min(a.x, b.x) - half, std::min(a.z, b.z), std::max(a.x, b.x) + half, std::max(a.z, b.z)), kBodyRoom, 0.8f);
         }
         Corners corners;
         const auto round = std::span(all).first(count);
@@ -1237,7 +1237,7 @@ namespace Kestrel::LiftBoarding
             low = std::min(low, plan.Queue.Points[i].At.x);
             high = std::max(high, plan.Queue.Points[i].At.x);
         }
-        constexpr f32 half = 1.5f * kFileWidth + 0.5f;
+        constexpr f32 half = 1.5f * kFileWidth + 0.8f;
         areas.Add({ origin, forward, { low - half, -400.0f, high + half, plan.Queue.Points[0].At.z + room } });
         areas.Add({ origin, forward, { -g - 1.0f, 0.0f, g + 1.6f, 40.0f } });
     }

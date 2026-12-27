@@ -1984,6 +1984,7 @@ namespace Kestrel::ValleyVisuals
             figure.At.Yaw = MixAngle(to->Yaw, figure.At.Yaw, Ease((length - distance) / 1.2f));
         figure.Pose = now > sets && now < arrives ? Look::Walk : Look::Carry;
         figure.Walked = distance;
+        figure.Left = length - distance;
         if (figure.Pose == Look::Walk)
         {
             // Upright on the steps of a house.

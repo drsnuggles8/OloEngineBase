@@ -73,8 +73,9 @@ namespace Kestrel::GuestCrowd
         f32 Roll = 0.0f;
         glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
         f32 Upright = 0.0f;
-        f32 Along = 0.0f; // skiing: metres down its run, for whoever comes to it there
-        f32 Snow = 0.0f;  // 1 on the ground itself, 0 on something built, in a chair or on a lift's track
+        f32 Along = 0.0f;  // skiing: metres down its run, for whoever comes to it there
+        f32 Snow = 0.0f;   // 1 on the ground itself, 0 on something built, in a chair or on a lift's track
+        f32 Yields = 0.0f; // how much it steps aside for others: 1 on its way somewhere on foot, 0 where it belongs
     };
 
     // Which way the body of that member stands up: hands and hips are along it.
@@ -299,6 +300,9 @@ namespace Kestrel::GuestCrowd
         // What some of them ride in or lie on.
         OloEngine::TArray<ValleyVisuals::Coach> Coaches;
         OloEngine::TArray<ValleyVisuals::Sled> Sleds;
+        // At the watch speed: who has stepped how far aside for others (#2377), metres to their left, by StableID.
+        std::vector<std::pair<u64, f32>> Aside;
+        f64 At = 0.0; // the instant shown
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
     // negative: anywhere. 0: whoever was there stays exactly as they were.
