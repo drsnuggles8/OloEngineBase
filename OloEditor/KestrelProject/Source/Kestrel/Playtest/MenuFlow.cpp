@@ -94,6 +94,7 @@ namespace Kestrel
         m_PausedScene = nullptr;
         m_GameScene = onGame ? &started : nullptr;
         m_LeaveAutosaveTried = false;
+        m_AutosavedToClose = false;
         m_Page = Page::Menu;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
@@ -196,7 +197,7 @@ namespace Kestrel
                 }
                 settings.Close();
                 // The world is captured now, on this frame; the file is written after the game is gone.
-                AutosaveBeforeLeaving(running);
+                (void)AutosaveBeforeLeaving(running);
                 OLO_CORE_INFO("[Menu] Returning to the main menu");
                 m_Returning = true;
                 m_ReturnError.clear();
@@ -444,27 +445,31 @@ namespace Kestrel
             if (m_AnswerFramesOwed > 0 && m_Page != Page::Menu && !m_Notice->Saving())
                 return CloseAnswer::Stay;
         }
-        if (onGame && !m_Returning && m_GameScene)
-            AutosaveBeforeLeaving(*m_GameScene);
+        // The game runs on while its autosave is written, so it has always changed again by the end:
+        // one autosave is enough to close, or a fast clock would never let the game go.
+        if (onGame && !m_Returning && m_GameScene && (!m_AutosavedToClose || m_Notice->Failed()))
+            m_AutosavedToClose = AutosaveBeforeLeaving(*m_GameScene);
         m_ClosesAfterSave = m_Notice->Saving();
         if (m_ClosesAfterSave)
             return CloseAnswer::Wait;
+        m_AutosavedToClose = false;
         return m_Notice->ShowUnseenFailure(now) ? CloseAnswer::Stay : CloseAnswer::Close;
     }
 
-    void MenuFlow::AutosaveBeforeLeaving(Scene& running)
+    bool MenuFlow::AutosaveBeforeLeaving(Scene& running)
     {
         if (!m_AutosaveOnLeave || IsScripted() || !m_Resort || !m_Notice || m_Notice->Saving())
-            return;
+            return false;
         // A leave whose autosave failed goes the next time, once the player has seen why. A save
         // that worked since, or going back to the game, makes the next leave try again.
         if (m_LeaveAutosaveTried && m_Notice->Failed())
-            return;
+            return false;
         if (!m_Resort->ChangedSinceSave(running))
-            return;
+            return false;
         m_LeaveAutosaveTried = true;
         OLO_CORE_INFO("[Menu] Autosaving before leaving the game");
         ResortSaves::AutoSave(running, *m_Resort, *m_Notice);
+        return true;
     }
 
     bool MenuFlow::KeyPressed(const KeyCode key, Scene& running, const bool onGame, SettingsScreen& settings)

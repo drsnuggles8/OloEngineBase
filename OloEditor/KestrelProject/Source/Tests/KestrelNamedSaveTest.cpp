@@ -14,6 +14,8 @@
 #include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Playtest/SettingsScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/UTF8.h"
@@ -807,6 +809,39 @@ namespace Kestrel::Tests
         ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
         EXPECT_FLOAT_EQ(LoadedMarker("autosave_resort-1_0"), 4.0f);
         EXPECT_TRUE(ResortSaves::Describe(Saves()[0]).Label.starts_with("Autosave, "));
+    }
+
+    // The window is closed while the game runs: its clock moves on during every write.
+    TEST_F(KestrelLeaveAutosave, ClosingARunningGameAutosavesItOnceAndCloses)
+    {
+        auto& clock = Clock::Ensure(*m_Scene);
+        int ended = 0;
+        m_Notice.OnEnded([&]()
+                         {
+            clock.State.Now += 60;
+            // A close that asks for one autosave after another is let go here, so the test ends.
+            if (++ended < 5 && m_Menu.WantsToClose())
+                m_Closed = Ask() == Answer::Close; });
+        EXPECT_EQ(Ask(), Answer::Wait);
+        EXPECT_EQ(Ask(), Answer::Wait) << "asked again while the autosave is written";
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        EXPECT_EQ(ended, 1) << "autosaved again for what the clock did during the write";
+    }
+
+    // A quick save was still being written: what changed after it is autosaved before the game goes.
+    TEST_F(KestrelLeaveAutosave, ClosingDuringAQuickSaveAutosavesWhatCameAfterIt)
+    {
+        auto& clock = Clock::Ensure(*m_Scene);
+        QuickSave();
+        ASSERT_TRUE(m_Notice.Saving());
+        clock.State.Now += 60;
+        SetMarker(7.0f);
+        EXPECT_EQ(Ask(), Answer::Wait);
+        ASSERT_NO_FATAL_FAILURE(EndTheSaveMinimized());
+        EXPECT_TRUE(m_Closed);
+        ASSERT_EQ(Autosaves(), std::vector<std::string>{ "autosave_resort-1_0" });
+        EXPECT_FLOAT_EQ(LoadedMarker("autosave_resort-1_0"), 7.0f);
     }
 
     TEST_F(KestrelLeaveAutosave, AGameSavedSinceItLastChangedClosesAtOnce)
