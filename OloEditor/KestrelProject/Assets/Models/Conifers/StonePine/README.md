@@ -29,7 +29,7 @@ As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer), with `StonePin
 
 ## Not there yet
 
-- **The look is not approved.** Its cost in the game is not measured.
+- The owner approved the look as the direction on 27 December 2026. **How it is planted in the valley is not approved yet.** Its cost in the game is not measured.
 - No cones, and no tree with a dead top or several stems, though both are common at the tree line.
 
 ## Measured against
