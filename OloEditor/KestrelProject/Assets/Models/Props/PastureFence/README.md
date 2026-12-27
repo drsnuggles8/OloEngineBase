@@ -1,7 +1,7 @@
 # Pasture fence and gate
 
 The slanting rail fence of alps about 1950 (#2166): split rails that begin on the ground, held by crossed stakes, without a nail.
-Weathered grey, about 1.2 m high at the stakes. **The look is not approved yet, and nothing places it yet.** It has no snow variant;
+Weathered grey, about 1.2 m high at the stakes. The owner approved the look on 27 December 2026; nothing places it yet. It has no snow variant;
 whether the engine lays it is decided with #2165.
 
 **Winter:** they stay bare, as the engine lays no snow on placed models yet. Do not place them widely before it does (#2165), or before

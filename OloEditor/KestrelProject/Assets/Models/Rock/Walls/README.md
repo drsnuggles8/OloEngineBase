@@ -1,7 +1,7 @@
 # Dry-stone walls
 
-Walls of gathered stones without mortar, as on alps about 1950 (#2166): 1 m high, 0.7 m thick at the foot. **The look is not
-approved yet, and nothing places them yet.** They have no snow variant; whether the engine lays it is decided with #2165.
+Walls of gathered stones without mortar, as on alps about 1950 (#2166): 1 m high, 0.7 m thick at the foot. The owner approved the look on
+27 December 2026; nothing places them yet. They have no snow variant; whether the engine lays it is decided with #2165.
 
 | Mesh | What it is | Along the wall | Triangles | `...Far` |
 |---|---|---|---:|---:|
