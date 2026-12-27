@@ -1,0 +1,15 @@
+InputActionContexts:
+  - n - Na
+  - Context: Gameplay
+    Map:
+      : Ves TesT
+      Actions:
+      apN4Yÿÿÿÿÿ   : Test
+      Aames:
+  - Context: Gameplay
+    Map:
+      : stÐ
+      Actions:
+       ap:
+      : Test
+      Ace
