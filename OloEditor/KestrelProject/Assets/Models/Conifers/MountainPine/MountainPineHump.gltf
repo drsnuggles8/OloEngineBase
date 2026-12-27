@@ -85,7 +85,7 @@
  ],
  "images": [
   {
-   "uri": "MountainPineAtlasSnow.png"
+   "uri": "MountainPineAtlasColor.png"
   },
   {
    "uri": "MountainPineAtlasNormal.png"
@@ -102,7 +102,7 @@
  "buffers": [
   {
    "uri": "MountainPineHump.bin",
-   "byteLength": 145856
+   "byteLength": 101756
   }
  ],
  "bufferViews": [
@@ -133,25 +133,25 @@
   {
    "buffer": 0,
    "byteOffset": 29184,
-   "byteLength": 38208,
+   "byteLength": 23088,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 67392,
-   "byteLength": 38208,
+   "byteOffset": 52272,
+   "byteLength": 23088,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 105600,
-   "byteLength": 25472,
+   "byteOffset": 75360,
+   "byteLength": 15392,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 131072,
-   "byteLength": 14784,
+   "byteOffset": 90752,
+   "byteLength": 11004,
    "target": 34963
   }
  ],
@@ -162,14 +162,14 @@
    "count": 720,
    "type": "VEC3",
    "min": [
-    -0.5548200011253357,
-    -0.036977000534534454,
-    -0.4204930067062378
+    -0.6518279910087585,
+    -0.03563300147652626,
+    -0.36845099925994873
    ],
    "max": [
-    0.4505380094051361,
-    0.24282699823379517,
-    0.4026620090007782
+    0.3241890072822571,
+    0.296985000371933,
+    0.3178279995918274
    ]
   },
   {
@@ -193,35 +193,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 3184,
+   "count": 1924,
    "type": "VEC3",
    "min": [
-    -1.201032042503357,
-    -0.03533700108528137,
-    -1.0676929950714111
+    -1.3412230014801025,
+    -0.036006998270750046,
+    -1.203909993171692
    ],
    "max": [
-    1.129014015197754,
+    1.267838954925537,
     1.0,
-    0.9824309945106506
+    1.1127309799194336
    ]
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 3184,
+   "count": 1924,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 3184,
+   "count": 1924,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 7392,
+   "count": 5502,
    "type": "SCALAR"
   }
  ]

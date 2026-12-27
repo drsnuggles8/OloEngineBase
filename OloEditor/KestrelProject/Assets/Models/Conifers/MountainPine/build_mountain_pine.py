@@ -1,4 +1,4 @@
-"""Build KESTREL's mountain pine: one set of cards with two faces, green and with snow, and the bushes that wear them (#2166).
+"""Build KESTREL's mountain pine: one set of cards and the bushes that wear them (#2166).
 
     python build_mountain_pine.py [--stage DIR] [--bushes-only] [--check]
 
@@ -41,11 +41,7 @@ P = {
 }
 SNOW = tree.Patch(M, 1332, SIZE, SIZE, 0.0, 0.0)
 CANDLES, ROSES = [P[f"candle{c}"] for c in "ABCDEF"], [P["roseA"], P["roseB"]]
-FACES = ("Green", "Snow")
-
-
-def images(face: str) -> list[str]:
-    return [f"MountainPineAtlas{face}.png", "MountainPineAtlasNormal.png"]
+IMAGES = ["MountainPineAtlasColor.png", "MountainPineAtlasNormal.png"]
 
 
 MATERIALS = {
@@ -75,18 +71,16 @@ def bark_strip():
     return np.clip(np.array([0.118, 0.098, 0.082], np.float32) * light, 0.004, 0.6), n / np.linalg.norm(n, axis=-1, keepdims=True)
 
 
-def cell(job: tuple[str, str]):
-    face, name = job
+def cell(name: str):
     stay_in_background()
     p, rng = P[name], np.random.default_rng(sum(map(ord, name)) * 7)
-    snow = face == "Snow"
     rose = name.startswith("rose")
-    strokes = pine.rosette(rng, p.length, snow) if rose else pine.candle(rng, p.length, p.width, snow, cone=name[-1] in "BE")
+    strokes = pine.rosette(rng, p.length) if rose else pine.candle(rng, p.length, p.width, cone=name[-1] in "BE")
     w, h = p.x1 - p.x0, p.y1 - p.y0
     c = needles.draw(strokes, (w, h), (-p.length / 2 if rose else 0.0, p.width / 2), w / p.length, depth_shade=0.55)
     a = needles.solidify(c.alpha, target=1.0)
     a[:2], a[-2:], a[:, -2:] = 0, 0, 0
-    return face, name, needles.bleed(c.color, c.alpha), a, needles.bleed(c.normal, c.alpha), c.thickness * a, c.snow * a
+    return name, needles.bleed(c.color, c.alpha), a, needles.bleed(c.normal, c.alpha), c.thickness * a, c.snow * a
 
 
 def snow_patch():
@@ -105,30 +99,28 @@ def snow_patch():
 def paint(stage: Path) -> list[str]:
     (bark, bark_normal), (white, white_normal), names = bark_strip(), snow_patch(), []
     with ProcessPoolExecutor(max_workers=6) as pool:
-        done = {(r[0], r[1]): r[2:] for r in pool.map(cell, [(f, n) for f in FACES for n in P])}
+        done = {r[0]: r[1:] for r in pool.map(cell, P)}
 
     def save(name, rgb, a=None):
         out = (np.clip(np.dstack([rgb, a]) if a is not None else rgb, 0, 1) * 255 + 0.5).astype(np.uint8)
         Image.fromarray(out).save(stage / name, optimize=False, compress_level=9)
         names.append(name)
 
-    for face in FACES:
-        color, alpha, normal = np.zeros((SIZE, SIZE, 3), np.float32), np.zeros((SIZE, SIZE), np.float32), np.zeros((SIZE, SIZE, 3), np.float32)
-        thick, snow = np.zeros((SIZE, SIZE), np.float32), np.zeros((SIZE, SIZE), np.float32)
-        normal[..., 2] = 1
-        color[:, :200], normal[:, :200], alpha[:, :202] = bark, bark_normal, 1
-        color[:, 200:202] = bark[:, -1:]
-        for name, p in P.items():
-            box = (slice(p.y0, p.y1), slice(p.x0, p.x1))
-            color[box], alpha[box], normal[box], thick[box], snow[box] = done[face, name]
-        box = (slice(SNOW.y0, SNOW.y1), slice(SNOW.x0, SNOW.x1))
-        color[box], normal[box], alpha[box], snow[box] = white, white_normal, 1, 1
-        gap = color.sum(-1) == 0
-        color[gap] = color[:1328, X:][alpha[:1328, X:] > 0.5].mean(0)
-        save(f"MountainPineAtlas{face}.png", needles.to_srgb(color), alpha)
-        if face == "Green":
-            save("MountainPineAtlasNormal.png", normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-6) * 0.5 + 0.5)
-            save("MountainPineAtlasThickness.png", np.dstack([thick, snow, np.zeros_like(thick)]))
+    color, alpha, normal = np.zeros((SIZE, SIZE, 3), np.float32), np.zeros((SIZE, SIZE), np.float32), np.zeros((SIZE, SIZE, 3), np.float32)
+    thick, snow = np.zeros((SIZE, SIZE), np.float32), np.zeros((SIZE, SIZE), np.float32)
+    normal[..., 2] = 1
+    color[:, :200], normal[:, :200], alpha[:, :202] = bark, bark_normal, 1
+    color[:, 200:202] = bark[:, -1:]
+    for name, p in P.items():
+        box = (slice(p.y0, p.y1), slice(p.x0, p.x1))
+        color[box], alpha[box], normal[box], thick[box], snow[box] = done[name]
+    box = (slice(SNOW.y0, SNOW.y1), slice(SNOW.x0, SNOW.x1))
+    color[box], normal[box], alpha[box], snow[box] = white, white_normal, 1, 1
+    gap = color.sum(-1) == 0
+    color[gap] = color[:1328, X:][alpha[:1328, X:] > 0.5].mean(0)
+    save("MountainPineAtlasColor.png", needles.to_srgb(color), alpha)
+    save("MountainPineAtlasNormal.png", normal / np.maximum(np.linalg.norm(normal, axis=-1, keepdims=True), 1e-6) * 0.5 + 0.5)
+    save("MountainPineAtlasThickness.png", np.dstack([thick, snow, np.zeros_like(thick)]))
     return names
 
 
@@ -152,32 +144,23 @@ def main() -> int:
             names += paint(stage)
             print(f"atlas: {time.perf_counter() - started:.1f} s")
 
-        def write(mesh, base, files):
+        def write(mesh, name):
             high = max(p[1] for p in mesh.position)
             for i, p in enumerate(mesh.position):  # a card's corner may not hang deep below the ground
                 mesh.position[i] = (p[0], max(p[1], -0.045 * high), p[2])
-            shared = stage / f"{base}.bin"
-            for file, face in files:
-                tree.write_gltf(mesh, stage / file, 1.0 / high, MATERIALS, images(face))
-                own = (stage / file).with_suffix(".bin")
-                if own != shared:
-                    own.replace(shared)
-                    (stage / file).write_text((stage / file).read_text(encoding="utf-8").replace(f'"{own.name}"', f'"{shared.name}"'), encoding="utf-8", newline="\n")
-                names.append(file)
-            names.append(shared.name)
-            print(f"{base}: {mesh.triangles()} triangles, {len(mesh.position)} vertices")
+            tree.write_gltf(mesh, stage / f"{name}.gltf", 1.0 / high, MATERIALS, IMAGES)
+            names.extend([f"{name}.gltf", f"{name}.bin"])
+            print(f"{name}: {mesh.triangles()} triangles, {len(mesh.position)} vertices")
 
         for name, bush in BUSHES.items():
             for near, suffix in ((True, ""), (False, "Mid")):
                 mesh = tree.Mesh()
                 pine.grow(mesh, bush, CANDLES, ROSES, BARK, SIZE, "PineFoliage", "Bark", near)
-                write(mesh, f"{name}{suffix}", [(f"{name}Green{suffix}.gltf", "Green")])
-                pine.pads(mesh, bush, 420 if near else 130, (0.17, 0.32) if near else (0.32, 0.50), ROSES, SIZE, "PineFoliage")
-                write(mesh, f"{name}Snow{suffix}", [(f"{name}Snow{suffix}.gltf", "Snow")])
+                write(mesh, f"{name}{suffix}")
                 mesh = tree.Mesh()  # deep in winter: a hump of snow, some ends looking out
                 pine.cover(mesh, bush, SNOW, SIZE, "PineFoliage", near)
                 pine.grow(mesh, bush, CANDLES, ROSES, BARK, SIZE, "PineFoliage", "Bark", near, share=0.60, buried=-0.22)
-                write(mesh, f"{name}Hump{suffix}", [(f"{name}Hump{suffix}.gltf", "Snow")])
+                write(mesh, f"{name}Hump{suffix}")
         if staged:
             return 0
         if "--check" in args:

@@ -162,7 +162,7 @@ Forest placement and its levels of detail are #1734's, the seasonal look #1736's
 |---|---|---:|---|---|---:|---|---|---|---|---:|---|---|
 | Spruce, larch, stone pine (3 each) | [distant forest](../../../../docs/guides/terrain-at-scale.md#forest-at-strategy-distance) | 1950 | P0 | CP3 | 100,000s | station | snow-laden; larch gold and bare | wind | CC0 scan reduced, or buy | 6,000 + impostor | L | spruce made (#2166); larch made, green, gold, bare and with snow, its look not approved yet; stone pine below bar |
 | Young trees and forest edge (3) | same | 1950 | P1 | CP5 | 10,000s | station | snow | wind | as above | 2,500 | M | none |
-| Mountain pine scrub (2) | tree line, **P** | 1950 | P1 | CP5 | 10,000s | station | snow-covered humps | — | CC0 or buy | 2,000 | M | made, green, with snow and as a hump (#2166); its look not approved yet, its near level over the budget |
+| Mountain pine scrub (2) | tree line, **P** | 1950 | P1 | CP5 | 10,000s | station | snow-covered humps | — | CC0 or buy | 2,000 | M | made, plain and as a hump of snow (#2166); its look not approved yet, its near level over the budget |
 | Stumps, felled trunks, log piles | trails cut through forest, #1742 | 1950 | P1 | CP3 | 100s | close | snow | — | CC0 (Poly Haven `tree_stump_01`, `tree_stump_02`) | 1,500 | S | none |
 | Alpine meadow: grass, flowers, rust-leaved alpenrose | [U-01](../experience/art-direction.md#u-01), a full year | 1950 | P1 | CP5 | 10,000s | close | summer, autumn | wind | CC0 or buy | 300 | M | none |
 | Boulders (5) and scree (2) | **P** | 1950 | P0 | CP3 | 1,000s | close | snow-capped | — | CC0 (Poly Haven `boulder_01`, `rock_moss_set_01/02`) | 1,500 | M | none |

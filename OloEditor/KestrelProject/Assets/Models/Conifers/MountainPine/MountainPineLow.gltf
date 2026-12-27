@@ -14,12 +14,12 @@
  "nodes": [
   {
    "mesh": 0,
-   "name": "MountainPineLowGreen"
+   "name": "MountainPineLow"
   }
  ],
  "meshes": [
   {
-   "name": "MountainPineLowGreen",
+   "name": "MountainPineLow",
    "primitives": [
     {
      "attributes": {
@@ -85,7 +85,7 @@
  ],
  "images": [
   {
-   "uri": "MountainPineAtlasGreen.png"
+   "uri": "MountainPineAtlasColor.png"
   },
   {
    "uri": "MountainPineAtlasNormal.png"

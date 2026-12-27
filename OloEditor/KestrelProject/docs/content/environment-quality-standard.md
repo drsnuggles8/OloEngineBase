@@ -84,8 +84,7 @@ Each line is yes or no; one "no" sends the asset back.
 | from a stand, two | 8,334 / 2,768; 8,078 / 2,574 | a stand in autumn |
 | young, two | 9,116 / 3,042; 5,654 / 1,888 | young larches in autumn and summer |
 | [Mountain pine](../../Assets/Models/Conifers/MountainPine/README.md): free-standing; low | 10,960 / 2,308; 10,960 / 2,308 | a bush in summer, a thicket at the Rax |
-| after a snowfall | 12,640 / 2,828; 12,640 / 2,828 | — |
-| a hump of snow | 3,488 / 642; 4,098 / 726 | — |
+| a hump of snow | 2,858 / 438; 3,190 / 464 | — |
 | [Crag](../../Assets/Models/Rock/Crag/README.md): wall, 28 m wide | 13,999 | St. Johann face |
 | buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
 | [Rock faces](../../Assets/Models/Rock/Faces/README.md): blocks and mirror, 20 m wide | 9,000 | the owner, on 2026-12-23 |

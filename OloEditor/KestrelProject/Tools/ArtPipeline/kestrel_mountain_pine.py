@@ -85,7 +85,7 @@ def _brush(s, path, radius: float, rng, age: float, start: float):
     s.add(knee, tip, STYLE.needle_width, tone * 1.12, normal, 1)
 
 
-def candle(rng, length: float, width: float, snow: bool, cone: bool) -> needles.Strokes:
+def candle(rng, length: float, width: float, cone: bool) -> needles.Strokes:
     """One shoot seen from beside, growing along x. One to a card: several on one run together into a leaf."""
     s = needles.Strokes()
     path = needles._curve((0, 0, 0), (1, rng.uniform(-0.08, 0.08), 0), length - 0.060, rng, steps=10, wobble=0.03)
@@ -94,16 +94,10 @@ def candle(rng, length: float, width: float, snow: bool, cone: bool) -> needles.
         _bud(s, path[-1], path[-1] - path[-2], rng)
     if cone:
         _cone(s, path[4] + np.array([0, rng.choice((-1, 1)) * 0.020, 0.04]), rng)
-    if snow:  # a pad on the end, a smaller one behind it
-        for f, many, wide in ((rng.uniform(0.85, 0.99), 9, 0.015), (rng.uniform(0.35, 0.60), 3, 0.009)):
-            at = path[int(f * 10)] + [0, 0, 0.06]
-            for _ in range(many):
-                p = at + [rng.normal(0, 0.016), rng.normal(0, wide), rng.uniform(0, 0.02)]
-                _lump(s, p, rng.uniform(0.018, 0.036), np.array(SNOW) * rng.uniform(0.96, 1.02), (0.6, 0, 0.7), rng.uniform(1.0, 1.7), rng.normal(0, 0.6))
     return s
 
 
-def rosette(rng, size: float, snow: bool) -> needles.Strokes:
+def rosette(rng, size: float) -> needles.Strokes:
     """The same end seen from above: needles standing out all round, the bud in the middle. Origin in the picture's middle."""
     s = needles.Strokes()
     centres = [(0.0, 0.0, 0.06)]
@@ -116,10 +110,6 @@ def rosette(rng, size: float, snow: bool) -> needles.Strokes:
             color = (np.array(STYLE.old) * (1 - tone) + np.array(STYLE.young) * tone) * rng.uniform(0.75, 1.25, (many, 1))
             s.add(base, tip, STYLE.needle_width, color, needles._unit(np.stack([np.cos(a) * 0.5, np.sin(a) * 0.5, np.ones(many)], -1)), 1)
         _lump(s, (x, y, z + 0.05), 0.0095, np.array(BUD), (0, 0, 1))
-        if snow:
-            for _ in range(26):
-                p = np.array([x, y, z + 0.06]) + [rng.normal(0, 0.019), rng.normal(0, 0.019), 0]
-                _lump(s, p, rng.uniform(0.012, 0.032), np.array(SNOW) * rng.uniform(0.94, 1.03), (0, 0, 1), rng.uniform(1.0, 1.6), rng.uniform(0, 3))
     return s
 
 
@@ -220,7 +210,7 @@ def grow(mesh: Mesh, bush: Bush, candles: list[Patch], rosettes: list[Patch], li
     count = int(bush.candles * (1.0 if near else 0.34))
     big = 1.0 if near else 1.62
     for k, (p, n) in enumerate(surface(bush, D, count, rng)):
-        if share < 1 and wild(p[0] * 1.7, p[2] * 1.7, bush.seed + 23) + rng.normal(0, 0.55) < 1.25 - 2.2 * share:  # they look out in groups
+        if share < 1 and wild(p[0] * 1.7, p[2] * 1.7, bush.seed + 23) + rng.normal(0, 0.45) < 0.9 - 2.2 * share + 2.4 * (1 - p[1] / bush.height):  # they look out in groups
             continue
         low = 1 - min(p[1] / bush.height, 1)
         d = _unit(n * (0.50 + 0.65 * low) + UP * (0.95 - 0.50 * low) + rng.normal(0, 0.20, 3))
@@ -257,25 +247,6 @@ def grow(mesh: Mesh, bush: Bush, candles: list[Patch], rosettes: list[Patch], li
         larch.add_limb(mesh, path[:: 1 if near else 4], rng.uniform(0.030, 0.055), limb, size, bark, 4 if near else 3, end=0.35)
 
 
-def pads(mesh: Mesh, bush: Bush, many: int, wide: tuple[float, float], patches: list[Patch], size: int, material: str):
-    """Snow on the shoots' ends, a little domed, needles looking out at the rim: many small ones, most of them on the upper side."""
-    rng = np.random.default_rng(bush.seed + 2)
-    D, done = domes(bush), 0
-    for p, n in surface(bush, D, many * 2, rng):
-        if done == many or rng.random() > n[1] + 0.25:
-            continue
-        done += 1
-        w, turn, patch = rng.uniform(*wide) / 2 * rng.uniform(0.7, 1.1), rng.uniform(0, math.tau), patches[rng.integers(len(patches))]
-        up = _unit(UP + 0.55 * n + rng.normal(0, 0.12, 3))
-        a = _unit(np.cross(up, np.array([math.cos(turn), 0.0, math.sin(turn)])))
-        b = np.cross(a, up)
-        at = p + up * 0.03
-        middle = mesh.vertex(at + up * w * 0.62, UP + n * 0.3, _uv(patch, size, 0.5, 0.5))
-        rim = [mesh.vertex(at + (a * x + b * y * 0.8) * w - up * w * 0.42 * rng.uniform(0.6, 1.3), UP + n * 0.3 + (a * x + b * y) * 0.5, _uv(patch, size, (x + 1) / 2, (y + 1) / 2)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-        for k in range(4):
-            mesh.triangle(material, middle, *((rim[k], rim[(k + 1) % 4]) if np.dot(np.cross(a, b), up) > 0 else (rim[(k + 1) % 4], rim[k])))
-
-
 def cover_height(bush: Bush, D, x: float, z: float, depth: float = 0.16) -> float:
     soft = np.mean([top(bush, D, x + dx, z + dz) for dx, dz in ((0, 0), (0.22, 0), (-0.22, 0), (0, 0.22), (0, -0.22), (0.40, 0.40), (-0.40, 0.40), (0.40, -0.40), (-0.40, -0.40), (0.72, 0), (-0.72, 0), (0, 0.72), (0, -0.72))])
     return soft + depth * smooth01(soft / 0.35) * (1 + 0.5 * wild(x * 0.9, z * 0.9, bush.seed + 5)) + 0.03 * wild(x * 3.1, z * 3.1, bush.seed + 6)
@@ -294,7 +265,7 @@ def cover(mesh: Mesh, bush: Bush, patch: Patch, size: int, material: str, near: 
         r = rim
         while r > 0.2 and top(bush, D, math.cos(a) * r, math.sin(a) * r) < 0.05:
             r -= 0.05
-        return r + 0.85
+        return r + 1.15
 
     far = [reach(k * math.tau / sides) for k in range(sides)]
     far = [(far[k - 1] + 2 * far[k] + far[(k + 1) % sides]) / 4 for k in range(sides)]
@@ -307,9 +278,11 @@ def cover(mesh: Mesh, bush: Bush, patch: Patch, size: int, material: str, near: 
         for k, (x, z) in enumerate(ring):
             k_ = k % sides
             x, z = ring[k_]
-            y = height(x, z) if i < rings else -0.040 * bush.height
+            f = (i / rings) ** 0.85
+            flat = smooth01((1 - f) / 0.42)  # runs out level with the ground
+            y = height(x, z) * flat - 0.006 if i < rings else -0.040 * bush.height
             e = 0.06
-            n = np.array([height(x - e, z) - height(x + e, z), 2 * e, height(x, z - e) - height(x, z + e)])
+            n = np.array([(height(x - e, z) - height(x + e, z)) * flat, 2 * e, (height(x, z - e) - height(x, z + e)) * flat])
             row.append(mesh.vertex((x, y, z), n, _uv(patch, size, 0.02 + 0.96 * abs((k / sides * 4) % 2 - 1), 0.02 + 0.96 * i / rings)))
         rows.append(row)
     for a, b in zip(rows, rows[1:]):

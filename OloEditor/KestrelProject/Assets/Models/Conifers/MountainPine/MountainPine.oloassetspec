@@ -2,39 +2,27 @@
 AssetSpec:
   Version: 1
   Parts:
-    - Mesh: MountainPineGreen.gltf
+    - Mesh: MountainPine.gltf
       Kind: Tree
       Size: [2.099, 1.045, 1.712]
-    - Mesh: MountainPineGreenMid.gltf
+    - Mesh: MountainPineMid.gltf
       Kind: Tree
       Size: [2.013, 1.045, 1.757]
-    - Mesh: MountainPineSnow.gltf
-      Kind: Tree
-      Size: [2.056, 1.044, 1.677]
-    - Mesh: MountainPineSnowMid.gltf
-      Kind: Tree
-      Size: [2.028, 1.045, 1.759]
     - Mesh: MountainPineHump.gltf
       Kind: Tree
-      Size: [2.33, 1.037, 2.05]
+      Size: [2.609, 1.036, 2.317]
     - Mesh: MountainPineHumpMid.gltf
       Kind: Tree
-      Size: [2.214, 1.035, 2.01]
-    - Mesh: MountainPineLowGreen.gltf
+      Size: [2.454, 1.035, 2.247]
+    - Mesh: MountainPineLow.gltf
       Kind: Tree
       Size: [3.968, 1.045, 3.568]
-    - Mesh: MountainPineLowGreenMid.gltf
+    - Mesh: MountainPineLowMid.gltf
       Kind: Tree
       Size: [4.267, 1.045, 3.909]
-    - Mesh: MountainPineLowSnow.gltf
-      Kind: Tree
-      Size: [3.968, 1.045, 3.568]
-    - Mesh: MountainPineLowSnowMid.gltf
-      Kind: Tree
-      Size: [3.902, 1.045, 3.593]
     - Mesh: MountainPineLowHump.gltf
       Kind: Tree
-      Size: [4.382, 1.045, 4.109]
+      Size: [4.694, 1.045, 4.409]
     - Mesh: MountainPineLowHumpMid.gltf
       Kind: Tree
-      Size: [4.241, 1.04, 3.911]
+      Size: [4.457, 1.041, 4.137]

@@ -53,8 +53,10 @@ So multiply each golden tree's green by 0.77 to 1.08, most of them between 0.90 
 ## Not there yet
 
 - **The look is not approved.** No look at it in the game, and its cost there is not measured.
-- **Spruces beside them:** in the light of the larch's previews our spruce has about two thirds of the brightness of the open-grown spruce in its photograph (mean linear luminance of the
-  crown against the sky 0.019 and 0.028, colour (21, 30, 30) and (35, 38, 37)). So it is a little dark, not black; how the photograph was exposed is not known. Nothing was changed.
+- **In the game use `…Bare` in winter, not `…Snow`.** Trees hold no snow of their own ([standard](../../../../docs/content/environment-quality-standard.md)): the engine lays the simulated
+  snow on what points up, and would snow on the painted one a second time. `…Snow` is for pictures and for what draws trees without that snow.
+- **Spruces beside them are not too dark.** An earlier version of this page said that our spruce has two thirds of the brightness of its photograph. That was the preview's mistake: Blender
+  turns a card's normal round on its back side, the engine turns it to the viewer. With the engine's rule (`preview_nature.py`) the crown's mean linear luminance is 0.027; the photograph's 0.028.
 - Snow lies on limbs and twigs as after one quiet night, not in loads.
 
 ## Measured against

@@ -7,11 +7,16 @@ Options: --eye=x,y,z --look=x,y,z (engine space, metres) --lens=35 --size=960x12
 CPU rendering only, so it can run beside a build. `scale` turns a unit-height tree into metres.
 """
 
+import atexit
+import json
 import math
+import shutil
 import sys
+import tempfile
 from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 argv = sys.argv[sys.argv.index("--") + 1 :]
@@ -22,6 +27,36 @@ out, items = Path(plain[0]).resolve(), plain[1:]
 
 def triple(name, default):
     return [float(v) for v in options.get(name, default).split(",")]
+
+
+def fronts_with_normals(path):
+    """A copy whose two-sided triangles have their front where their normals point.
+
+    The engine turns a leaf's normal to the viewer and does not ask which side of the triangle he sees (`FoliageSurface.glsl`). Blender turns it round on every back
+    side: with the triangles as they are, such leaves came out dark here and not in the game.
+    """
+    path = Path(path).resolve()
+    doc, sizes = json.loads(path.read_text(encoding="utf-8")), {5126: np.float32, 5125: np.uint32, 5123: np.uint16}
+    data = bytearray((path.parent / doc["buffers"][0]["uri"]).read_bytes())
+
+    def values(index, wide):
+        a = doc["accessors"][index]
+        start = doc["bufferViews"][a["bufferView"]].get("byteOffset", 0) + a.get("byteOffset", 0)
+        return np.frombuffer(data, sizes[a["componentType"]], a["count"] * wide, start).reshape(-1, wide if wide > 1 else 3)
+
+    for part in (p for m in doc["meshes"] for p in m["primitives"]):
+        if doc["materials"][part["material"]].get("doubleSided"):
+            at, normal, corner = values(part["attributes"]["POSITION"], 3), values(part["attributes"]["NORMAL"], 3), values(part["indices"], 1)
+            front = np.cross(at[corner[:, 1]] - at[corner[:, 0]], at[corner[:, 2]] - at[corner[:, 0]])
+            back = np.einsum("ij,ij->i", front, normal[corner].mean(1)) < 0
+            corner[back] = corner[back][:, ::-1]
+    folder = Path(tempfile.mkdtemp(prefix="kestrel-preview-"))
+    atexit.register(shutil.rmtree, folder, True)
+    for image in doc.get("images", []):
+        shutil.copy(path.parent / image["uri"], folder)
+    (folder / doc["buffers"][0]["uri"]).write_bytes(data)
+    (folder / path.name).write_text(json.dumps(doc), encoding="utf-8")
+    return str(folder / path.name)
 
 
 def to_blender(p):
@@ -37,7 +72,7 @@ for item in items:
     key = str(Path(path).resolve())
     if key not in library:
         before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=key)
+        bpy.ops.import_scene.gltf(filepath=fronts_with_normals(key))
         library[key] = [o for o in bpy.data.objects if o not in before and o.type == "MESH"]
         for o in library[key]:
             o.hide_render = True

@@ -473,10 +473,7 @@ Assets:
     Notice: Models/Conifers/Larch/NOTICE.txt
   - Path: Models/Conifers/MountainPine/
     Licence: KESTREL-Proprietary
-  - Path: Models/Conifers/MountainPine/MountainPineAtlasGreen.png
-    Licence: CC0-1.0
-    Notice: Models/Conifers/MountainPine/NOTICE.txt
-  - Path: Models/Conifers/MountainPine/MountainPineAtlasSnow.png
+  - Path: Models/Conifers/MountainPine/MountainPineAtlasColor.png
     Licence: CC0-1.0
     Notice: Models/Conifers/MountainPine/NOTICE.txt
   - Path: Models/Conifers/MountainPine/MountainPineAtlasNormal.png

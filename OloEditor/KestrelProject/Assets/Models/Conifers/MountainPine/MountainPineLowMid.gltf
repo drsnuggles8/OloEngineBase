@@ -14,12 +14,12 @@
  "nodes": [
   {
    "mesh": 0,
-   "name": "MountainPineSnowMid"
+   "name": "MountainPineLowMid"
   }
  ],
  "meshes": [
   {
-   "name": "MountainPineSnowMid",
+   "name": "MountainPineLowMid",
    "primitives": [
     {
      "attributes": {
@@ -85,7 +85,7 @@
  ],
  "images": [
   {
-   "uri": "MountainPineAtlasSnow.png"
+   "uri": "MountainPineAtlasColor.png"
   },
   {
    "uri": "MountainPineAtlasNormal.png"
@@ -101,8 +101,8 @@
  ],
  "buffers": [
   {
-   "uri": "MountainPineSnowMid.bin",
-   "byteLength": 183560
+   "uri": "MountainPineLowMid.bin",
+   "byteLength": 159640
   }
  ],
  "bufferViews": [
@@ -133,25 +133,25 @@
   {
    "buffer": 0,
    "byteOffset": 2280,
-   "byteLength": 61752,
+   "byteLength": 53952,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 64032,
-   "byteLength": 61752,
+   "byteOffset": 56232,
+   "byteLength": 53952,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 125784,
-   "byteLength": 41168,
+   "byteOffset": 110184,
+   "byteLength": 35968,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 166952,
-   "byteLength": 16608,
+   "byteOffset": 146152,
+   "byteLength": 13488,
    "target": 34963
   }
  ],
@@ -162,14 +162,14 @@
    "count": 60,
    "type": "VEC3",
    "min": [
-    -0.18334800004959106,
-    -0.025490999221801758,
-    -0.12450800091028214
+    -0.4371489882469177,
+    -0.04500000178813934,
+    -0.25938600301742554
    ],
    "max": [
-    0.41531699895858765,
-    0.15498000383377075,
-    0.3252590000629425
+    0.5616419911384583,
+    0.27917298674583435,
+    0.42812299728393555
    ]
   },
   {
@@ -193,35 +193,35 @@
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 5146,
+   "count": 4496,
    "type": "VEC3",
    "min": [
-    -1.06700599193573,
+    -2.1272571086883545,
     -0.04500000178813934,
-    -0.9199529886245728
+    -1.8440099954605103
    ],
    "max": [
-    0.9613230228424072,
+    2.139765977859497,
     1.0,
-    0.8386039733886719
+    2.064663887023926
    ]
   },
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 5146,
+   "count": 4496,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 5146,
+   "count": 4496,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 8304,
+   "count": 6744,
    "type": "SCALAR"
   }
  ]
