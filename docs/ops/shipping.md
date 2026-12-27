@@ -405,7 +405,7 @@ log, the launcher and the report. Headless verification opens no world, so it lo
 content and checks no fingerprint.
 
 Two more graphical checks cover the front end (#1759). `-MenuRoundTrip` starts a new game four
-times from the main menu, presses Esc in each, checks that the game's state digest changes while it runs and holds while the pause menu is open, and leaves through
+times from the main menu, presses Esc in each, checks that the game's state digest changes while it runs and holds while the pause menu is open for longer than one tick of the clock (six real seconds at speed 1), and leaves through
 **Return to main menu**. It fails unless every entry starts from the same state digest and
 entity count, and the main menu has the same entity count each time: nothing may leak from
 one game into the next. `-Settings` launches three times on one clean profile. The first launch

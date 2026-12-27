@@ -37,9 +37,9 @@ namespace Kestrel
         constexpr u32 kSettleFrames = 30;
         // Wall time, not frames: a Vulkan frame here is several times shorter than an OpenGL one,
         // and the simulation steps at a fixed rate whatever the frame rate.
-        // How long the running state is watched before Esc: many simulation steps.
+        // The least time the running state is watched before Esc: many simulation steps.
         constexpr auto kRunningSpan = std::chrono::seconds(1);
-        // How long the round trip keeps the pause menu open while the state must hold.
+        // The least time the round trip keeps the pause menu open while the state must hold.
         constexpr auto kPausedSpan = std::chrono::seconds(2);
         constexpr u32 kPausedFrames = 30;
         constexpr auto kEscTimeout = std::chrono::seconds(10);
@@ -64,6 +64,15 @@ namespace Kestrel
             if (const auto* clock = Clock::Find(scene); clock && clock->Pacing.Initialized)
                 return Clock::Now(scene);
             return std::nullopt;
+        }
+
+        // How long one tick of the clock takes at the speed the game last ran at: six real seconds at speed 1. An empty
+        // resort's state changes only with a tick, so nothing shorter shows whether the game runs or is paused.
+        [[nodiscard]] std::chrono::milliseconds TickSpan(const Scene& scene)
+        {
+            const auto* clock = Clock::Find(scene);
+            const u64 rate = clock ? Clock::RateOf(*clock, clock->Pacing.LastRunningSpeed) : 0;
+            return std::chrono::milliseconds(rate == 0 ? 0 : static_cast<u64>(clock->TickSeconds) * 1'000 / rate);
         }
 
         // The size a windowed 1600x900 request gets: the window code clamps it to the work area.
@@ -512,8 +521,12 @@ namespace Kestrel
             {
                 if (StateDigest::Compute(running).ToString() == m_RunningDigest)
                 {
-                    step.Request = GameAppShellRequest::Fail(
-                        "[Menu] The running game's state did not change in a second, so a paused state would prove nothing");
+                    // Several ticks: a slow machine's steps fall behind real time.
+                    const auto limit = kRunningSpan + 5 * TickSpan(running);
+                    if (now - m_Sampled >= limit)
+                        step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
+                            "[Menu] The running game's state did not change in {} s, so a paused state would prove nothing",
+                            std::chrono::duration<f64>(limit).count()))));
                     return step;
                 }
                 Input::OnKeyAction(Key::Escape, true);
@@ -533,7 +546,8 @@ namespace Kestrel
             m_PausedDigest = StateDigest::Compute(running).ToString();
             m_Sampled = WallClock::now();
         }
-        else if (m_PausedFrames >= kPausedFrames && m_PausedFrames > 1 && WallClock::now() - m_Sampled >= kPausedSpan)
+        else if (m_PausedFrames >= kPausedFrames && m_PausedFrames > 1 &&
+                 WallClock::now() - m_Sampled >= std::max<std::chrono::milliseconds>(kPausedSpan, TickSpan(running) * 3 / 2))
         {
             const auto now = SimulatedSecond(running).value_or(0);
             const auto digest = StateDigest::Compute(running).ToString();
