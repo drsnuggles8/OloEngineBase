@@ -3081,7 +3081,7 @@ namespace Kestrel::GuestCrowd
                         continue;
                     const auto [x, z] = cell(at);
                     if (const u64 here = key(x, z); std::ranges::binary_search(cells, here))
-                        around.push_back({ here, member.StableID, at });
+                        around.push_back({ here, member.StableID, at, { member.Transform[2].x, member.Transform[2].z } });
                 }
             }
             std::ranges::sort(around, [](const Frame::Neighbour& a, const Frame::Neighbour& b)
@@ -3133,9 +3133,9 @@ namespace Kestrel::GuestCrowd
                         const f32 beyond = along - std::clamp(along, 0.0f, kAhead);
                         if (std::abs(beyond) >= kRoom || std::abs(beside) >= kRoom + kWays[5])
                             continue;
-                        // Two on one line part to either side, by their numbers.
+                        // Two on one line: who meet both keep to their right, who go the same way part by their numbers.
                         if (std::abs(beside) < 0.12f)
-                            beside = walker.Id < other.Id ? 0.12f : -0.12f;
+                            beside = glm::dot(ahead, other.Ahead) < 0.0f || walker.Id < other.Id ? 0.12f : -0.12f;
                         for (sizet way = 0; way < kWays.size(); ++way)
                             crowded[way] += std::max(kRoom - std::hypot(beyond, beside - kWays[way]), 0.0f);
                     }

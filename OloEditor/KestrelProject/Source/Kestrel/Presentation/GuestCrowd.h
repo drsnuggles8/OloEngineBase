@@ -324,6 +324,7 @@ namespace Kestrel::GuestCrowd
             u64 Cell = 0;
             u64 Id = 0;
             glm::vec3 At{ 0.0f };
+            glm::vec2 Ahead{ 0.0f }; // where it looks
         };
         std::vector<Walker> Walkers;
         std::vector<u64> Cells;

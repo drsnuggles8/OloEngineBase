@@ -2299,7 +2299,19 @@ namespace Kestrel::ValleyVisuals
                             continue;
                         const bool open = std::ranges::none_of(solids, [&](const LiftBoarding::Area& area)
                                                                { return !area.Contains(beside[i]) && !area.Contains(beside[further]) && area.Crosses(beside[i], beside[further], 0.2f); });
-                        if (open && glm::distance(besideBuildings(0.5f * (beside[i] + beside[further]), begins, ends), 0.5f * (beside[i] + beside[further])) < 0.1f)
+                        // Nor through a house, across the coaches' road or through what the player built.
+                        const auto free = [&]
+                        {
+                            const i32 metres = static_cast<i32>(glm::distance(beside[i], beside[further]));
+                            for (i32 metre = 1; metre < metres; ++metre)
+                            {
+                                const glm::vec2 point = glm::mix(beside[i], beside[further], static_cast<f32>(metre) / static_cast<f32>(metres));
+                                if (glm::distance(clear(point, begins, ends), point) > 0.1f)
+                                    return false;
+                            }
+                            return true;
+                        };
+                        if (open && free())
                             next = further;
                         if (next == further)
                             break;
