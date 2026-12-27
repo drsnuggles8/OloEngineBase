@@ -6,7 +6,7 @@ Status: technical contract of the native module (#1741), implemented 2026-12-13.
 [AUD-01](construction.md#aud-01) and [D-7](construction.md#d-7) through the
 [construction transactions](construction-transactions.md) (#1850, #1990), and registers stations in the
 [piste network](piste-network.md) (#1845) and the lift with [operated lifts](lifts.md) (#1743). It is not a
-design decision. Every number is a `LiftType` tunable (schema 5,
+design decision. Every number is a `LiftType` tunable (schema 6,
 [content definitions](../validation/content-definitions.md#lifttype)); the clearances are game tuning, not
 engineering certification. Nothing here is human-playtested.
 Code: `Source/Kestrel/Lifts/KestrelLiftLine.h` (the engineering), `KestrelLiftTool.h` (the command),
@@ -208,6 +208,10 @@ means (`ValleyWalk.cs`): the minutes on foot while the bottom station is placed;
 that nobody will come, behind the price and in the message once the lift is built. Until then a bus floats over the
 coach stop while the tool is open (`ArrivalMarker.cs`); out of the picture it waits at the edge and an arrow points the way.
 
+The same line of the panel says how exposed the lift is (#1864): `The wind stops it on about 7 days a winter, up to 14 in a windy one`, or
+`Sheltered: the wind hardly ever stops it` below half a day. [Wind](lifts.md#wind) has the rules. Which stretch of the
+line is to blame is not said.
+
 ## Built lines on screen
 
 The frame callback draws the stored supports and the loaded catenary (#1744). Both rope runs pass
@@ -236,7 +240,7 @@ A running chairlift moves in the drawn [wind](../../../../docs/guides/wind-field
 leans aside by its sag and carries its chairs with it, and the chairs swing below it. The cable stays
 on the wheels at every tower and on a station's guide wheels. The lean stays inside the type's `SwingDegrees`. The cables of rope tows
 and T-bars do not sway. A stopped line holds the pose it stopped in. None of this decides anything:
-wind holds are #1864.
+when wind slows and stops a lift is [its own rule](lifts.md#wind) (#1864).
 
 The lift and its [riders](guests.md) share one displayed instant. Between ticks the presentation
 projects people already in the queue, and at the [watch speed](guests.md#at-the-watch-speed) those about to join it, using the machine's loading credit. The next tick replaces

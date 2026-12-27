@@ -176,6 +176,15 @@ namespace Kestrel.UI
             hud.LookAt(new Vector3(x, y, z), distance);
         }
 
+        /// <summary>Plans a rope tow (0) or a single chairlift (1) between two absolute places after the stage is set.</summary>
+        public static void PlanLift(int chair, float bottomX, float bottomZ, float topX, float topZ)
+        {
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.PlanLift(chair != 0 ? "kestrel.lift.single_chair" : "kestrel.lift.rope_tow", new Vector2(bottomX, bottomZ), new Vector2(topX, topZ));
+        }
+
         /// <summary>Helper invoked by the visual evidence test after the stage settled: throws when the
         /// open panels are not the ones the stage asked for.</summary>
         public static void AssertVisualStageReady(int stage)

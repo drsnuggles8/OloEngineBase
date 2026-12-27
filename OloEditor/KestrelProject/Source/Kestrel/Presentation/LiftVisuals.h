@@ -152,7 +152,9 @@ namespace Kestrel::LiftVisuals
         // What the drawn rope hangs from: Layout with the first and last support at
         // their station's guide wheels, up to which the rope runs level from the wheel.
         LiftLine::Layout Hung;
-        Lifts::Machine Machine;
+        Lifts::Machine Drive;   // the type's
+        Lifts::Machine Machine; // at the lift's speed now (Lifts::AtSpeed)
+        u32 SpeedPercent = 100;
         Lifts::Status Status;
         u64 Fingerprint = 0;
         u64 Lift = 0;

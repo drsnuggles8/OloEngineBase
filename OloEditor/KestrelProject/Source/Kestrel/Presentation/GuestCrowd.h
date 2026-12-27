@@ -147,6 +147,7 @@ namespace Kestrel::GuestCrowd
         u64 Since = 0;   // of one who will join (ProxyWorld::Joining): the second it does
         // In the queue: since when the neighbour it talks to stands there too (LiftBoarding::LaterOfTwo).
         f64 Together = std::numeric_limits<f64>::infinity();
+        f32 Slower = 1.0f; // on the line: how many times longer its lift takes now than its type does
     };
 
     // Everything MapGuest reads besides the guest: derived from the piste

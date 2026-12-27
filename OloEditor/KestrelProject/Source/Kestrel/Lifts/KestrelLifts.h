@@ -28,9 +28,10 @@
 // is green with no temporary closure (yellow: a test run with no public riders,
 // #1850), an operator covers it (except in explicit test fixtures), the ski season and the operating day. After the operating
 // day the queue closes to newcomers and the lift serves the riders already in
-// it, then stops. A lift stopped by any other gate turns its queue away and
-// unloads its line at once (wind holds and breakdowns with riders on the line
-// are #1864's).
+// it, then stops. Too much wind across the line (KestrelLiftWind.h, #1864) turns
+// the queue away and lets the riders on the line reach the top; the lift starts
+// again by itself. A lift stopped by any other gate turns its queue away and
+// unloads its line at once.
 //
 // Riders join through JoinAt (the seam guests, #1745, use; Join is the same at
 // the clock's Now), or through the test rider source (Kestrel.Test.SetLiftDemand)
@@ -108,7 +109,8 @@ namespace Kestrel::Lifts
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
     //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),
     //   PowerWatts u32 (the drive's electrical power), Staff u32 (0 or 1),
-    //   GuestsADay u32 (about how many guests it keeps moving in a day without a long queue, #2293).
+    //   GuestsADay u32 (about how many guests it keeps moving in a day without a long queue, #2293),
+    //   WindKmh u32 (the last hour's strongest gust across its line while that slows or stops it, else 0).
     inline constexpr std::string_view kView = "Kestrel.Lifts";
     // One row: Staffing u32 (StaffingPolicy), LoadingDisruption u32 (1 or 0),
     // OperatorLimit, Hired and OnDuty u32, HourlyWage and UnpostedWages i64,
@@ -146,6 +148,7 @@ namespace Kestrel::Lifts
         AfterHours,        // outside the operating day
         UnknownType,       // its LiftType is not in this world's content
         LineRebound,       // its line names another construction object since registration
+        Wind,              // too much wind across its line (#1864)
         Count,
     };
 
@@ -205,6 +208,9 @@ namespace Kestrel::Lifts
     // A LiftType's machine (Machine, KestrelLiftsComponent.h), from its definition.
     [[nodiscard]] std::optional<Machine> MachineOf(const OloEngine::ContentDefinition& type);
 
+    // The machine at `percent` of its speed: the carriers come and the ride goes as much slower.
+    [[nodiscard]] Machine AtSpeed(Machine machine, u32 percent);
+
     // The machine's hourly capacity as its carriers deliver it: CarrierCapacity
     // seats per IntervalMs.
     [[nodiscard]] u32 MachineCapacityPerHour(const Machine& machine);
@@ -216,8 +222,9 @@ namespace Kestrel::Lifts
     {
         LiftState State = LiftState::Stopped;
         StopCause Cause = StopCause::NotBuilt;
+        u32 WindKmh = 0; // the last hour's strongest gust across its line, while that slows or stops it
     };
-    // The cause as above for a lift in `status`: a closing one says so, and one closed for now says
+    // The cause as above for a lift in `status`: a closing one says so, wind says how strong it is, and one closed for now says
     // for what (`closures` are its construction record's).
     [[nodiscard]] std::string Describe(const Status& status, u32 closures);
 
@@ -236,6 +243,11 @@ namespace Kestrel::Lifts
     // The lift's state at simulated second `at` (a decision instant within the
     // tick being simulated): the gates are read at `at`.
     [[nodiscard]] Status StatusAt(const OloEngine::Scene& scene, const Lift& lift, u64 at);
+
+    // The lift as the tick that begins at `at` will find it, `status` being its StatusOf there, when the wind
+    // changes its speed or stops it in that tick; else empty. What is drawn between two ticks goes by it: at the
+    // old speed its riders would jump back when the tick comes (#1864).
+    [[nodiscard]] std::optional<Lift> InWindFrom(const OloEngine::Scene& scene, const Lift& lift, const Status& status, u64 at);
 
     // Takes a guest rider out of the lift's queue or off its line without a
     // hand-off (the guests recover a day visitor still with a lift at midnight).
@@ -275,9 +287,9 @@ namespace Kestrel::Lifts
     // The wait a rider joining a running lift now would have, estimated (KestrelLifts.cpp,
     // ExpectedWaitSeconds). 0 for a lift whose type is not in the content.
     [[nodiscard]] u32 WaitEstimateSeconds(const OloEngine::Scene& scene, const Lift& lift);
-    // The view's WaitSeconds for a lift in `state` (its StatusOf): that estimate while it runs,
+    // The view's WaitSeconds for a lift in `status` (its StatusOf): that estimate while it runs,
     // the last waiting rider's while it closes, and 0 otherwise.
-    [[nodiscard]] u32 QueueWaitSeconds(const OloEngine::Scene& scene, const Lift& lift, LiftState state);
+    [[nodiscard]] u32 QueueWaitSeconds(const OloEngine::Scene& scene, const Lift& lift, const Status& status);
 
     // The percent, to the nearest, of the seats they are offered that the riders waiting now
     // will miss at the machine's loading shares (G-07): 0 with the disruption off, and without a queue.

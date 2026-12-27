@@ -17,6 +17,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -25,6 +26,9 @@
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -896,6 +900,172 @@ namespace Kestrel::Tests
         EXPECT_EQ(LiftOf(*m_Scene, 140).CostToday, 0) << "nothing runs in the off-season";
     }
 
+    namespace
+    {
+        // The seconds at which the wind of a day changes what a lift does.
+        struct WindyDay
+        {
+            u64 Slows = 0;
+            u64 Stops = 0;
+            u64 Starts = 0; // slower still
+            u64 Calm = 0;
+        };
+
+        // Gives the world a day whose gusts blow across the lifts of AddLine and grow to `least` m/s or a
+        // little more: calm in the morning, too strong for the lift `segment` around noon, calm again before the close.
+        WindyDay BlowAcross(Scene& scene, u64 segment, f32 least)
+        {
+            Entity ground = scene.TryGetEntityWithUUID(UUID(kTerrainId)).value_or(Entity{});
+            ground.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = Weather::kValleyFloorMetres;
+            auto& weather = ground.AddComponent<KestrelWeatherComponent>();
+            Weather::OpenDay(scene, weather, Clock::ConfigOf(*Clock::Find(scene)), 0);
+            EXPECT_TRUE(weather.Normals);
+            const auto machine = L::MachineOf(*GameModuleHost::GetActiveContent()->Database->Find(LiftOf(scene, segment).Type.ToView()));
+            EXPECT_TRUE(machine);
+            weather.Today.Station.WindDirection = weather.Today.Summit.WindDirection = 2; // to the east; the lines run north and south
+            for (u32 tries = 0; machine && tries < 2'000; ++tries)
+            {
+                weather.Today.Station.GustMetresPerSecond = weather.Today.Summit.GustMetresPerSecond = least + 0.001f * static_cast<f32>(tries);
+                WindyDay day;
+                bool once = true;
+                u32 before = 0;
+                for (u64 at = At(8); at <= At(16, 30); at += LiftWind::kStepSeconds)
+                {
+                    const u32 gust = LiftWind::GustAt(scene, LiftOf(scene, segment), at);
+                    const u32 level = gust >= machine->StopWind ? 2 : gust >= machine->SlowWind ? 1
+                                                                                                : 0;
+                    const auto note = [&](u64& when)
+                    {
+                        once = once && when == 0;
+                        when = at;
+                    };
+                    if (before == 0 && level == 1)
+                        note(day.Slows);
+                    else if (before == 1 && level == 2)
+                        note(day.Stops);
+                    else if (before == 2 && level == 1)
+                        note(day.Starts);
+                    else if (before == 1 && level == 0)
+                        note(day.Calm);
+                    else if (level != before)
+                        once = false;
+                    before = level;
+                }
+                if (once && day.Slows >= At(9, 30) && day.Stops > day.Slows && day.Starts > day.Stops && day.Calm > day.Starts)
+                    return day;
+            }
+            ADD_FAILURE() << "no such day";
+            return {};
+        }
+    } // namespace
+
+    // Strong wind (#1864): the lift runs slower first, and everybody on it keeps their place. Then it takes
+    // nobody up any more, brings its last riders to the top and stands still, and later starts by itself.
+    TEST_F(KestrelLifts, StrongWindSlowsALiftThenStopsItAndItStartsAgainByItself)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 160, "kestrel.lift.single_chair", 0);
+        AddLift(*m_Scene, 161, "kestrel.lift.rope_tow", 1);
+        for (const u64 lift : { 160u, 161u })
+            Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ lift, 700, 0, 0 });
+        const WindyDay day = BlowAcross(*m_Scene, 160, 24.0f);
+        ASSERT_GT(day.Slows, 0u);
+
+        RunUntil(*m_Scene, day.Slows);
+        const L::Lift& chair = LiftOf(*m_Scene, 160);
+        ASSERT_EQ(chair.SpeedPercent, 100u) << "the hour before was calm";
+        const u32 fullRide = *L::RideSecondsOf(*m_Scene, chair);
+        const auto last = chair.Line.Last();
+        // What is drawn before the tick comes is what the tick makes of it, so nobody jumps on the rope.
+        const auto drawn = L::InWindFrom(*m_Scene, chair, L::StatusOf(*m_Scene, chair), day.Slows);
+        ASSERT_TRUE(drawn);
+        EXPECT_EQ(drawn->SpeedPercent, 50u);
+        EXPECT_EQ(drawn->Line.Last().Since, day.Slows + 2 * (last.Since - day.Slows));
+        RunUntil(*m_Scene, day.Slows + 60);
+        EXPECT_FALSE(L::InWindFrom(*m_Scene, chair, L::StatusOf(*m_Scene, chair), day.Slows + 60));
+        EXPECT_EQ(chair.SpeedPercent, 50u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "State"), static_cast<u32>(L::LiftState::Running));
+        EXPECT_GE(Published<u32>(*m_Scene, 160, "WindKmh"), 50u);
+        EXPECT_NEAR(*L::RideSecondsOf(*m_Scene, chair), 2.0 * fullRide, 1.0);
+        const auto same = std::ranges::find(chair.Line, last.Id, &L::Rider::Id);
+        ASSERT_NE(same, chair.Line.end());
+        EXPECT_EQ(same->Since, day.Slows + 2 * (last.Since - day.Slows)) << "the rest of the way takes twice as long";
+        EXPECT_EQ(same->Boarded, last.Boarded);
+        EXPECT_TRUE(L::Describe(L::StatusOf(*m_Scene, chair), 0).starts_with("Slower in gusts of "));
+
+        RunUntil(*m_Scene, day.Stops);
+        const u32 waiting = chair.QueueLength();
+        const u64 boarded = chair.BoardedToday;
+        ASSERT_GT(waiting, 0u);
+        ASSERT_GT(chair.OnLine(), 0u);
+        std::string reason;
+        EXPECT_FALSE(L::Join(*m_Scene, 160, 9'000'000, L::Skill::Expert, &reason));
+        EXPECT_EQ(reason, L::Describe(L::StopCause::Wind));
+        const auto stopping = L::InWindFrom(*m_Scene, chair, L::StatusOf(*m_Scene, chair), day.Stops);
+        ASSERT_TRUE(stopping);
+        EXPECT_EQ(stopping->QueueLength(), 0u) << "nobody is drawn boarding any more";
+        EXPECT_EQ(stopping->OnLine(), chair.OnLine());
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "WaitSeconds"), 0u);
+        RunUntil(*m_Scene, day.Stops + 60);
+        EXPECT_EQ(chair.QueueLength(), 0u);
+        EXPECT_EQ(chair.TurnedAwayToday, waiting);
+        EXPECT_GT(chair.OnLine(), 0u) << "they ride to the top";
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "State"), static_cast<u32>(L::LiftState::Closing));
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "Cause"), static_cast<u32>(L::StopCause::Wind));
+
+        RunUntil(*m_Scene, day.Stops + (2 * fullRide + 180) / 60 * 60); // on the clock's minutes
+        ASSERT_LT(Clock::Now(*m_Scene), day.Starts) << "a stop lasts an hour at least";
+        EXPECT_EQ(chair.OnLine(), 0u);
+        EXPECT_EQ(chair.DeliveredToday, boarded) << "nobody boarded since, and nobody was put off";
+        EXPECT_EQ(chair.BoardedToday, boarded);
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "State"), static_cast<u32>(L::LiftState::Stopped));
+        EXPECT_GE(Published<u32>(*m_Scene, 160, "WindKmh"), 65u);
+        const i64 cost = chair.CostToday;
+        // The rope tow beside it holds out in the same wind.
+        EXPECT_EQ(Published<u32>(*m_Scene, 161, "State"), static_cast<u32>(L::LiftState::Running));
+        EXPECT_EQ(LiftOf(*m_Scene, 161).TurnedAwayToday, 0u);
+
+        // A game saved now goes on the same.
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+
+        RunUntil(*m_Scene, day.Starts);
+        EXPECT_EQ(chair.BoardedToday, boarded);
+        EXPECT_EQ(chair.CostToday, cost) << "a lift that stands still costs nothing";
+        RunUntil(*m_Scene, day.Starts + 600);
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "State"), static_cast<u32>(L::LiftState::Running));
+        EXPECT_EQ(chair.SpeedPercent, 50u);
+        EXPECT_GT(chair.BoardedToday, boarded);
+        RunUntil(*m_Scene, day.Calm + 60);
+        EXPECT_EQ(chair.SpeedPercent, 100u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 160, "WindKmh"), 0u);
+
+        RunUntil(*restored, day.Calm + 60);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    // The wind changes every ten minutes, whatever the tick: a half-hour one runs the lift for the same seconds.
+    TEST_F(KestrelLifts, ALongTickStopsForTheWindAtTheSameSeconds)
+    {
+        std::array<u64, 2> seconds{};
+        for (u32 i = 0; i < 2; ++i)
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartWorld(*scene, kStartYear, true, { .TickSeconds = i == 0 ? 60u : 1'800u });
+            AddLift(*scene, 162, "kestrel.lift.single_chair", 0);
+            const WindyDay day = BlowAcross(*scene, 162, 24.0f);
+            RunUntil(*scene, At(17));
+            seconds[i] = LiftOf(*scene, 162).CostedSeconds;
+            EXPECT_EQ(seconds[i], 8 * kHour - (day.Starts - day.Stops));
+        }
+        EXPECT_EQ(seconds[0], seconds[1]);
+    }
+
     // Operating hours need not lie on the tick grid: with 15-minute ticks and
     // hours of 08:31 to 16:31, an open lift costs exactly those eight hours.
     TEST_F(KestrelLifts, HoursOffTheTickGridAreKeptToTheSecond)
@@ -1088,8 +1258,8 @@ namespace Kestrel::Tests
 
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 3u) << "the format version leads the block";
-        for (const u32 other : { 2u, 4u })
+        ASSERT_EQ(savedVersion, 4u) << "the format version leads the block";
+        for (const u32 other : { 3u, 5u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1145,6 +1315,11 @@ namespace Kestrel::Tests
                 { broken.FrontOfferedSeat = 1; }, "a seat on a carrier that offered none");
         refused([](L::Lift& broken)
                 { broken.CarrierPhaseMs = 10'000'000; }, "a carrier phase longer than any carrier interval");
+        for (const u32 speed : { 0u, 9u, 101u })
+            refused([speed](L::Lift& broken)
+                    { broken.SpeedPercent = speed; }, "a speed no wind gives a lift");
+        refused([](L::Lift& broken)
+                { broken.Line[0].Boarded = broken.Line[0].Since + 1; }, "a rider at the top before it got on");
         refused([](L::Lift& broken)
                 {
                     broken.BeginnerPercent = 0xFFFF'FFFFu;
