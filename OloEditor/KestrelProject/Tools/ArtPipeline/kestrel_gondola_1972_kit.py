@@ -9,11 +9,12 @@ from __future__ import annotations
 import math
 
 import gondola_1972_numbers as q
-import kestrel_fastlift_kit as fast
+import kestrel_alpine_kit as kit
 import kestrel_gondola_1954_kit as small  # the grip that passes the wheels before the station
 import kestrel_gondola_1986_kit as big  # walls and panes cut from one curved surface
 import kestrel_lift_kit as lift
 import kestrel_station_kit as st
+import kestrel_tubelift_kit as tube  # the round towers of these years, shared with the chairlifts
 from kestrel_art import Builder, to_blender
 from kestrel_materials import LIBRARY, _m
 from kestrel_snow import wild
@@ -249,6 +250,11 @@ def cabin(b: Builder, opened: float = 0.0, snow: float = 0.0):
         cap_snow(b, snow)
 
 
+def tower(b: Builder, snow: float = 0.0):
+    """The round tower of the chairlifts of these years, taller, its rope catchers low enough for the cabins' hangers."""
+    tube.tower(b, q.GAUGE, q.TOWER_ROPE, snow, radius=0.330, narrow=0.235, count=6, drop=0.205)
+
+
 # --- the station -----------------------------------------------------------------------------------
 # No photograph yet. Reasoned from the building of these years: a hall with round corners, concrete below, a ribbon of glass, a broad coloured band round a flat roof.
 
@@ -286,6 +292,9 @@ def cut(line, gaps):
 def swept(b: Builder, line, profile, material: str, smooth: bool = True):
     """A profile ((outwards, height), ...) along a line in plan, seen from its left hand as one walks the profile: upwards means seen from outside."""
     rings = [[b.bm.verts.new(to_blender(b.world((x + nx * o, y, z + nz * o)))) for o, y in profile] for (x, z), (nx, nz) in line]
+    far = [0.0]
+    for (p, _), (n, _) in zip(line, line[1:]):
+        far.append(far[-1] + math.dist(p, n))
     for i, (one, two) in enumerate(zip(rings, rings[1:])):
         nx, nz = (line[i][1][m] + line[i + 1][1][m] for m in (0, 1))
         for k in range(len(profile) - 1):
@@ -295,6 +304,9 @@ def swept(b: Builder, line, profile, material: str, smooth: bool = True):
             f.normal_update()
             if f.normal.dot(to_blender(b.direction((nx / 2 * dy, -do, nz / 2 * dy)))) < 0:
                 f.normal_flip()
+            if material == "Concrete":  # by height, so that the splashes at a wall's foot stay there
+                v = [kit.lime_v(abs(y)) + o / 3.0 for o, y in (profile[k], profile[k + 1])]
+                b._set_uv(f, {one[k]: (far[i] / 2.0, v[0]), two[k]: (far[i + 1] / 2.0, v[0]), two[k + 1]: (far[i + 1] / 2.0, v[1]), one[k + 1]: (far[i] / 2.0, v[1])})
 
 
 def hall(b: Builder, driven: bool):
@@ -335,7 +347,7 @@ def hall(b: Builder, driven: bool):
             big.turn_to(b, b.poly([(-half, q.PLATFORM, 0.07), (half, q.PLATFORM, 0.07), (half, 0.012, 1.40), (-half, 0.012, 1.40)], "Concrete"), (0, 1, 0))
             for x, way in ((-half, -1), (half, 1)):
                 big.turn_to(b, b.poly([(x, q.PLATFORM, 0.07), (x, 0.012, 1.40), (x, -0.5, 1.40), (x, -0.5, 0.07)], "Concrete"), (way, 0, 0))
-    swept(b, line, [(0.0, q.GLASS_Y), (0.0, q.CEILING)], "Concrete", False)
+    swept(b, line, [(0.0, q.GLASS_Y), (0.0, 3.48), (0.0, q.CEILING)], "Concrete", False)
     swept(b, line, [(-t, q.CEILING), (-t, q.GLASS_Y)], "LimePlaster", False)
     swept(b, line, [(-t, q.GLASS_Y), (0.0, q.GLASS_Y)], "Frame72", False)
 
@@ -345,6 +357,7 @@ def front(b: Builder):
     s, z, head = q.SIDE, q.FRONT, q.ROPE + 0.55
     inner = q.HALF + 1.32
     b.box((0, (head + q.CEILING) / 2, z - THICK / 2), (2 * s, q.CEILING - head + 0.02, THICK), "Concrete", bevel=0.012)
+    swept(b, [((-s + 0.012, z + 0.003), (0.0, 1.0)), ((s - 0.012, z + 0.003), (0.0, 1.0))], [(0.0, head + 0.012), (0.0, 4.17), (0.0, q.CEILING)], "Concrete", False)
     big.turn_to(b, b.poly([(-s + THICK, head, z - THICK - 0.004), (s - THICK, head, z - THICK - 0.004), (s - THICK, q.CEILING, z - THICK - 0.004), (-s + THICK, q.CEILING, z - THICK - 0.004)], "LimePlaster"), (0, 0, -1))
     b.box((0, head - 0.03, z - THICK / 2), (2 * s - 0.02, 0.07, THICK + 0.02), "Frame72", bevel=0.006)
     for sx in (-1, 1):

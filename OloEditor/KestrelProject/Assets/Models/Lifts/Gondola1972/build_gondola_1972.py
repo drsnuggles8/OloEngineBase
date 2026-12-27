@@ -42,9 +42,11 @@ def without_doors() -> art.Builder:
     return b
 
 
-if __name__ == "__main__":  # the towers follow with the tubular tower of the chairs of these years
+if __name__ == "__main__":
     art.run(__file__, {
         "Gondola1972Cabin": made(gondola.cabin),
         "Gondola1972CabinOpen": made(gondola.cabin, opened=1.0),
         "Gondola1972CabinSnow": made(gondola.cabin, snow=0.09),
+        "Gondola1972Tower": made(gondola.tower),
+        "Gondola1972TowerSnow": made(gondola.tower, 0.34),
     })
