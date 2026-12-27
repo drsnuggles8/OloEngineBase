@@ -399,9 +399,12 @@ namespace Kestrel
         private bool Press(KeyCode key) =>
             Pressed(ref m_Held[(int)key], Input.IsKeyDown(key), Input.IsKeyJustPressed(key));
 
-        /// <summary>A shortcut that is down now fires nothing until it was up.</summary>
-        internal void IgnoreHeldKeys()
+        /// <summary>Lets go of what the pointer drags; the line stays. A shortcut that is down now fires nothing
+        /// until it was up.</summary>
+        internal void LetGo()
         {
+            m_Drag = Drag.None;
+            m_Grip = null;
             foreach (KeyCode key in s_TrackedKeys)
                 m_Held[(int)key] = true;
         }

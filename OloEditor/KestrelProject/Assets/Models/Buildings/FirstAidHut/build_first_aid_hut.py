@@ -49,7 +49,7 @@ def hut(snow: bool) -> art.Builder:
                 b.picture(1.30, 2.70, 1.84, 0.368, 0.080, 0.032, "TrimVillage:signFirstAid", "TrimJoinery:stain", margin=0.036)
                 kit.lamp(b, 2.22, 3.20, reach=0.46)
                 notice(b, 3.12, 1.20, 0.45, 0.80, "TrimVillage:rescue")
-                bell(b, 3.92, 2.18)
+                village.alarm_bell(b, 3.92, 2.18)
                 kit.bench(b, 2.98, 0.0, 0.09, 1.42, rng)
             elif name == "right":
                 # The sledge stands on its tail against the wall, runners out.
@@ -70,15 +70,6 @@ def hut(snow: bool) -> art.Builder:
 def notice(b, x, y, width, height, picture):
     b.picture(x, y, width, height, 0.036, 0.036, picture, "TrimJoinery:stain", margin=0.040)
     kit.plank(b, (x + width / 2, y + height + 0.062, 0.062), (width + 0.20, 0.020, 0.125), "TrimTimber:grey1", random.Random(3), bevel=0.004)
-
-
-def bell(b, x, y):
-    """The alarm bell on its bracket, with a cord to ring it by."""
-    b.box((x, y + 0.02, 0.010), (0.075, 0.24, 0.014), "TrimJoinery:iron", bevel=0.003)
-    b.pipe([(x, y + 0.08, 0.01), (x, y + 0.10, 0.22), (x, y + 0.055, 0.22)], 0.010, "TrimJoinery:iron", sides=6, bend=0.03, steps=2)
-    b.lathe((x, y + 0.055, 0.22), (0, -1, 0), [(0.0, -0.008), (0.028, 0.0), (0.040, 0.030), (0.047, 0.090), (0.066, 0.135), (0.074, 0.146), (0.066, 0.150), (0.040, 0.10), (0.0, 0.05)], "TrimJoinery:brass", segments=14)
-    b.tube((x, y - 0.06, 0.22), (x, y - 0.42, 0.215), 0.005, "TrimTimber:grey0", sides=5)
-    b.lathe((x, y - 0.42, 0.215), (0, -1, 0), [(0.0, 0.0), (0.014, 0.008), (0.014, 0.030), (0.0, 0.042)], "TrimTimber:grey0", segments=7)
 
 
 def under_snow(b, walls, windows):

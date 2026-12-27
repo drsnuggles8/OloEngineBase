@@ -449,7 +449,7 @@ namespace Kestrel::Names
             return 0;
         // What the construction site would undo instead goes first if it came after the renaming.
         const u64 built = selected == 0 ? Construction::NextUndoable(scene) : Construction::IsUndoable(scene, selected) ? selected
-                                                                                                             : 0;
+                                                                                                                        : 0;
         const Change& change = names->Undo[at];
         return built != 0 && StampOf(*names, built) > change.At ? 0 : change.Record;
     }
