@@ -76,7 +76,8 @@ except what costs today's rating.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
   skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
   snow is said at the piste only. A piste without snow that nobody can reach says both. A lift whose way down lacks snow says so at the lift; the piste has the row.
-- **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a school without
+- **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a restaurant or hut
+  that was full when 10 or more guests looked for a seat today ([seats](guests.md#seats)); a school without
   instructors, snow or places; a gun without a piste, water, money or research.
 - **The resort**: a day in the season on which 20 people or more thought of coming and nobody did (`NobodyComes` in the scripts): it
   cites the row of the lift closest to serving them, or of its piste, or else says that a day pass is dear or that nothing was

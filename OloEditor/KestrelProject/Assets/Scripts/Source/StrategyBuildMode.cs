@@ -787,8 +787,7 @@ namespace Kestrel
             m_Pad.Show(worldOrigin, refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
-            string site = BuildingService.ServesFood(definition.Id) ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) :
-                          definition.Id == SkiSchoolView.Building ? SkiSchoolView.SiteHint(FoodStop.At(absoluteHit)) : null;
+            string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 

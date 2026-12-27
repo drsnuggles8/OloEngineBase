@@ -56,7 +56,8 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 19 | Goals block 1 stores how far a new game's goals are and whether the list is folded up (#2285). Saves from before the slower speeds, which hold the old rates, are refused with it (#2283). No build wrote 18 |
 | 20 | Guest block 3 adds each guest's way in and out and the runs of the coaches (#2209) |
 | 21 | Guest block 4 adds why a guest stands about and its breaks because of a queue. Economy block 3 adds word of mouth (#2293). |
-| 25 | Names block 1 holds the names the player gave lifts, pistes and buildings, and the steps undo and redo take (#2286). A world without it has the game's own names. 22 to 24 belong to other branches |
+| 22 | Guest block 5 adds who sits on a terrace, who found every place full, and which restaurants and huts were full today (#2318) |
+| 25 | Names block 1 holds the names the player gave lifts, pistes and buildings, and the steps undo and redo take (#2286). A world without it has the game's own names. 23 and 24 belong to other branches |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

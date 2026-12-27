@@ -41,6 +41,9 @@ namespace Kestrel::Content
             // the placement checks use.
             schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
             schema.Fields.Add(Price("Cost"));
+            // How many guests a restaurant or hut seats at once (#2318). The terrace counts in good weather only.
+            schema.Fields.Add(F::Integer("SeatsInside").Range(i64{ 0 }, i64{ 10'000 }).Optional(ContentValue::MakeInteger(0)));
+            schema.Fields.Add(F::Integer("SeatsTerrace").Range(i64{ 0 }, i64{ 10'000 }).Optional(ContentValue::MakeInteger(0)));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
             // Whether the build menu lists it. False for one that has no effect in the game yet; the commands still take it.
             schema.Fields.Add(F::Bool("Offered").Presentation().Optional(ContentValue::MakeBool(true)));

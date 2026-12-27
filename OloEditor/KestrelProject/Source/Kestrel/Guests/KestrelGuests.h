@@ -40,6 +40,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -190,6 +191,21 @@ namespace Kestrel::Guests
         inline constexpr u32 kChilled = 6 * 3'600;
         inline constexpr u32 kBreak = 20 * 60;
         inline constexpr u32 kWalkMetres = 80;
+        // Every place to sit was full (#2318): a guest skis on for this long before it looks
+        // again. A cold or exhausted one goes home when it has looked in vain so many times.
+        inline constexpr u32 kFullPause = 20 * 60;
+        inline constexpr u32 kFullLooks = 3;
+        // Whoever only waits for a queue to get shorter leaves at least a third of the seats to those who are hungry or cold.
+        inline constexpr u32 kSeatsKept = 3;
+        // What counts as noon, seconds of the day.
+        inline constexpr u32 kNoonFrom = 11 * 3'600;
+        inline constexpr u32 kNoonTo = 14 * 3'600;
+        // A terrace is used in the sun (no more cloud than this), in no more wind and no more cold,
+        // and with no more than a trace of snow or rain an hour, as for ExposureRate.
+        inline constexpr f32 kTerraceWet = 0.1f;
+        inline constexpr f32 kTerraceCloud = 0.6f;
+        inline constexpr f32 kTerraceWind = 5.0f;
+        inline constexpr f32 kTerraceCold = -5.0f;
         inline constexpr u32 kRiskScale = 1'000'000;
 
         // With a ski patrol (#1857). A guest lies patiently for this long, then
@@ -217,6 +233,20 @@ namespace Kestrel::Guests
     [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Snow::Quality surface, u32 speed);
     [[nodiscard]] bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll);
     [[nodiscard]] u32 ExposureRate(f32 temperature, f32 wind, f32 precipitation);
+    // Whether guests sit on a terrace in this weather, or what keeps them inside. Mirrored by
+    // TerraceState in Assets/Scripts/Source/UI/BuildingService.cs.
+    enum class TerraceState : u32
+    {
+        Open,
+        Wet, // snow or rain
+        Windy,
+        Cold,
+        NoSun,
+        Count
+    };
+    // `radiation`: Climate::Hour::SolarRadiationFraction, 0 where the sun does not reach the slope.
+    [[nodiscard]] TerraceState TerraceIn(f32 temperature, f32 wind, f32 precipitation, f32 cloud, f32 radiation);
+
     [[nodiscard]] constexpr u16 ReasonBit(Reason reason)
     {
         return static_cast<u16>(1u << static_cast<u32>(reason));
@@ -283,6 +313,19 @@ namespace Kestrel::Guests
     // `waited` seconds before anybody came: from `at` on it goes home, unbilled (G-14),
     // in the start valley by sled to the coach stop. False when the guest is no longer there.
     bool EvacuateInjured(OloEngine::Scene& scene, u64 id, u64 waited, u64 at);
+
+    // The seats of a restaurant or hut now (#2318), empty for any other record.
+    struct Seating
+    {
+        u32 InsideTaken = 0;
+        u32 Inside = 0;
+        u32 TerraceTaken = 0;
+        u32 Terrace = 0;
+        TerraceState Outdoors = TerraceState::Open;
+        u32 Missed = 0; // FoodPlace::Missed
+        u32 AtNoon = 0; // FoodPlace::AtNoon
+    };
+    [[nodiscard]] std::optional<Seating> SeatingOf(const OloEngine::Scene& scene, u64 building);
 
     // Guests not departed, and how many of them do what.
     struct Census
@@ -383,20 +426,19 @@ namespace Kestrel::Guests
         Closed,     // only closed nodes are near
         NoWayThere, // open, but no open run or operated lift leads to it from an access node
         NoWayHome,  // open, but nobody who comes gets back to the access node they came in by
-        Served,     // open, but its guests go to an open restaurant or hut built there earlier
         Count,
     };
-    // The network node a facility at an absolute X/Z point serves: the nearest open
-    // one within kWalkMetres (the first by ID on a tie), else the nearest closed one.
+    // A network node a facility at an absolute X/Z point serves: of the open ones within
+    // kWalkMetres the nearest that guests come to and get home from, else the nearest open one,
+    // else the nearest closed one (the first by ID on a tie). It serves all the open ones.
     // The ways there and home are judged for opening hours, whatever the hour is now.
-    // `building` is the construction record that asks, 0 for a site nothing stands on yet.
     struct FoodStop
     {
         u64 Node = 0;
         FoodStopState State = FoodStopState::None;
         f32 Metres = 0.0f;
     };
-    [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z, u64 building = 0);
+    [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z);
     // Where its guests come from, or why none come, one short sentence.
     [[nodiscard]] std::string Describe(FoodStopState state, f32 metres);
     // The rows of the home tables, and the row of a guest whose home is `homeNode` (a dense
