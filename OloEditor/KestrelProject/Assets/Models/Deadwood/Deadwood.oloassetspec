@@ -3,14 +3,14 @@ AssetSpec:
   Version: 1
   Parts:
     - Mesh: StumpMossy.gltf
-      Kind: Rock
+      Kind: LooseGround
       Size: [1.423, 0.400, 1.582]
     - Mesh: StumpCut.gltf
-      Kind: Rock
+      Kind: LooseGround
       Size: [1.513, 0.372, 1.386]
     - Mesh: TrunkForked.gltf
-      Kind: Rock
+      Kind: LooseGround
       Size: [5.936, 1.298, 1.574]
     - Mesh: TrunkBare.gltf
-      Kind: Rock
+      Kind: LooseGround
       Size: [5.483, 0.393, 0.487]

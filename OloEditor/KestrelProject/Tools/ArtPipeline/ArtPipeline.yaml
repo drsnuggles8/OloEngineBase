@@ -273,6 +273,15 @@ ArtPipeline:
       Height: [0.8, 16]
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
+    # Boulders, rubble and dead wood a foliage layer plants (#2166). They lie in the ground; rubble leans with a 34 degree slope.
+    - Kind: LooseGround
+      MaxTriangles: 9000
+      MaxTextureSize: 4096
+      MaxTextureMiB: 24
+      MinLodLevels: 3
+      Height: [0.3, 4.0]
+      MaxBelowGround: 2.8
+      Pivot: BaseAnchor
     # Scanned rock a foliage layer plants by the thousand (#2166). It leans with a 48 degree slope, so its lower edge
     # lies far below its origin. Past its mesh distance the layer draws an impostor.
     - Kind: RockFace
