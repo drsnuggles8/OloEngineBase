@@ -30,6 +30,9 @@ Scales from 0.3 to 1.8 give boulders of half a metre to four metres. At the larg
 As the rock faces: `FollowsForest: false`, `NormalMapPath` to `Boulders_Normal.jpg`, `MinHeight` and `MaxHeight` 1, the size through `MinScale` and `MaxScale`. Scree needs `FaceDownhill: true`, slopes from about 27 to 42 degrees and
 `SplatmapChannel: 2`, the ground of gravel: without that it covers half of all meadows. Seen in the start valley: boulders at 0.0008 to the square metre each, small stones at 0.005, scree at 0.02.
 
+**At the foot of a rock face.** The scree's origin is in the middle of the patch, because a layer needs it there. To put its upper end at a foot line (`Rock/Bands`), move `ScreeFan` by about
++2.5 m in z and -1.7 m in y, `ScreeTongue` by +3.6 and -2.5. That is calculated for ground that falls at 34 degrees towards +Z, and not tried; on flatter ground tip the patch with it.
+
 ## Not there yet
 
 - **The look is not approved.** Its cost in the game is not measured.
