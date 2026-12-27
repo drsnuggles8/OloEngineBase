@@ -36,6 +36,7 @@ PLATFORM = 0.12
 EDGE = HALF + 0.50  # where the platform begins, under the cabins' sides
 BACK, FRONT, SIDE = -6.7, 4.6, 4.3  # the walls' outer faces
 WALL, PITCH = 4.35, 15.0  # the eaves, the roof's slope in degrees
+JOISTS = (-5.6, -3.6, -1.6, 0.4, 2.4, 4.0)  # z of the beams from wall to wall that carry the rail
 GUIDE = 5.9  # the rope runs level as far as this
 DOORS = (-2.9, -1.2)  # z of the doorways in both long walls
 

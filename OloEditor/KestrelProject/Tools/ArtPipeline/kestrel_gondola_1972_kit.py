@@ -9,9 +9,11 @@ from __future__ import annotations
 import math
 
 import gondola_1972_numbers as q
+import kestrel_fastlift_kit as fast
 import kestrel_gondola_1954_kit as small  # the grip that passes the wheels before the station
 import kestrel_gondola_1986_kit as big  # walls and panes cut from one curved surface
 import kestrel_lift_kit as lift
+import kestrel_station_kit as st
 from kestrel_art import Builder, to_blender
 from kestrel_materials import LIBRARY, _m
 from kestrel_snow import wild
@@ -19,6 +21,7 @@ from kestrel_snow import wild
 LIBRARY["EggOrange"] = _m("EggOrange", "Gloss polyester of a moulded cabin, orange", color=(0.700, 0.165, 0.012), metallic=0.0, roughness=0.17)
 LIBRARY["EggLining"] = _m("EggLining", "Inside of a moulded cabin, warm white", color=(0.560, 0.530, 0.460), metallic=0.0, roughness=0.42)
 LIBRARY["SeatShell"] = _m("SeatShell", "Moulded seat, dark brown", color=(0.045, 0.026, 0.017), metallic=0.0, roughness=0.36)
+LIBRARY["Frame72"] = _m("Frame72", "Window frames of the seventies, bronze", color=(0.060, 0.042, 0.028), metallic=0.0, roughness=0.38)
 SHELL, LINING, SEAT = "EggOrange", "EggLining", "SeatShell"
 ALU, GALV, RUBBER, ZINC, CAST = big.ALU, big.GALV, big.VINYL, lift.ZINC, big.CAST
 GLASS = "CarGlass"
@@ -244,3 +247,173 @@ def cabin(b: Builder, opened: float = 0.0, snow: float = 0.0):
         leaf(b, way, opened)
     if snow:
         cap_snow(b, snow)
+
+
+# --- the station -----------------------------------------------------------------------------------
+# No photograph yet. Reasoned from the building of these years: a hall with round corners, concrete below, a ribbon of glass, a broad coloured band round a flat roof.
+
+THICK = 0.24
+DARKFRAME, STEELWORK = "TrimModern:brown", big.BLUE
+
+
+def wall_line(off: float, z1: float, steps: int = 8):
+    """The outside of the hall `off` metres out: from the front on the arriving side (-X) round the back to the front on the leaving side, as (point, outward direction)."""
+    s, r = q.SIDE, q.ROUND
+    line = [((-s - off, z1), (-1.0, 0.0)), ((-s - off, q.BACK + r), (-1.0, 0.0))]
+    for cx, a0 in ((-s + r, math.pi), (s - r, 1.5 * math.pi)):
+        for k in range(1, steps + 1):
+            a = a0 + math.pi / 2 * k / steps
+            n = (math.cos(a), math.sin(a))
+            line.append(((cx + (r + off) * n[0], q.BACK + r + (r + off) * n[1]), n))
+        if cx < 0:
+            line.append(((s - r, q.BACK - off), (0.0, -1.0)))
+    return line + [((s + off, z1), (1.0, 0.0))]
+
+
+def cut(line, gaps):
+    """The pieces of a line between gaps, given as metres along it."""
+    marks = [0.0]
+    for (p, _), (n, _) in zip(line, line[1:]):
+        marks.append(marks[-1] + math.dist(p, n))
+    out, start = [], 0.0
+    for a, c in [*sorted(gaps), (marks[-1], marks[-1])]:
+        if a - start > 0.03:
+            out.append([big.along(line, start + 1e-6), *[line[k] for k in range(len(line)) if start + 0.01 < marks[k] < a - 0.01], big.along(line, a - 1e-6)])
+        start = c
+    return out
+
+
+def swept(b: Builder, line, profile, material: str, smooth: bool = True):
+    """A profile ((outwards, height), ...) along a line in plan, seen from its left hand as one walks the profile: upwards means seen from outside."""
+    rings = [[b.bm.verts.new(to_blender(b.world((x + nx * o, y, z + nz * o)))) for o, y in profile] for (x, z), (nx, nz) in line]
+    for i, (one, two) in enumerate(zip(rings, rings[1:])):
+        nx, nz = (line[i][1][m] + line[i + 1][1][m] for m in (0, 1))
+        for k in range(len(profile) - 1):
+            do, dy = profile[k + 1][0] - profile[k][0], profile[k + 1][1] - profile[k][1]
+            f = b.bm.faces.new([one[k], two[k], two[k + 1], one[k + 1]])
+            b._paint([f], material, smooth)
+            f.normal_update()
+            if f.normal.dot(to_blender(b.direction((nx / 2 * dy, -do, nz / 2 * dy)))) < 0:
+                f.normal_flip()
+
+
+def hall(b: Builder, driven: bool):
+    """The walls: concrete, glass between dark posts, a plain band above; doorways in both long walls and, in the valley, one behind."""
+    z1 = q.FRONT
+    line = wall_line(0.0, z1)
+    a, c = q.DOORS
+    total = big.length(line)
+    gaps = [(z1 - c, z1 - a), (total - (z1 - a), total - (z1 - c))]
+    if driven:
+        gaps.append((total / 2 - 1.10, total / 2 + 1.10))
+    t = THICK
+    for piece in cut(line, gaps):
+        swept(b, piece, [(0.0, -0.45), (0.0, q.SILL_Y - 0.02), (-0.02, q.SILL_Y), (-t + 0.02, q.SILL_Y), (-t, q.SILL_Y - 0.02), (-t, -0.10)], "Concrete", False)
+        swept(b, piece, [(-0.115, q.SILL_Y), (-0.115, q.GLASS_Y)], GLASS)
+        swept(b, piece, [(-0.123, q.GLASS_Y), (-0.123, q.SILL_Y)], GLASS)
+        for y, tall in ((q.SILL_Y + 0.035, 0.07), (q.GLASS_Y - 0.035, 0.07)):
+            swept(b, piece, [(-0.16, y - tall / 2), (-0.06, y - tall / 2), (-0.06, y + tall / 2), (-0.16, y + tall / 2), (-0.16, y - tall / 2)], "Frame72", False)
+        long = big.length(piece)
+        n = max(1, round(long / 1.35))
+        for k in range(n + 1):
+            (x, z), (nx, nz) = big.along(piece, min(long - 0.03, max(0.03, long * k / n)))
+            b.box((x - nx * 0.11, (q.SILL_Y + q.GLASS_Y) / 2, z - nz * 0.11), (0.12, q.GLASS_Y - q.SILL_Y, 0.06), "Frame72", yaw=math.degrees(math.atan2(-nz, nx)))
+    for g0, g1 in gaps:  # frames of the doorways, their thresholds, and ramps
+        (xa, za), n = big.along(line, g0)
+        (xc, zc), _ = big.along(line, g1)
+        yaw = math.degrees(math.atan2(-n[1], n[0]))
+        for x, z in ((xa, za), (xc, zc)):
+            b.box((x - n[0] * 0.12, q.GLASS_Y / 2, z - n[1] * 0.12), (0.26, q.GLASS_Y, 0.09), "Frame72", yaw=yaw, bevel=0.006)
+        mx, mz, wide = (xa + xc) / 2, (za + zc) / 2, math.dist((xa, za), (xc, zc))
+        b.box((mx - n[0] * 0.12, 2.42, mz - n[1] * 0.12), (0.24, 0.09, wide), "Frame72", yaw=yaw, bevel=0.006)
+        for off, turn in ((-0.115, 1), (-0.123, -1)):
+            ring = [(xa + n[0] * off, 2.46, za + n[1] * off), (xc + n[0] * off, 2.46, zc + n[1] * off), (xc + n[0] * off, q.GLASS_Y, zc + n[1] * off), (xa + n[0] * off, q.GLASS_Y, za + n[1] * off)]
+            big.turn_to(b, b.poly(ring, GLASS), (n[0] * turn, 0, n[1] * turn))
+        with b.push((mx, 0, mz), math.degrees(math.atan2(n[0], n[1]))):
+            lift.cast(b, (0, (q.PLATFORM - 0.6) / 2, -0.10), (wide - 0.05, q.PLATFORM + 0.6, 0.36), 0.012)
+            half = wide / 2 - 0.06
+            big.turn_to(b, b.poly([(-half, q.PLATFORM, 0.07), (half, q.PLATFORM, 0.07), (half, 0.012, 1.40), (-half, 0.012, 1.40)], "Concrete"), (0, 1, 0))
+            for x, way in ((-half, -1), (half, 1)):
+                big.turn_to(b, b.poly([(x, q.PLATFORM, 0.07), (x, 0.012, 1.40), (x, -0.5, 1.40), (x, -0.5, 0.07)], "Concrete"), (way, 0, 0))
+    swept(b, line, [(0.0, q.GLASS_Y), (0.0, q.CEILING)], "LimeRenderGrey", False)
+    swept(b, line, [(-t, q.CEILING), (-t, q.GLASS_Y)], "LimePlaster", False)
+    swept(b, line, [(-t, q.GLASS_Y), (0.0, q.GLASS_Y)], "Frame72", False)
+
+
+def front(b: Builder):
+    """Towards the line: open below a beam from corner to corner, glass beside the cabins' way."""
+    s, z, head = q.SIDE, q.FRONT, q.ROPE + 0.55
+    inner = q.HALF + 1.32
+    for zz, way, name in ((z, 1, "LimeRenderGrey"), (z - THICK, -1, "LimePlaster")):
+        big.turn_to(b, b.poly([(-s, head, zz), (s, head, zz), (s, q.CEILING, zz), (-s, q.CEILING, zz)], name), (0, 0, way))
+    big.turn_to(b, b.poly([(-s, head, z), (s, head, z), (s, head, z - THICK), (-s, head, z - THICK)], "Frame72"), (0, -1, 0))
+    for sx in (-1, 1):
+        x0, x1 = sorted((sx * inner, sx * s))
+        x_ = sx * 0.012  # not in one plane with the long wall
+        lift.cast(b, ((x0 + x1) / 2 - x_, (q.SILL_Y - 0.9) / 2, z - THICK / 2 + 0.010), (x1 - x0, q.SILL_Y + 0.9, THICK), 0.02)
+        for x in (sx * (inner + 0.05), sx * (s - 0.08)):
+            b.box((x, head / 2, z - THICK / 2), (0.16, head, THICK + 0.02), "Frame72", bevel=0.010)
+        for off, turn in ((z - 0.115, 1), (z - 0.123, -1)):
+            b.poly([(x0, q.SILL_Y, off), (x1, q.SILL_Y, off), (x1, head, off), (x0, head, off)][::turn], GLASS)
+        b.box(((x0 + x1) / 2, q.GLASS_Y, z - 0.12), (x1 - x0, 0.07, 0.10), "Frame72")
+
+
+def roof(b: Builder, snow: float):
+    """A flat roof behind a broad orange band whose edges are rolled, and a white soffit under its reach."""
+    o, c, y = q.OVER, q.CEILING, q.ROOF_Y
+    r = 0.16
+    line = wall_line(0.0, q.FRONT + 0.0, steps=10)
+    f = q.FRONT + 0.95
+    s, rr = q.SIDE, 0.9  # the band runs on round the front, with rounder corners of its own
+    side = [((-s, f - o - rr + o), (-1.0, 0.0))]
+    ring = []
+    for cx, cz, a0, rad in ((-s + q.ROUND, q.BACK + q.ROUND, math.pi, q.ROUND), (s - q.ROUND, q.BACK + q.ROUND, 1.5 * math.pi, q.ROUND), (s - rr, f - o - rr, 0.0, rr), (-s + rr, f - o - rr, 0.5 * math.pi, rr)):
+        for k in range(9):
+            a = a0 + math.pi / 2 * k / 8
+            n = (math.cos(a), math.sin(a))
+            ring.append(((cx + rad * n[0], cz + rad * n[1]), n))
+    ring.append(ring[0])
+    edge = [(o - r + r * math.sin(t), c + 0.02 + r - r * math.cos(t)) for t in (math.pi / 2 * k / 4 for k in range(5))] + [(o - r + r * math.cos(t), y - r + r * math.sin(t)) for t in (math.pi / 2 * k / 4 for k in range(5))]
+    swept(b, ring, edge, SHELL)
+    swept(b, ring, [(o - r, y), (o - r - 0.10, y), (o - r - 0.12, y - 0.16)], ZINC_SHEET, False)
+    out = lambda off, yy: [(x + nx * off, yy, z + nz * off) for (x, z), (nx, nz) in ring[:-1]]  # noqa: E731
+    big.turn_to(b, b.poly(out(o - r - 0.12, y - 0.16), "GravelYard"), (0, 1, 0))
+    big.turn_to(b, b.poly(out(o - r, c + 0.02), "LimePlaster"), (0, -1, 0))
+    if snow:
+        lo_x, lo_z, hi_z = s + o - 0.02, q.BACK - o + 0.02, f - 0.02
+
+        def point(u: float, v: float):
+            t = math.tau * u
+            w = 1.0 - (1.0 - v) ** 1.8
+            cs, sn = math.cos(t), math.sin(t)
+            k = (abs(cs) ** 7 + abs(sn) ** 7) ** (-1 / 7)
+            x, z = cs * k * lo_x * w, (lo_z + hi_z) / 2 + sn * k * (hi_z - lo_z) / 2 * w
+            share = min(1.0, (1.0 - v) * 5.0 / (0.55 + 0.25 * wild(x / 0.9, z / 0.9, 3.0)))
+            return x, y - 0.010 + snow * (0.75 + 0.4 * wild(x / 2.4, z / 2.4, 9.0)) * math.sqrt(1.0 - (1.0 - share) ** 2), z
+
+        b.sheet(point, 56, 14, "SnowSettled", facing=(0, 1, 0))
+
+
+ZINC_SHEET = "TrimModern:galvanised"
+
+
+def station(b: Builder, driven: bool, snow: float = 0.0):
+    """The whole station with its line towards +Z. Cabins come in on -X, open, go round behind the wheel and leave shut on +X."""
+    hall(b, driven)
+    front(b)
+    roof(b, snow)
+    small.rail(b, q)
+    small.drive(b, driven, q)
+    small.floors(b, q)
+    if driven:
+        small.portal(b, q.GUIDE, 0.16, q)
+    else:
+        st.guide_post(b, q.HALF, q.ROPE, q.GUIDE, 0.16, False, 1, deep=1.2)
+    with b.push((0, 0, q.FRONT + 0.95), 0):
+        big.lettering(b, "GONDELBAHN", 0.0, q.CEILING + 0.12, 0.004, 0.42, "EggLining")
+    for way, yaw in ((1, 90), (-1, 270)):
+        with b.push((way * (q.SIDE + q.OVER), 0, -2.1), yaw):
+            big.lettering(b, "GONDELBAHN", 0.0, q.CEILING + 0.12, 0.004, 0.42, "EggLining")
+    for z in (-5.0, -1.0, 3.2):  # round lamps under the ceiling
+        for x in (-3.7, 3.7):
+            b.lathe((x, q.CEILING + 0.01, z), (0, -1, 0), [(0.0, 0.0), (0.17, 0.0), (0.17, 0.05), (0.14, 0.09), (0.0, 0.11)], ["TrimModern:galvanised", "TrimModern:galvanised", "EggLining", "EggLining"], segments=18)

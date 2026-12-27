@@ -305,8 +305,8 @@ def _lime(b: Builder, corners, us, facing):
     verts = [b.bm.verts.new(to_blender(b.world(c))) for c in corners]
     f = b.bm.faces.new(verts)
     b._paint([f], LIME)
-    level = max(c[1] for c in corners) - min(c[1] for c in corners) < 1e-6  # the top of an opening: its depth stands in for the height
-    b._set_uv(f, {v: (c[0] / 2.0, 0.45 - c[2] / 3.0) if level else (u / 2.0, kit.lime_v(max(0.0, c[1]))) for v, u, c in zip(verts, us, corners)})
+    level = max(c[1] for c in corners) - min(c[1] for c in corners) < 1e-6  # the top of an opening: its depth stands in for the height; below the ground the sheet runs back
+    b._set_uv(f, {v: (c[0] / 2.0, 0.45 - c[2] / 3.0) if level else (u / 2.0, kit.lime_v(abs(c[1]))) for v, u, c in zip(verts, us, corners)})
     big.turn_to(b, f, facing)
 
 
@@ -390,35 +390,35 @@ def front(b: Builder, top):
         b.box(((x0 + x1) / 2, 0.02, 0.010), (abs(x1 - x0) - 0.06, 0.64, 0.034), "LimeRenderGrey", bevel=0.006)
 
 
-def loop(off: float, z1: float, steps: int = 24):
+def loop(off: float, z1: float, steps: int = 24, m_=q):
     """A line `off` metres outside the rope: up the arriving side (-X), round the bend, back along the leaving side."""
-    r = q.HALF + off
-    bend = [((-r * math.cos(math.pi * k / steps), q.TURN - r * math.sin(math.pi * k / steps)), (-math.cos(math.pi * k / steps), -math.sin(math.pi * k / steps))) for k in range(steps + 1)]
+    r = m_.HALF + off
+    bend = [((-r * math.cos(math.pi * k / steps), m_.TURN - r * math.sin(math.pi * k / steps)), (-math.cos(math.pi * k / steps), -math.sin(math.pi * k / steps))) for k in range(steps + 1)]
     return [((-r, z1), (-1.0, 0.0)), *bend, ((r, z1), (1.0, 0.0))]
 
 
-def rail(b: Builder):
+def rail(b: Builder, m_=q):
     """The rail on which the grips' two rollers run, in brackets under a beam that follows it, and the joists that carry the beam from wall to wall."""
-    y, z1 = q.ROPE + RAIL_TOP, q.FRONT - 0.10
-    fast.sweep(b, loop(RAIL_OUT, z1), [(-0.035, y - 0.014), (0.045, y - 0.014), (0.045, y), (-0.035, y)], STEEL)
-    fast.sweep(b, loop(RAIL_OUT + 0.052, z1), [(-0.007, y - 0.050), (0.007, y - 0.050), (0.007, y + 0.030), (-0.007, y + 0.030)], MAST)
-    high = q.ROPE + 0.72
-    fast.sweep(b, loop(RAIL_OUT + 0.10, z1), [(-0.06, high - 0.08), (0.06, high - 0.08), (0.06, high + 0.08), (-0.06, high + 0.08)], MAST)
-    line = loop(RAIL_OUT + 0.082, z1 - 0.25)
+    y, z1 = m_.ROPE + RAIL_TOP, m_.FRONT - 0.10
+    fast.sweep(b, loop(RAIL_OUT, z1, m_=m_), [(-0.035, y - 0.014), (0.045, y - 0.014), (0.045, y), (-0.035, y)], STEEL)
+    fast.sweep(b, loop(RAIL_OUT + 0.052, z1, m_=m_), [(-0.007, y - 0.050), (0.007, y - 0.050), (0.007, y + 0.030), (-0.007, y + 0.030)], MAST)
+    high = m_.ROPE + 0.72
+    fast.sweep(b, loop(RAIL_OUT + 0.10, z1, m_=m_), [(-0.06, high - 0.08), (0.06, high - 0.08), (0.06, high + 0.08), (-0.06, high + 0.08)], MAST)
+    line = loop(RAIL_OUT + 0.082, z1 - 0.25, m_=m_)
     total = big.length(line)
     for k in range(17):
         (x, z), (nx, nz) = big.along(line, total * k / 16)
         yaw = math.degrees(math.atan2(-nz, nx))
         b.box((x, (y - 0.04 + high) / 2, z), (0.045, high - y + 0.04, 0.070), MAST, yaw=yaw)
-    for z in (-5.6, -3.6, -1.6, 0.4, 2.4, 4.0):
-        b.section((-q.SIDE + 0.10, high + 0.17, z), (q.SIDE - 0.10, high + 0.17, z), lift.i_beam(0.18, 0.12, 0.010, 0.014), MAST)
+    for z in m_.JOISTS:
+        b.section((-m_.SIDE + 0.10, high + 0.17, z), (m_.SIDE - 0.10, high + 0.17, z), lift.i_beam(0.18, 0.12, 0.010, 0.014), MAST)
 
 
-def drive(b: Builder, driven: bool):
+def drive(b: Builder, driven: bool, m_=q):
     """The big wheel on its four-legged stand; in the valley with gearbox and motor inside it, at the top with nothing but its bearing."""
-    st.spoked_wheel(b, q.ROPE, q.WHEEL, material=lift.GREY)
+    st.spoked_wheel(b, m_.ROPE, m_.WHEEL, material=lift.GREY)
     st.block(b, 0, 0, 0.18, 1.90, 1.90)
-    lift.pedestal(b, q.ROPE, 0.74, 0.74, 0.18, material=MAST)
+    lift.pedestal(b, m_.ROPE, 0.74, 0.74, 0.18, material=MAST)
     if driven:
         st.gearbox(b, (0, 0.62, 0), (0.50, 0.46, 0.52))
         b.box((0, 0.28, 0), (0.70, 0.20, 0.70), "Concrete", bevel=0.012)
@@ -430,9 +430,9 @@ def drive(b: Builder, driven: bool):
         b.tube((sx * 1.16, 0.05, 0.0), (sx * 1.16, 1.02, 0.0), 0.021, MAST, sides=8)
 
 
-def portal(b: Builder, z: float, foot: float):
+def portal(b: Builder, z: float, foot: float, m_=q):
     """The post before the valley station: its wheels press the rope level. They hang from the inner side only, so that the grips pass outside."""
-    rope, half = q.ROPE, q.HALF
+    rope, half = m_.ROPE, m_.HALF
     arm = rope + st.PIN_OFF
     for zz, size in ((z, 0.80), (z + 0.95, 0.60)):
         lift.cast(b, (0, (foot - 1.2) / 2, zz), (size, foot + 1.2, size), 0.035)
@@ -456,32 +456,49 @@ def portal(b: Builder, z: float, foot: float):
         b.pop()
 
 
-def floors(b: Builder):
+def floors(b: Builder, m_=q):
     """The cabins' way of bare concrete, the platform round it a hand higher, its edge of timber."""
-    s, z0, z1 = q.SIDE - THICK + 0.01, q.BACK + THICK - 0.01, q.FRONT - THICK + 0.01
-    lift.cast(b, (0, (0.045 - st.DEEP) / 2, (z0 + q.FRONT) / 2), (2 * s, 0.045 + st.DEEP, q.FRONT - z0), 0.01)
-    r, top, n = q.EDGE, q.PLATFORM, 20
-    rim = [(-r, z1), *[(-r * math.cos(math.pi * k / n), q.TURN - r * math.sin(math.pi * k / n)) for k in range(n + 1)], (r, z1)]
+    s, z0, z1 = m_.SIDE - THICK + 0.01, m_.BACK + THICK - 0.01, m_.FRONT - THICK + 0.01
+    bend = max(0.0, getattr(m_, "ROUND", 0.0) - THICK)  # the radius of the hall's rear corners inside
+    if bend:
+        plan = [(s, m_.FRONT), (-s, m_.FRONT), *[(-s + bend - bend * math.cos(math.pi / 2 * k / 6), z0 + bend - bend * math.sin(math.pi / 2 * k / 6)) for k in range(7)], *[(s - bend + bend * math.sin(math.pi / 2 * k / 6), z0 + bend - bend * math.cos(math.pi / 2 * k / 6)) for k in range(7)]]
+        b.plate([(x, -st.DEEP, z) for x, z in plan], (0, 1, 0), st.DEEP + 0.045, "Concrete")
+    else:
+        lift.cast(b, (0, (0.045 - st.DEEP) / 2, (z0 + m_.FRONT) / 2), (2 * s, 0.045 + st.DEEP, m_.FRONT - z0), 0.01)
+    r, top, n = m_.EDGE, m_.PLATFORM, 20
+    rim = [(-r, z1), *[(-r * math.cos(math.pi * k / n), m_.TURN - r * math.sin(math.pi * k / n)) for k in range(n + 1)], (r, z1)]
 
     def outer(p):
         x, z = p
-        if z >= q.TURN:
+        if z >= m_.TURN:
             return math.copysign(s, x), z
-        dx, dz = x, z - q.TURN
-        k = min(s / abs(dx) if abs(dx) > 1e-6 else 99.0, (z0 - q.TURN) / dz)
-        return dx * k, q.TURN + dz * k
+        dx, dz = x, z - m_.TURN
+        k = min(s / abs(dx) if abs(dx) > 1e-6 else 99.0, (z0 - m_.TURN) / dz)
+        px, pz = dx * k, m_.TURN + dz * k
+        cx, cz = math.copysign(s - bend, px), z0 + bend
+        if bend and abs(px) > s - bend and pz < cz:  # in a round corner: on to its arc instead
+            low, high = 0.0, k
+            for _ in range(30):
+                mid = (low + high) / 2
+                qx, qz = dx * mid, m_.TURN + dz * mid
+                if abs(qx) > s - bend and qz < cz and math.hypot(qx - cx, qz - cz) > bend:
+                    high = mid
+                else:
+                    low = mid
+            return dx * low, m_.TURN + dz * low
+        return px, pz
 
     for p, c in zip(rim, rim[1:]):
         a, e = outer(p), outer(c)
         ring = [(p[0], top, p[1]), (c[0], top, c[1]), (e[0], top, e[1])]
-        if abs(a[0] - e[0]) > 0.02 and abs(a[1] - e[1]) > 0.02:
+        if not bend and abs(a[0] - e[0]) > 0.02 and abs(a[1] - e[1]) > 0.02:
             ring.append((math.copysign(s, a[0]), top, z0))
         ring.append((a[0], top, a[1]))
         for k in range(1, len(ring) - 1):
             big.turn_to(b, b.poly([ring[0], ring[k], ring[k + 1]], "Concrete"), (0, 1, 0))
-    line = [((x, z), ((math.copysign(1, x), 0.0) if z >= q.TURN else (x / r, (z - q.TURN) / r))) for x, z in rim]
+    line = [((x, z), ((math.copysign(1, x), 0.0) if z >= m_.TURN else (x / r, (z - m_.TURN) / r))) for x, z in rim]
     fast.sweep(b, line, [(0.0, 0.03), (0.0, top + 0.010), (0.11, top + 0.010), (0.11, 0.03)], "TrimTimber:grey0")
-    lift.cast(b, (0, (0.030 - st.DEEP) / 2, q.FRONT + 1.20), (2 * (q.HALF + 1.35), 0.030 + st.DEEP, 2.40), 0.02)  # the apron before the openings
+    lift.cast(b, (0, (0.030 - st.DEEP) / 2, m_.FRONT + 1.20), (2 * (m_.HALF + 1.35), 0.030 + st.DEEP, 2.40), 0.02)  # the apron before the openings
 
 
 def booth(b: Builder, rng: random.Random):

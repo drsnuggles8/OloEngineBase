@@ -25,6 +25,19 @@ OUT = -0.290  # where the hanger passes the towers' wheels
 
 TOWER_ROPE = 12.0
 
+# --- the station, in its own frame: the wheel's axis at z = 0, the line towards +Z
+ROPE = 3.25  # over the ground: the cabin's lowest edge passes 0.20 m over it
+WHEEL = 2.02  # less than half the gauge, so that a grip on the rail passes the rim
+TURN = -3.2  # the middle of the bend behind the wheel
+PLATFORM = 0.12
+EDGE = HALF + 0.50  # where the platform begins, under the cabins' sides
+BACK, FRONT, SIDE, ROUND = -7.4, 5.2, 5.1, 1.7  # the walls' outer faces, and the radius of the hall's corners
+SILL_Y, GLASS_Y, CEILING, ROOF_Y = 0.85, 2.75, 4.34, 4.98  # concrete, glass, wall; the roof's band from the ceiling up
+OVER = 0.85  # the roof's reach over the walls
+JOISTS = (-5.9, -3.9, -1.9, 0.1, 2.1, 4.3)  # z of the beams from wall to wall that carry the rail
+GUIDE = 6.6  # the rope runs level as far as this
+DOORS = (-3.0, -1.2)  # z of the doorways in both long walls
+
 
 def inset(y: float) -> float:
     """How far the wall stands back at `y` over the foot: a smooth curve through PROFILE."""
