@@ -52,6 +52,9 @@ SEAL = [
 SEAL_AT = (-0.0170, 0.0120)
 SILLS = [SEAL]  # the window sections on whose lower edge snow stays; whoever draws another adds it (kestrel_modern_car_kit)
 GLASS_IN = -0.009
+# A door or flap that opens. JAMB: the edge of its opening, turned in. LEAF: the edge of the panel itself, from its inner face, 3 cm in, out to the skin.
+JAMB = [Leg((-0.0088, 0), (-0.0044, -0.0014), "paint", (0, 1), (0.58, 0.81)), Leg((-0.0044, -0.0014), (-0.0019, -0.0072), "paint", (0.58, 0.81), (1, 0.05)), Leg((-0.0019, -0.0072), (0.0010, -0.0600), "black", (1, 0), (1, 0))]
+LEAF = [Leg((0.0019, -0.0300), (0.0019, -0.0072), "paint", (-1, 0), (-1, 0.05)), Leg((0.0019, -0.0072), (0.0044, -0.0014), "paint", (-1, 0.05), (-0.58, 0.81)), Leg((0.0044, -0.0014), (0.0088, 0), "paint", (-0.58, 0.81), (0, 1))]
 # A body's lower edge and its wheel arches: the panel turns outwards to a pressed rim, then in.
 LIP = [Leg((-0.018, 0), (0, 0.006), "paint", (-0.05, 1), (0.75, 0.75)), Leg((0, 0.006), (0.003, -0.05), "black")]
 LIP_AT = -0.018
@@ -740,10 +743,11 @@ def mound(centre, half, height: float, power: float = 3.0, wobble=(), slope: flo
     `wobble`: (waves, amount, phase).
     """
     frayed = (*wobble, (17, 0.0075, 0.7 + centre[1]), (29, 0.0050, 2.1 - centre[1]), (47, 0.0030, 4.0))
+    even = min(1.0, 2.6 / max(half))  # the waves are shares of the size: on a roof longer than the post coach's they would become teeth
     downhill = math.copysign(1.0, centre[1]) if abs(centre[1]) > 0.8 else 0.0
 
     def reach(angle):
-        return 1 + sum(a * np.sin(k * angle + f) for k, a, f in frayed)
+        return 1 + even * sum(a * np.sin(k * angle + f) for k, a, f in frayed)
 
     def inside(p):
         x, z = np.abs(p[:, 0]) - centre[0], p[:, 2] - centre[1]
@@ -792,7 +796,7 @@ def snow_caps(body: Field, chart: dict, *caps) -> Snow:
         thickness, well_in, outline = mound(centre, half, height, power, wobble, min(0.20, 0.75 * min(half)))
         even = evened(bare, centre)
         top = bare.grown(lambda p, t=thickness, w=well_in, even=even: even(t(p)) + w(p) * np.clip(bare(p) - filled(p), 0, 0.09))
-        s = BodyShell(top, **{**chart, "chord": 0.0021, "sizes": (0.024, 0.090), "turn": 0.30})
+        s = BodyShell(top, **{"chord": 0.0021, "sizes": (0.024, 0.090), "turn": 0.30, **chart})  # a long roof may ask for a coarser net in its chart
         middle = centre[0] == 0
         ring = outline(np.linspace(math.pi / 2, -math.pi / 2, 480) if middle else np.linspace(0, math.tau, 481)[:-1])
         if middle:

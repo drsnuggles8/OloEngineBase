@@ -371,8 +371,9 @@ def flap(shell, at, radius: float, side: int = 1, square: float = 5.0) -> Faces:
     return out if side > 0 else out.mirrored()
 
 
-def pair_of_skis(x: float, y: float, tail: float, length: float, halves, token: str, lift: float = 0.055) -> Faces:
-    """Two skis tied base to base, tips to the rear, lying level at height `y` (their bases): `halves` are half the widths at tip, waist and tail. With their bindings."""
+def pair_of_skis(x: float, y: float, tail: float, length: float, halves, token: str, lift: float = 0.055, soles: bool = False) -> Faces:
+    """Two skis tied base to base, tips to the rear, lying level at height `y` (their bases): `halves` are half the widths at tip, waist and tail. With their bindings.
+    `soles` closes their running surfaces: for a pair one sees from close by, where the tips part."""
     out = Faces()
     s = np.concatenate([np.linspace(0, 0.03, 3)[:-1], np.linspace(0.03, 0.88, 11)[:-1], np.linspace(0.88, 1.0, 7)])
     tip, waist, end = halves
@@ -385,6 +386,8 @@ def pair_of_skis(x: float, y: float, tail: float, length: float, halves, token: 
         side = np.stack([half, np.zeros_like(s), np.zeros_like(s)], -1)
         up = np.stack([np.zeros_like(s), way * thick, np.zeros_like(s)], -1)
         out.extend(kit.swept(p, side, up, [(1.0, 0.0), (0.97, 0.75), (0.86, 1.0), (-0.86, 1.0), (-0.97, 0.75), (-1.0, 0.0)], token))
+        if soles:
+            out.extend(kit.swept(p, side, up, [(-1.0, 0.0), (1.0, 0.0)], "gap", caps=False))
         for at, long, high in ((0.555, 0.085, 0.052), (0.415, 0.105, 0.062)):  # toe piece and heel piece
             c = np.array([x, y + way * (0.020 + high / 2), tail - at * length])
             out.extend(kit.cushion(c, (0.062, high, long), "plastic", 0.004, None if way > 0 else np.diag([1.0, -1.0, -1.0]), corner=0.014))

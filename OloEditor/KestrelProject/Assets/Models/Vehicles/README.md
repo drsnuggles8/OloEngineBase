@@ -1,6 +1,6 @@
 # KESTREL vehicles
 
-Cars and working vehicles for the car park and the valley road, all generated, all invented: those of the 1950s, and six cars from 1975 to 2015. Each folder has its own README
+Cars and working vehicles for the car park and the valley road, all generated, all invented: those of the 1950s, a touring coach of about 1975, and six cars from 1975 to 2015. Each folder has its own README
 that says what keeps the shape from being anybody's real vehicle.
 
 | Folder | Models | Length | Triangles, whole and bare |
@@ -9,6 +9,7 @@ that says what keeps the shape from being anybody's real vehicle.
 | [BubbleCar](BubbleCar/README.md) | `BubbleCar`: egg-shaped two-seater | 2.59 m | 30,600 |
 | [FamilyCar](FamilyCar/README.md) | `FamilySaloon`, `FamilyEstate`: one four-door car with two tails | 4.39 m | 35,000 and 35,200 |
 | [PostCoach](PostCoach/README.md) | `PostCoach`: bonneted mountain coach with a door of its own | 8.25 m | 57,500 |
+| [TouringCoach](TouringCoach/README.md) | `TouringCoach`: high-floor coach of about 1975 with a hold for skis | 11.0 m | 56,100 |
 | [DeliveryLorry](DeliveryLorry/README.md) | `DeliveryLorry`: bonneted lorry with a timber platform | 6.10 m | 39,000 |
 | [FarmTractor](FarmTractor/README.md) | `FarmTractor`: small tractor in snow chains | 2.72 m | 39,800 |
 | [AngularSaloon](AngularSaloon/README.md) | `AngularSaloon`: two-door saloon of about 1975 | 4.25 m | 31,800 |
@@ -22,10 +23,10 @@ These are the closest level's figures.
 
 ## Names
 
-`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coach, lorry and tractor have one livery each, so their names end with the state.
+`<Shape><State><Paint>`, for example `RoundSaloonSnowWine`. Coaches, lorry and tractor have one livery each, so their names end with the state.
 
-- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs, three on the cars after 1965), `Body` (without its wheels; the coach also without its door).
-- **Load:** `PostCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
+- **State:** nothing (bare), `Snow` (a night's snow on it), `Skis` (roof bars with two pairs, three on the cars after 1965), `Body` (without its wheels; the coaches also without their door, the touring coach without two flaps of its hold).
+- **Load:** `PostCoachLoad`, `TouringCoachLoad` and `DeliveryLorryLoad` are what the vehicle carries, by itself. The place on the vehicle is in its README.
 - **Paint:** `Dove`, `Ivory`, `Wine`, `Reed`, `Fawn`, `Night`. Dove, Reed and Fawn have a roof in a second colour. The six cars after 1965 have
   paints of their own: `Mandarin`, `Marine`, `Silver`.
 - `<Shape>Wheel` is one wheel. Its pivot is the middle of its axle and its outer side faces +X; turn it by 180 degrees about +Y for the right side.
@@ -47,6 +48,7 @@ A parked vehicle is one model with its wheels on. One that drives is `Body` plus
 | SmoothSaloon | 1.325, -1.275 | 0.722 | 0.274 m | 0.302 m |
 | TallTourer | 1.365, -1.335 | 0.768 | 0.349 m | 0.377 m |
 | PostCoach | 3.110, -1.620 | 0.985, 1.030 | 0.442 m | 0.470 m |
+| TouringCoach | 3.050, -2.550 | 1.040, 1.075 | 0.472 m | 0.500 m |
 | DeliveryLorry | 2.230, -1.280 | 0.790, 0.845 | 0.377 m | 0.405 m |
 | FarmTractor | 1.030, -0.690 | 0.610, 0.665 | 0.302, 0.587 m | 0.330, 0.615 m |
 
@@ -67,6 +69,7 @@ Few, so that 200 cars need few draw calls:
 - `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
 - `CarPlastic`, `LampRed`, `LampAmber`, `CarAlloy`, `CarGlassDark`: plain colours without maps, on the six cars after 1965 only (`kestrel_modern_car_kit.py`). `CarGlassDark` is
   the tinted glass behind the front doors of the car of 2015.
+- `CoachBrown`, `CoachOrange`, `CoachLinen`: the bands and the seats' head covers of the touring coach, plain colours without maps. Its paint `CarPaintTouring` carries the firm's name in the cell `plate1`.
 - `SnowSettled` or `TrimSki` for the two states (the skis of the cars after 1965 are plain colours and need no `TrimSki`). The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).

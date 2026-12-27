@@ -73,8 +73,6 @@ def skylights(s: kit.BodyShell) -> dict:
     return {f"skylight {k}": (s.side([(a - 0.060, 2.405, 0.045), (b + 0.060, 2.405, 0.045), (b + 0.060, 2.585, 0.045), (a - 0.060, 2.585, 0.045)]), True, None) for k, (a, b) in enumerate(WINDOWS[:4])}  # behind the fourth the roof comes down
 
 
-JAMB = [Leg((-0.0088, 0), (-0.0044, -0.0014), "paint", (0, 1), (0.58, 0.81)), Leg((-0.0044, -0.0014), (-0.0019, -0.0072), "paint", (0.58, 0.81), (1, 0.05)), Leg((-0.0019, -0.0072), (0.0010, -0.0600), "black", (1, 0), (1, 0))]
-LEAF = [Leg((0.0019, -0.0300), (0.0019, -0.0072), "paint", (-1, 0), (-1, 0.05)), Leg((0.0019, -0.0072), (0.0044, -0.0014), "paint", (-1, 0.05), (-0.58, 0.81)), Leg((0.0044, -0.0014), (0.0088, 0), "paint", (-0.58, 0.81), (0, 1))]
 
 
 def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
@@ -84,7 +82,7 @@ def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
     door = s.side(DOOR)
     glass = {}
     if way == "leaf":
-        s.curve("door", door, LEAF, 0.0019, 0.0088)
+        s.curve("door", door, kit.LEAF, 0.0019, 0.0088)
         line, closed, inside = openings(s)["door glass"]
         s.curve("door glass", line, kit.SEAL, *kit.SEAL_AT, closed=closed, inside=inside, chord=0.0011)
         s.seed("side", (1.7, 1.0), "paint")
@@ -96,7 +94,7 @@ def passengers(way: str) -> tuple[kit.BodyShell, Faces]:
     ahead = s.lift("around", [(x, SILL) for x in np.linspace(front, s.around(low[0]), 220)[:-1]])
     behind = s.lift("around", [(x, TAIL_SILL) for x in np.linspace(s.around(low[-1]), rear, 220)[1:]])
     s.curve("lower edge", np.concatenate([ahead, low, behind]), kit.EDGE, kit.EDGE_AT, closed=False, inside=(0.5, 0.1, 0), chord=0.0018)
-    s.curve("door", door, *((kit.GAP, *kit.GAP_AT) if way == "shut" else (JAMB, -0.0088)))
+    s.curve("door", door, *((kit.GAP, *kit.GAP_AT) if way == "shut" else (kit.JAMB, -0.0088)))
     for name, (line, closed, inside) in {**openings(s), **skylights(s)}.items():
         if name != "door glass" or way == "shut":
             glass[name] = s.curve(name, line, kit.SEAL, *kit.SEAL_AT, closed=closed, inside=inside, chord=0.0012)

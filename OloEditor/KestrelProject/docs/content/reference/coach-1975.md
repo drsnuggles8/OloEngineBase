@@ -36,12 +36,12 @@ were compared for what they share; none is followed, and no maker's form, badge 
 | Length, width, height | 11.0 m, 2.50 m without mirrors, 3.20 m |
 | Axles | wheelbase 5.60 m; 2.45 m in front of it, 2.95 m behind |
 | Floor of the cabin | 1.30 m, reached by four steps (our estimate from the height; no source) |
-| Rows | twelve, 47 seats and the driver's |
+| Rows | twelve, 48 seats and the driver's |
 | Tyre | 1.00 m |
 
 - **Own face:** two halves of a windscreen under a visor that is part of the roof; four round lamps in pairs, each pair in an upright dark oblong; between them a plain panel with one bright bar. No grille with a badge in its middle.
 - **Side:** six wide panes and a short slanting one behind the door; ribbed bright metal sheet between the wheels, on the flaps of the hold.
-- **Paint:** cream, a broad brown band and a narrow orange one under the windows, straight from front to tail. `ANNA FAHRT REISEN`, an invented firm; the name is a pun on *Anfahrt*,
+- **Paint:** cream, a broad brown band and a narrow orange one under the windows, straight from the door to the tail; a short brown one across the front, under the screen. `ANNA FAHRT REISEN`, an invented firm; the name is a pun on *Anfahrt*,
   the journey there. Other languages get a pun of their own later, so the lettering is a cell of the coach's own paint map and nothing in the mesh: another language is another map.
 - **Parts to move:** the door, two flaps of the hold on the right, the wheels. States: bare, after a night's snow, and what lies in the hold (skis and cases) as a part of its own.
 

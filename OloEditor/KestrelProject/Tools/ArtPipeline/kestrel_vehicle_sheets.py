@@ -80,7 +80,11 @@ WORK = {
         (("R 14.902", BLACK, WHITE), ("TALFRACHT", (0.155, 0.255, 0.290), WHITE), ("HOLZ", (0.155, 0.255, 0.290), WHITE), ("3,5 T", (0.155, 0.255, 0.290), WHITE))),
     "Farm": (((0.470, 0.085, 0.045), (0.560, 0.500, 0.340), (0.300, 0.200, 0.130)),
         (("R 877", BLACK, WHITE), ("R 877", BLACK, WHITE), ("16 PS", (0.470, 0.085, 0.045), WHITE), ("R 877", BLACK, WHITE))),
+    # The touring coach of about 1975 (#2353): cream over a brown band. The firm's name is a cell of this map, so another language is another map.
+    "Touring": (((0.835, 0.790, 0.665), (0.265, 0.150, 0.085), (0.460, 0.235, 0.095)),
+        (("R 52.318", BLACK, WHITE), ("ANNA FAHRT REISEN", (0.265, 0.150, 0.085), (0.880, 0.835, 0.700)), ("SKICLUB", WHITE, BLACK), ("48 SITZE", WHITE, BLACK))),
 }
+SALTED = {"Touring"}  # beside the cars after 1965: driven on roads strewn with salt
 COLOURS = {**PAINTS, **{name: livery for name, (livery, _) in WORK.items()}}
 CELLS = {**{name: tuple((text, BLACK, WHITE) for text in numbers) for name, numbers in PLATES.items()}, **{name: cells for name, (_, cells) in WORK.items()}}
 
@@ -192,8 +196,9 @@ def upholstery(colour, rng, height: int, width: int) -> Surface:
     return s
 
 
-def number_plate(text: str, ground, colour, film, rng, height: int, width: int) -> Surface:
-    """Painted tin with a rim and letters, spattered at its lower edge: number plates, black with white figures, and signs."""
+def number_plate(text: str, ground, colour, film, rng, height: int, width: int, on_paint: bool = False) -> Surface:
+    """Painted tin with a rim and letters, spattered at its lower edge: number plates, black with white figures, and signs.
+    `on_paint`: written straight on a coach's band of the same colour, so without a rim and as clean as the band."""
     from PIL import Image
 
     s = blank(height, width, ground, 0.30)
@@ -204,8 +209,10 @@ def number_plate(text: str, ground, colour, film, rng, height: int, width: int) 
     wide = max(1.0, len(text) / 8.0)  # a long word is drawn on a wider board and narrowed to the cell
     ink = scans.lettering(text, h * 2, round(w * 2 * wide), 0.56 * h * 2 / MAP_SCALE, 0.118 * h * 2 / MAP_SCALE, y=0.5, spacing=1.75)
     ink = np.asarray(Image.fromarray((ink * 255).astype(np.uint8)).resize((w, h), Image.Resampling.LANCZOS), np.float32) / 255
-    white = np.maximum(rim, ink)[..., None]
+    white = (ink if on_paint else np.maximum(rim, ink))[..., None]
     s.color = s.color * (1 - white) + np.asarray(colour, np.float32) * white
+    if on_paint:
+        return s
     dust = np.clip(film[0][-height:, :width] * 0.55 * np.linspace(0.15, 1, height, dtype=np.float32)[:, None] + 0.35 * film[2][-height:, :width], 0, 1)[..., None]
     s.color = s.color * (1 - dust) + np.array([0.47, 0.465, 0.455], np.float32) * dust
     s.rough = np.clip(0.30 + 0.45 * dust[..., 0], 0, 1)
@@ -220,14 +227,14 @@ def paint_map(name: str) -> Surface:
     k = 2  # painted at twice the size
     rows = 600 * k
     film = road_film(rng, rows - round(rows * CLEAN_ROW / 600), SHEET * k)
-    out.paste(painted_body(body, film, rng, rows, SHEET * k, name in MODERN).resized(600, SHEET), 0)
+    out.paste(painted_body(body, film, rng, rows, SHEET * k, name in MODERN or name in SALTED).resized(600, SHEET), 0)
     zero = tuple(np.zeros((96 * k - round(96 * k * CLEAN_ROW / 600), SHEET * k), np.float32) for _ in range(3))
     out.paste(painted_body(second, zero, rng, 96 * k, SHEET * k).resized(96, SHEET), 600)
     out.paste(upholstery(seat, rng, 96 * k, SHEET * k).resized(96, SHEET), 696)
     for i in range(4):
         b = PAINT_TRIM[f"plate{i}"]
         h, w = b.y1 - b.y0, b.cell[1] - b.cell[0]
-        out.paste(number_plate(*CELLS[name][i], film, rng, h * k, w * k).resized(h, w), b.y0, b.cell[0])
+        out.paste(number_plate(*CELLS[name][i], film, rng, h * k, w * k, CELLS[name][i][1] == second).resized(h, w), b.y0, b.cell[0])
     return out
 
 

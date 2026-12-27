@@ -594,6 +594,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/TallTourer/
     Licence: KESTREL-Proprietary
+  - Path: Models/Vehicles/TouringCoach/
+    Licence: KESTREL-Proprietary
   - Path: Models/Vehicles/WedgeEstate/
     Licence: KESTREL-Proprietary
   - Path: Scenes/
