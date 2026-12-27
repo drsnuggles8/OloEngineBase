@@ -241,7 +241,8 @@ heights and hours; nothing simulated does so today.
 ### Limits
 
 Rock and scree limits were set by eye against the official orthophoto of the play area (basemap.at). Since #2166 a hard layer of the
-mountain shows rock on ground 7° less steep than that and a soft one 1.5° later, so steps lie at one height, one above the other. The survey
+mountain shows rock on ground 7° less steep than that and a soft one 1.5° later, so steps lie at one height, one above the other.
+That holds above the forest only, from 1650 to 1900 m on. The survey
 still decides: a slope it has smooth gets no rock. Where the layers lie is computed, not surveyed. Not covered: flat pale slabs
 just below the crests, which shape alone does not give away.
 

@@ -71,7 +71,8 @@ python tools/kestrel-terrain/preview_form.py --out <folder>   # pictures without
    its neighbours, turned into rock, scree and open sky, and only then averaged to the size it ships at.
 3. **Rock** is ground steeper than turf holds: 47°, more on sunny and low ground, less above 2300 m, and
    sooner on a rib than in a hollow. The mountain has hard layers, 78 m apart and dipping a little, which show rock 7° sooner:
-   they give short steps at one height, one above the other (#2166). Where they lie is computed, the slope is the survey's.
+   they give short steps at one height, one above the other (#2166). They count from 1650 to 1900 m on,
+   above the forest. Where they lie is computed, the slope is the survey's.
    **Scree** is what that rock sheds, carried down the fall line and fading over 110 m, where it is flat enough to lie.
    The limits were set by eye against the orthophoto.
 4. **What grows on open ground** follows rules measured on the survey office's orthophoto (`cover`): heath on steep and

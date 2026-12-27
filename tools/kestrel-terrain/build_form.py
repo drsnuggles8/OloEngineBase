@@ -365,8 +365,9 @@ def form(ground, cell, tile_x, tile_z):
     limit -= 19.0 * smoothstep(2250.0, 2900.0, ground)
     rib = np.clip((ground - gaussian_filter(ground, 25.0 / cell)) / 2.5, -1.0, 1.0)
     # A hard layer shows rock on less steep ground than a soft one: short steps at one height, one above the other (#2166).
+    # Only above the forest: below, they would be grey patches among the trees.
     hard = hard_layers(ground, cell, tile_x, tile_z)
-    rock = smoothstep(-6.0, 7.0, steep - limit + 5.0 * rib + 7.0 * hard - 1.5 * (1.0 - hard))
+    rock = smoothstep(-6.0, 7.0, steep - limit + 5.0 * rib + (8.5 * hard - 1.5) * smoothstep(1650.0, 1900.0, ground))
     supply = debris_supply(ground, rock.astype(np.float32), cell, 110.0)
     lies = smoothstep(17.0, 27.0, steep) * (1.0 - smoothstep(38.0, 45.0, steep))
     gully = smoothstep(-0.25, 0.7, -rib)
