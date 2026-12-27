@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace OloEngine
@@ -58,6 +59,10 @@ namespace Kestrel::Picture
         Count
     };
     [[nodiscard]] const char* SubjectLabel(Subject subject);
+
+    // The names of what the game draws on the mountain to work with: the map overlay and the build
+    // tools' marks. No picture shows them, and nothing does while the interface is hidden (#2347).
+    [[nodiscard]] std::span<const std::string_view> WorkingMarks();
 
     // Someone or something the camera can follow, as it is drawn this frame.
     struct Target
