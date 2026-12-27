@@ -19,19 +19,19 @@ AssetSpec:
       Size: [0.661, 1.0, 0.987]
     - Mesh: Alpenrose.gltf
       Kind: LowShrub
-      Size: [3.5, 1.0, 2.795]
+      Size: [4.08, 1.042, 3.082]
     - Mesh: AlpenroseFar.gltf
       Kind: LowShrub
-      Size: [3.505, 1.0, 2.828]
+      Size: [4.241, 1.041, 3.256]
     - Mesh: AlpenroseFlower.gltf
       Kind: LowShrub
-      Size: [3.5, 1.0, 2.795]
+      Size: [4.08, 1.042, 3.082]
     - Mesh: AlpenroseFlowerFar.gltf
       Kind: LowShrub
-      Size: [3.505, 1.0, 2.828]
+      Size: [4.241, 1.041, 3.256]
     - Mesh: AlpenroseAutumn.gltf
       Kind: LowShrub
-      Size: [3.5, 1.0, 2.795]
+      Size: [4.08, 1.042, 3.082]
     - Mesh: AlpenroseAutumnFar.gltf
       Kind: LowShrub
-      Size: [3.505, 1.0, 2.828]
+      Size: [4.241, 1.041, 3.256]

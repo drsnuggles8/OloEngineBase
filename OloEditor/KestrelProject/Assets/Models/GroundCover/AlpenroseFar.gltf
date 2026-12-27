@@ -70,31 +70,31 @@
  "buffers": [
   {
    "uri": "AlpenroseFar.bin",
-   "byteLength": 13706
+   "byteLength": 17354
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 4440,
+   "byteLength": 5808,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 4440,
-   "byteLength": 4440,
+   "byteOffset": 5808,
+   "byteLength": 5808,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 8880,
-   "byteLength": 2960,
+   "byteOffset": 11616,
+   "byteLength": 3872,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 11840,
+   "byteOffset": 15488,
    "byteLength": 1866,
    "target": 34963
   }
@@ -103,29 +103,29 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 370,
+   "count": 484,
    "type": "VEC3",
    "min": [
-    -1.719275951385498,
-    0.0,
-    -1.6085560321807861
+    -2.1168620586395264,
+    -0.040713001042604446,
+    -1.7925260066986084
    ],
    "max": [
-    1.785249948501587,
+    2.124577045440674,
     1.0,
-    1.2194149494171143
+    1.463932991027832
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 370,
+   "count": 484,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 370,
+   "count": 484,
    "type": "VEC2"
   },
   {

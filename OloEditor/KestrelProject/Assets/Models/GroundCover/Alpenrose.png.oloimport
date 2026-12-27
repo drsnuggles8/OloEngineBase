@@ -3,3 +3,4 @@ TextureImportSettings:
   Format: BC7
   ColorSpace: sRGB
   GenerateMips: true
+  AlphaMipChain: Coverage

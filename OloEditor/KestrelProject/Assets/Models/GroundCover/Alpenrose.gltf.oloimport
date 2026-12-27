@@ -1,4 +1,4 @@
 MeshImportSettings:
   Version: 1
   AutoLOD:
-    PruneIslands: true
+    PruneIslands: false
