@@ -1,0 +1,145 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "StoneWall"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "StoneWall",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "StoneWall",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.95
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "StoneWall_Color.jpg"
+  },
+  {
+   "uri": "StoneWall_Normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "StoneWall.bin",
+   "byteLength": 20864
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 6024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 6024,
+   "byteLength": 6024,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 12048,
+   "byteLength": 4016,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 16064,
+   "byteLength": 4800,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 502,
+   "type": "VEC3",
+   "min": [
+    -2.119999885559082,
+    -0.41999998688697815,
+    -0.44888898730278015
+   ],
+   "max": [
+    2.117500066757202,
+    1.0649299621582031,
+    0.44819700717926025
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 502,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 502,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 2400,
+   "type": "SCALAR"
+  }
+ ]
+}

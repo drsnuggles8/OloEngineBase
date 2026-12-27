@@ -1,0 +1,32 @@
+# Dry-stone walls in pieces that join (#2166). Walls carry 600 triangles for 3 m. See README.md.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: StoneWall.gltf
+      Kind: Boundary
+      Size: [4.24, 1.06, 0.90]
+      Footprint: [-2.12, -0.45, 2.12, 0.45]
+      CloseUps:
+        - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
+        - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]
+    - Mesh: StoneWallUneven.gltf
+      Kind: Boundary
+      Size: [4.24, 1.20, 0.89]
+      Footprint: [-2.12, -0.46, 2.12, 0.44]
+      CloseUps:
+        - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
+        - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]
+    - Mesh: StoneWallFallen.gltf
+      Kind: Boundary
+      Size: [4.24, 1.09, 1.58]
+      Footprint: [-2.12, -0.74, 2.12, 0.84]
+      CloseUps:
+        - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
+        - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]
+    - Mesh: StoneWallEnd.gltf
+      Kind: Boundary
+      Size: [2.14, 1.07, 0.93]
+      Footprint: [-1.12, -0.46, 1.02, 0.47]
+      CloseUps:
+        - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
+        - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]

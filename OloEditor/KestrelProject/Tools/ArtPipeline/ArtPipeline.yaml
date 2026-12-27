@@ -273,6 +273,17 @@ ArtPipeline:
       Height: [0.8, 16]
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
+    # Pasture fences and dry-stone walls (#2166): sections in rows of hundreds of metres, 600 triangles for 3 m. The sections for
+    # a slope go down with it. The walls share one pair of maps.
+    - Kind: Boundary
+      MaxTriangles: 800
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      MinLodLevels: 2
+      Height: [0.8, 3.6]
+      MaxBelowGround: 1.3
+      Pivot: BaseAnchor
+      RequireFootprint: true
     # Scanned rock a foliage layer plants by the thousand (#2166). It leans with a 48 degree slope, so its lower edge
     # lies far below its origin. Past its mesh distance the layer draws an impostor.
     - Kind: RockFace

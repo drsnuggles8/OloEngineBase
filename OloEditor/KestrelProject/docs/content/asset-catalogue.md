@@ -167,7 +167,7 @@ Forest placement and its levels of detail are #1734's, the seasonal look #1736's
 | Alpine meadow: grass, flowers, rust-leaved alpenrose | [U-01](../experience/art-direction.md#u-01), a full year | 1950 | P1 | CP5 | 10,000s | close | summer, autumn | wind | CC0 or buy | 300 | M | none |
 | Boulders (5) and scree (2) | **P** | 1950 | P0 | CP3 | 1,000s | close | snow-capped | — | CC0 (Poly Haven `boulder_01`, `rock_moss_set_01/02`) | 1,500 | M | none |
 | Outcrops and cliff pieces (3) | steep ground the 30 m elevation data cannot show, **P** | 1950 | P1 | CP5 | 100s | station | snow ledges | — | CC0 | 6,000 | M | none |
-| Dry-stone walls, pasture fences | **P** | 1950 | P2 | CP5 | 100s of metres | station | snow | — | kit | 600 per 3 m | S | none |
+| Dry-stone walls, pasture fences | **P** | 1950 | P2 | CP5 | 100s of metres | station | snow | — | kit | 600 per 3 m | S | made without snow, look not approved: [walls](../../Assets/Models/Rock/Walls/README.md), [fence and gate](../../Assets/Models/Props/PastureFence/README.md) |
 
 ## People
 

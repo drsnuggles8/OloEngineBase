@@ -1,0 +1,7 @@
+Scan used here, by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-27. No attribution is required; it is given with thanks.
+
+The stones and their depth: stone_wall (https://polyhaven.com/a/stone_wall).
+
+Built by Tools/ArtPipeline/build_stone_walls.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.
