@@ -4402,7 +4402,12 @@ namespace OloEngine
         const bool cut = ownView(presentation) != ownView(m_PresentationOverride);
         // A button held down while the interface goes would complete its click when it is back.
         if (presentation && presentation->HideUI && !(m_PresentationOverride && m_PresentationOverride->HideUI))
+        {
             LetGoOfWidgets();
+            // No step comes while the scene is paused, and none is needed: a resume lets go again.
+            if (m_IsPaused)
+                m_UIButtonHold = UIButtonHold::UntilMouseUp;
+        }
         m_PresentationOverride = std::move(presentation);
         if (cut)
             Renderer3D::ResetFrameCamera();

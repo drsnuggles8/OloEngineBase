@@ -196,6 +196,25 @@ namespace OloEngine::Functional
         scene.ShutdownEditorStreamer();
     }
 
+    // A pause menu made of the scene's own widgets has no simulation step to wait for (#2347).
+    TEST_F(ScenePresentationOverrideTest, HiddenAndShownWhilePausedTheButtonsWorkAgainWithoutAStep)
+    {
+        auto& scene = GetScene();
+        TickFor(0.1f);
+        const auto frame = [&scene]
+        { scene.OnUpdateRuntimeFixed(Timestep{ 1.0f / 60.0f }, 1.0f / 60.0f); };
+        scene.SetPaused(true);
+        auto look = Everything();
+        look.OwnView = false;
+        ASSERT_TRUE(scene.SetPresentationOverride(look));
+        EXPECT_TRUE(scene.HoldsUIButtons());
+        frame();
+        EXPECT_TRUE(scene.HoldsUIButtons()) << "the hidden interface has not seen the mouse button up";
+        ASSERT_TRUE(scene.SetPresentationOverride(std::nullopt));
+        frame();
+        EXPECT_FALSE(scene.HoldsUIButtons());
+    }
+
     // The scene leaves an entity out by moving it far below the world for the drawing, and a map
     // overlay's box is fitted over its terrain in the middle of that drawing (#2183, #2347).
     TEST_F(ScenePresentationOverrideTest, AMapOverlayLeftOutIsNotFittedOverItsTerrainAgain)
