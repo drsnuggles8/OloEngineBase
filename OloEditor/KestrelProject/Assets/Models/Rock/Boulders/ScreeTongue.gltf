@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "ScreeTongue.bin",
-   "byteLength": 271156
+   "byteLength": 727872
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 86604,
+   "byteLength": 256896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 86604,
-   "byteLength": 86604,
+   "byteOffset": 256896,
+   "byteLength": 256896,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 173208,
-   "byteLength": 57736,
+   "byteOffset": 513792,
+   "byteLength": 171264,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 230944,
-   "byteLength": 40212,
+   "byteOffset": 685056,
+   "byteLength": 42816,
    "target": 34963
   }
  ],
@@ -110,35 +110,35 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 7217,
+   "count": 21408,
    "type": "VEC3",
    "min": [
-    -2.308624029159546,
-    -2.6395039558410645,
-    -3.843867063522339
+    -1.9596459865570068,
+    -2.174912929534912,
+    -3.6369199752807617
    ],
    "max": [
-    1.77749502658844,
-    2.641261100769043,
-    3.7897861003875732
+    2.0868289470672607,
+    2.482422113418579,
+    3.1999568939208984
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 7217,
+   "count": 21408,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 7217,
+   "count": 21408,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 20106,
+   "count": 21408,
    "type": "SCALAR"
   }
  ]

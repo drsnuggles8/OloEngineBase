@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "ScreeFan.bin",
-   "byteLength": 321296
+   "byteLength": 874344
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 102144,
+   "byteLength": 308592,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 102144,
-   "byteLength": 102144,
+   "byteOffset": 308592,
+   "byteLength": 308592,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 204288,
-   "byteLength": 68096,
+   "byteOffset": 617184,
+   "byteLength": 205728,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 272384,
-   "byteLength": 48912,
+   "byteOffset": 822912,
+   "byteLength": 51432,
    "target": 34963
   }
  ],
@@ -110,35 +110,35 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 8512,
+   "count": 25716,
    "type": "VEC3",
    "min": [
-    -3.9172749519348145,
-    -1.743028998374939,
-    -2.336122989654541
+    -4.183468818664551,
+    -1.9869619607925415,
+    -2.512726068496704
    ],
    "max": [
-    4.068542957305908,
-    1.5820269584655762,
-    2.6624860763549805
+    4.08341121673584,
+    1.6913490295410156,
+    2.883030891418457
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 8512,
+   "count": 25716,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 8512,
+   "count": 25716,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 24456,
+   "count": 25716,
    "type": "SCALAR"
   }
  ]

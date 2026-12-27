@@ -8,14 +8,19 @@ to choose from. See Assets/Models/Rock/Boulders/README.md.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import sys
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import meshoptimizer
 import numpy as np
 from PIL import Image
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
+from scipy.spatial import cKDTree
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -104,9 +109,43 @@ def set_down(position: np.ndarray, buried: float) -> np.ndarray:
     return position - [(low[0] + high[0]) / 2, low[1] + buried * (high[1] - low[1]), (low[2] + high[2]) / 2]
 
 
+def small(position, normal, uv, face, triangles: int):
+    """A stone of a few dozen facets: (position, normal, uv, index). The scan's reduction tears at the seams of its sheet when so little is left. So the shape is welded
+    and reduced alone, and each facet then takes its picture from one island of the sheet."""
+    _, first, weld = np.unique(np.round(position, 4), axis=0, return_index=True, return_inverse=True)
+    shape, solid = position[first], weld.reshape(-1)[face]
+    solid = solid[(solid[:, 0] != solid[:, 1]) & (solid[:, 1] != solid[:, 2]) & (solid[:, 2] != solid[:, 0])].astype(np.uint32)
+    into, wide = np.zeros(solid.size, np.uint32), ctypes.c_size_t
+    count = meshoptimizer.simplify(into, solid.reshape(-1), shape.astype(np.float32), wide(solid.size), wide(len(shape)), wide(12), wide(triangles * 3), ctypes.c_float(1.0))
+    low = into[:count].reshape(-1, 3)
+    corner = shape[low]
+    area = np.cross(corner[:, 1] - corner[:, 0], corner[:, 2] - corner[:, 0])
+    smooth = np.stack([np.bincount(low.reshape(-1), np.repeat(area[:, k], 3), len(shape)) for k in range(3)], 1)[low]
+    flat = area / np.maximum(np.linalg.norm(area, axis=1, keepdims=True), 1e-12)
+    smooth = smooth / np.maximum(np.linalg.norm(smooth, axis=2, keepdims=True), 1e-12) + flat[:, None] * 0.8
+    edges = np.concatenate([face[:, [0, 1]], face[:, [1, 2]]]).astype(np.int64)
+    _, island = connected_components(coo_matrix((np.ones(len(edges)), edges.T), (len(uv), len(uv))), directed=False)
+    large = np.bincount(island[face[:, 0]])[island[face[:, 0]]] > 80
+    donor = face[large]
+    _, nearest = cKDTree(np.concatenate([position[donor].mean(1), normal[donor].mean(1) * 0.15], 1)).query(np.concatenate([corner.mean(1), flat * 0.15], 1))
+    sheet = np.empty((*low.shape, 2))
+    for k, one in enumerate(island[donor[nearest, 0]]):
+        of = np.flatnonzero(island == one)
+        # the island's map from place to sheet close to this facet, as a plane: outside the island it goes on evenly
+        near = of[np.argsort(((position[of] - corner[k].mean(0)) ** 2).sum(1))[:60]]
+        places = np.c_[position[near] - corner[k].mean(0), np.full(len(near), np.ptp(position[near], axis=0).max())]
+        plane, *_ = np.linalg.lstsq(places, uv[near], rcond=1e-2)
+        sheet[k] = np.c_[corner[k] - corner[k].mean(0), np.full(3, places[0, 3])] @ plane
+        sheet[k] = np.clip(sheet[k], uv[of].min(0), uv[of].max(0))
+    return corner.reshape(-1, 3), (smooth / np.linalg.norm(smooth, axis=2, keepdims=True)).reshape(-1, 3), sheet.reshape(-1, 2), np.arange(low.size, dtype=np.uint32)
+
+
 def turned(rng) -> np.ndarray:
-    """Any rotation, evenly."""
-    q = rng.normal(size=4)
+    """Any direction, tipped by up to 40 degrees: the scans are open underneath, and that must stay in the ground."""
+    way, about, tip = rng.uniform(0, 2 * np.pi, 2).tolist() + [np.radians(rng.uniform(0, 40))]
+    tipped = np.array([np.cos(tip / 2), np.sin(tip / 2) * np.cos(about), 0, np.sin(tip / 2) * np.sin(about)])
+    c, s = np.cos(way / 2), np.sin(way / 2)
+    q = np.array([tipped[0] * c, tipped[1] * c - tipped[3] * s, tipped[0] * s, tipped[3] * c + tipped[1] * s])
     w, x, y, z = q / np.linalg.norm(q)
     return np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)], [2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)], [2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]])
 
@@ -129,7 +168,7 @@ def rubble(scree: Scree, near: list, far: list) -> mesh_writer.Mesh:
         turn = turned(rng)
         p = position[used] @ turn.T * size / np.ptp(position[used], axis=0).max()
         height = p @ out
-        p = p - out * (height.min() + rng.uniform(0.22, 0.42) * np.ptp(height)) + np.array([at[0], 0, 0]) + down * at[1]
+        p = p - out * (height.min() + rng.uniform(0.26, 0.44) * np.ptp(height)) + np.array([at[0], 0, 0]) + down * at[1]
         start = len(mesh.position)
         mesh.position += list(p)
         mesh.normal += list(normal[used] @ turn.T)
@@ -171,8 +210,8 @@ def main() -> int:
             relief.paste(sheets[stone.scan][1].crop(box), (at[0] * TILE, at[1] * TILE))
             uv = (uv * 3 - [column, row] + at) / [across, down]
             if name.startswith("Stone") or name == "BoulderBlock":  # what the rubble is made of
-                near.append((position, normal, uv, rocks.reduce(position, normal, uv.astype(np.float32), face, 110, 1.0)))
-                far.append((position, normal, uv, rocks.reduce(position, normal, uv.astype(np.float32), face, 36, 1.0)))
+                near.append(small(position, normal, uv, face, 112))
+                far.append(small(position, normal, uv, face, 39))
             position = set_down(position * stone.size, stone.buried)
             index = rocks.reduce(position, normal, uv.astype(np.float32), face, stone.triangles)
             mesh = mesh_writer.Mesh(list(position), list(normal), list(uv), {"Stone": index})

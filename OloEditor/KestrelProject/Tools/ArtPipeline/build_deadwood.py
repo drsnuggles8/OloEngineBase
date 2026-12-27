@@ -42,8 +42,8 @@ WOODS = {
     # The scans of the stumps have forest floor round them; their cut edge goes underground.
     "StumpMossy": Wood("tree_stump_01", 0.17),
     "StumpCut": Wood("tree_stump_02", 0.15),
-    "TrunkForked": Wood("dead_tree_trunk_02", 0.22, 1.5, lies=True),
-    "TrunkBare": Wood("dead_tree_trunk", 0.10, 1.8, light=1.1, lies=True),
+    "TrunkForked": Wood("dead_tree_trunk_02", 0.22, 1.5, 0.40, 0.72, lies=True),
+    "TrunkBare": Wood("dead_tree_trunk", 0.10, 1.8, 0.45, 0.80, lies=True),
 }
 
 

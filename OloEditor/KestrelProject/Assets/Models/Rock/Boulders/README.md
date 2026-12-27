@@ -10,8 +10,8 @@ What lies between bare rock and meadow (#2166): five boulders that really differ
 | `BoulderBlock` | a sharp block that broke off not long ago, no moss | 2.1 x 1.1 m | 1,500 |
 | `BoulderLichen` | white with lichen | 1.9 x 1.5 m | 1,500 |
 | `StoneFlat`, `StoneWedge`, `StoneRound` | to lie round the large ones | 1.2 to 1.7 m; plant them at 0.25 to 0.75 of that | 600 |
-| `ScreeFan` | about 200 stones from 15 cm to 1 m, broad, the largest at the foot, single ones at the edge | 8 x 6 m | 8,152 |
-| `ScreeTongue` | the same, narrow and long | 4 x 9 m | 6,702 |
+| `ScreeFan` | about 200 stones from 15 cm to 1 m, broad, the largest at the foot, single ones at the edge | 8 x 6 m | 8,572 |
+| `ScreeTongue` | the same, narrow and long | 4 x 9 m | 7,136 |
 
 Scales from 0.3 to 1.8 give boulders of half a metre to four metres. At the largest the sheet still has about 190 pixels for each metre.
 
@@ -22,10 +22,13 @@ Scales from 0.3 to 1.8 give boulders of half a metre to four metres. At the larg
 - The rock is brought to the grey of the [rock faces](../Faces/README.md), its moss to a dull green, its lichen stays pale.
 - A fifth to a third of each boulder is underground, so that it lies **in** the meadow.
 - The scree leans as a slope of 34 degrees does, the angle at which rubble comes to rest, and falls towards +Z. It has no ground of its own: grass or gravel shows between the stones.
+  Its stones are the scans welded and cut down to 39 or 112 facets; each facet takes its picture from one piece of the sheet, or it would tear at the seams. None is tipped by more than
+  40 degrees, because the scans are open underneath.
 
 ## Using them in a foliage layer
 
-As the rock faces: `FollowsForest: false`, `NormalMapPath` to `Boulders_Normal.jpg`, `MinHeight` and `MaxHeight` 1, the size through `MinScale` and `MaxScale`. Scree needs `FaceDownhill: true` and slopes from about 29 to 41 degrees.
+As the rock faces: `FollowsForest: false`, `NormalMapPath` to `Boulders_Normal.jpg`, `MinHeight` and `MaxHeight` 1, the size through `MinScale` and `MaxScale`. Scree needs `FaceDownhill: true`, slopes from about 27 to 42 degrees and
+`SplatmapChannel: 2`, the ground of gravel: without that it covers half of all meadows. Seen in the start valley: boulders at 0.0008 to the square metre each, small stones at 0.005, scree at 0.02.
 
 ## Not there yet
 

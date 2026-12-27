@@ -28,7 +28,7 @@ AssetSpec:
       Size: [1.577, 0.553, 1.430]
     - Mesh: ScreeFan.gltf
       Kind: LooseGround
-      Size: [7.986, 1.582, 4.999]
+      Size: [8.267, 1.691, 5.396]
     - Mesh: ScreeTongue.gltf
       Kind: LooseGround
-      Size: [4.086, 2.641, 7.634]
+      Size: [4.046, 2.482, 6.837]
