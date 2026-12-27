@@ -167,7 +167,7 @@ Entities:
           AlphaCutoff: 0.5
           Density: 0.0062
           SplatmapChannel: 1
-          MinSlopeAngle: 40
+          MinSlopeAngle: 34
           MaxSlopeAngle: 80
           SlopeFeather: 3
           GroundOffset: 0
@@ -199,7 +199,7 @@ Entities:
           AlphaCutoff: 0.5
           Density: 0.0062
           SplatmapChannel: 1
-          MinSlopeAngle: 40
+          MinSlopeAngle: 34
           MaxSlopeAngle: 80
           SlopeFeather: 3
           GroundOffset: 0
@@ -231,7 +231,7 @@ Entities:
           AlphaCutoff: 0.5
           Density: 0.022
           SplatmapChannel: 1
-          MinSlopeAngle: 38
+          MinSlopeAngle: 34
           MaxSlopeAngle: 80
           SlopeFeather: 4
           GroundOffset: 0

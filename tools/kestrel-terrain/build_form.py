@@ -246,29 +246,6 @@ def slopes(ground, cell):
     return along_x, along_z
 
 
-def form(ground, cell):
-    """Rock, scree and open sky, each 0..1, for one tile with its margin."""
-    dx, dz = slopes(ground, cell)
-    steep = np.degrees(np.arctan(np.hypot(dx, dz)))
-    # Limits set against the official orthophoto of the play area: here turf climbs the headwalls, rock shows on
-    # their steepest ribs, and debris lies in streaks down the gullies. Turf holds steeper on the sunny side and
-    # on low ground, and from 2300 m up less and less of it holds at all. South is +z.
-    facing_south = -dz / np.maximum(np.hypot(dx, dz), 1e-4)
-    limit = 47.0 + 2.5 * facing_south + 8.0 * (1.0 - smoothstep(1350.0, 1950.0, ground))
-    limit -= 19.0 * smoothstep(2250.0, 2900.0, ground)
-    rib = np.clip((ground - gaussian_filter(ground, 25.0 / cell)) / 2.5, -1.0, 1.0)
-    rock = smoothstep(-6.0, 7.0, steep - limit + 5.0 * rib)
-    supply = debris_supply(ground, rock.astype(np.float32), cell, 110.0)
-    lies = smoothstep(17.0, 27.0, steep) * (1.0 - smoothstep(38.0, 45.0, steep))
-    gully = smoothstep(-0.25, 0.7, -rib)
-    # High up nothing grows over it.
-    streaks = np.maximum(gully, smoothstep(2150.0, 2500.0, ground))
-    scree = smoothstep(0.6, 3.5, supply) * lies * (0.2 + 0.8 * streaks) * smoothstep(1450.0, 1850.0, ground) * (1.0 - rock)
-    # Light from the sky changes slowly: half the grid carries it, at a quarter of the time.
-    sky = np.kron(open_sky(shrink(ground, 2), 2.0 * cell, 1200.0), np.ones((2, 2), np.float32))
-    return rock.astype(np.float32), scree.astype(np.float32), sky
-
-
 # ---- What grows on open ground ------------------------------------------------------------------
 
 
@@ -352,6 +329,53 @@ def drift(ground, cell):
 
 def logistic(value):
     return 1.0 / (1.0 + np.exp(-value))
+
+
+def hard_layers(ground, cell, tile_x, tile_z):
+    """Where a hard layer of the mountain comes to the surface, 0..1. The layers are 78 m apart and dip a little; each
+    shows for 50 to 200 m along the slope, then lies buried."""
+    count = ground.shape[0]
+    margin = (count - round(10000.0 / cell)) // 2
+    along = (np.arange(count) - margin + 0.5) * cell
+    x, z = along[None, :] + tile_x * 10000.0, along[:, None] + tile_z * 10000.0
+
+    def noise(sizes, seed):
+        return ground_noise(tile_x, tile_z, count - 2 * margin, margin, np.array(sizes), seed)
+
+    level = (ground + 0.10 * x - 0.06 * z + 9.0 * noise([500.0], 72) + 3.0 * noise([80.0, 28.0], 73)) / 78.0
+    number = np.floor(level).astype(np.int64)
+    first = int(number.min())
+    own = np.array([lattice(k, 0, 74) for k in range(first, int(number.max()) + 1)])[number - first]
+    thick = 0.18 + 0.20 * own
+    part = level - number
+    # Sharp above, where the turf breaks off, and ragged below.
+    layer = smoothstep(0.0, thick * 0.3, part) * (1.0 - smoothstep(thick, thick + 0.05, part))
+    return (layer * smoothstep(-0.35, 0.35, noise([260.0, 70.0], 71) + 1.2 * (own - 0.5))).astype(np.float32)
+
+
+def form(ground, cell, tile_x, tile_z):
+    """Rock, scree and open sky, each 0..1, for one tile with its margin."""
+    dx, dz = slopes(ground, cell)
+    steep = np.degrees(np.arctan(np.hypot(dx, dz)))
+    # Limits set against the official orthophoto of the play area: here turf climbs the headwalls, rock shows on
+    # their steepest ribs, and debris lies in streaks down the gullies. Turf holds steeper on the sunny side and
+    # on low ground, and from 2300 m up less and less of it holds at all. South is +z.
+    facing_south = -dz / np.maximum(np.hypot(dx, dz), 1e-4)
+    limit = 47.0 + 2.5 * facing_south + 8.0 * (1.0 - smoothstep(1350.0, 1950.0, ground))
+    limit -= 19.0 * smoothstep(2250.0, 2900.0, ground)
+    rib = np.clip((ground - gaussian_filter(ground, 25.0 / cell)) / 2.5, -1.0, 1.0)
+    # A hard layer shows rock on less steep ground than a soft one: short steps at one height, one above the other (#2166).
+    hard = hard_layers(ground, cell, tile_x, tile_z)
+    rock = smoothstep(-6.0, 7.0, steep - limit + 5.0 * rib + 7.0 * hard - 1.5 * (1.0 - hard))
+    supply = debris_supply(ground, rock.astype(np.float32), cell, 110.0)
+    lies = smoothstep(17.0, 27.0, steep) * (1.0 - smoothstep(38.0, 45.0, steep))
+    gully = smoothstep(-0.25, 0.7, -rib)
+    # High up nothing grows over it.
+    streaks = np.maximum(gully, smoothstep(2150.0, 2500.0, ground))
+    scree = smoothstep(0.6, 3.5, supply) * lies * (0.2 + 0.8 * streaks) * smoothstep(1450.0, 1850.0, ground) * (1.0 - rock)
+    # Light from the sky changes slowly: half the grid carries it, at a quarter of the time.
+    sky = np.kron(open_sky(shrink(ground, 2), 2.0 * cell, 1200.0), np.ones((2, 2), np.float32))
+    return rock.astype(np.float32), scree.astype(np.float32), sky
 
 
 def cover(ground, cell, tile_x, tile_z, rock, scree, sky):
@@ -479,7 +503,7 @@ def build_play_area(sources, recipe, out):
     weight = np.minimum.outer(edge, edge)
     out["SliceValley_Relief.png"] = np.stack(
         [pack_slope((dx - base_x) * weight), pack_slope((dz - base_z) * weight)], -1)
-    shares = form(ground, cell)
+    shares = form(ground, cell, 0, 0)
     out["SliceValley_Form.png"] = pack_form(*(shrink(f[inner, inner], 2) for f in (*shares, drift(ground, cell))))
     out["SliceValley_Cover.png"] = pack_cover([f[inner, inner] for f in cover(ground, cell, 0, 0, *shares)])
 
@@ -521,7 +545,7 @@ def build_horizon(sources, recipe, out, tiles):
         encoded = (value + 1.0) / 4.0
         if encoded.min() < 0.0 or encoded.max() > 1.0:
             raise SystemExit(f"tile {x} {z} leaves the encoded height range")
-        rock, scree, sky = form(ground, cell)
+        rock, scree, sky = form(ground, cell, x, z)
         coarse = FINE // (count - 1)
         shares = pack_form(*(shrink(f[inner, inner], coarse) for f in (rock, scree, sky, drift(ground, cell))))
         grown = pack_cover([shrink(f[inner, inner], coarse) for f in cover(ground, cell, x, z, rock, scree, sky)])
