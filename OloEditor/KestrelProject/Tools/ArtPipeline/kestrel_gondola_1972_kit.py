@@ -323,7 +323,7 @@ def swept(b: Builder, line, profile, material: str, smooth: bool = True):
             if f.normal.dot(to_blender(b.direction((nx / 2 * dy, -do, nz / 2 * dy)))) < 0:
                 f.normal_flip()
             if material == "Concrete":  # by height, so that the splashes at a wall's foot stay there
-                v = [kit.lime_v(abs(y)) - o / 3.0 for o, y in (profile[k], profile[k + 1])]
+                v = [kit.lime_v(abs(y)) + o / 1.7 for o, y in (profile[k], profile[k + 1])]
                 b._set_uv(f, {one[k]: (far[i] / 2.0, v[0]), two[k]: (far[i + 1] / 2.0, v[0]), two[k + 1]: (far[i + 1] / 2.0, v[1]), one[k + 1]: (far[i] / 2.0, v[1])})
 
 
