@@ -199,7 +199,10 @@ TREES = {
     "LarchOldB": Larch(tree.TreeShape(height=18, dbh=0.68, crown_base=0.22, crown_radius=5.6, lean=(-0.40, 0.50), seed=34), replace(OLD, spacing=0.285), old=True),
     # Grown up in a stand: a long bare stem with a few dead stubs, a narrow crown high up.
     "LarchStand": Larch(tree.TreeShape(height=24, dbh=0.36, crown_base=0.45, crown_radius=3.25, fullness=0.58, lean=(0.75, 0.45), seed=9), larch.Habit(spacing=0.112, longest=1.15, shortest=0.45, share=0.36, curtain=0.80, beside=0.62, around=0.85, size=0.95),
-                        shoot=1.0, step=1.75, foot=0.66, droop=24.0, stubs=26, lone=4),
+                        shoot=1.0, step=1.75, foot=0.66, droop=24.0, stubs=34, lone=2),
+    # The same from a more open stand: a broader crown that starts lower and touches its neighbours'.
+    "LarchStandB": Larch(tree.TreeShape(height=21, dbh=0.40, crown_base=0.31, crown_radius=4.0, fullness=0.60, lean=(-0.55, 0.50), seed=43), larch.Habit(spacing=0.165, longest=1.30, shortest=0.50, share=0.34, curtain=0.80, beside=0.62, around=0.85),
+                         shoot=0.9, step=2.15, foot=0.70, droop=24.0, stubs=18, lone=1),
     # Young ones with room: a slender cone that runs out into one long thin shoot.
     "LarchYoung": Larch(tree.TreeShape(height=9, dbh=0.17, crown_base=0.15, crown_radius=2.40, fullness=0.84, lean=(0.10, 0.06), seed=5), YOUNG, shoot=1.25),
     "LarchYoungB": Larch(tree.TreeShape(height=6, dbh=0.11, crown_base=0.07, crown_radius=1.55, fullness=0.72, lean=(-0.14, 0.10), seed=17), replace(YOUNG, spacing=0.058, longest=0.60), shoot=0.75, foot=0.90),

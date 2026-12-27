@@ -258,6 +258,7 @@ class Limb:
     first: float  # where along it the side branches begin
     key: int
     heavy: bool = False
+    sparse: float = 1.0  # its side branches stand this many times farther apart
 
     @property
     def length(self) -> float:
@@ -347,8 +348,8 @@ def slender_tree(shape: TreeShape, leader: float, step: float = 1.0, foot: float
         y += float(np.interp(level, (0, 0.5, 1), (0.062, 0.050, 0.075))) * step * rng.uniform(0.5, 1.5)
     for k in range(lone):
         y = shape.crown_base * H * (0.42 + 0.56 * (k + rng.uniform(0.1, 0.9)) / lone)
-        path = swing(rng, trunk_axis(shape, y), rng.uniform(0, math.tau), shape.crown_radius * rng.uniform(0.45, 0.95), rng.normal(4, 9), 16, rng.uniform(15, 40), 13, 9)
-        out.append(Limb(path, 0.026, 0.0, 0.16, int(rng.integers(1 << 30))))
+        path = swing(rng, trunk_axis(shape, y), rng.uniform(0, math.tau), shape.crown_radius * rng.uniform(0.70, 1.05), rng.normal(0, 8), 18, rng.uniform(15, 40), 13, 9)
+        out.append(Limb(path, 0.024, 0.0, 0.34, int(rng.integers(1 << 30)), sparse=4.5))
     return out
 
 
@@ -449,7 +450,7 @@ def dress(mesh: Mesh, shape: TreeShape, habit: Habit, limb: Limb, besides, aroun
     rng = np.random.default_rng([shape.seed, limb.key])
     n, L, low = len(limb.path) - 1, limb.length, 1 - limb.level
     big, spacing = (habit.size, habit.spacing) if near else (1.55 * habit.size, habit.spacing * 3.0)
-    count = max(1, round(L * (1 - limb.first) / (spacing * (1.35 if limb.heavy else 1.0))))
+    count = max(1, round(L * (1 - limb.first) / (spacing * (1.35 if limb.heavy else 1.0) * limb.sparse)))
     for k in range(count + 1):
         last = k == count
         s = 0.97 if last else limb.first + (0.98 - limb.first) * ((k + rng.uniform(0.1, 0.9)) / count) ** 0.85

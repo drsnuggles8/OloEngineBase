@@ -74,6 +74,30 @@ AssetSpec:
     - Mesh: LarchStandSnowMid.gltf
       Kind: Tree
       Size: [0.279, 1.021, 0.277]
+    - Mesh: LarchStandBGreen.gltf
+      Kind: Tree
+      Size: [0.397, 1.028, 0.413]
+    - Mesh: LarchStandBGreenMid.gltf
+      Kind: Tree
+      Size: [0.441, 1.038, 0.45]
+    - Mesh: LarchStandBGold.gltf
+      Kind: Tree
+      Size: [0.397, 1.028, 0.413]
+    - Mesh: LarchStandBGoldMid.gltf
+      Kind: Tree
+      Size: [0.441, 1.038, 0.45]
+    - Mesh: LarchStandBBare.gltf
+      Kind: Tree
+      Size: [0.397, 1.028, 0.413]
+    - Mesh: LarchStandBBareMid.gltf
+      Kind: Tree
+      Size: [0.441, 1.038, 0.45]
+    - Mesh: LarchStandBSnow.gltf
+      Kind: Tree
+      Size: [0.397, 1.028, 0.413]
+    - Mesh: LarchStandBSnowMid.gltf
+      Kind: Tree
+      Size: [0.441, 1.038, 0.45]
     - Mesh: LarchYoungGreen.gltf
       Kind: Tree
       Size: [0.614, 1.03, 0.621]

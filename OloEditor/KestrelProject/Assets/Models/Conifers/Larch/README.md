@@ -1,13 +1,14 @@
 # European larch
 
 Needles in tufts, a crown one looks through, and four faces in a year ([environment quality standard](../../../../docs/content/environment-quality-standard.md),
-#2166). The five trees are at unit height (y from 0 to 1, a little below for slopes), as a foliage layer expects, and share one set of cards.
+#2166). The six trees are at unit height (y from 0 to 1, a little below for slopes), as a foliage layer expects, and share one set of cards.
 
 | Mesh | What it is | Real size | Triangles | Middle level (`...Mid`) |
 |---|---|---|---:|---:|
 | `LarchOld…` | old and free-standing, for pastures and the tree line: a stout stem, few heavy crooked limbs, a second leader. **One among many**: twin tops are rare | 15 m, stem 74 cm | 12,338 | 4,074 |
 | `LarchOldB…` | the same kind of tree with one top | 18 m, stem 68 cm | 9,046 | 3,126 |
-| `LarchStand…` | grown up in a stand: a bare stem with dead stubs, a narrow crown in the upper half. **Most larches of a forest look like this** | 24 m, stem 36 cm | 8,530 | 2,846 |
+| `LarchStand…` | grown up in a stand: a bare stem with dead stubs, a narrow crown in the upper half. **Most larches of a forest look like this** | 24 m, stem 36 cm | 8,334 | 2,768 |
+| `LarchStandB…` | the same from a more open stand: a broader crown that starts lower and touches its neighbours' | 21 m, stem 40 cm | 8,078 | 2,574 |
 | `LarchYoung…` | young, with room: a slender cone that runs out into one long shoot | 9 m, stem 17 cm | 9,116 | 3,042 |
 | `LarchYoungB…` | younger and lower, its branches almost to the ground | 6 m, stem 11 cm | 5,654 | 1,888 |
 
@@ -33,6 +34,21 @@ Give each a layer height near its real size: its stem and twigs are drawn for it
 
 As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath` to `LarchAtlasNormal.png`, `ThicknessMapPath` to `LarchAtlasThickness.png`, `AlphaCutoff: 0.5`,
 `BaseColor: [1, 1, 1]`. Relief and thickness are the green tree's in every season; where a bare twig stands they fit, the rest is cut away.
+
+## Give each tree a tint
+
+No two larches of a stand turn on the same day, and one colour for all is seen at once. Measured on crowns in [the photograph of a stand in autumn](https://commons.wikimedia.org/wiki/File:Arancione.jpg),
+linear green over linear red:
+
+| Crown | Green / red | Times ours |
+|---|---:|---:|
+| deep orange | 0.46 | 0.77 |
+| orange | 0.54 to 0.58 | 0.90 to 0.97 |
+| **ours, `…Gold`** | **0.60** | 1 |
+| golden yellow | 0.65 | 1.08 |
+| still partly green | 0.86, red about 0.65 of the others' | 1.43 |
+
+So multiply each golden tree's green by 0.77 to 1.08, most of them between 0.90 and 1.08, and draw one in ten or so in `…Green` or between the two (**the shares are reasoned**, not counted).
 
 ## Not there yet
 

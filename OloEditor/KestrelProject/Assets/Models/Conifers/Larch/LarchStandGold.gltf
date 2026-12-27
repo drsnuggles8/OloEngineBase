@@ -102,56 +102,56 @@
  "buffers": [
   {
    "uri": "LarchStand.bin",
-   "byteLength": 499756
+   "byteLength": 487380
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 25176,
+   "byteLength": 24792,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 25176,
-   "byteLength": 25176,
+   "byteOffset": 24792,
+   "byteLength": 24792,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 50352,
-   "byteLength": 16784,
+   "byteOffset": 49584,
+   "byteLength": 16528,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 67136,
-   "byteLength": 14436,
+   "byteOffset": 66112,
+   "byteLength": 14220,
    "target": 34963
   },
   {
    "buffer": 0,
-   "byteOffset": 81572,
-   "byteLength": 143040,
+   "byteOffset": 80332,
+   "byteLength": 139224,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 224612,
-   "byteLength": 143040,
+   "byteOffset": 219556,
+   "byteLength": 139224,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 367652,
-   "byteLength": 95360,
+   "byteOffset": 358780,
+   "byteLength": 92816,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 463012,
-   "byteLength": 36744,
+   "byteOffset": 451596,
+   "byteLength": 35784,
    "target": 34963
   }
  ],
@@ -159,7 +159,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 2098,
+   "count": 2066,
    "type": "VEC3",
    "min": [
     -0.09324300289154053,
@@ -175,29 +175,29 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 2098,
+   "count": 2066,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 2098,
+   "count": 2066,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 7218,
+   "count": 7110,
    "type": "SCALAR"
   },
   {
    "bufferView": 4,
    "componentType": 5126,
-   "count": 11920,
+   "count": 11602,
    "type": "VEC3",
    "min": [
     -0.12113399803638458,
-    0.09403499960899353,
+    0.07145199924707413,
     -0.12298499792814255
    ],
    "max": [
@@ -209,19 +209,19 @@
   {
    "bufferView": 5,
    "componentType": 5126,
-   "count": 11920,
+   "count": 11602,
    "type": "VEC3"
   },
   {
    "bufferView": 6,
    "componentType": 5126,
-   "count": 11920,
+   "count": 11602,
    "type": "VEC2"
   },
   {
    "bufferView": 7,
    "componentType": 5123,
-   "count": 18372,
+   "count": 17892,
    "type": "SCALAR"
   }
  ]
