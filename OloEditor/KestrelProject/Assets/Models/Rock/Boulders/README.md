@@ -35,6 +35,6 @@ As the rock faces: `FollowsForest: false`, `NormalMapPath` to `Boulders_Normal.j
 
 ## Not there yet
 
-- **The look is not approved.** Its cost in the game is not measured.
+- The owner approved the look as the direction on 27 December 2026. **How it is planted in the valley is not approved yet.** Its cost in the game is not measured.
 - Moss is where the scan had it, mostly on top. A layer turns each stone at random, so it cannot always be on the shaded side.
 - The asset catalogue has 1,500 triangles for each of these; the scree has several times that, because it is 200 stones.

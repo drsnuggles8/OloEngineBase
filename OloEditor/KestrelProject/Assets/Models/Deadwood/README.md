@@ -16,6 +16,6 @@ In a foliage layer: `NormalMapPath` to `Deadwood_Normal.jpg`, `MinHeight` and `M
 
 ## Not there yet
 
-- **The look is not approved.** Its cost in the game is not measured.
+- The owner approved the look as the direction on 27 December 2026. **How it is planted in the valley is not approved yet.** Its cost in the game is not measured.
 - A layer turns each trunk at random and does not lay it along a slope: on uneven ground an end can stand in the air.
 - No log piles and no freshly felled trunk with bark.
