@@ -158,6 +158,29 @@ namespace Kestrel.UI
             return at > now ? at.Value : SecondsOf(year + 1, month, day, LiftsOpenSecond) ?? now;
         }
 
+        /// <summary>The month a new game starts in: enough time to build before the snow. Where a summer is skipped to (#2179).</summary>
+        public const int AutumnMonth = 11;
+        /// <summary>The first snow in the valley is looked for from the first of this month on; earlier flakes melt.</summary>
+        public const int FirstSnowMonth = 10;
+
+        /// <summary>The midnight after the season's last day, after <paramref name="now"/>.</summary>
+        public ulong SeasonEndAfter(ulong now)
+        {
+            int year = DateOf(now).Year;
+            ulong? at = SecondsOf(year, SeasonCloseMonth, SeasonCloseDay, 0);
+            return at > now ? at.Value : SecondsOf(year + 1, SeasonCloseMonth, SeasonCloseDay, 0) ?? now;
+        }
+
+        /// <summary>The next morning on which the first snow is looked for.</summary>
+        public ulong FirstSnowLook(ulong now)
+        {
+            ulong opening = NextMorningOf(SeasonOpenMonth, SeasonOpenDay, now), from = NextMorningOf(FirstSnowMonth, 1, now);
+            if (from < opening)
+                return from;
+            ulong morning = now / SecondsPerDay * SecondsPerDay + (ulong)LiftsOpenSecond;
+            return morning > now ? morning : morning + SecondsPerDay;
+        }
+
         public bool Equals(ResortCalendar other) =>
             SeasonOpenMonth == other.SeasonOpenMonth && SeasonOpenDay == other.SeasonOpenDay && SeasonCloseMonth == other.SeasonCloseMonth && SeasonCloseDay == other.SeasonCloseDay &&
             StartYear == other.StartYear && StartMonth == other.StartMonth && StartDay == other.StartDay &&

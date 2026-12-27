@@ -201,7 +201,8 @@ namespace Kestrel::Tests
             }
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
-            const bool hutOnly = arrival == "hut", inPlay = arrival == "play" || hutOnly, onSnow = arrival == "snow" || inPlay;
+            // "season": the same day with the page of the season's end alone (#2179).
+            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", inPlay = arrival == "play" || hutOnly || seasonOnly, onSnow = arrival == "snow" || inPlay;
             const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
             const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
@@ -254,7 +255,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 22> kStages = { {
+            constexpr std::array<StageCase, 23> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -265,6 +266,7 @@ namespace Kestrel::Tests
                 { 1, "ResearchAndLegend" },
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
+                { 27, "SeasonEnd" },
                 { 4, "PisteToday" },
                 { 26, "PisteFacts" },
                 { 30, "GoalsLift" },
@@ -472,6 +474,16 @@ namespace Kestrel::Tests
                     for (const ThemeCase& themeCase : kThemes)
                         for (const StageCase& stage : { StageCase{ 8, "HutFull" }, StageCase{ 13, "HutFullProblems" } })
                             (void)capture(themeCase, stage, hut);
+                    return;
+                }
+                if (seasonOnly)
+                {
+                    for (const ThemeCase& themeCase : kThemes)
+                    {
+                        (void)capture(themeCase, { 27, "SeasonEnd" }, liftId);
+                        (void)capture(themeCase, { 28, "SeasonEndPoor" }, liftId);
+                        (void)capture(themeCase, { 28, "SeasonEndPoor" }, liftId, 2.0f);
+                    }
                     return;
                 }
                 for (const ThemeCase& themeCase : kThemes)

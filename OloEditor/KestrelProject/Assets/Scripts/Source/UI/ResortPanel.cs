@@ -21,7 +21,10 @@ namespace Kestrel.UI
         private readonly Entity m_OpenButton, m_CloseEntity;
         private readonly UIImageComponent m_CloseIcon;
         private readonly UITextComponent m_Title, m_Subtitle, m_CloseLabel;
-        private readonly ButtonClick m_Open, m_Close;
+        private readonly ButtonClick m_Open, m_Close, m_Season;
+        private readonly Entity m_SeasonEntity;
+        private readonly UITextComponent m_SeasonLabel;
+        private bool m_SeasonClicked;
         private readonly Entity[] m_Rules = new Entity[Rows];
         private readonly UITextComponent[] m_Names = new UITextComponent[Rows], m_Texts = new UITextComponent[Rows];
         private readonly Func<List<(string Name, string Text)>> m_Read;
@@ -51,6 +54,10 @@ namespace Kestrel.UI
                 m_Names[i] = Text($"Resort Name {i}");
                 m_Texts[i] = Text($"Resort Text {i}");
             }
+            m_SeasonEntity = find("Resort Season");
+            m_Season = new ButtonClick(m_SeasonEntity);
+            m_SeasonLabel = Text("Resort Season Label");
+            SetText(m_SeasonLabel, "How the last season went");
             SetText(Text("Resort Button Label"), "Resort");
             SetText(m_Title, "Resort");
             SetText(m_Subtitle, "How today is going");
@@ -104,6 +111,7 @@ namespace Kestrel.UI
             }
             if (m_Close.Poll())
                 Close();
+            m_SeasonClicked = m_Season.Poll() && IsOpen;
             m_Frame.Update();
             if (IsOpen && (revision != m_Revision || m_Style != KestrelStyle.Version || m_Layout != HudLayout.Revision || Math.Abs(m_Growth - UiText.Growth) > 0.001f))
             {
@@ -111,6 +119,14 @@ namespace Kestrel.UI
                 Present();
             }
             return opened;
+        }
+
+        /// <summary>Whether the player asks for the page of the last season (#2179), once.</summary>
+        public bool TakeSeasonClick()
+        {
+            bool clicked = m_SeasonClicked;
+            m_SeasonClicked = false;
+            return clicked;
         }
 
         public void ApplyStyle()
@@ -121,6 +137,9 @@ namespace Kestrel.UI
             KestrelChrome.PlateTitle(m_Title);
             KestrelChrome.PlateSmall(m_Subtitle);
             KestrelChrome.Body(m_CloseLabel, muted: true);
+            KestrelChrome.Part(m_SeasonEntity?.GetComponent<UIButtonComponent>(), m_SeasonLabel, UiPart.Button, false);
+            if (m_SeasonLabel != null)
+                m_SeasonLabel.FontSize = KestrelChrome.BodyType;
             for (int i = 0; i < Rows; ++i)
             {
                 KestrelChrome.Rule(m_Rules[i]?.GetComponent<UIPanelComponent>(), subtle: true);
@@ -170,7 +189,13 @@ namespace Kestrel.UI
             float left = Math.Min(544, HudLayout.Canvas.X - HudLayout.Margin - width), top = form ? HudLayout.LeftTop : Math.Max(46, HudLayout.LeftTop - 6);
             if (form)
                 left = HudLayout.RailRight + KestrelChrome.Px(24);
-            m_Frame.Fit(head, y, form ? KestrelChrome.Px(24) : pad, HudLayout.RoomBelow(top));
+            // Once a season is over its page can be opened again.
+            bool season = GameState.GetRowCount(SeasonReport.View) == 1;
+            float act = season ? Math.Max(24, UiText.Line(m_SeasonLabel) + (form ? KestrelChrome.Px(17) : 9)) : 0, foot = form ? KestrelChrome.Px(24) : pad;
+            m_Visibility.SetShown(m_SeasonEntity, season);
+            float at = m_Frame.Fit(head, y, season ? act + gap + foot : foot, HudLayout.RoomBelow(top));
+            m_Visibility.Place(m_SeasonEntity, new Vector2(pad, at + gap), new Vector2(inner, act));
+            m_Visibility.Place(m_SeasonLabel?.Entity, Vector2.Zero, new Vector2(inner, act));
             m_Frame.MoveTo(left, top);
         }
 

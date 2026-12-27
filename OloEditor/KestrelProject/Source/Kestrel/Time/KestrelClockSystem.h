@@ -90,6 +90,10 @@ namespace Kestrel
         inline constexpr u32 kWatchSpeed = kMaxSpeed + 1;
         inline constexpr u32 kWatchRate = 1;
 
+        // The events a speed can stop for: the end of the ski season, where the HUD shows how it
+        // went (#2179).
+        inline constexpr u32 kSpeedStops = ClockEventBit(ClockEventClass::SkiSeasonClose);
+
         // Whether the player can choose it: paused, 1 to kMaxSpeed, or the watch speed.
         [[nodiscard]] constexpr bool IsPlayerSpeed(u32 speed) noexcept
         {
@@ -170,11 +174,13 @@ namespace Kestrel
     } // namespace Clock
 
     // Payload of Kestrel.SetSimulationSpeed: 0 pauses, 1..5 and kWatchSpeed run. Choosing a speed
-    // ends an advance-to-target in progress (reported as Cancelled).
+    // ends an advance-to-target in progress (reported as Cancelled). StopMask: what the clock stops
+    // for at that speed, of Clock::kSpeedStops. The game always asks for it; a lab or a trace that
+    // names none runs on.
     struct SetSimulationSpeedCommand
     {
         u32 Speed = 0;
-        u32 Reserved = 0;
+        u32 StopMask = 0;
     };
     static_assert(sizeof(SetSimulationSpeedCommand) == 8);
 
