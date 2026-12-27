@@ -69,7 +69,8 @@ Few, so that 200 cars need few draw calls:
 - `CarLens`: the ribbed glass of the headlamps, see-through, on TrimVehicle's maps. Behind it are a bowl and a bulb.
 - `CarPlastic`, `LampRed`, `LampAmber`, `CarAlloy`, `CarGlassDark`: plain colours without maps, on the six cars after 1965 only (`kestrel_modern_car_kit.py`). `CarGlassDark` is
   the tinted glass behind the front doors of the car of 2015.
-- `CoachBrown`, `CoachOrange`, `CoachLinen`: the bands and the seats' head covers of the touring coach, plain colours without maps. Its paint `CarPaintTouring` carries the firm's name in the cell `plate1`.
+- `CoachBrown`, `CoachOrange`, `CoachLinen`: the bands of the touring coach and its seats' head covers, plain colours without maps.
+- `TrimSkiSeventies`: the printed skis of the 1970s in the touring coach's hold, shared with the ski bus.
 - `SnowSettled` or `TrimSki` for the two states (the skis of the cars after 1965 are plain colours and need no `TrimSki`). The coach's and the lorry's wings and bumpers wear `CarPaintNight`.
 
 They are painted by `Tools/ArtPipeline/kestrel_vehicle_sheets.py`; rebuild them with `build_vehicle_sheets.py` (`--check` compares).
@@ -92,6 +93,7 @@ distance from which a level is drawn on 1080 lines at 60 degrees, worked out fro
 | SmoothSaloon | 15,700 from 18 m | 10,100 from 188 m | |
 | TallTourer | 16,500 from 38 m | 9,800 from 196 m | |
 | PostCoach | 28,700 from 30 m | 16,500 from 134 m | 11,400 from 292 m |
+| TouringCoach | 28,900 from 39 m | 16,700 from 169 m | 10,700 from 251 m |
 | DeliveryLorry | 19,500 from 29 m | 11,300 from 81 m | 6,200 from 190 m |
 | FarmTractor | 22,300 from 45 m | 11,900 from 105 m | 6,400 from 184 m |
 

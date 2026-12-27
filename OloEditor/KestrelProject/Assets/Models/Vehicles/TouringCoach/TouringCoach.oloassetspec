@@ -40,13 +40,13 @@ AssetSpec:
     - Mesh: TouringCoachLoad.gltf
       Kind: VehicleLoad
       Size: [1.1, 0.6, 2.77]
-      Footprint: [-1.2, -1.45, 0.1, 1.45]
+      Footprint: [-0.65, -1.45, 0.65, 1.45]
       CloseUps:
         - [-3.2, 1.2, 0.6, -0.6, 0.25, 0.2, 44]
         - [-2.2, 1.5, -2.6, -0.6, 0.25, -0.2, 44]
       Notes:
         Good: >-
-          What a ski club brings: ten pairs of skis in three layers on timbers, tips to the tail, and seven cases. By itself, so that the same coach comes full and leaves empty.
+          What a ski club brings: ten pairs of bright printed skis, on the floor and on a board, their tips to the tail, with poles, and seven cases. By itself, so that the same coach comes full and leaves empty.
         Not there yet: >-
           The load has one shape: full or not there.
         Made in: >-

@@ -14,12 +14,13 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "Tools" / "ArtPipeline"))
 
 import kestrel_modern_car_kit as modern  # noqa: E402
+import kestrel_seventies_ski_kit as skis  # noqa: E402
 import kestrel_vehicle_kit as kit  # noqa: E402
 from kestrel_materials import LIBRARY, _m  # noqa: E402
 from kestrel_shell import Faces, Field, Leg, Solid, Spline, arc, flat, rounded, unit  # noqa: E402
 
 LIBRARY["CoachOrange"] = _m("CoachOrange", "The narrow orange band of the touring coach", color=(0.640, 0.185, 0.028), metallic=0.0, roughness=0.30)
-LIBRARY["CoachBrown"] = _m("CoachBrown", "The broad brown band of the touring coach: colour and gloss of the cell its lettering is painted in, so that no edge shows round the name", color=(0.0578, 0.0194, 0.0080), metallic=0.0, roughness=0.435)
+LIBRARY["CoachBrown"] = _m("CoachBrown", "The broad brown band of the touring coach", color=(0.0578, 0.0194, 0.0080), metallic=0.0, roughness=0.435)
 LIBRARY["CoachLinen"] = _m("CoachLinen", "White head covers on a coach's seats", color=(0.720, 0.700, 0.650), metallic=0.0, roughness=0.90)
 kit.PLAIN.update(brown="CoachBrown", orange="CoachOrange", linen="CoachLinen")
 
@@ -146,19 +147,6 @@ def ribs(s: kit.BodyShell, a: float, b: float) -> Faces:
     return out.extend(kit.door_handle(p, m, (0, 0, 1), length=0.150))
 
 
-def sign(s: kit.BodyShell, z: float, y: float, half: float, tall: float) -> Faces:
-    """The firm's name on the brown band, forwards on both sides, cut inside the cell's painted rim. Another language is another map."""
-    u0, v0, u1, v1 = kit.rect("plate1")
-    du, dv = (u1 - u0) * 0.022, (v1 - v0) * 0.100
-    a, b = np.linspace(0, 1, 13), np.linspace(0, 1, 3)
-    out = Faces()
-    for way in (1, -1):
-        p = s.lift("side", np.array([(z - way * (2 * f - 1) * half, y + (2 * g - 1) * tall) for g in b for f in a]))
-        n = s.field.normal(p)
-        uv = np.array([[(u0 + du + (u1 - u0 - 2 * du) * f, v0 + dv + (v1 - v0 - 2 * dv) * g) for f in a] for g in b])
-        out.grid(((p + n * 0.0018) * (way, 1, 1)).reshape(3, 13, 3), (n * (way, 1, 1)).reshape(3, 13, 3), uv, "plate1")
-    return out
-
 
 def outside(s: kit.BodyShell) -> tuple[Faces, Faces]:
     """What is bolted on: (the left half, to be mirrored; what stands once)."""
@@ -236,13 +224,14 @@ def outside(s: kit.BodyShell) -> tuple[Faces, Faces]:
         left.extend(kit.sheet([(0.84, 0.15, z - ARCH - 0.10), (1.20, 0.15, z - ARCH - 0.10), (1.20, 0.42, z - ARCH - 0.05), (0.84, 0.42, z - ARCH - 0.05)], "rubber", (0, 0, 1)))
         left.extend(kit.sheet([(0.84, 0.15, z - ARCH - 0.106), (1.20, 0.15, z - ARCH - 0.106), (1.20, 0.42, z - ARCH - 0.056), (0.84, 0.42, z - ARCH - 0.056)], "rubber", (0, 0, -1)))
     once.extend(kit.turned((0, AXLE, REAR), (0, 0, 1), [("black", [(0.0, -0.22), (0.13, -0.18), (0.21, 0.0), (0.13, 0.18), (0.0, 0.22)])], 16))
-    once.extend(sign(s, -0.45, sum(BANDS["brown"]) / 2, 1.180, 0.128))
+    once.extend(kit.sign_writing(s, "ANNA FAHRT REISEN", -0.45, sum(BANDS["brown"]) / 2, 0.170, "paint"))
     return left, once
 
 
 def strip(s: kit.BodyShell, y: float, z0: float, z1: float, width: float, height: float) -> Faces:
-    """A bright strip along the flank from z0 back to z1. The side is almost straight: 25 points carry it, where kit.flank_line sets one every 9 cm."""
-    q = s.lift("side", [(z, y) for z in np.linspace(z0, z1, 25)])
+    """A bright strip along the flank from z0 back to z1. The side is almost straight: a point every metre and a half carries it, where kit.flank_line sets one every
+    9 cm. Towards the front and the tail the body turns in, and there they stand closer."""
+    q = s.lift("side", [(z, y) for z in np.concatenate([np.linspace(z0, z0 - 2.0, 11)[:-1], np.linspace(z0 - 2.0, z1 + 1.0, 6)[:-1], np.linspace(z1 + 1.0, z1, 11)])])
     w = width / 2
     return kit.swept(q, (0, 1, 0) * np.ones_like(q), s.field.normal(q), [(w, -0.002), (w * 0.8, height * 0.75), (0.0, height), (-w * 0.8, height * 0.75), (-w, -0.002)], "chrome")
 
@@ -333,20 +322,32 @@ def hold() -> Faces:
 
 
 # Where the load stands in the coach: README.md repeats it.
-LOAD = np.array([0.0, 0.400, -0.490])
+LOAD = np.array([-0.560, 0.400, -0.490])
+SHELF = 0.330  # a board over half the hold's depth, for a second row
+
+
+def put_skis(b: kit.VehicleBuilder) -> None:
+    """Ten pairs standing on their edges like books, tips to the tail, the prints towards the flap: six on the floor, four on the board; a pair of poles by every other."""
+    for n in range(10):
+        row, k = (0, n) if n < 6 else (1, n - 6)
+        x, foot = -1.030 + 0.105 * k + 0.008 * ((n * 5) % 3), 0.045 + (SHELF if row else 0.0)
+        length, tail = (1.95, 1.85, 2.00, 1.80, 1.90)[(n * 3 + 1) % 5], 1.420 - 0.045 * ((n * 7) % 4)
+        lean = (0.10, 0.17, 0.06, 0.13)[(n * 3) % 4]
+        for side in (1, -1):  # base to base: +X of a ski is across it, +Y along it, its print faces +X x +Y
+            with b.push_axes((x + side * -0.004, foot, tail - 0.012 * (side < 0)), (lean * side, side, 0), (0, 0, -1)):
+                skis.ski(b, length, skis.DESIGNS[(n * 3 + row) % 8], binding=True)
+        if n % 2 == 0:
+            with b.push_axes((x - 0.045, foot + 0.030 + 0.012 * (n % 3), tail - 0.10), (0, 1, 0), (0, 0, -1)):
+                skis.poles(b, 1.20 + 0.05 * (n % 3), (skis.RED, skis.ALLOY, skis.YELLOW)[(n // 2) % 3])
 
 
 def hold_load() -> Faces:
-    """What a ski club brings, behind the two flaps that open: ten pairs of skis in three layers, tips to the tail, and cases. Its pivot is LOAD, on the hold's floor."""
+    """What a ski club brings, behind the two flaps that open: the timbers and the board its skis stand on (`put_skis`), and cases. Its pivot is LOAD, on the hold's floor."""
     out = Faces()
-    tokens = ("orange", "second", "black", "paint", "strap", "orange", "black", "second", "strap", "paint", "orange", "second")
-    for n in range(10):
-        layer, k = divmod(n, 4)
-        length = (1.95, 1.85, 2.00, 1.90)[(n * 3 + 1) % 4]
-        out.extend(modern.pair_of_skis(-1.000 + 0.120 * k + 0.018 * ((n * 5) % 3 - 1), 0.110 + 0.185 * layer, 1.400 - 0.050 * ((n * 7) % 4), length, (0.043, 0.035, 0.040), tokens[n], soles=True))
-    for z in (0.95, 0.05):  # the timbers each layer lies on
-        for layer in range(3):
-            out.extend(kit.cushion((-0.810, 0.040 + 0.185 * layer, z), (0.520, 0.060, 0.050), "wood", 0.0, np.eye(3), corner=0.004))
+    for z in (1.20, -0.30):
+        for x in (-1.090, -0.390):  # posts of the board
+            out.extend(kit.cushion((x, SHELF / 2, z), (0.036, SHELF, 0.050), "wood", 0.0, np.eye(3), corner=0.004))
+    out.extend(kit.cushion((-0.740, SHELF - 0.012, 0.450), (0.750, 0.024, 1.750), "wood", 0.0, np.eye(3), corner=0.004))
     # Cases before them, two deep and stacked: middle (x, z), size, height of their foot, turned by degrees.
     for x, z, (w, h, d), up, yaw, token in (
             (-0.830, -0.920, (0.460, 0.230, 0.680), 0.0, 3, "strap"), (-0.850, -0.900, (0.430, 0.200, 0.620), 0.230, -4, "black"), (-0.820, -0.930, (0.400, 0.170, 0.560), 0.430, 5, "second"),
@@ -415,6 +416,12 @@ def build() -> None:
     roof = kit.night_of_snow(body(), {**BOX, "sizes": (0.028, 0.340), "chord": 0.0028}, shell, ((0.0, -0.180), (1.020, 4.880), 0.115, 5.0, ((3, 0.006, 0.4), (7, 0.004, 2.0))))
     under = kit.uncovered(whole, roof)
 
+    load = kit.VehicleBuilder()
+    middle = np.array([LOAD[0], 0.0, 0.0])  # both are drawn from the coach's middle plane
+    load.put(hold_load().moved(-middle), PAINT)
+    with load.push(tuple(-middle), 0):
+        put_skis(load)
+
     def of(*faces: Faces) -> kit.VehicleBuilder:
         out = kit.VehicleBuilder()
         for f in faces:
@@ -424,7 +431,7 @@ def build() -> None:
     print("parts:", *(f"{n} {f.triangles()}" for n, f in (("skin", shut), ("lining", lining("shut")), ("left", left), ("once", once), ("seats", seats), ("furniture", furniture), ("flap", flaps[0]))))
     print("triangles: body", whole.triangles(), "open", opened.triangles(), "wheels", rolling.triangles(), "snow", roof.triangles())
     kit.run(__file__, {
-        "TouringCoach": of(whole, rolling), "TouringCoachSnow": of(under, rolling, roof), "TouringCoachBody": of(opened), "TouringCoachLoad": of(hold_load()),
+        "TouringCoach": of(whole, rolling), "TouringCoachSnow": of(under, rolling, roof), "TouringCoachBody": of(opened), "TouringCoachLoad": load,
         **{name: of(f) for name, f in parts.items()}, "TouringCoachWheelFront": of(wheel), "TouringCoachWheelRear": of(twin)}, {})
 
 

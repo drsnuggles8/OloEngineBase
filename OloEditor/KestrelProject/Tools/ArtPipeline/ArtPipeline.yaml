@@ -19,9 +19,10 @@ ArtPipeline:
   Library:
     Root: Materials/Library/
     # A sheet takes 12 MiB: 2048-pixel colour and relief, 1024-pixel ORM. Every map in the folder counts, used or not: 255 MiB, 229 of them
-    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, ten paints with one relief and one ORM 14) (#2147). 285 is 4.6 % of a 6 GB card.
+    # for buildings and slopes, 26 for the vehicles (TrimVehicle 12, ten paints with one relief and one ORM 14) (#2147). 288 is 4.7 % of a 6 GB card:
+    # 3 of them for the printed skis of the 1970s, which the touring coach and the ski bus share (#2353, #2380).
     MaxTextureSize: 2048
-    MaxTextureMiB: 285
+    MaxTextureMiB: 288
   Kinds:
     - Kind: LiftTower
       MaxTriangles: 12000
@@ -250,13 +251,13 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseCentre
       RequireFootprint: true
-    # A door by itself, to open: its hinge line stands on the pivot.
+    # A door by itself, to open: its hinge line stands on the pivot. The tallest is the touring coach's, which reaches from the lowest step to over the windows.
     - Kind: VehicleDoor
       MaxTriangles: 1500
       MaxTextureSize: 1024
       MaxTextureMiB: 8
       MinLodLevels: 1
-      Height: [0.8, 2.2]
+      Height: [0.8, 2.5]
       MaxBelowGround: 0.05
       Pivot: BaseAnchor
       RequireFootprint: true
