@@ -1,6 +1,0 @@
-Scene: Wi
-Version: 2
-Entities:
-  - Entity: 6
-    TerrainComponent:
-        - NcmScee

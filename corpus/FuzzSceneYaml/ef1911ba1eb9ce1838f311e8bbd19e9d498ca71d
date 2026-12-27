@@ -1,9 +1,0 @@
-Scene: WAninti™›“¹Šz„
-Version: 2
-Entities:
-  - Entity: 7974
-    NavAgentComponent:
-    es:
-  - Entity: 7974
-    NavAgentComponent:
-    en.t: true

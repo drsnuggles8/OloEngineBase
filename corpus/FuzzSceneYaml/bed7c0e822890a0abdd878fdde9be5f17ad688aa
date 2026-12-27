@@ -1,9 +1,0 @@
-Scene: indFuzz
-Version: 2
-Ent: WindFModelComponent
-Entities:
-  - Entity: 1236
-    RagdollComponent:
-     tity: 1237@
-    AnimationStateComponent:
-    8  Enabl  ?12
