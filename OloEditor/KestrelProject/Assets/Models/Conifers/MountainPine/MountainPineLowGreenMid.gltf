@@ -1,0 +1,228 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "MountainPineLowGreenMid"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "MountainPineLowGreenMid",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    },
+    {
+     "attributes": {
+      "POSITION": 4,
+      "NORMAL": 5,
+      "TEXCOORD_0": 6
+     },
+     "indices": 7,
+     "material": 1
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Bark",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.94
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  },
+  {
+   "name": "PineFoliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.75
+   },
+   "normalTexture": {
+    "index": 1
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "doubleSided": true
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "MountainPineAtlasGreen.png"
+  },
+  {
+   "uri": "MountainPineAtlasNormal.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "MountainPineLowMid.bin",
+   "byteLength": 159640
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 720,
+   "byteLength": 720,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1440,
+   "byteLength": 480,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 1920,
+   "byteLength": 360,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 2280,
+   "byteLength": 53952,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 56232,
+   "byteLength": 53952,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 110184,
+   "byteLength": 35968,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 146152,
+   "byteLength": 13488,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 60,
+   "type": "VEC3",
+   "min": [
+    -0.4371489882469177,
+    -0.04500000178813934,
+    -0.25938600301742554
+   ],
+   "max": [
+    0.5616419911384583,
+    0.27917298674583435,
+    0.42812299728393555
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 60,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 60,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 180,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 4,
+   "componentType": 5126,
+   "count": 4496,
+   "type": "VEC3",
+   "min": [
+    -2.1272571086883545,
+    -0.04500000178813934,
+    -1.8440099954605103
+   ],
+   "max": [
+    2.139765977859497,
+    1.0,
+    2.064663887023926
+   ]
+  },
+  {
+   "bufferView": 5,
+   "componentType": 5126,
+   "count": 4496,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 6,
+   "componentType": 5126,
+   "count": 4496,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 7,
+   "componentType": 5123,
+   "count": 6744,
+   "type": "SCALAR"
+  }
+ ]
+}

@@ -1,0 +1,40 @@
+# Bushes are at unit height: a foliage layer scales them by the instance's height (#2166).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: MountainPineGreen.gltf
+      Kind: Tree
+      Size: [2.099, 1.045, 1.712]
+    - Mesh: MountainPineGreenMid.gltf
+      Kind: Tree
+      Size: [2.013, 1.045, 1.757]
+    - Mesh: MountainPineSnow.gltf
+      Kind: Tree
+      Size: [2.056, 1.044, 1.677]
+    - Mesh: MountainPineSnowMid.gltf
+      Kind: Tree
+      Size: [2.028, 1.045, 1.759]
+    - Mesh: MountainPineHump.gltf
+      Kind: Tree
+      Size: [2.33, 1.037, 2.05]
+    - Mesh: MountainPineHumpMid.gltf
+      Kind: Tree
+      Size: [2.214, 1.035, 2.01]
+    - Mesh: MountainPineLowGreen.gltf
+      Kind: Tree
+      Size: [3.968, 1.045, 3.568]
+    - Mesh: MountainPineLowGreenMid.gltf
+      Kind: Tree
+      Size: [4.267, 1.045, 3.909]
+    - Mesh: MountainPineLowSnow.gltf
+      Kind: Tree
+      Size: [3.968, 1.045, 3.568]
+    - Mesh: MountainPineLowSnowMid.gltf
+      Kind: Tree
+      Size: [3.902, 1.045, 3.593]
+    - Mesh: MountainPineLowHump.gltf
+      Kind: Tree
+      Size: [4.382, 1.045, 4.109]
+    - Mesh: MountainPineLowHumpMid.gltf
+      Kind: Tree
+      Size: [4.241, 1.04, 3.911]
