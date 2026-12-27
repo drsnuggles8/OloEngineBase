@@ -8,6 +8,7 @@
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestFlow.h"
@@ -251,13 +252,7 @@ namespace Kestrel::Problems
         // As the panels, the feed and the map name it.
         std::string NameOf(const Reading& reading, const Record& record)
         {
-            if (record.Kind == Construction::Kind::Lift)
-                return std::format("Lift #{}", record.Id);
-            if (record.Kind == Construction::Kind::Trail)
-                return record.Trail.Name.IsEmpty() ? std::format("Piste #{}", record.Id) : std::string(record.Trail.Name.ToView());
-            const auto* definition = reading.Definitions ? reading.Definitions->Find(record.Definition.ToView()) : nullptr;
-            const auto name = definition ? definition->GetString("Name") : std::nullopt;
-            return name ? std::string(*name) : std::string(Construction::KindName(record.Kind));
+            return Names::Of(reading.World, record);
         }
 
         void Add(TArray<Problem>& out, std::optional<Problem> problem)

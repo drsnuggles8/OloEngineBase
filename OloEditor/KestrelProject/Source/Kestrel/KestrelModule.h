@@ -48,5 +48,7 @@ namespace Kestrel
     //     a number no build on master ever wrote.
     // 21: guests 4 (why a guest stands about, and its breaks because of a queue) and economy 3
     //     (word of mouth, #2293).
-    inline constexpr u32 kSaveVersion = 21;
+    // 25: names 1 (the player's names for lifts, pistes and buildings, #2286). 22 to 24 are
+    //     other branches'.
+    inline constexpr u32 kSaveVersion = 25;
 } // namespace Kestrel

@@ -1830,6 +1830,7 @@ Entities:
         - 209500000000197
         - 209500000000047
         - 174000000000059
+        - 228600000000001
         - 173000000001038
         - 173000000001041
         - 173000000001039
@@ -1850,6 +1851,40 @@ Entities:
       Pivot: [1, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 228600000000001
+    TagComponent:
+      Tag: Lift Rename
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 228600000000002
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 228600000000002
+    TagComponent:
+      Tag: Lift Rename Icon
+    RelationshipComponent:
+      ParentHandle: 228600000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: pencil
   - Entity: 173000000001038
     TagComponent:
       Tag: Lift Title

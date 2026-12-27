@@ -647,6 +647,7 @@ namespace Kestrel.UI
             m_Piste = new PistePanel(FindEntityByName, m_Visibility);
             m_LiftCrew = new CrewRow(FindEntityByName, m_Visibility, "Lift Crew");
             m_LiftCrew.Show(false);
+            m_Name = new NameField(FindEntityByName, m_Visibility, "Lift Rename");
             m_LiftCloseEntity = FindEntityByName("Lift Close");
             m_LiftClose = new ButtonClick(m_LiftCloseEntity);
             m_LiftCloseIcon = FindEntityByName("Lift Close Icon")?.GetComponent<UIImageComponent>();
@@ -880,12 +881,17 @@ namespace Kestrel.UI
             // Esc that closes something here is consumed; one that closes nothing reaches
             // the app shell, which opens the pause menu (#1759, #2068).
             AmountField.Tick();
+            NameField.Tick();
             if (!hidden && Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
             {
                 bool closed = true;
                 if (m_AdvancePanel.CancelTyping())
                 {
                     // The amount is as it was; the panel stays.
+                }
+                else if (m_Name.Cancel())
+                {
+                    // So is the name.
                 }
                 else if (m_Dock?.IsMenuOpen == true)
                     m_Dock.SetMenuOpen(false);
@@ -910,6 +916,7 @@ namespace Kestrel.UI
                 if (closed)
                     Input.ConsumeKeyPress(KeyCode.Escape);
             }
+            UpdateName();
             if (!hidden)
                 UpdateHover(dt, cursor, viewport);
             // One contextual panel at a time: opening research, finance, the resort's panel, the rating,
@@ -1110,10 +1117,15 @@ namespace Kestrel.UI
         private void HandleUndo()
         {
             int undo = (int)(m_BuildMode?.Construction.Undoable ?? 0), redo = (int)(m_BuildMode?.Construction.Redo ?? 0);
+            // Names have steps of their own (#2286).
+            if (InternalCalls.Names_GetCanUndo())
+                ++undo;
+            if (InternalCalls.Names_GetRedo() != 0)
+                ++redo;
             if (m_UndoClick.Poll(undo > 0))
-                m_BuildMode.UndoStep();
+                m_BuildMode?.UndoStep();
             if (m_RedoClick.Poll(redo > 0))
-                m_BuildMode.RedoStep();
+                m_BuildMode?.RedoStep();
             var now = (undo > 0, redo > 0, KestrelStyle.Version, HudLayout.Revision, UiText.Growth);
             if (now.Equals(m_PresentedUndo))
                 return;

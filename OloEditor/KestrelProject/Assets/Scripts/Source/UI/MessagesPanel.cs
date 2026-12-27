@@ -70,14 +70,47 @@ namespace Kestrel.UI
         /// <summary>The first sentence, without its full stop: the line that is always shown.</summary>
         public static string Head(string text)
         {
-            int end = text.IndexOf(". ", StringComparison.Ordinal);
+            int end = SentenceEnd(text);
             return end < 0 ? text.TrimEnd('.') : text.Substring(0, end);
+        }
+
+        // Where the first full stop with something behind it stands, or -1. The one in "St. Anton" or "Dr. Huber"
+        // is part of a name (#2286).
+        private static int SentenceEnd(string text)
+        {
+            for (int end = text.IndexOf(". ", StringComparison.Ordinal); end >= 0; end = text.IndexOf(". ", end + 1, StringComparison.Ordinal))
+            {
+                int start = end;
+                while (start > 0 && char.IsLetter(text[start - 1]))
+                    --start;
+                bool shortened = end - start >= 2 && end - start <= 3 && char.IsUpper(text[start]) && char.IsLower(text[end - 1]);
+                if (!shortened)
+                    return end;
+            }
+            return -1;
+        }
+
+        /// <summary>A text with one name in place of another; "Lift #1" is not part of "Lift #12".</summary>
+        public static string Renamed(string text, string from, string to)
+        {
+            if (string.IsNullOrEmpty(text) || string.IsNullOrEmpty(from))
+                return text;
+            for (int at = text.IndexOf(from, StringComparison.Ordinal); at >= 0;)
+            {
+                int end = at + from.Length;
+                bool whole = (at == 0 || !char.IsLetterOrDigit(text[at - 1])) && (end == text.Length || !char.IsLetterOrDigit(text[end]));
+                if (whole)
+                    text = text.Substring(0, at) + to + text.Substring(end);
+                int next = whole ? at + to.Length : end;
+                at = next >= text.Length ? -1 : text.IndexOf(from, next, StringComparison.Ordinal);
+            }
+            return text;
         }
 
         /// <summary>What comes after it.</summary>
         public static string Rest(string text)
         {
-            int end = text.IndexOf(". ", StringComparison.Ordinal);
+            int end = SentenceEnd(text);
             return end < 0 ? "" : text.Substring(end + 2);
         }
 
