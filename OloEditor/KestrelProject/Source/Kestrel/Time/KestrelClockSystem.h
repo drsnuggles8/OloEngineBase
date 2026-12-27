@@ -177,12 +177,15 @@ namespace Kestrel
     // ends an advance-to-target in progress (reported as Cancelled). StopMask: what the clock stops
     // for at that speed, of Clock::kSpeedStops. The game always asks for it; a lab or a trace that
     // names none runs on.
+    // Borrowed 1 is for a mode that runs the mountain for a while and then gives the speed back
+    // (picture mode, #2183): the speed a pause resumes at (LastRunningSpeed) stays the player's.
     struct SetSimulationSpeedCommand
     {
         u32 Speed = 0;
         u32 StopMask = 0;
+        u32 Borrowed = 0;
     };
-    static_assert(sizeof(SetSimulationSpeedCommand) == 8);
+    static_assert(sizeof(SetSimulationSpeedCommand) == 12);
 
     // Payload of Kestrel.AdvanceTo: run until the first instant at or after Target
     // (0 = no date), or until an event whose class is in StopMask is delivered

@@ -326,6 +326,11 @@ namespace OloEngine
         // one pattern and no seam steps where two of them meet. Zero for a whole view.
         glm::vec2 DitherOrigin{ 0.0f };
 
+        // The view is not for the display: its frame is composed for SDR whatever output mode the
+        // window has (#1353). For a view that is read back into an 8-bit picture, whose highlights
+        // an HDR composition would clip at UI white.
+        bool ComposeForSdr = false;
+
         // FSR2 temporal upscale (#684). Selects which algorithm reconstructs
         // display resolution from the render scale `Upscale` picked — see
         // UpscalerTechnique for the trade-off and for what Temporal forces off.

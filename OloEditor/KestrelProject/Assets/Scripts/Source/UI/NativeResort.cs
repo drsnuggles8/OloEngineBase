@@ -33,12 +33,14 @@ namespace Kestrel.UI
         {
             public readonly uint Speed;
             public readonly uint StopMask;
+            public readonly uint Borrowed; // no: the player chose it
 
             public SetSpeedPayload(SimSpeed speed)
             {
                 Speed = (uint)speed;
                 // The season's end stops the clock once, for the page that says how it went (#2179).
                 StopMask = ClockEvents.Bit(ClockEvent.SkiSeasonClose);
+                Borrowed = 0;
             }
         }
 
