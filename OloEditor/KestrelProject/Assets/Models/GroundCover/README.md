@@ -1,8 +1,8 @@
 # Ground cover
 
 What stands on the ground within 80 m of the camera (#2166): grass, bents, bilberry and a few flowers. All of it is our
-own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, alpenrose and
-bilberry by `build_low_shrubs.py`.
+own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, alpenrose,
+bilberry and tussock grass by `build_low_shrubs.py`.
 
 | Mesh | What it is | Triangles | Stands on |
 |---|---|---:|---|
@@ -15,6 +15,14 @@ bilberry by `build_low_shrubs.py`.
 | `Alpenrose…Far` | the same bush with fewer, larger cards | 311 | not placed yet |
 | `Bilberry`, `BilberryAutumn` | a low patch of thin upright stems with small oval leaves | 445 | not placed yet |
 | `Bilberry…Far` | the same with fewer, larger cards | 154 | not placed yet |
+| `Tussock`, `TussockDry` | a clump of mat-grass, green at heart or all straw, leaning one way | 400 | not placed yet |
+| `Tussock…Far` | the same with fewer sheaves | 116 | not placed yet |
+
+**Colour of the three new plants:** painted for the light of the start scene at 11:00, so their layers take `BaseColor: [1, 1, 1]`, unlike
+the trees. The alpenrose's greens were measured in a game picture against three photographs. Blender shows all three too dark.
+
+**Tussock grass:** 0.3 to 0.46 m high; `TussockDry` from September until the snow has gone. Drawn after
+[this photograph](https://commons.wikimedia.org/wiki/File:Nardus_stricta_kz1.jpg), which is not used in it. Alpha cutoff 0.5.
 
 **Bilberry:** 0.2 to 0.35 m high. It colours the slopes red from mid-September to the first snow, and drops its leaves then.
 Meant to replace `Heath`. Drawn after [this photograph](https://commons.wikimedia.org/wiki/File:Vaccinium_myrtillus_in_autumn_colors_on_Pieni_Pyh%C3%A4tunturi,_Salla,_Lapland,_Finland,_2021_September.jpg),

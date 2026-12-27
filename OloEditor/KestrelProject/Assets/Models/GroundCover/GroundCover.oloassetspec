@@ -47,3 +47,15 @@ AssetSpec:
     - Mesh: BilberryAutumnFar.gltf
       Kind: GroundCover
       Size: [3.035, 1.036, 2.52]
+    - Mesh: Tussock.gltf
+      Kind: GroundCover
+      Size: [2.649, 1.019, 2.269]
+    - Mesh: TussockFar.gltf
+      Kind: GroundCover
+      Size: [2.05, 1.017, 1.94]
+    - Mesh: TussockDry.gltf
+      Kind: GroundCover
+      Size: [2.649, 1.019, 2.269]
+    - Mesh: TussockDryFar.gltf
+      Kind: GroundCover
+      Size: [2.05, 1.017, 1.94]

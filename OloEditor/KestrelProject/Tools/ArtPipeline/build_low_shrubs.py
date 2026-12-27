@@ -1,7 +1,9 @@
-"""Builds the low bushes of the heath: alpenrose (green, in flower, autumn) and bilberry (green, autumn) (issue #2166).
+"""Builds the low bushes of the heath: alpenrose (green, in flower, autumn), bilberry (green, autumn)
+and tussock grass (issue #2166).
 
-    python build_low_shrubs.py            # writes Assets/Models/GroundCover/Alpenrose* and Bilberry*
+    python build_low_shrubs.py            # writes Assets/Models/GroundCover/Alpenrose*, Bilberry* and Tussock*
 
+The colours are made for the light of the start scene, so a layer needs no tint; Blender shows them too dark.
 All of it is our own work: leaves are painted here one by one, no photograph is used. Needs numpy, Pillow and scipy.
 A bush is one unit tall with its foot at the origin, as a foliage layer expects. Most of it is upright cards, each a twig
 with five shoots seen from the side, rooted in a dark body inside; cups of four triangles with shoots seen from above close
@@ -162,7 +164,7 @@ def seed_head(rng, tone):
 def mass(rng, leaf):
     """The inside of the bush: leaves in the shade of others, without a hole."""
     p = Picture(rng)
-    p.color[:], p.alpha[:] = (26, 31, 14), 1
+    p.color[:], p.alpha[:] = (15, 18, 8), 1
     for k in range(420):
         tone = np.array(leaf) * rng.uniform(0.45, 1.15)
         p.leaf(rng.uniform(-1.15, 1.15, 2), rng.normal(math.pi / 2, 1.0), rng.uniform(0.16, 0.26), 0.075, tone)
@@ -172,7 +174,7 @@ def mass(rng, leaf):
 def alpenrose_pictures(season):
     """Shoots in the same places for every season."""
     rng, autumn = np.random.default_rng(21), season == "autumn"
-    fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((116, 136, 62), (60, 80, 40))
+    fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((116, 137, 54), (48, 66, 26))
     rust = 0.38 if autumn else 0.0
     pictures = {cell: shoots(rng, fresh, rust=rust) for cell in TOP}
     pictures |= {cell: twig(rng, fresh, rust=rust, light=1.04) for cell in SIDE}
@@ -180,7 +182,7 @@ def alpenrose_pictures(season):
     pictures[BUD] = twig(rng, fresh, rust=rust, bud=season == "flower")
     for cell in HEAD:
         pictures[cell] = flower_head(rng) if season == "flower" else seed_head(rng, fresh) if autumn else shoots(rng, fresh)
-    pictures[MASS] = mass(rng, (74, 62, 34) if autumn else (62, 76, 32))
+    pictures[MASS] = mass(rng, (74, 62, 34) if autumn else (36, 49, 18))
     return pictures
 
 
@@ -203,10 +205,64 @@ def wiry(rng, tones, stem):
 
 def bilberry_pictures(season):
     rng, autumn = np.random.default_rng(8), season == "autumn"
-    tones = [(172, 40, 34), (186, 58, 36), (128, 30, 30), (196, 104, 44), (150, 44, 38)] if autumn else [(92, 126, 52), (104, 138, 58), (80, 112, 48)]
+    tones = [(150, 36, 28), (160, 50, 30), (112, 28, 26), (168, 88, 36), (130, 40, 32)] if autumn else [(84, 112, 42), (96, 124, 48), (62, 88, 32)]
     pictures = {cell: wiry(rng, tones, (110, 92, 48) if autumn else (92, 112, 52)) for cell in range(3)}
-    pictures[3] = mass(rng, (112, 40, 30) if autumn else (58, 78, 34))
+    pictures[3] = mass(rng, (96, 34, 24) if autumn else (36, 50, 19))
     return pictures
+
+
+def blades(rng, tones, count, spread, *, heads=False, low=0.55, thick=0.030):
+    """A sheaf from one root: each blade leaves it almost upright and arches over to its own side."""
+    p = Picture(rng)
+    for k in range(count):
+        side = rng.uniform(-1, 1)
+        tone = np.array(tones[int(rng.integers(len(tones)))]) * rng.uniform(0.82, 1.12)
+        high, reach = rng.uniform(low, 1.86), side * spread * rng.uniform(0.7, 1.0)
+        droop = abs(side) * rng.uniform(0.05, 0.45) * high
+        last, steps = None, 9
+        for i in range(steps + 1):
+            t = i / steps
+            at = (0.16 * side + reach * t**1.7, -1.0 + high * t - droop * t**3)
+            if last:
+                p.stem(last, at, thick * (1 - 0.55 * t), tone * (0.55 + 0.50 * t))
+            last = at
+        if heads:
+            for i in range(5):
+                p.leaf((last[0] - 0.02 * i * np.sign(side), last[1] - 0.055 * i), math.pi / 2 - 0.5 * side + (-1) ** i * 0.22, 0.085, 0.022, tone * 1.08)
+    return p
+
+
+def tussock_pictures(season):
+    rng, dry = np.random.default_rng(31), season == "dry"
+    straw = [(152, 130, 80), (138, 114, 66), (165, 146, 97), (123, 98, 56)]
+    green = [(120, 110, 56), (102, 99, 47), (140, 120, 70)] if dry else [(74, 95, 37), (87, 104, 43), (110, 110, 54)]
+    return {0: blades(rng, green, 30, 0.62), 1: blades(rng, straw, 26, 0.86), 2: blades(rng, straw[:3], 9, 0.60, heads=True, low=1.2, thick=0.022), 3: blades(rng, [(104, 86, 54), (124, 102, 63), (90, 74, 46)], 34, 0.95, low=0.4)}
+
+
+def tussock(uprights, skirt, stalks):
+    """A heart of upright sheaves, a skirt of dead straw that falls outward, and a few stalks above it."""
+    rng, mesh = np.random.default_rng(12), Bush("TussockFoliage", 2)
+
+    def sheaf(cell, a, far, lean, wide, high, turn):
+        out = np.array([math.cos(a), 0.0, math.sin(a)])
+        lean, high = lean + 0.30 * math.cos(a - 0.6) * (lean < 1.0), high * (1 + 0.16 * math.cos(a - 0.6))  # the whole clump leans one way
+        side = np.array([-math.sin(a + turn), 0.0, math.cos(a + turn)])
+        rows, n = [], out * 0.35 + np.array([0, 0.9, 0])
+        for t, bow in ((0.0, 0.0), (0.55, 0.32), (1.0, 1.0)):
+            p = (out * [1.12, 1, 0.92]) * (far + high * math.sin(lean) * (0.35 * t + 0.65 * bow)) + np.array([0, high * (math.cos(lean) * t + 0.30 * math.sin(lean) * (t - bow)), 0])
+            p[1] = max(p[1], -0.02) - 0.02 * (t < 0.01)
+            rows.append([mesh.vertex(p + x * wide / 2 * side, n + 0.4 * x * side, mesh.at(cell, x, 2 * t - 1)) for x in (-1, 1)])
+        for (q, w), (e, f) in zip(rows, rows[1:]):
+            mesh.quad(mesh.material, q, w, f, e)
+
+    for k in range(uprights):
+        a, far = 2.4 * k, 0.30 * math.sqrt((k + 0.5) / uprights)
+        sheaf(0 if rng.uniform() < 0.62 else 1, a, far, 0.15 + 1.9 * far + rng.normal(0, 0.10), rng.uniform(0.55, 0.75), rng.uniform(0.62, 0.86), rng.normal(0, 0.5))
+    for k in range(skirt):
+        sheaf(3 if k % 3 else 1, 2 * math.pi * (k + rng.uniform(0, 0.7)) / skirt, 0.22, rng.uniform(1.15, 1.50), rng.uniform(0.60, 0.90), rng.uniform(0.52, 0.98), rng.normal(0, 0.25))
+    for k in range(stalks):
+        sheaf(2, 2.4 * k + 1, 0.10, rng.uniform(0.05, 0.55), rng.uniform(0.5, 0.8), rng.uniform(0.80, 1.12), rng.normal(0, 0.8))
+    return mesh
 
 
 def atlas(name, pictures, cells, fill):
@@ -349,5 +405,11 @@ if __name__ == "__main__":
     for suffix, season in (("", "green"), ("Autumn", "autumn")):
         name = f"Bilberry{suffix}"
         atlas(name, bilberry_pictures(season), 2, 3)
+        write(near, name, name)
+        write(far, f"{name}Far", name)
+    near, far = tussock(56, 32, 12), tussock(16, 9, 4)
+    for suffix, season in (("", "summer"), ("Dry", "dry")):
+        name = f"Tussock{suffix}"
+        atlas(name, tussock_pictures(season), 2, 3)
         write(near, name, name)
         write(far, f"{name}Far", name)
