@@ -28,11 +28,21 @@ down, and they rise again. `GreenAlder` from June, `…Autumn` in October (its l
 May. Drawn after [this photograph](https://commons.wikimedia.org/wiki/File:Alnus_viridis_in_Ukrainian_Carpathian_Mountains_path.JPG),
 which is not used in it. Alpha cutoff 0.5.
 
-**On a slope** the plants stand upright, so the downhill edge of a wide bush lifts off: give alpenrose a `SlopeSinkFactor` (the old heath has 0.05).
-In the game picture these densities per square metre looked like a heath: bilberry 0.9 red, alpenrose 0.12 of each kind, tussock 0.6 dry, green alder 0.01.
+**Layers that looked like a real autumn slope** (start valley, 11:00, slopes of about 25 degrees, OpenGL and Vulkan). `ClumpStrength: 1` and a
+high `ClumpFalloff` make closed carpets with bare ground between them; both take most plants away, so the density is high.
 
-**Open:** with the grass layer's transmission (`TransmissionColor: [0.42, 0.55, 0.14]`, strength 0.2) a green alder that stands against the sun becomes a
-flat olive patch. It needs a darker colour or less strength; nobody has tried values yet.
+| Layer | Density | ClumpScale | ClumpFalloff | SlopeSinkFactor | Height |
+|---|---:|---:|---:|---:|---|
+| `BilberryAutumn` | 60 | 17 | 5 | 0.35 | 0.2 to 0.34 |
+| `AlpenroseAutumn` | 26 | 14 | 5 | 0.5 | 0.35 to 0.6 |
+| `TussockDry` | 4, `ClumpStrength` 0.8 | 6 | 1.6 | 0.05 | 0.28 to 0.46 |
+| `GreenAlderAutumn` | 0.5 | 42 | 9 | 0.35 | 1.6 to 2.8 |
+
+All with `MiddleMeshPath` set to the `...Far` mesh, `MiddleMeshDistance: 22`, `CoverRadius: 100`. Their cost has not been measured. A lower sink leaves
+dark gaps under the downhill edge of the bushes, a higher one buries the tussocks. The meadow under them needs an autumn colour as well: the
+picture used `BaseColor` [0.78, 0.68, 0.36] for Meadow, [0.90, 0.76, 0.46] for DryMeadow and [0.62, 0.50, 0.32] for Heath.
+Green alder: `TransmissionStrength: 0.06` and `TransmissionColor: [0.20, 0.22, 0.05]`. With the grass layer's values a bush against the sun was a flat
+olive patch; with these no picture showed one, though none looked straight into the sun.
 
 **Tussock grass:** 0.3 to 0.46 m high; `TussockDry` from September until the snow has gone. Drawn after
 [this photograph](https://commons.wikimedia.org/wiki/File:Nardus_stricta_kz1.jpg), which is not used in it. Alpha cutoff 0.5.

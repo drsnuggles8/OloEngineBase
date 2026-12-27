@@ -121,7 +121,7 @@ def tuft(p, at, big, lean, tone, *, leaves, rust, light):
 
 def twig(rng, tone, *, leaves=7, rust=0.0, light=1.0, bud=False):
     """A twig with five shoots, from its root at the bottom edge."""
-    p, grey, side = Picture(rng), np.array([92, 84, 76]) * light, rng.choice([-1, 1])
+    p, grey, side = Picture(rng), np.array([74, 62, 50]) * light, rng.choice([-1, 1])
     fork = (rng.uniform(-0.08, 0.08), rng.uniform(-0.62, -0.50))
     tips = [(-0.62 * side, rng.uniform(-0.12, 0.05), 0.50 * side), (0.60 * side, rng.uniform(-0.24, -0.05), -0.50 * side), (-0.27 * side, rng.uniform(0.30, 0.42), 0.18 * side), (0.26 * side, rng.uniform(0.40, 0.52), -0.12 * side), (rng.uniform(-0.05, 0.05), rng.uniform(-0.10, 0.02), 0.0)]
     p.stem((0, -1), fork, 0.075, grey * 0.85)
@@ -207,9 +207,9 @@ def wiry(rng, tones, share, stem):
 
 def bilberry_pictures(season):
     rng, autumn = np.random.default_rng(8), season == "autumn"
-    tones, share = ([(168, 26, 38), (128, 20, 32), (190, 58, 66), (184, 100, 44), (118, 124, 52)], (5, 3, 2, 1, 1.3)) if autumn else ([(80, 114, 50), (96, 128, 58), (112, 134, 62)], (3, 2, 1))
-    pictures = {cell: wiry(rng, tones, share, [(100, 108, 46), (108, 54, 38)]) for cell in range(3)}
-    pictures[3] = mass(rng, (84, 24, 26) if autumn else (58, 80, 34))
+    tones, share = ([(122, 27, 21), (86, 20, 18), (148, 40, 26), (156, 84, 32), (98, 100, 38), (104, 58, 30)], (4, 4, 1.6, 1.6, 1.8, 1.2)) if autumn else ([(80, 100, 34), (94, 114, 40), (108, 120, 44)], (3, 2, 1))
+    pictures = {cell: wiry(rng, tones, share, [(88, 94, 40), (92, 50, 34)]) for cell in range(3)}
+    pictures[3] = mass(rng, (66, 27, 18) if autumn else (58, 80, 34))
     return pictures
 
 
@@ -236,9 +236,9 @@ def blades(rng, tones, count, spread, *, heads=False, low=0.55, thick=0.029):
 
 def tussock_pictures(season):
     rng, dry = np.random.default_rng(31), season == "dry"
-    straw = [(168, 150, 110), (154, 136, 98), (178, 162, 124), (142, 124, 90)]
-    green = [(156, 138, 94), (142, 126, 82), (168, 150, 108)] if dry else [(84, 110, 48), (96, 116, 54), (128, 124, 70)]
-    return {0: blades(rng, green, 38, 0.72), 1: blades(rng, straw, 34, 0.90), 2: blades(rng, straw[:3], 6, 0.72, heads=True, low=1.35, thick=0.024), 3: blades(rng, [(136, 120, 90), (150, 134, 102), (122, 106, 78)], 40, 0.98, low=0.7)}
+    straw = [(136, 114, 70), (124, 102, 62), (146, 126, 82), (112, 90, 54)]
+    green = [(126, 106, 62), (112, 94, 54), (136, 116, 72)] if dry else [(84, 110, 48), (96, 116, 54), (128, 124, 70)]
+    return {0: blades(rng, green, 38, 0.72), 1: blades(rng, straw, 34, 0.90), 2: blades(rng, straw[:3], 6, 0.72, heads=True, low=1.35, thick=0.024), 3: blades(rng, [(110, 92, 62), (122, 104, 72), (98, 80, 54)], 40, 0.98, low=0.7)}
 
 
 def tussock(uprights, skirt, stalks):
