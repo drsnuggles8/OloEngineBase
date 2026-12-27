@@ -1,0 +1,22 @@
+# Trees are at unit height: a foliage layer scales them by the instance's height (#2166).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: StonePine.gltf
+      Kind: Tree
+      Size: [0.502, 1.034, 0.549]
+    - Mesh: StonePineMid.gltf
+      Kind: Tree
+      Size: [0.506, 1.034, 0.549]
+    - Mesh: StonePineOld.gltf
+      Kind: Tree
+      Size: [0.611, 1.035, 0.645]
+    - Mesh: StonePineOldMid.gltf
+      Kind: Tree
+      Size: [0.611, 1.034, 0.655]
+    - Mesh: StonePineYoung.gltf
+      Kind: Tree
+      Size: [0.632, 1.034, 0.573]
+    - Mesh: StonePineYoungMid.gltf
+      Kind: Tree
+      Size: [0.619, 1.033, 0.612]
