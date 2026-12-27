@@ -28,7 +28,7 @@ above all **the stations**, and says what we build. Two cabins go up and down in
 
 | | We build |
 |---|---|
-| Cabin | 24 people and the attendant; 3.2 x 1.8 x 2.3 m, hanger 3.2 m from roof to rope; two sliding doors, one on each long side |
+| Cabin | 24 people and the attendant; 3.2 x 1.8 x 2.3 m, hanger 3.2 m from roof to rope; a doorway on each long side with two sliding leaves |
 | Carriage | 8 wheels, 2.6 m long |
 | Tracks | two, 6.0 m apart, one rope each; the haul rope between the wheels |
 | Tower | 16 m and 24 m to the shoes, foot 4.5 m and 6 m wide; a plank guard at the height of the cabin |
@@ -40,7 +40,7 @@ above all **the stations**, and says what we build. Two cabins go up and down in
 - **Taken from the lift of 1928:** proportions and how it is built, nothing else. Its house, name, lettering and signs are not copied.
 - **Room for later:** hall, tracks and towers fit a cabin for 40 people, 4.0 x 2.2 m, as such lifts got from about 1960.
 - **Parts to move:** both doors, carriage and cabin apart (the cabin hangs plumb), the ropes' wheel in the top station. States: bare and after a night's snow; skis stand in the cabin with their people, so there is no rack.
-- **Budget:** cabin 10,000 triangles, tower 12,000, each station 48,000, as for the gondola.
+- **Budget:** cabin 16,000 triangles, carriage 7,000, tower 21,000, each station 56,000: the gondola's limits for its large parts, and a kind of its own for the cabin.
 
 ## Sources
 

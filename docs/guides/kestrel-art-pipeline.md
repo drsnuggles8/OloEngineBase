@@ -160,6 +160,8 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | LiftCarrier | 3,000 | 1024 | 12 MiB | 2 | 0.3–4 m | TopAnchor |
 | LargeCarrier | 9,000 | 1024 | 12 MiB | 3 | 0.3–5 m | TopAnchor |
 | Cabin | 14,000 | 1024 | 12 MiB | 3 | 0.3–5 m | TopAnchor |
+| LargeCabin | 16,000 | 1024 | 12 MiB | 3 | 2–6 m | TopAnchor |
+| Carriage | 7,000 | 1024 | 8 MiB | 2 | 0.3–1.5 m | BaseAnchor |
 | LiftStation | 48,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | LargeLiftStation | 56,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
@@ -167,7 +169,7 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | SmallProp | 2,500 | 1024 | 8 MiB | 2 | 0.2–6 m | BaseCentre |
 | Car | 36,000 | 1024 | 8 MiB | 3 | 1.2–2 m | BaseCentre |
 | HeavyVehicle | 60,000 | 1024 | 8 MiB | 3 | 1.6–3.4 m | BaseCentre |
-| VehicleDoor | 1,500 | 1024 | 8 MiB | 1 | 0.8–2.2 m | BaseAnchor |
+| VehicleDoor | 1,500 | 1024 | 8 MiB | 1 | 0.8–2.5 m | BaseAnchor |
 | VehicleLoad | 8,000 | 1024 | 8 MiB | 2 | 0.2–2.2 m | BaseAnchor |
 | Wheel | 8,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |

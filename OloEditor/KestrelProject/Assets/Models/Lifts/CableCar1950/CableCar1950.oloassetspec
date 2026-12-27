@@ -1,0 +1,182 @@
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: CableCar1950Cabin.gltf
+      Kind: LargeCabin
+      Size: [2.0, 5.76, 3.38]
+      CloseUps:
+        - [-5.6, -3.0, 5.0, 0, -3.4, 0, 50]
+        - [-2.4, -4.2, -1.3, 0.2, -4.8, 0.2, 62]
+        - [2.2, 0.6, 2.6, 0.1, -0.5, 0, 46]
+      Notes:
+        Good: >-
+          The whole cabin on its hanger: cut corners with a pane each, a roof edge like a brim, two pairs of sliding leaves, rails, shelves and the attendant's corner inside.
+        Not there yet: >-
+          The number plates are blank until the game writes on them.
+    - Mesh: CableCar1950CabinSnow.gltf
+      Kind: LargeCabin
+      Size: [2.0, 5.76, 3.38]
+      CloseUps:
+        - [-5.6, -3.0, 5.0, 0, -3.4, 0, 50]
+        - [-2.4, -4.2, -1.3, 0.2, -4.8, 0.2, 62]
+        - [2.2, 0.6, 2.6, 0.1, -0.5, 0, 46]
+      Notes:
+        Good: >-
+          A night's snow on the roof.
+        Not there yet: >-
+          Only with the doors shut.
+    - Mesh: CableCar1950CabinBody.gltf
+      Kind: LargeCabin
+      Size: [1.98, 5.76, 3.38]
+      CloseUps:
+        - [-5.6, -3.0, 5.0, 0, -3.4, 0, 50]
+        - [-2.4, -4.2, -1.3, 0.2, -4.8, 0.2, 62]
+        - [2.2, 0.6, 2.6, 0.1, -0.5, 0, 46]
+      Notes:
+        Good: >-
+          The same cabin without its four leaves, for doors that move.
+        Not there yet: >-
+          To be used with CableCar1950DoorA and …DoorB on both sides.
+    - Mesh: CableCar1950DoorA.gltf
+      Kind: VehicleDoor
+      Size: [0.19, 1.97, 0.48]
+      Footprint: [-0.12, -0.03, 0.11, 0.5]
+      CloseUps:
+        - [-1.6, 1.4, 1.3, 0, 1.0, 0.2, 60]
+      Notes:
+        Good: >-
+          One sliding leaf with window, handle and rubber edge.
+        Not there yet: >-
+          Nothing known.
+    - Mesh: CableCar1950DoorB.gltf
+      Kind: VehicleDoor
+      Size: [0.19, 1.97, 0.48]
+      Footprint: [-0.12, -0.5, 0.11, 0.03]
+      CloseUps:
+        - [-1.6, 1.4, -1.3, 0, 1.0, -0.2, 60]
+      Notes:
+        Good: >-
+          The other leaf of the doorway, with window, handle and rubber edge.
+        Not there yet: >-
+          Nothing known.
+    - Mesh: CableCar1950Carriage.gltf
+      Kind: Carriage
+      Size: [0.33, 0.45, 3.7]
+      Footprint: [-0.14, -1.87, 0.23, 1.87]
+      CloseUps:
+        - [1.9, 0.9, 2.2, 0, 0.05, 0, 50]
+        - [-1.6, 0.5, -1.2, 0, 0.1, 0, 50]
+      Notes:
+        Good: >-
+          Eight wheels in rockers of two and four under one beam, the spring of the brake, the sockets of the haul rope, scrapers against ice.
+        Not there yet: >-
+          Wheels do not turn.
+    - Mesh: CableCar1950Tower16.gltf
+      Kind: LargeLiftTower
+      Size: [6.42, 18.05, 5.64]
+      Footprint: [-2.85, -2.85, 2.85, 2.85]
+      CloseUps:
+        - [6, 17.8, 6.5, 1.6, 15.6, 0, 46]
+        - [9, 10, 10, 0, 11, 0, 50]
+      Notes:
+        Good: >-
+          A lattice mast on four spread feet, one deep arm with a plank walk, a long steel shoe for each track, bumper boards at the height of the cabin, a gallows for lifting the ropes.
+        Not there yet: >-
+          The rollers of the haul rope do not turn.
+    - Mesh: CableCar1950Tower16Snow.gltf
+      Kind: LargeLiftTower
+      Size: [7.76, 18.1, 7.62]
+      Footprint: [-3.95, -3.9, 3.95, 3.9]
+      CloseUps:
+        - [6, 17.8, 6.5, 1.6, 15.6, 0, 46]
+        - [9, 3, 10, 0, 1, 0, 50]
+      Notes:
+        Good: >-
+          Snow on the walk, the boards and the gallows, a drift round each foot.
+        Not there yet: >-
+          Nothing known.
+    - Mesh: CableCar1950Tower24.gltf
+      Kind: LargeLiftTower
+      Size: [7.24, 26.05, 7.24]
+      Footprint: [-3.7, -3.7, 3.7, 3.7]
+      CloseUps:
+        - [6, 25.8, 6.5, 1.6, 23.6, 0, 46]
+        - [11, 17, 12, 0, 18, 0, 50]
+      Notes:
+        Good: >-
+          The same head on a wider and higher mast.
+        Not there yet: >-
+          As the lower one.
+    - Mesh: CableCar1950Tower24Snow.gltf
+      Kind: LargeLiftTower
+      Size: [9.26, 26.1, 9.12]
+      Footprint: [-4.7, -4.65, 4.7, 4.65]
+      CloseUps:
+        - [6, 25.8, 6.5, 1.6, 23.6, 0, 46]
+        - [12, 3, 12, 0, 1, 0, 50]
+      Notes:
+        Good: >-
+          As the lower one.
+        Not there yet: >-
+          Nothing known.
+    - Mesh: CableCar1950ValleyStation.gltf
+      Kind: LargeLiftStation
+      Size: [21.56, 9.46, 15.39]
+      Footprint: [-10.4, -9.3, 10.4, 6.2]
+      CloseUps:
+        - [0.6, 2.6, -5.6, 0.3, 2.9, 3, 80]
+        - [-9, 3.2, -14, 0, 3.4, -3, 52]
+        - [7.5, 2.4, 8.5, 2, 3, 0, 50]
+      Notes:
+        Good: >-
+          A high hall open to the line, one platform between the two bays, walls that spread outwards before them, the track ropes over steel shoes down to their weights, wings with green shutters, clock, ticket office and steps behind.
+        Not there yet: >-
+          The wings have no rooms inside, their windows show a picture; the weights hang out of sight.
+    - Mesh: CableCar1950ValleyStationSnow.gltf
+      Kind: LargeLiftStation
+      Size: [21.75, 9.75, 16.2]
+      Footprint: [-10.4, -10.1, 10.4, 6.2]
+      CloseUps:
+        - [13, 5.5, 16, 0, 4.2, 0, 48]
+        - [-9, 3.2, -14, 0, 3.4, -3, 52]
+      Notes:
+        Good: >-
+          A night's snow on roofs, sills and walls, heaps beside the cleared steps.
+        Not there yet: >-
+          As the bare one.
+    - Mesh: CableCar1950TopStation.gltf
+      Kind: LargeLiftStation
+      Size: [17.22, 9.46, 13.71]
+      Footprint: [-6.2, -4.6, 10.4, 9.3]
+      CloseUps:
+        - [4.5, 3.1, -5.6, -0.4, 5.6, 0, 76]
+        - [5, 2.2, -11.5, 0, 3.2, 0, 50]
+        - [-13, 4, 17, 0, 4, 0, 50]
+      Notes:
+        Good: >-
+          The same hall on rubble stone with one wing; the drive hangs under the roof.
+        Not there yet: >-
+          Its wheel is a part of its own, CableCar1950HaulWheel, so the station by itself shows a bearing without one.
+    - Mesh: CableCar1950TopStationSnow.gltf
+      Kind: LargeLiftStation
+      Size: [17.46, 9.75, 14.57]
+      Footprint: [-6.2, -4.65, 10.4, 10.1]
+      CloseUps:
+        - [4, 5, -14, 0, 4.4, 0, 52]
+        - [-13, 4, 17, 0, 4, 0, 50]
+      Notes:
+        Good: >-
+          A night's snow on roofs and sills, heaps beside the cleared steps.
+        Not there yet: >-
+          As the bare one.
+    - Mesh: CableCar1950HaulWheel.gltf
+      Kind: Wheel
+      Size: [2.68, 0.42, 2.68]
+      Footprint: [-1.36, -1.36, 1.36, 1.36]
+      CloseUps:
+        - [2.4, 1.4, 2.6, 0, 0, 0, 50]
+      Notes:
+        Good: >-
+          A riveted wheel of 2.6 m with two layers of spokes, to turn about its upright axis.
+        Not there yet: >-
+          Nothing known.
