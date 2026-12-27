@@ -200,10 +200,11 @@ def hanger(b: Builder):
                 b.box((x + sx, crown + 0.056, sz * 0.35), (0.008, 0.052, 0.034), FRAME, bevel=0.003)
             b.tube((x - 0.026, crown + 0.066, sz * 0.35), (x + 0.026, crown + 0.066, sz * 0.35), 0.007, ZINC, sides=8)
     b.lathe(node, (0, 1, 0), [(0.0, -0.105), (0.034, -0.100), (0.044, -0.060), (0.044, 0.030), (0.030, 0.070), (0.0, 0.070)], FRAME, segments=14)
-    b.pipe([(node[0], node[1] + 0.05, 0), (node[0], -0.030, 0), (-0.040, -0.030, 0)], 0.0230, FRAME, sides=10, bend=0.085, steps=4)
+    b.pipe([(node[0], node[1] + 0.05, 0), (node[0], NECK, 0), (-0.085, NECK, 0)], 0.0230, FRAME, sides=10, bend=0.085, steps=4)
 
 
-RAIL_OUT, RAIL_TOP = 0.175, 0.105  # where the grip's rollers run in a station: this far outside the rope, this far above it
+NECK = -0.092  # the hanger's tube comes in under the rail at this height
+RAIL_OUT, RAIL_TOP = 0.175, -0.024  # where the grip's rollers run in a station: this far outside the rope, this far above it
 
 
 def grip(b: Builder):
@@ -214,13 +215,13 @@ def grip(b: Builder):
     for sz in (-1, 1):
         b.beam((0, 0.0, sz * 0.105), (0, 0.004, sz * 0.205), 0.056, 0.044, grey, bevel=0.011)
     b.box((-0.060, -0.030, 0), (0.070, 0.044, 0.17), grey, bevel=0.010)
-    b.box((-0.079, 0.066, 0), (0.030, 0.236, 0.20), grey, bevel=0.010)  # the bracket that carries both axles
+    b.box((-0.079, -0.020, 0), (0.030, 0.190, 0.24), grey, bevel=0.010)  # the bracket that carries both axles and the hanger
     y = RAIL_TOP + 0.056
-    for sz in (-0.085, 0.085):
+    for sz in (-0.090, 0.090):
         b.tube((-0.062, y, sz), (-RAIL_OUT - 0.030, y, sz), 0.0120, STEEL, sides=8)
         b.lathe((-RAIL_OUT, y, sz), (1, 0, 0), [(0.0, -0.022), (0.040, -0.022), (0.056, -0.018), (0.056, 0.018), (0.062, 0.020), (0.062, 0.026), (0.040, 0.026), (0.0, 0.026)], [grey, grey, lift.RUBBER, grey, grey, grey, grey], segments=18)
-    b.beam((-0.098, 0.075, 0.0), (-0.135, -0.030, 0.0), 0.040, 0.022, STEEL, up=(0, 0, 1), bevel=0.004)
-    b.lathe((-0.100, 0.062, 0), (0, 0, 1), [(0.0, -0.08), (0.015, -0.08), (0.015, 0.08), (0.0, 0.08)], ZINC, segments=8)
+    b.beam((-0.100, 0.060, 0.0), (-0.112, -0.080, 0.0), 0.036, 0.020, STEEL, up=(0, 0, 1), bevel=0.004)
+    b.lathe((-0.100, 0.058, 0), (0, 0, 1), [(0.0, -0.08), (0.015, -0.08), (0.015, 0.08), (0.0, 0.08)], ZINC, segments=8)
 
 
 def cap_snow(b: Builder, depth: float):
@@ -251,13 +252,27 @@ def cabin(b: Builder, opened: float = 0.0, snow: float = 0.0, paint: str = SKY):
     ski_pocket(b, -0.485)
 
 
+def six_wheels(b: Builder, x: float, rope_y: float, pin_y: float, material: str = lift.GREEN):
+    """`lift.six_sheave_train` with its rope catchers 0.13 m lower: the cabins' hangers come in over them."""
+    pitch, radius = 0.50, 0.205
+    axle, out = rope_y - radius, math.copysign(1, x)
+    bogie, half = axle - 0.105, axle - 0.215
+    for sz in (-1, 1):
+        for k in (0.5, 1.5, 2.5):
+            lift.sheave(b, (x, axle, sz * k * pitch), radius, segments=20)
+        lift.link(b, x, *sorted(((sz * 1.5 * pitch, axle), (sz * 2.5 * pitch, axle))), (sz * 2.0 * pitch, bogie), 0.060, material)
+        lift.link(b, x, *sorted(((sz * 0.5 * pitch, axle), (sz * 2.0 * pitch, bogie))), (sz * 1.5 * pitch, half), 0.082, material)
+        lift.rope_catcher(b, x, rope_y - 0.13, axle, sz * 1.5 * pitch, out, 0.145, 2.2 * pitch)
+    lift.link(b, x, (-1.5 * pitch, half), (1.5 * pitch, half), (0.0, pin_y), 0.104, material)
+
+
 def tower(b: Builder, snow: float = 0.0):
     """A lattice mast that narrows upwards, its head spread like a Y under the arm, six wheels a side, a pole for hoisting the rope."""
     rope, half = q.TOWER_ROPE, 0.26
     pin = rope - 0.62
     lift.cast(b, (0, (0.26 - lift.TOWER_FOUNDATION) / 2, 0), (1.90, 0.26 + lift.TOWER_FOUNDATION, 1.90), 0.04)
     lift.tapered_mast(b, 0.62, half, 0.26, pin - 0.10, 7)
-    lift.tower_head(b, half, q.GAUGE, rope, pin, lift.six_sheave_train, 0.20, 1.15, 0.80, 1.05)
+    lift.tower_head(b, half, q.GAUGE, rope, pin, six_wheels, 0.20, 1.15, 0.80, 1.05)
     b.tube((0, pin, 0), (0, rope + 1.25, 0), 0.040, MAST, sides=10)
     for sx in (-1, 1):
         b.tube((0, rope + 1.18, 0), (sx * (q.HALF - 0.10), pin + 0.11, 0), 0.011, ZINC, sides=6)
@@ -401,7 +416,7 @@ def rail(b: Builder, m_=q):
     """The rail on which the grips' two rollers run, in brackets under a beam that follows it, and the joists that carry the beam from wall to wall."""
     y, z1 = m_.ROPE + RAIL_TOP, m_.FRONT - 0.10
     fast.sweep(b, loop(RAIL_OUT, z1, m_=m_), [(-0.035, y - 0.014), (0.045, y - 0.014), (0.045, y), (-0.035, y)], STEEL)
-    fast.sweep(b, loop(RAIL_OUT + 0.052, z1, m_=m_), [(-0.007, y - 0.050), (0.007, y - 0.050), (0.007, y + 0.030), (-0.007, y + 0.030)], MAST)
+    fast.sweep(b, loop(RAIL_OUT + 0.052, z1, m_=m_), [(-0.007, y - 0.014), (0.007, y - 0.014), (0.007, y + 0.150), (-0.007, y + 0.150)], MAST)
     high = m_.ROPE + 0.72
     fast.sweep(b, loop(RAIL_OUT + 0.10, z1, m_=m_), [(-0.06, high - 0.08), (0.06, high - 0.08), (0.06, high + 0.08), (-0.06, high + 0.08)], MAST)
     line = loop(RAIL_OUT + 0.082, z1 - 0.25, m_=m_)

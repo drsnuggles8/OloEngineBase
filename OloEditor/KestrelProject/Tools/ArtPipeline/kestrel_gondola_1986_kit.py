@@ -519,7 +519,7 @@ def disc_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.215, 
     """A tower's wheel of these years: an aluminium flange, the rubber lining's edge inside it, a web set back, a hub with its bolt."""
     r = radius
     half = [(0.0, 0.052), (0.052, 0.048), (0.060, 0.012), (r - 0.056, 0.012), (r - 0.016, 0.036), (r + 0.022, 0.038), (r, 0.013)]
-    names = [ALU, ALU, CAST, lift.RUBBER, ALU, ALU]
+    names = [ZINC, ZINC, lift.GREY, lift.RUBBER, ZINC, ZINC]  # all of one sheet: rings of several cannot be simplified together, and the tower had no third level of detail
     b.lathe((x, y, z), (1, 0, 0), [(d, -o) for d, o in half] + [(d, o) for d, o in reversed(half)], [*names, lift.RUBBER, *reversed(names)], segments=segments)
 
 

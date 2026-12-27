@@ -79,7 +79,7 @@ def bubble(b: Builder, a, c, y0: float, y1: float, blown: float, round_: float =
     if len(ends) == 2:  # begin in the middle of an edge, not at a corner
         m = (a[0], (a[1] + c[1]) / 2)
         path = [(m, y0 + g), *path[1:], path[0], (m, y0 + g)]
-    b.pipe([place(BODY.at(p, y, out + 0.009)) for p, y in path], 0.0135, RUBBER, sides=5, bend=round_, steps=4, caps=False)
+    b.pipe([place(BODY.at(p, y, out + 0.009)) for p, y in path], 0.0135, RUBBER, sides=4, bend=round_, steps=4, caps=False)
 
 
 def shell(b: Builder):
@@ -188,8 +188,8 @@ def seat(b: Builder, x: float, s: int):
         narrow = 1.0 - 0.10 * back - 0.10 * max(0.0, (v - 0.85) / 0.15) ** 2
         return x + half * narrow * w, y + up + rim * (1 - back) - thin * (1 - back), s * (z - rim * back - 0.028 * back * w * w + thin * back)
 
-    b.sheet(point, 6, 11, SEAT, facing=(0, 1, 0))
-    b.sheet(lambda u, v: point(u, v, 0.016), 6, 11, SEAT, facing=(0, -1, 0))
+    b.sheet(point, 6, 9, SEAT, facing=(0, 1, 0))
+    b.sheet(lambda u, v: point(u, v, 0.016), 6, 9, SEAT, facing=(0, -1, 0))
     b.pipe([(x, y - 0.03, s * 0.46), (x, FOOT + q.FLOOR, s * 0.47)], 0.018, ALU, sides=6)
     b.box((x, y - 0.026, s * 0.47), (0.20, 0.016, 0.16), ALU, bevel=0.003)
 
@@ -214,8 +214,8 @@ def hanger(b: Builder):
     pin = crown + 0.105
     b.lathe((0, pin, 0), (0, 0, 1), [(0.0, -0.085), (0.026, -0.085), (0.026, -0.060), (0.018, -0.058), (0.018, 0.058), (0.026, 0.060), (0.026, 0.085), (0.0, 0.085)], GALV, segments=12)
     b.lathe((0, pin, 0), (0, 0, 1), [(0.0, -0.040), (0.042, -0.040), (0.046, -0.030), (0.046, 0.030), (0.042, 0.040), (0.0, 0.040)], GALV, segments=18)
-    path = [(0.0, pin + 0.01, 0), *[(x, y, 0) for x, y in big._curve((-0.03, pin + 0.05), (-0.10, pin + 0.20), (q.OUT - 0.02, pin + 0.22), (q.OUT - 0.01, pin + 0.52), 6)], (q.OUT, -0.42, 0), (q.OUT, -0.030, 0), (-0.040, -0.030, 0)]
-    b.pipe(path, 0.0300, GALV, sides=10, bend=0.11, steps=3)
+    path = [(0.0, pin + 0.01, 0), *[(x, y, 0) for x, y in big._curve((-0.03, pin + 0.05), (-0.10, pin + 0.20), (q.OUT - 0.02, pin + 0.22), (q.OUT - 0.01, pin + 0.52), 6)], (q.OUT, -0.42, 0), (q.OUT, small.NECK - 0.006, 0), (-0.085, small.NECK - 0.006, 0)]
+    b.pipe(path, 0.0300, GALV, sides=9, bend=0.11, steps=3)
 
 
 def cap_snow(b: Builder, depth: float):
@@ -299,7 +299,7 @@ def swept(b: Builder, line, profile, material: str, smooth: bool = True):
 
 def hall(b: Builder, driven: bool):
     """The walls: concrete, glass between dark posts, a plain band above; doorways in both long walls and, in the valley, one behind."""
-    z1 = q.FRONT
+    z1 = q.FRONT - THICK  # the front's own pieces make the corners
     line = wall_line(0.0, z1)
     a, c = q.DOORS
     total = big.length(line)
@@ -335,7 +335,7 @@ def hall(b: Builder, driven: bool):
             big.turn_to(b, b.poly([(-half, q.PLATFORM, 0.07), (half, q.PLATFORM, 0.07), (half, 0.012, 1.40), (-half, 0.012, 1.40)], "Concrete"), (0, 1, 0))
             for x, way in ((-half, -1), (half, 1)):
                 big.turn_to(b, b.poly([(x, q.PLATFORM, 0.07), (x, 0.012, 1.40), (x, -0.5, 1.40), (x, -0.5, 0.07)], "Concrete"), (way, 0, 0))
-    swept(b, line, [(0.0, q.GLASS_Y), (0.0, q.CEILING)], "LimeRenderGrey", False)
+    swept(b, line, [(0.0, q.GLASS_Y), (0.0, q.CEILING)], "Concrete", False)
     swept(b, line, [(-t, q.CEILING), (-t, q.GLASS_Y)], "LimePlaster", False)
     swept(b, line, [(-t, q.GLASS_Y), (0.0, q.GLASS_Y)], "Frame72", False)
 
@@ -344,14 +344,13 @@ def front(b: Builder):
     """Towards the line: open below a beam from corner to corner, glass beside the cabins' way."""
     s, z, head = q.SIDE, q.FRONT, q.ROPE + 0.55
     inner = q.HALF + 1.32
-    for zz, way, name in ((z, 1, "LimeRenderGrey"), (z - THICK, -1, "LimePlaster")):
-        big.turn_to(b, b.poly([(-s, head, zz), (s, head, zz), (s, q.CEILING, zz), (-s, q.CEILING, zz)], name), (0, 0, way))
-    big.turn_to(b, b.poly([(-s, head, z), (s, head, z), (s, head, z - THICK), (-s, head, z - THICK)], "Frame72"), (0, -1, 0))
+    b.box((0, (head + q.CEILING) / 2, z - THICK / 2), (2 * s, q.CEILING - head + 0.02, THICK), "Concrete", bevel=0.012)
+    big.turn_to(b, b.poly([(-s + THICK, head, z - THICK - 0.004), (s - THICK, head, z - THICK - 0.004), (s - THICK, q.CEILING, z - THICK - 0.004), (-s + THICK, q.CEILING, z - THICK - 0.004)], "LimePlaster"), (0, 0, -1))
+    b.box((0, head - 0.03, z - THICK / 2), (2 * s - 0.02, 0.07, THICK + 0.02), "Frame72", bevel=0.006)
     for sx in (-1, 1):
         x0, x1 = sorted((sx * inner, sx * s))
-        x_ = sx * 0.012  # not in one plane with the long wall
-        lift.cast(b, ((x0 + x1) / 2 - x_, (q.SILL_Y - 0.9) / 2, z - THICK / 2 + 0.010), (x1 - x0, q.SILL_Y + 0.9, THICK), 0.02)
-        for x in (sx * (inner + 0.05), sx * (s - 0.08)):
+        lift.cast(b, ((x0 + x1) / 2, (q.SILL_Y - 0.9) / 2, z - THICK / 2), (x1 - x0, q.SILL_Y + 0.9, THICK), 0.012)
+        for x in (sx * (inner + 0.05), sx * (s - 0.092)):
             b.box((x, head / 2, z - THICK / 2), (0.16, head, THICK + 0.02), "Frame72", bevel=0.010)
         for off, turn in ((z - 0.115, 1), (z - 0.123, -1)):
             b.poly([(x0, q.SILL_Y, off), (x1, q.SILL_Y, off), (x1, head, off), (x0, head, off)][::turn], GLASS)

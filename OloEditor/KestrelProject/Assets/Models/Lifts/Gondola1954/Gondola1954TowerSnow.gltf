@@ -101,14 +101,14 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 14608,
+   "count": 14616,
    "max": [
     2.055000066757202,
     11.25,
     1.4769999980926514
    ],
    "min": [
-    -2.0549709796905518,
+    -2.054534435272217,
     -1.2999999523162842,
     -1.4769999980926514
    ],
@@ -117,13 +117,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 14608,
+   "count": 14616,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 14608,
+   "count": 14616,
    "type": "VEC2"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 175296,
+   "byteLength": 175392,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 175296,
-   "byteOffset": 175296,
+   "byteLength": 175392,
+   "byteOffset": 175392,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 116864,
-   "byteOffset": 350592,
+   "byteLength": 116928,
+   "byteOffset": 350784,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 59784,
-   "byteOffset": 467456,
+   "byteOffset": 467712,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1824,
-   "byteOffset": 527240,
+   "byteOffset": 527496,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1824,
-   "byteOffset": 529064,
+   "byteOffset": 529320,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1216,
-   "byteOffset": 530888,
+   "byteOffset": 531144,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1404,
-   "byteOffset": 532104,
+   "byteOffset": 532360,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 533508,
+   "byteLength": 533764,
    "uri": "Gondola1954TowerSnow.bin"
   }
  ],
