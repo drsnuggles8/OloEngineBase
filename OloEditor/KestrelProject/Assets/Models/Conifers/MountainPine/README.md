@@ -31,6 +31,8 @@ Give each a layer height near its real one: its shoots are drawn for it. A thick
 As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath` to `MountainPineAtlasNormal.png`, `ThicknessMapPath` to `MountainPineAtlasThickness.png`,
 `AlphaCutoff: 0.5`. Seen in the start valley at 11:00 (Deferred, OpenGL, 27 December 2026), `BaseColor: [0.55, 0.68, 0.45]` with `TransmissionStrength: 0.05` gives its dark green; untinted it is a pale grey-green.
 
+`ImpostorAtlasResolution: 1024` and `MiddleMeshPath` as for the [larch](../Larch/README.md#using-it-in-a-foliage-layer).
+
 ## Not there yet
 
 - **The look is not approved.** Its cost in the game is not measured.

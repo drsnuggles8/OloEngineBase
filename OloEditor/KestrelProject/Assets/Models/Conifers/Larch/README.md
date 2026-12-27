@@ -39,9 +39,11 @@ The start scene is much brighter than the preview; untinted, the bare tree is sa
 
 | Face | `BaseColor` | `TransmissionStrength` |
 |---|---|---:|
-| `…Gold` | [0.95, 0.88, 0.50] | 0.12, colour [0.50, 0.36, 0.06] |
+| `…Gold` | [0.94, 0.92, 0.28] | 0.12, colour [0.46, 0.42, 0.04] |
 | `…Green` | [0.72, 0.84, 0.55] | 0.12, colour [0.30, 0.40, 0.10] |
 | `…Bare` | [0.36, 0.38, 0.40] | 0 |
+
+Give the layer `ImpostorAtlasResolution: 1024` and the `…Mid` mesh as `MiddleMeshPath`: all layers share one memory for their distance pictures, and with 2048 it was full in the start scene.
 
 ## Give each tree a tint
 

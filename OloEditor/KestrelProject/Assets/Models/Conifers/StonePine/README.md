@@ -25,6 +25,8 @@ Give each a layer height near its real size: its needles are drawn for it.
 As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer), with `StonePineAtlasNormal.png`, `StonePineAtlasThickness.png` and `AlphaCutoff: 0.5`. Seen in the start valley at 11:00 (Deferred, OpenGL, 27 December 2026),
 `BaseColor: [0.60, 0.70, 0.52]` with `TransmissionStrength: 0.05` fits it between spruces and larches. It holds no snow of its own: the engine lays it on.
 
+`ImpostorAtlasResolution: 1024` and `MiddleMeshPath` as for the [larch](../Larch/README.md#using-it-in-a-foliage-layer).
+
 ## Not there yet
 
 - **The look is not approved.** Its cost in the game is not measured.
