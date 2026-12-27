@@ -134,10 +134,11 @@ void main()
     float leafThickness = isLeaf ? clamp(u_LeafSurface.z, 0.0, 1.0) : 0.0;
     // Snow, by the call the near tree makes (issue #2165): the atlas normal, turned
     // to the viewer, is the side the eye sees.
+    float snowCover = 0.0;
     if (u_WindWeights.w <= 0.5)
     {
         float snowLoad = oloFoliageSnowLoad(v_PivotWorld.xz + u_WindFlags.xz);
-        float snowCover = oloFoliageSnowCoverSpread(snowLoad, worldN, card.NormalLength, V,
+        snowCover = oloFoliageSnowCoverSpread(snowLoad, worldN, card.NormalLength, V,
                                               oloImpostorRestPoint() - v_PivotWorld);
         vec2 foot = v_PivotWorld.xz + u_WindFlags.xz;
         if (!oloFoliageSnowOnStone())
@@ -147,13 +148,12 @@ void main()
         if (!oloFoliageSnowOnStone())
             card.Albedo *= oloImpostorCrownShade(snowLoad);
     }
+    float flags = (isLeaf ? oloEncodeGBufferPbrFlagsEx(OLO_MATERIAL_KIND_FOLIAGE, int(u_LeafIds.x + 0.5)) : 0.0) +
+                  oloEncodeGBufferWetShine(oloFoliageWetShine(snowCover));
     o_GBufferAlbedo   = vec4(u_WindWeights.w > 0.5 ? vec3(0.0) : card.Albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(worldN), roughness, ao);
     o_GBufferEmissive = vec4(u_WindWeights.w > 0.5 ? card.Albedo : vec3(0.0),
-                             u_WindWeights.w > 0.5 ? 1.0 : isLeaf ? oloEncodeGBufferPbrFlagsEx(
-                                                                 OLO_MATERIAL_KIND_FOLIAGE,
-                                                                 int(u_LeafIds.x + 0.5))
-                                    : 0.0); // debug sets unlit bit 0
+                             u_WindWeights.w > 0.5 ? 1.0 : flags); // debug sets unlit bit 0
 
     // Camera-motion velocity (impostor has no per-instance prev history).
     vec4 clipCurr = u_ViewProjection * vec4(v_CardWorld, 1.0);

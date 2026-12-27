@@ -148,7 +148,7 @@ namespace Kestrel
         /// <summary>A lift, a named piste or any building: what the player tests, opens and closes.</summary>
         public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
         public long Version { get; private set; }
-        private ulong m_BuildingVersion;
+        private ulong m_BuildingVersion, m_GivenNames;
         public uint Undo => m_Undo?[0] ?? 0;
         /// <summary>The undo steps that can still be undone: never opened, nothing relies on them.
         /// What the status line counts.</summary>
@@ -175,6 +175,12 @@ namespace Kestrel
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Closures", ref m_Closures));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "BuiltAt", ref m_BuiltAt));
                 RefreshTrailNames();
+                ++Version;
+            }
+            ulong given = GivenNames.Revision;
+            if (given != m_GivenNames)
+            {
+                m_GivenNames = given;
                 ++Version;
             }
             ulong history = GameState.GetVersion(History);
@@ -268,6 +274,7 @@ namespace Kestrel
                     name = trailName;
                 if (m_Kinds[i] == (uint)ConstructionCommands.Kind.Lift)
                     name = $"Lift #{m_Ids[i]}";
+                name = GivenNames.Of(m_Ids[i], name);
                 yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i], m_Lifecycle[i], m_Closures[i], m_BuiltAt[i]);
             }
         }

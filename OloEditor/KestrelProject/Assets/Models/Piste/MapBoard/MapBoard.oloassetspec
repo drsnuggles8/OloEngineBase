@@ -1,0 +1,32 @@
+# Validated by KestrelArtPipelineTest against Tools/ArtPipeline/ArtPipeline.yaml (#2292).
+# Size is the bounding box in metres (x, y above ground, z). Footprint is the ground rectangle [x0, z0, x1, z1].
+# CloseUps are camera positions for the captures: [eye x, y, z, target x, y, z, field of view].
+# Reference and Notes are for the contact sheet (Tools/ArtPipeline/contact_sheet.py).
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: MapBoard.gltf
+      Kind: AnchoredProp
+      Size: [2.12, 2.46, 0.75]
+      Footprint: [-1.1, -0.45, 1.1, 0.35]
+      CloseUps:
+        - [1.6, 1.7, 3.6, 0, 1.35, 0, 44]
+        - [-0.6, 1.6, 1.7, 0, 1.5, 0, 50]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Notes:
+        Good: >-
+          A board people can lean on, with its own roof and the colours of the runs beside the map.
+        Not there yet: >-
+          It shows one painted mountain, not the player's own runs.
+    - Mesh: MapBoardSnow.gltf
+      Kind: AnchoredProp
+      Size: [3.52, 2.56, 1.62]
+      Footprint: [-1.8, -0.85, 1.8, 0.8]
+      CloseUps:
+        - [1.6, 1.7, 3.6, 0, 1.35, 0, 44]
+      Reference: docs/content/reference/signpost-tyrol-1960.jpg
+      Notes:
+        Good: >-
+          Snow on roof and ledge, the map stays readable.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet; one fixed depth of snow.

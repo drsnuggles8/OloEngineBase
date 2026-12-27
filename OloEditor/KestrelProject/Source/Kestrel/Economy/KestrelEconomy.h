@@ -34,6 +34,11 @@ namespace OloEngine
     class Scene;
 } // namespace OloEngine
 
+namespace Kestrel
+{
+    struct CalendarConfig;
+}
+
 namespace Kestrel::Clock
 {
     struct SceneListener;
@@ -172,6 +177,11 @@ namespace Kestrel::Economy
     // Sets `*outSettled` to true when the resort book was open for `closingMonth`.
     [[nodiscard]] Ledger::PostingError SettleMonthClose(OloEngine::Scene& scene, Ledger::LedgerMonth closingMonth,
                                                         bool* outSettled = nullptr);
+
+    // What the loans take from cash in the month closes after `now` and up to `until`, as
+    // SettleMonthClose will charge them: interest, and the principal of each loan that falls
+    // due, in full. Nothing else is borrowed or repaid meanwhile.
+    [[nodiscard]] Ledger::Money LoanPaymentsUntil(const KestrelEconomyComponent& economy, const CalendarConfig& config, u64 now, u64 until);
 
     // Called inside Ledger's atomic month-close gate after CloseThrough posts
     // closing depreciation and seals `closingMonth`: evaluates financial distress

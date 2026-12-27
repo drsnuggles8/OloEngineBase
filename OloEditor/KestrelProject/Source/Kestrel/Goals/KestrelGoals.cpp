@@ -175,7 +175,7 @@ namespace Kestrel::Goals
             // Open and not closed for now, as the guests' routing asks before it sends one there.
             if (const auto gate = Construction::QueryAvailability(scene, record.Id);
                 gate && gate->AcceptsOrdinaryGuests() &&
-                Guests::FindFoodStop(scene, record.Center.x, record.Center.z, record.Id).State == Guests::FoodStopState::Open)
+                Guests::FindFoodStop(scene, record.Center.x, record.Center.z).State == Guests::FoodStopState::Open)
                 return true;
         }
         return false;

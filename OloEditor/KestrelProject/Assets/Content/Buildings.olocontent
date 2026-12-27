@@ -36,6 +36,8 @@ Definitions:
     MenuOrder: 3
     Size: [20, 8, 16]
     Cost: 1600
+    SeatsInside: 120
+    SeatsTerrace: 120
     Color: [0.60, 0.24, 0.12, 1]
     Mesh: "4605916964219101687" # Assets/Models/Buildings/Restaurant/Restaurant.gltf
     SnowMesh: "18122628595364865806" # Assets/Models/Buildings/Restaurant/RestaurantSnow.gltf
@@ -58,6 +60,8 @@ Definitions:
     MenuOrder: 5
     Size: [7, 4, 7]
     Cost: 250
+    SeatsInside: 30
+    SeatsTerrace: 40
     Color: [0.35, 0.26, 0.15, 1]
     Mesh: "5786083821206243762" # Assets/Models/Buildings/Hut/Hut.gltf
     SnowMesh: "16637502088310606552" # Assets/Models/Buildings/Hut/HutSnow.gltf

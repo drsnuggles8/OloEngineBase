@@ -247,6 +247,10 @@ namespace Kestrel
                 request.Target = pacing.AdvanceTarget;
                 request.StopMask = pacing.AdvanceStopMask;
             }
+            // A player's speed stops once at the end of the ski season, at the same instant whatever the speed (#2179).
+            const bool playing = !driven && !pacing.Advancing;
+            if (playing)
+                request.StopMask = pacing.AdvanceStopMask & Clock::kSpeedStops;
             // A host's cap is a hard limit. Advance rounds a target up to the tick
             // grid, so a cap off the grid is floored onto it: the clock stops at the
             // last instant before the cap and never passes it. (A fixture command at
@@ -288,7 +292,7 @@ namespace Kestrel
                 RecordRate(clock, realMicros, simulated, false, rate, /*closeNow=*/true);
                 FinishAdvance(clock, byEvent ? ClockStopReason::Event : ClockStopReason::Target, byEvent ? &result.StopEvent : nullptr);
                 const CalendarDate date = Calendar::DateOf(clock.State.Now, config);
-                OLO_CORE_INFO("[Kestrel] The advance stopped at {:04}-{:02}-{:02} {:02}:{:02} (simulated second {}): {}", date.Year, date.Month,
+                OLO_CORE_INFO("[Kestrel] The {} stopped at {:04}-{:02}-{:02} {:02}:{:02} (simulated second {}): {}", playing ? "clock" : "advance", date.Year, date.Month,
                               date.Day, date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60, clock.State.Now,
                               byEvent ? std::format("a {} event (code {})", ClockEventClassName(result.StopEvent.Class), result.StopEvent.Kind)
                                       : std::string("it reached its target"));
@@ -516,6 +520,9 @@ namespace Kestrel
             if (!Clock::IsPlayerSpeed(command.Speed))
                 return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, or {} to watch, and {} is not", Clock::kMaxSpeed,
                                                               Clock::kWatchSpeed, command.Speed));
+            if ((command.StopMask & ~Clock::kSpeedStops) != 0)
+                return GameCommandVerdict::Refuse(std::format("a speed stops at the end of the ski season ({:#x}) or not at all, and {:#x} asks for more",
+                                                              Clock::kSpeedStops, command.StopMask));
             return GameCommandVerdict::Accept();
         }
 
@@ -527,6 +534,7 @@ namespace Kestrel
             else if (command.Speed != 0 || clock.Pacing.LastStop.Reason != ClockStopReason::MonthCloseFailed)
                 clock.Pacing.LastStop = {};
             clock.Pacing.Speed = command.Speed;
+            clock.Pacing.AdvanceStopMask = command.StopMask;
             if (command.Speed != 0)
                 clock.Pacing.LastRunningSpeed = command.Speed;
             ResetRateWindow(clock.Rate);

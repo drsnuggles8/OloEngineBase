@@ -53,7 +53,7 @@ namespace Kestrel
         // The simulated wind at a place, in the direction it blows to. The one
         // place to read it: the regional wind the scene is drawn with
         // (Scene::GetWindField) is driven from the valley floor's, and its gusts
-        // peak at Gust there. A lift wind hold (#1864) asks for its own line.
+        // peak at Gust there. LiftWind takes the same sample along a lift's line (#1864).
         struct LocalWind
         {
             glm::vec2 Direction{ 1.0f, 0.0f }; // world XZ, unit length

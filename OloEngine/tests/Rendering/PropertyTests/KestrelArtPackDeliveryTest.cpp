@@ -10,6 +10,7 @@
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
+#include "TestStagedFiles.h"
 #include "TestTempDir.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
@@ -63,6 +64,19 @@ namespace OloEngine::Tests
             { "Vehicles", { "Vehicles/RoundSaloon/RoundSaloonDove", "Vehicles/RoundSaloon/RoundSaloonSnowWine", "Vehicles/RoundSaloon/RoundSaloonSkisReed", "Vehicles/RoundSaloon/RoundSaloonWheel", "Vehicles/BubbleCar/BubbleCarIvory", "Vehicles/FamilyCar/FamilySaloonReed", "Vehicles/FamilyCar/FamilyEstateFawn", "Vehicles/FamilyCar/FamilyEstateSnowNight", "Vehicles/PostCoach/PostCoach", "Vehicles/PostCoach/PostCoachSnow", "Vehicles/PostCoach/PostCoachLoad", "Vehicles/DeliveryLorry/DeliveryLorry", "Vehicles/DeliveryLorry/DeliveryLorrySnow", "Vehicles/DeliveryLorry/DeliveryLorryLoad", "Vehicles/FarmTractor/FarmTractor", "Vehicles/FarmTractor/FarmTractorSnow", "Vehicles/FarmTractor/FarmTractorWheelRear", "Vehicles/PostCoach/PostCoachDoor", "Vehicles/PostCoach/PostCoachWheelRear" } },
         };
 
+        // The maps, relative to `assets`, that the glTFs of `folder` name.
+        void AddNamedMaps(const fs::path& assets, const fs::path& folder, std::set<fs::path>& maps)
+        {
+            for (const fs::directory_entry& entry : fs::recursive_directory_iterator(assets / folder))
+            {
+                if (entry.path().extension() != ".gltf")
+                    continue;
+                const Json gltf = Json::parse(std::ifstream(entry.path()));
+                for (const Json& image : gltf.value("images", Json::array()))
+                    maps.insert((entry.path().parent_path() / image.at("uri").get<std::string>()).lexically_normal().lexically_relative(assets.lexically_normal()));
+            }
+        }
+
         // Every glTF material that names a colour map is on a submesh, with its three maps loaded
         // and none of them a placeholder.
         void CheckMaps(const Ref<MeshSource>& mesh, const Json& gltf)
@@ -106,14 +120,20 @@ namespace OloEngine::Tests
             const fs::path root = TempDir() / "source";
             const fs::path package = TempDir() / "shipping";
             const fs::path pack = package / "Assets/AssetPack.olopack";
-            std::set<fs::path> folders{ "Materials/Library" };
+            std::set<fs::path> folders;
             for (const char* model : GetParam().Models)
                 folders.insert((fs::path("Models") / model).parent_path());
+            // Only the library maps these models name. The pack holds every asset of the project, so the whole library
+            // was imported, encoded and written again for each delivery, a ski rack's included.
+            std::set<fs::path> maps;
             for (const fs::path& sub : folders)
             {
-                fs::create_directories(root / "Assets" / sub);
-                fs::copy(kestrel / "Assets" / sub, root / "Assets" / sub, fs::copy_options::recursive | fs::copy_options::overwrite_existing);
+                StageFiles(kestrel / "Assets" / sub, root / "Assets" / sub);
+                AddNamedMaps(kestrel / "Assets", sub, maps);
             }
+            const fs::path library = "Materials/Library";
+            StageFiles(kestrel / "Assets" / library, root / "Assets" / library, [&](const fs::path& file)
+                       { return maps.contains(library / (file.extension() == ".oloimport" ? fs::path(file).replace_extension() : file)); });
             struct Part
             {
                 fs::path File;

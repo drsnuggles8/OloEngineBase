@@ -14,6 +14,8 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Presentation/SkiClass.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
@@ -569,6 +571,81 @@ namespace Kestrel::Tests
             for (u32 other = 0; other < place; ++other)
                 EXPECT_GT(glm::distance(meadow.Lanes[static_cast<i32>(place)][0], meadow.Lanes[static_cast<i32>(other)][0]), 1.0f) << other;
         }
+    }
+
+    // Beside its class, on the snow, looking at it, and nobody skis into it.
+    TEST(KestrelSkiClass, AnInstructorStandsBesideTheClassAndTeaches)
+    {
+        S::School school;
+        school.Id = 7;
+        school.Center = { 100.0f, 53.5f, 200.0f };
+        school.Size = { 15.0f, 7.0f, 11.0f };
+        GuestCrowd::ProxyWorld world;
+        const u32 places = 48, groups = places / SkiClass::kLanes;
+        const auto& meadow = world.Classes.Meadows.emplace(school.Id, SkiClass::LayOut(school, places, { 100.0f, 140.0f }, [](glm::vec2 at) -> std::optional<f32>
+                                                                                       { return 60.0f - 0.1f * at.x; }))
+                                 .first->second;
+        const f32 corner = 0.5f * std::hypot(school.Size.x, school.Size.z);
+        ASSERT_EQ(meadow.Teachers.Num(), static_cast<i32>(groups));
+        for (u32 group = 0; group < groups; ++group)
+        {
+            SCOPED_TRACE(group);
+            const auto stand = SkiClass::TeacherAt(meadow, group);
+            ASSERT_TRUE(stand);
+            EXPECT_NEAR(stand->Position.y, 60.0f - 0.1f * stand->Position.x, 0.01f) << "on the snow";
+            EXPECT_GT(glm::distance(glm::vec2(stand->Position.x, stand->Position.z), glm::vec2(100.0f, 200.0f)), corner) << "clear of the building";
+            const glm::vec3 looks(std::sin(stand->Yaw), 0.0f, std::cos(stand->Yaw));
+            EXPECT_NEAR(glm::dot(looks, meadow.Downhill), 0.0f, 1e-3f) << "skis across the slope";
+            for (u32 place = 0; place < places; ++place)
+            {
+                for (const auto& at : meadow.Lanes[static_cast<i32>(place)])
+                {
+                    EXPECT_GT(glm::distance(at, stand->Position), 2.5f) << place;
+                    EXPECT_TRUE(place / SkiClass::kLanes != group || glm::dot(at - stand->Position, looks) > 2.0f) << "in front of it";
+                }
+            }
+
+            // The figure: its own clothes, on the slope, and no jump between teaching and watching.
+            std::set<GuestCrowd::Clip> does;
+            for (f32 t = 0.0f; t < 30.0f; t += 0.05f)
+            {
+                GuestCrowd::Proxy drawn;
+                ASSERT_TRUE(GuestCrowd::MapInstructor({ school.Id, group }, world, t, drawn));
+                EXPECT_EQ(drawn.Position, stand->Position);
+                EXPECT_EQ(drawn.Body, GuestMotion::Active().SkiInstructor);
+                EXPECT_NEAR(drawn.Ground.x / drawn.Ground.y, 0.1f, 1e-3f) << "it stands on the slope as it falls";
+                ASSERT_GE(drawn.Hold, 0.0f);
+                ASSERT_LT(drawn.Hold, 1.0f);
+                does.insert(drawn.Pose);
+            }
+            EXPECT_EQ(does, (std::set{ GuestCrowd::Clip::Queue, GuestCrowd::Clip::Instruct }));
+        }
+        EXPECT_FALSE(SkiClass::TeacherAt(meadow, groups));
+        GuestCrowd::Proxy drawn;
+        EXPECT_FALSE(GuestCrowd::MapInstructor({ 8, 0 }, world, 0.0f, drawn)) << "a school that is gone";
+        const auto scene = Scene::Create();
+        EXPECT_EQ(PeopleAt::Describe(*scene, GuestCrowd::kInstructorIds | 1), "Ski instructor\nTeaches a class");
+    }
+
+    // One for as many pupils as the rules give one, and none beside an empty slope.
+    TEST(KestrelSkiClass, EveryClassInProgressHasOneInstructor)
+    {
+        auto scene = World(1, 3);
+        const u64 school = S::SchoolsOf(*scene)[0].Id;
+        const u32 size = S::DeskOf(*scene, S::Ensure(*scene)).Rules->Group;
+        SkiClass::World world;
+        SkiClass::Refresh(*scene, world, {}, 1);
+        EXPECT_TRUE(world.Instructors.IsEmpty());
+
+        auto& office = S::Ensure(*scene);
+        for (const u32 place : { 0u, 1u, size - 1, 2 * size })
+            office.Pupils.Add({ .Guest = place + 1, .School = school, .Place = static_cast<u16>(place), .State = S::Lesson::Learning });
+        office.Pupils.Add({ .Guest = 500, .School = school, .Place = static_cast<u16>(size), .State = S::Lesson::Learned });
+        office.Roster = {}; // derived: counts the pupils again
+        SkiClass::Refresh(*scene, world, {}, 1);
+        ASSERT_EQ(world.Instructors.Num(), 2) << "the second class has finished";
+        EXPECT_EQ(world.Instructors[0], (SkiClass::Teaching{ school, 0 }));
+        EXPECT_EQ(world.Instructors[1], (SkiClass::Teaching{ school, 2 * size / SkiClass::kLanes }));
     }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
