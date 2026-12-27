@@ -33,7 +33,15 @@ Give each a layer height near its real size: its stem and twigs are drawn for it
 ## Using it in a foliage layer
 
 As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath` to `LarchAtlasNormal.png`, `ThicknessMapPath` to `LarchAtlasThickness.png`, `AlphaCutoff: 0.5`,
-`BaseColor: [1, 1, 1]`. Relief and thickness are the green tree's in every season; where a bare twig stands they fit, the rest is cut away.
+`BaseColor` as below. Relief and thickness are the green tree's in every season; where a bare twig stands they fit, the rest is cut away.
+
+The start scene is much brighter than the preview; untinted, the bare tree is salmon pink. Seen in the start valley at 11:00 (Deferred, OpenGL, 27 December 2026), first values, not approved:
+
+| Face | `BaseColor` | `TransmissionStrength` |
+|---|---|---:|
+| `…Gold` | [0.95, 0.88, 0.50] | 0.12, colour [0.50, 0.36, 0.06] |
+| `…Green` | [0.72, 0.84, 0.55] | 0.12, colour [0.30, 0.40, 0.10] |
+| `…Bare` | [0.36, 0.38, 0.40] | 0 |
 
 ## Give each tree a tint
 
@@ -52,7 +60,7 @@ So multiply each golden tree's green by 0.77 to 1.08, most of them between 0.90 
 
 ## Not there yet
 
-- **The look is not approved.** No look at it in the game, and its cost there is not measured.
+- **The look is not approved.** Its cost in the game is not measured.
 - **In the game use `…Bare` in winter, not `…Snow`.** Trees hold no snow of their own ([standard](../../../../docs/content/environment-quality-standard.md)): the engine lays the simulated
   snow on what points up, and would snow on the painted one a second time. `…Snow` is for pictures and for what draws trees without that snow.
 - **Spruces beside them are not too dark.** An earlier version of this page said that our spruce has two thirds of the brightness of its photograph. That was the preview's mistake: Blender

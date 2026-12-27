@@ -29,11 +29,11 @@ Give each a layer height near its real one: its shoots are drawn for it. A thick
 ## Using it in a foliage layer
 
 As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath` to `MountainPineAtlasNormal.png`, `ThicknessMapPath` to `MountainPineAtlasThickness.png`,
-`AlphaCutoff: 0.5`, `BaseColor: [1, 1, 1]`.
+`AlphaCutoff: 0.5`. Seen in the start valley at 11:00 (Deferred, OpenGL, 27 December 2026), `BaseColor: [0.55, 0.68, 0.45]` with `TransmissionStrength: 0.05` gives its dark green; untinted it is a pale grey-green.
 
 ## Not there yet
 
-- **The look is not approved.** No look at it in the game, and its cost there is not measured.
+- **The look is not approved.** Its cost in the game is not measured.
 - **It costs more than planned.** The [asset catalogue](../../../../docs/content/asset-catalogue.md) has 2,000 triangles for it and tens of thousands of bushes on a mountain. The middle level
   is near that; the near one, as heavy as a tree, is for the few bushes beside the camera. A distant level is missing.
 - No photograph of a snowed-in hump was found that is sharp enough to measure against; the hump is reasoned from the bush under it.
