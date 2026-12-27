@@ -15,6 +15,9 @@ approved yet, and nothing places them yet.** They have no snow variant; whether 
 **Rare: stretches of 20 to 60 m near old huts and at the edge of the village.** Not along every pasture; the long lines are for the
 [pasture fence](../../Props/PastureFence/README.md).
 
+**Winter:** they stay bare, as the engine lays no snow on placed models yet. Do not place them widely before it does (#2165), or before
+they have a snow variant, should that take long.
+
 ## Budget and distance
 
 - Close by a wall has about 7,400 triangles per 4 m, far more than the 600 per 3 m first planned: only single stones look like a
