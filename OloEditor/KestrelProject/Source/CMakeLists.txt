@@ -329,6 +329,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftFilmTest.cpp
         Tests/KestrelWindFilmTest.cpp
         Tests/KestrelRunFilmTest.cpp
+        Tests/KestrelStaffFilmTest.cpp
         Tests/KestrelCrowdMemoryTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMountainInGameTest.cpp
