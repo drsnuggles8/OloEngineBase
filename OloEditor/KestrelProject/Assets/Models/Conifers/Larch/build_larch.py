@@ -136,7 +136,7 @@ def cell(job: tuple[str, str]):
     c = needles.draw(strokes, (w, h), (0.0, 0.0 if name.startswith("beside") else p.width / 2), w / p.length, depth_shade=0.40 if leafless else 0.38)
     a = needles.solidify(c.alpha, target=share)
     a[:2], a[-2:], a[:, -2:] = 0, 0, 0
-    return season, name, needles.bleed(c.color, c.alpha), a, needles.bleed(c.normal, c.alpha), c.thickness * a, c.snow * a
+    return season, name, needles.bleed(c.color, c.alpha), a, needles.bleed(c.normal, c.alpha), c.thickness * a, np.maximum(c.snow, 0.65) * a  # wood holds snow too: with the needles alone the engine left larches bare in a white forest
 
 
 def paint(stage: Path, seasons) -> list[str]:
@@ -159,7 +159,7 @@ def paint(stage: Path, seasons) -> list[str]:
         color[:, BARK.x1 : X - 2], normal[:, BARK.x1 : X - 2] = bark[:, BARK.x1 - 2 : BARK.x1], bark_normal[:, BARK.x1 - 2 : BARK.x1]
         if season == "Snow":
             color[:, LIMB.x0 - 2 : LIMB.x1 + 2] = on_top(color[:, LIMB.x0 - 2 : LIMB.x1 + 2])
-        alpha[:, : X - 2] = 1
+        alpha[:, : X - 2], snow[:, : X - 2] = 1, 0.65
         drawn = np.zeros((SIZE, SIZE), bool)
         drawn[:, : X - 2] = True
         for name, p in P.items():

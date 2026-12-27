@@ -33,7 +33,8 @@ Give each a layer height near its real size: its stem and twigs are drawn for it
 ## Using it in a foliage layer
 
 As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath` to `LarchAtlasNormal.png`, `ThicknessMapPath` to `LarchAtlasThickness.png`, `AlphaCutoff: 0.5`,
-`BaseColor` as below. Relief and thickness are the green tree's in every season; where a bare twig stands they fit, the rest is cut away.
+`BaseColor` as below. The engine's snow lies on it as on the spruces (seen after a snowfall, 27 December):
+for that the thickness map's green channel is at least 0.65 wherever there is wood or needles, and the cards' normals point more upward than the cards do. Relief and thickness are the green tree's in every season; where a bare twig stands they fit, the rest is cut away.
 
 The start scene is much brighter than the preview; untinted, the bare tree is salmon pink. Seen in the start valley at 11:00 (Deferred, OpenGL, 27 December 2026), first values, not approved:
 

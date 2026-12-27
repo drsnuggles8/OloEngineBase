@@ -421,8 +421,8 @@ def _beside_card(mesh: Mesh, start, direction, length: float, patch: Patch, size
         out = _outwards(p.copy(), center, direction)
         swing_ = side * (below * (turn + 0.12 * math.sin(3 * t + turn * 40))) + out * (below * 0.05)
         face = side if np.dot(side, out) >= 0 else -side
-        rows.append((mesh.vertex(p - down * RISE * big - swing_ * 0.3, out * 0.75 + face * 0.20 + UP * 0.65, _uv(patch, size, 1 - part + part * t, 0.0)),
-                     mesh.vertex(p + down * below + swing_, out * 0.95 + face * 0.22 + UP * 0.12, _uv(patch, size, 1 - part + part * t, 1.0))))
+        rows.append((mesh.vertex(p - down * RISE * big - swing_ * 0.3, out * 0.75 + face * 0.20 + UP * 1.00, _uv(patch, size, 1 - part + part * t, 0.0)),
+                     mesh.vertex(p + down * below + swing_, out * 0.85 + face * 0.22 + UP * 0.60, _uv(patch, size, 1 - part + part * t, 1.0))))
     _on_ground(mesh, rows)
     for a, b in zip(rows, rows[1:]):
         mesh.quad(material, a[0], a[1], b[1], b[0])
@@ -439,7 +439,7 @@ def _around_card(mesh: Mesh, start, direction, length: float, patch: Patch, size
     rows = []
     for t in (0.0, 1.0):
         p = start + direction * (length * t)
-        normal = _outwards(p.copy(), center, direction) * 0.85 + face * 0.25 + UP * 0.35
+        normal = _outwards(p.copy(), center, direction) * 0.75 + face * 0.25 + UP * 0.85
         rows.append([mesh.vertex(p + across * (u * half), normal + across * (0.30 * u), _uv(patch, size, 1 - part + part * t, 0.5 - u / 2)) for u in (-1.0, 1.0)])
     _on_ground(mesh, rows)
     mesh.quad(material, rows[0][0], rows[1][0], rows[1][1], rows[0][1])
