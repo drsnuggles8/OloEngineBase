@@ -105,7 +105,7 @@ The kinds `Tree`, `Rock`, `RockFace`, `GroundCover` and `LowShrub` in [ArtPipeli
 | Rock | 15,000 | 4096 | 48 MiB | all crags together, not each |
 | RockFace | 9,000 | 2048 | 12 MiB | scanned pieces, thousands in view; the two block pieces share their maps |
 | GroundCover | 450 | 256 | 1 MiB | per tuft; density and `CoverRadius` set what a view draws |
-| LowShrub | 1,100 near, about 320 far | 512 | 1 MiB | per bush about 1.5 m wide; three seasons are three pictures on one shape |
+| LowShrub | 1,100 near, about 320 far | 512 | 1 MiB | per bush up to 1.9 m wide; three seasons are three pictures on one shape |
 
 The [frame budget](../../../../docs/analysis/kestrel-performance-budget.md) for the forest (1.0 ms, shadows included) does not
 change. The cost of the new trees on the target class is **owed**: the numbers above are upper limits for the look, and the

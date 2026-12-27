@@ -90,7 +90,7 @@ def shoot(p, at, big, tone, *, leaves, rust, light, heart=(120, 84, 44)):
         color = tone * rng.uniform(0.86, 1.12) + rng.normal(0, 4, 3)
         if rng.uniform() < rust * (1.25 - 0.8 * ring):
             color = np.array(RUST) * rng.uniform(0.8, 1.15)
-        p.leaf(at, math.atan2(y, x), max(math.hypot(x, y), 0.3 * big), big * rng.uniform(0.22, 0.31), color, light=light * (0.66 + 0.60 * ring), bend=rng.normal(0, 0.2))
+        p.leaf(at, math.atan2(y, x), max(math.hypot(x, y), 0.3 * big), big * rng.uniform(0.19, 0.25), color, light=light * (0.60 + 0.66 * ring), bend=rng.normal(0, 0.2))
     p.spot(at, 0.045 * big, heart)
 
 
@@ -109,13 +109,13 @@ def tuft(p, at, big, lean, tone, *, leaves, rust, light):
     rng, tone = p.rng, np.asarray(tone, float) * p.rng.uniform(0.88, 1.12)
     order = sorted(np.linspace(-1, 1, leaves), key=lambda k: -abs(k))
     for k in order:
-        angle = math.pi / 2 + lean - k * math.radians(80) + rng.normal(0, 0.09)
+        angle = math.pi / 2 + lean - k * math.radians(62) + rng.normal(0, 0.09)
         inner = 1 - abs(k)
-        color = tone * rng.uniform(0.88, 1.10) * (0.80 + 0.28 * inner) + rng.normal(0, 3, 3)
+        color = tone * rng.uniform(0.88, 1.10) * (0.66 + 0.50 * inner) + rng.normal(0, 3, 3)
         if rng.uniform() < rust * (1.3 - 0.8 * inner):
             color = np.array(RUST) * rng.uniform(0.8, 1.15)
         foot = np.asarray(at) - np.array([math.cos(math.pi / 2 + lean), math.sin(math.pi / 2 + lean)]) * 0.16 * big * (1 - inner)
-        p.leaf(foot, angle, big * rng.uniform(0.84, 1.05) * (0.88 + 0.12 * inner), big * rng.uniform(0.21, 0.27), color, light=light, bend=0.30 * k)
+        p.leaf(foot, angle, big * rng.uniform(0.84, 1.05) * (0.88 + 0.12 * inner), big * rng.uniform(0.17, 0.22), color, light=light, bend=0.30 * k)
 
 
 def twig(rng, tone, *, leaves=7, rust=0.0, light=1.0, bud=False):
@@ -123,11 +123,11 @@ def twig(rng, tone, *, leaves=7, rust=0.0, light=1.0, bud=False):
     p, grey, side = Picture(rng), np.array([128, 116, 104]) * light, rng.choice([-1, 1])
     fork = (rng.uniform(-0.08, 0.08), rng.uniform(-0.62, -0.50))
     tips = [(-0.62 * side, rng.uniform(-0.12, 0.05), 0.50 * side), (0.60 * side, rng.uniform(-0.24, -0.05), -0.50 * side), (-0.27 * side, rng.uniform(0.30, 0.42), 0.18 * side), (0.26 * side, rng.uniform(0.40, 0.52), -0.12 * side), (rng.uniform(-0.05, 0.05), rng.uniform(-0.10, 0.02), 0.0)]
-    p.stem((0, -1), fork, 0.075, grey * 0.8)
+    p.stem((0, -1), fork, 0.075, grey * 0.85)
     for x, y, lean in tips:
-        p.stem(fork, (x, y), 0.045, grey)
+        p.stem(fork, (x, y), 0.050, grey * 1.1)
     for k, (x, y, lean) in enumerate(tips):
-        tuft(p, (x, y - 0.15), rng.uniform(0.27, 0.32), lean * 0.9, np.asarray(tone) * 0.70, leaves=4, rust=rust, light=light * 0.85)  # last year's leaves, lower down
+        tuft(p, (x, y - 0.15), rng.uniform(0.24, 0.29), lean * 0.9, np.asarray(tone) * 0.70, leaves=3, rust=rust, light=light * 0.85)  # last year's leaves, lower down
         tuft(p, (x, y), rng.uniform(0.36, 0.43), lean, tone, leaves=leaves, rust=rust, light=light * (0.86 if k == 4 else 1.0))
         if bud and k in (2, 3):
             for a in (-0.42, 0.40, -0.14, 0.16):
@@ -173,7 +173,7 @@ def mass(rng, leaf):
 def atlas(name, season):
     """Shoots in the same places for every season."""
     rng, autumn = np.random.default_rng(21), season == "autumn"
-    fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((136, 148, 66), (74, 92, 42))
+    fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((116, 136, 62), (60, 80, 40))
     rust = 0.38 if autumn else 0.0
     sheet, cover = np.zeros((SIZE, SIZE, 3)), np.zeros((SIZE, SIZE))
     pictures = {cell: shoots(rng, fresh, rust=rust) for cell in TOP}
