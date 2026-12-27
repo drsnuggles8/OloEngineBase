@@ -4,8 +4,9 @@ Production art for the slice's lifts (#1930): [SingleChair](SingleChair/README.m
 [DoubleChair](DoubleChair/README.md), [TBar](TBar/README.md) and [RopeTow](RopeTow/README.md);
 and the [platter lift](Platter/README.md) (#2147), whose rope and wheel differ from what is written here and which the game does not know yet.
 The [fast chairlift for four](FastQuad/README.md) of 1981 (#2353) is the first of the later decades; the game does not know it yet either.
-Nor does it know the [small gondola](Gondola1954/README.md) of 1954, the [gondola with egg-shaped cabins](Gondola1972/README.md) of 1972 the [gondola with cabins for eight](Gondola1986/README.md) of 1986
+Nor does it know the [small gondola](Gondola1954/README.md) of 1954, the [gondola with egg-shaped cabins](Gondola1972/README.md) of 1972, the [gondola with cabins for eight](Gondola1986/README.md) of 1986
 and the [small cable car](CableCar1950/README.md) of 1950 (#2353), whose cabins go to and fro: its station pivot is a cabin at rest, not a wheel.
+The [moving carpet](MovingCarpet1996/README.md) of 1996 has no rope at all: it is put together from pieces that lie on the slope, and the game does not know it either.
 Each is a set of static parts; placing them along a line and running the rope and carriers is
 #1744 (functional lift visuals) and #1741 (the lift tool). This is the interface they consume.
 

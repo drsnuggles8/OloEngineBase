@@ -269,6 +269,26 @@ ArtPipeline:
       MaxBelowGround: 0.05
       Pivot: BaseCentre
       RequireFootprint: true
+    # A piece of a moving carpet (#2353): a low tray with covers to walk on, joined to the next at its pivot. A carpet has up to twelve.
+    - Kind: CarpetPiece
+      MaxTriangles: 4500
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [0.15, 0.6]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # What moves on it: the belt under a piece, and the flap that stops it. Flat; its second level is the plain belt without its raised bars.
+    - Kind: CarpetPart
+      MaxTriangles: 2500
+      MaxTextureSize: 1024
+      MaxTextureMiB: 8
+      MinLodLevels: 2
+      Height: [0.01, 0.3]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
+      RequireFootprint: true
     # A door by itself, to open: its hinge line stands on the pivot; a sliding leaf's pivot is the middle of the doorway it closes. The tallest is the touring coach's, which reaches from the lowest step to over the windows.
     - Kind: VehicleDoor
       MaxTriangles: 1500

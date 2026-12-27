@@ -32,15 +32,15 @@ Collected on 26 December 2026 for #2353, before the model. A belt that lies in t
 | | We build |
 |---|---|
 | Belt | 0.75 m wide (a guess between the widths of today); 0.7 m/s |
-| Whole width | 1.45 m with its covers |
-| Pieces | lower end 2.0 m, middle piece 4.0 m, upper end with the drive 2.4 m; the game joins them to a carpet of 12 to 40 m |
+| Whole width | 1.45 m with its covers, 1.90 m at both ends |
+| Pieces | lower end 2.4 m, middle piece 4.0 m, upper end with the drive 2.4 m; the game joins them to a carpet of 12 to 40 m |
 | Height | 0.20 m over the ground, so that it is level with groomed snow; adjustable feet below |
 | Slope | up to 25 % |
 
 - **Own face:** covers in warm grey, the cabinet in yellow with a blue lid; a wooden board with a picture of a child on skis; no maker's name.
-- **Parts to move:** the belt's pattern runs by its texture, once round every 0.25 m of pattern. The flap at the upper end is a part of its own.
+- **Parts to move:** the belt is a mesh of its own with raised bars; it moves uphill by 0.25 m, the length of its pattern, and starts again. The flap at the upper end is a part of its own.
 - **States:** bare in summer, in winter with snow on the covers and none on the belt. The posts with the emergency stop, the cabinet and the board are parts to place.
-- **Budget:** each piece 3,000 triangles at most, cabinet 2,000.
+- **Budget:** each piece 4,500 triangles at most (made: 1,424 to 3,876), its belt 2,500, cabinet 2,000.
 
 ## Sources
 

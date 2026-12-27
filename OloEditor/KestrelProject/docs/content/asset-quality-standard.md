@@ -154,6 +154,7 @@ LOD 0 triangles, memory of a part's own maps and LOD levels per kind, in
 | LiftCarrier | 3,000 | 1,766 | 12 MiB | 12 MiB | 2 (has 4) | none |
 | LargeCarrier | 9,000 | 4,152; with hood 5,612 | 12 MiB | 12 MiB | 3 | new (#2353): four seats, bar, footrests, hood and a grip that lets go; at most a dozen within the closest level's reach |
 | LargeCabin, Carriage | 16,000; 7,000 | 15,088, snow 15,686; 6,156 | 12; 8 MiB | see its spec | 3; 2 | new (#2353): a cable car's cabin for 25, and the eight wheels that carry it; a lift has two |
+| CarpetPiece, CarpetPart | 4,500; 2,500 | 1,424–3,876; 408–2,252 | 8 MiB | see its spec | 2; 2 | new (#2353): a moving carpet's pieces, and its belt and flap |
 | Prop | 16,000 | 13,336 | 8 MiB | 12 MiB | 3 (has 6) | new; a rack full of skis is the ceiling, most props stay under 5,000 |
 | SmallProp | 2,500 | 2,484 (firewood stack) | 8 MiB | 24 MiB | 2 (have 2) | new (#2147 part 2): closed boards, discs and logs the simplifier halves once and not twice |
 | Character | 9,000 | — | 4 MiB | — | 3 | none (#1748) |

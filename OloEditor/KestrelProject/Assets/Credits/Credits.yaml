@@ -494,6 +494,8 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/CableCar1950/
     Licence: KESTREL-Proprietary
+  - Path: Models/Lifts/MovingCarpet1996/
+    Licence: KESTREL-Proprietary
   - Path: Models/Lifts/Gondola1954/
     Licence: KESTREL-Proprietary
   - Path: Models/Lifts/Gondola1972/

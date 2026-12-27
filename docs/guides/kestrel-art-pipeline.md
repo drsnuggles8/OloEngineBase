@@ -162,6 +162,8 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Cabin | 14,000 | 1024 | 12 MiB | 3 | 0.3–5 m | TopAnchor |
 | LargeCabin | 16,000 | 1024 | 12 MiB | 3 | 2–6 m | TopAnchor |
 | Carriage | 7,000 | 1024 | 8 MiB | 2 | 0.3–1.5 m | BaseAnchor |
+| CarpetPiece | 4,500 | 1024 | 8 MiB | 2 | 0.15–0.6 m | BaseAnchor |
+| CarpetPart | 2,500 | 1024 | 8 MiB | 2 | 0.01–0.3 m | BaseAnchor |
 | LiftStation | 48,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | LargeLiftStation | 56,000 | 1024 | 24 MiB | 3 | 1.5–16 m | BaseAnchor |
 | Building | 80,000 | 1024 | 24 MiB | 3 | 0.3–32 m | BaseCentre |
