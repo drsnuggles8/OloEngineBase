@@ -1,32 +1,32 @@
-# Dry-stone walls in pieces that join (#2166). Walls carry 600 triangles for 3 m. See README.md.
+# Dry-stone walls in pieces that join (#2166). Built stone by stone; the engine thins them out with the distance. See README.md.
 AssetSpec:
   Version: 1
   Parts:
     - Mesh: StoneWall.gltf
-      Kind: Boundary
-      Size: [4.24, 1.06, 0.90]
-      Footprint: [-2.12, -0.45, 2.12, 0.45]
+      Kind: StoneWall
+      Size: [4.23, 1.02, 0.87]
+      Footprint: [-2.11, -0.41, 2.11, 0.45]
       CloseUps:
         - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
         - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]
     - Mesh: StoneWallUneven.gltf
-      Kind: Boundary
-      Size: [4.24, 1.20, 0.89]
-      Footprint: [-2.12, -0.46, 2.12, 0.44]
+      Kind: StoneWall
+      Size: [4.22, 1.11, 0.86]
+      Footprint: [-2.11, -0.42, 2.11, 0.44]
       CloseUps:
         - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
         - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]
     - Mesh: StoneWallFallen.gltf
-      Kind: Boundary
-      Size: [4.24, 1.09, 1.58]
-      Footprint: [-2.12, -0.74, 2.12, 0.84]
+      Kind: StoneWall
+      Size: [4.23, 1.01, 2.36]
+      Footprint: [-2.12, -0.98, 2.11, 1.37]
       CloseUps:
         - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
         - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]
     - Mesh: StoneWallEnd.gltf
-      Kind: Boundary
-      Size: [2.14, 1.07, 0.93]
-      Footprint: [-1.12, -0.46, 1.02, 0.47]
+      Kind: StoneWall
+      Size: [2.11, 0.93, 0.89]
+      Footprint: [-1.11, -0.44, 1.00, 0.45]
       CloseUps:
         - [-2.6, 1.7, 3.4, 0.2, 0.5, 0, 52]
         - [1.2, 1.4, -2.0, 0.2, 0.7, 0, 50]

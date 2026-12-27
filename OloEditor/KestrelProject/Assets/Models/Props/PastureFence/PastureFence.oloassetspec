@@ -4,50 +4,50 @@ AssetSpec:
   Parts:
     - Mesh: PastureFence.gltf
       Kind: Boundary
-      Size: [5.03, 1.60, 0.88]
-      Footprint: [-1.68, -0.44, 3.35, 0.44]
+      Size: [5.01, 1.52, 0.83]
+      Footprint: [-1.66, -0.41, 3.35, 0.41]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]
     - Mesh: PastureFenceLeaning.gltf
       Kind: Boundary
-      Size: [5.16, 1.61, 0.90]
-      Footprint: [-1.68, -0.44, 3.48, 0.46]
+      Size: [4.98, 1.60, 0.98]
+      Footprint: [-1.66, -0.43, 3.32, 0.54]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]
     - Mesh: PastureFenceBroken.gltf
       Kind: Boundary
-      Size: [5.14, 1.56, 1.31]
-      Footprint: [-1.67, -0.43, 3.47, 0.88]
+      Size: [5.12, 1.53, 1.30]
+      Footprint: [-1.69, -0.42, 3.43, 0.88]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]
     - Mesh: PastureFenceSlope15.gltf
       Kind: Boundary
-      Size: [5.27, 2.60, 0.85]
-      Footprint: [-1.68, -0.42, 3.59, 0.43]
+      Size: [4.96, 2.33, 0.87]
+      Footprint: [-1.67, -0.44, 3.29, 0.44]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]
     - Mesh: PastureFenceSlope30.gltf
       Kind: Boundary
-      Size: [5.12, 3.48, 0.88]
-      Footprint: [-1.67, -0.44, 3.45, 0.44]
+      Size: [5.01, 3.41, 0.88]
+      Footprint: [-1.67, -0.43, 3.34, 0.44]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]
     - Mesh: PastureFenceStart.gltf
       Kind: Boundary
-      Size: [5.19, 1.63, 0.78]
-      Footprint: [-1.64, -0.39, 3.55, 0.39]
+      Size: [5.05, 1.61, 0.85]
+      Footprint: [-1.65, -0.42, 3.40, 0.43]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]
     - Mesh: PastureFenceFinish.gltf
       Kind: Boundary
-      Size: [3.33, 1.52, 0.83]
-      Footprint: [-1.67, -0.41, 1.65, 0.41]
+      Size: [3.34, 1.48, 0.87]
+      Footprint: [-1.66, -0.43, 1.68, 0.44]
       CloseUps:
         - [-0.9, 1.4, 4.2, 0.5, 0.7, 0, 54]
         - [-1.2, 1.2, 1.5, 0.1, 0.8, 0, 50]

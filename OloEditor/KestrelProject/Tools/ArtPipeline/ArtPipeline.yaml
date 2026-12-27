@@ -273,10 +273,20 @@ ArtPipeline:
       Height: [0.8, 16]
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
-    # Pasture fences and dry-stone walls (#2166): sections in rows of hundreds of metres, 600 triangles for 3 m. The sections for
-    # a slope go down with it. The walls share one pair of maps.
+    # Dry-stone walls (#2166): 4 m built of 200 single stones, which close by is what tells one from a mortared wall. Rows of them run
+    # for hundreds of metres, so the levels for the distance must come down to a few hundred triangles. They share one pair of maps.
+    - Kind: StoneWall
+      MaxTriangles: 8000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      MinLodLevels: 4
+      Height: [0.8, 1.4]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Pasture fences (#2166): sections in rows of hundreds of metres, 600 triangles for 3 m. Those for a slope go down with it.
     - Kind: Boundary
-      MaxTriangles: 800
+      MaxTriangles: 600
       MaxTextureSize: 2048
       MaxTextureMiB: 12
       MinLodLevels: 2

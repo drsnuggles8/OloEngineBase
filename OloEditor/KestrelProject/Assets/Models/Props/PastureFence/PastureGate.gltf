@@ -101,11 +101,11 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 335,
+   "count": 337,
    "max": [
     1.4205938577651978,
     1.3804582357406616,
-    0.09009999781847
+    0.10511907935142517
    ],
    "min": [
     -1.420640468597412,
@@ -117,13 +117,13 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 335,
+   "count": 337,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 335,
+   "count": 337,
    "type": "VEC2"
   },
   {
@@ -170,56 +170,56 @@
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 4020,
+   "byteLength": 4044,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4020,
-   "byteOffset": 4020,
+   "byteLength": 4044,
+   "byteOffset": 4044,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2680,
-   "byteOffset": 8040,
+   "byteLength": 2696,
+   "byteOffset": 8088,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1500,
-   "byteOffset": 10720,
+   "byteOffset": 10784,
    "target": 34963
   },
   {
    "buffer": 0,
    "byteLength": 1776,
-   "byteOffset": 12220,
+   "byteOffset": 12284,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1776,
-   "byteOffset": 13996,
+   "byteOffset": 14060,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 1184,
-   "byteOffset": 15772,
+   "byteOffset": 15836,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 576,
-   "byteOffset": 16956,
+   "byteOffset": 17020,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 17532,
+   "byteLength": 17596,
    "uri": "PastureGate.bin"
   }
  ],

@@ -27,29 +27,34 @@ CROSS = 0.86  # where two stakes cross: just under the rail that lies in them
 UNDER = 0.40
 
 
-def split(b, a, c, wide, thick, rng, warp, rings=4, tone=None, splinter=0.0):
-    """A piece split from a trunk: five uneven sides, never quite straight. `warp` moves every point to its place on the slope."""
+def split(b, a, c, wide, thick, rng, warp, rings=5, tone=None, splinter=0.0, taper=0.30):
+    """A piece split from a trunk, from its thick end at `a` to its thin one at `c`: bent a little as the tree grew, one side a rough
+    split face, both ends hewn thinner. `warp` moves every point to its place on the slope."""
     a, c = art.Vector(a), art.Vector(c)
     way = c - a
     along = way.normalized()
     up = art.Vector((0, 1, 0)) if abs(along.y) < 0.9 else art.Vector((0, 0, 1))
     out = along.cross(up).normalized()
     up = out.cross(along)
-    shape = [(-0.5, -0.5), (0.5, -0.42), (0.55, 0.05), (0.12, 0.5), (-0.5, 0.36)]
+    shape = [(-0.42, -0.5), (0.40, -0.46), (0.58, -0.04), (0.20, 0.5), (-0.40, 0.42)]
     if rng.random() < 0.5:
         shape = [(-x, y) for x, y in shape[::-1]]
-    turn = rng.uniform(-0.12, 0.12)
-    bow = (rng.uniform(-0.012, 0.012), rng.uniform(-0.016, 0.016))
+    twist = rng.uniform(-0.30, 0.30)
+    bow = (rng.gauss(0, 0.010), rng.gauss(0, 0.016))
+    hook = rng.uniform(0.35, 0.65)  # where it bends most
     verts, far = [], []
-    for k in range(rings):
-        t = k / (rings - 1)
-        size = (1.06 - 0.16 * t) * rng.uniform(0.95, 1.05)
-        off = math.sin(math.pi * t) * way.length / 2.5
+    at = [0.0] + [(k + rng.uniform(-0.2, 0.2)) / (rings - 1) for k in range(1, rings - 1)] + [1.0]
+    for k, t in enumerate(at):
+        size = (1.12 - taper * t) * rng.uniform(0.90, 1.10)
+        thin = rng.uniform(0.55, 0.80) if k == 0 or (k == rings - 1 and not splinter) else rng.uniform(0.90, 1.12)
+        lift = way.length * (1 - ((t - hook) / (1 - hook if t > hook else hook)) ** 2)
+        turn = twist * (t - 0.5)
         ring = []
         for x, y in shape:
-            q = x * thick * size * rng.uniform(0.88, 1.12), y * wide * size * rng.uniform(0.93, 1.07)
-            torn = along * rng.uniform(-splinter, splinter) if splinter and k == rings - 1 else art.Vector((0, 0, 0))
-            p = a + way * t + torn + out * (q[0] + turn * q[1] + bow[0] * off) + up * (q[1] + bow[1] * off)
+            qx = x * thick * size * thin * rng.uniform(0.82, 1.18)
+            qy = y * wide * size * (0.5 + 0.5 * thin) * rng.uniform(0.92, 1.08)
+            torn = along * (rng.uniform(-splinter, splinter) if splinter and k == rings - 1 else rng.uniform(-0.022, 0.022))
+            p = a + way * t + torn + out * (qx - turn * qy + bow[0] * lift) + up * (qy + turn * qx + bow[1] * lift)
             ring.append(b.bm.verts.new(to_blender(b.world(warp(p)))))
         verts.append(ring)
         far.append(way.length * t)
@@ -83,14 +88,14 @@ def stakes(b, x, rng, warp, one=False):
         split(b, (x + shift + rng.uniform(-0.04, 0.04), -UNDER, at(-UNDER)), (x + shift, top, at(top)), 0.062, 0.05, rng, warp, rings=3)
 
 
-def rail(b, k, rng, warp, low=-9.0, high=9.0, tone=None):
+def rail(b, k, rng, warp, low=-9.0, high=9.0, rings=5):
     """The rail that begins on the ground at pitch k, cut off at x = low and high."""
     x0 = -LENGTH / 2 + k * PITCH
     climb = CLIMB + rng.uniform(-0.02, 0.02)
     begin, end = max(-0.14, low - x0), min(REACH + rng.uniform(-0.22, 0.12), high - x0 + rng.uniform(-0.05, 0.12))
     height = lambda s: 0.02 + s * math.tan(climb)  # noqa: E731
     z = rng.uniform(-0.008, 0.008)
-    split(b, (x0 + begin, height(begin), z), (x0 + end, height(end), -z), rng.uniform(0.115, 0.155), rng.uniform(0.040, 0.055), rng, warp, tone=tone)
+    split(b, (x0 + begin, height(begin), z), (x0 + end, height(end), -z), rng.uniform(0.095, 0.165), rng.uniform(0.042, 0.064), rng, warp, rings=rings, taper=rng.uniform(0.2, 0.5))
 
 
 def section(seed, rise=0.0, lean=0.0, broken=False, start=False, finish=False):
@@ -104,7 +109,7 @@ def section(seed, rise=0.0, lean=0.0, broken=False, start=False, finish=False):
     for k in range(-3 if start else 0, count):
         if broken and k == 1:
             continue
-        rail(b, k, rng, warp, low=-half - 0.10 if start else -9.0, high=half + 0.06 if finish else 9.0)
+        rail(b, k, rng, warp, low=-half - 0.10 if start else -9.0, high=half + 0.06 if finish else 9.0, rings=4 if start else 5)
     if broken:
         # One rail has snapped at the stakes that held it: its foot still stands, the rest hangs down on the other side.
         x0 = -half + PITCH

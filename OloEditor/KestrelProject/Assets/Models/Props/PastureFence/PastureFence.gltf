@@ -66,67 +66,67 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 600,
+   "count": 649,
    "max": [
-    3.3510005474090576,
-    1.6001890897750854,
-    0.43797725439071655
+    3.3487930297851562,
+    1.5161654949188232,
+    0.41443535685539246
    ],
    "min": [
-    -1.6809507608413696,
-    -0.41034772992134094,
-    -0.4395959675312042
+    -1.6647142171859741,
+    -0.42775028944015503,
+    -0.4115213453769684
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 600,
+   "count": 649,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 600,
+   "count": 649,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 1320,
+   "count": 1470,
    "type": "SCALAR"
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
-   "byteLength": 7200,
+   "byteLength": 7788,
    "byteOffset": 0,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 7200,
-   "byteOffset": 7200,
+   "byteLength": 7788,
+   "byteOffset": 7788,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4800,
-   "byteOffset": 14400,
+   "byteLength": 5192,
+   "byteOffset": 15576,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 2640,
-   "byteOffset": 19200,
+   "byteLength": 2940,
+   "byteOffset": 20768,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 21840,
+   "byteLength": 23708,
    "uri": "PastureFence.bin"
   }
  ],

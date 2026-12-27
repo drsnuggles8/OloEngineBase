@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "StoneWallFallen.bin",
-   "byteLength": 21530
+   "byteLength": 228784
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 6276,
+   "byteLength": 71232,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 6276,
-   "byteLength": 6276,
+   "byteOffset": 71232,
+   "byteLength": 71232,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 12552,
-   "byteLength": 4184,
+   "byteOffset": 142464,
+   "byteLength": 47488,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 16736,
-   "byteLength": 4794,
+   "byteOffset": 189952,
+   "byteLength": 38832,
    "target": 34963
   }
  ],
@@ -110,35 +110,35 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 523,
+   "count": 5936,
    "type": "VEC3",
    "min": [
-    -2.119999885559082,
-    -0.41999998688697815,
-    -0.7399600148200989
+    -2.118889093399048,
+    -0.36000001430511475,
+    -0.9820979833602905
    ],
    "max": [
-    2.117500066757202,
-    1.0851470232009888,
-    0.8445540070533752
+    2.1110169887542725,
+    1.0120279788970947,
+    1.3740839958190918
    ]
   },
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 523,
+   "count": 5936,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 523,
+   "count": 5936,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 2397,
+   "count": 19416,
    "type": "SCALAR"
   }
  ]
