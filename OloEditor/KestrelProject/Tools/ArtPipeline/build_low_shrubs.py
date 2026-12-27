@@ -121,14 +121,14 @@ def tuft(p, at, big, lean, tone, *, leaves, rust, light):
 
 def twig(rng, tone, *, leaves=7, rust=0.0, light=1.0, bud=False):
     """A twig with five shoots, from its root at the bottom edge."""
-    p, grey, side = Picture(rng), np.array([128, 116, 104]) * light, rng.choice([-1, 1])
+    p, grey, side = Picture(rng), np.array([92, 84, 76]) * light, rng.choice([-1, 1])
     fork = (rng.uniform(-0.08, 0.08), rng.uniform(-0.62, -0.50))
     tips = [(-0.62 * side, rng.uniform(-0.12, 0.05), 0.50 * side), (0.60 * side, rng.uniform(-0.24, -0.05), -0.50 * side), (-0.27 * side, rng.uniform(0.30, 0.42), 0.18 * side), (0.26 * side, rng.uniform(0.40, 0.52), -0.12 * side), (rng.uniform(-0.05, 0.05), rng.uniform(-0.10, 0.02), 0.0)]
     p.stem((0, -1), fork, 0.075, grey * 0.85)
     for x, y, lean in tips:
         p.stem(fork, (x, y), 0.050, grey * 1.1)
     for k, (x, y, lean) in enumerate(tips):
-        tuft(p, (x, y - 0.15), rng.uniform(0.24, 0.29), lean * 0.9, np.asarray(tone) * 0.70, leaves=3, rust=rust, light=light * 0.85)  # last year's leaves, lower down
+        tuft(p, (x, y - 0.15), rng.uniform(0.30, 0.36), lean * 0.9, np.asarray(tone) * 0.70, leaves=5, rust=rust, light=light * 0.85)  # last year's leaves, lower down
         tuft(p, (x, y), rng.uniform(0.36, 0.43), lean, tone, leaves=leaves, rust=rust, light=light * (0.86 if k == 4 else 1.0))
         if bud and k in (2, 3):
             for a in (-0.42, 0.40, -0.14, 0.16):
@@ -164,9 +164,9 @@ def seed_head(rng, tone):
 def mass(rng, leaf):
     """The inside of the bush: leaves in the shade of others, without a hole."""
     p = Picture(rng)
-    p.color[:], p.alpha[:] = (15, 18, 8), 1
+    p.color[:], p.alpha[:] = np.array(leaf) * 0.55, 1
     for k in range(420):
-        tone = np.array(leaf) * rng.uniform(0.45, 1.15)
+        tone = np.array(leaf) * rng.uniform(0.70, 1.35)
         p.leaf(rng.uniform(-1.15, 1.15, 2), rng.normal(math.pi / 2, 1.0), rng.uniform(0.16, 0.26), 0.075, tone)
     return p
 
@@ -174,7 +174,7 @@ def mass(rng, leaf):
 def alpenrose_pictures(season):
     """Shoots in the same places for every season."""
     rng, autumn = np.random.default_rng(21), season == "autumn"
-    fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((116, 137, 54), (48, 66, 26))
+    fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((102, 125, 48), (48, 66, 26))
     rust = 0.38 if autumn else 0.0
     pictures = {cell: shoots(rng, fresh, rust=rust) for cell in TOP}
     pictures |= {cell: twig(rng, fresh, rust=rust, light=1.04) for cell in SIDE}
@@ -182,36 +182,38 @@ def alpenrose_pictures(season):
     pictures[BUD] = twig(rng, fresh, rust=rust, bud=season == "flower")
     for cell in HEAD:
         pictures[cell] = flower_head(rng) if season == "flower" else seed_head(rng, fresh) if autumn else shoots(rng, fresh)
-    pictures[MASS] = mass(rng, (74, 62, 34) if autumn else (36, 49, 18))
+    pictures[MASS] = mass(rng, (74, 62, 34) if autumn else (58, 76, 32))
     return pictures
 
 
-def wiry(rng, tones, stem):
+def wiry(rng, tones, share, stem):
     """Bilberry: thin upright stems with small oval leaves, one left, one right."""
     p = Picture(rng)
-    for x in rng.permutation(np.linspace(-0.62, 0.62, 5)):
-        foot, top = np.array([0.35 * x, -1.0]), np.array([x + rng.normal(0, 0.05), rng.uniform(0.35, 0.82)])
-        middle = (foot + top) / 2 + np.array([0.10 * np.sign(x), 0.0])
-        p.stem(foot, middle, 0.050, stem)
-        p.stem(middle, top, 0.036, stem)
-        for k in range(11):
-            t = 0.30 + 0.70 * k / 10
+    for x in rng.permutation(np.linspace(-0.66, 0.66, 5)):
+        foot, top = np.array([0.45 * x, -1.0]), np.array([x + rng.normal(0, 0.08), rng.uniform(0.10, 0.80)])
+        middle = (foot + top) / 2 + np.array([0.10 * np.sign(x) + rng.normal(0, 0.05), 0.0])
+        wood = np.array(stem[int(rng.integers(len(stem)))])
+        p.stem(foot, middle, 0.046, wood)
+        p.stem(middle, top, 0.036, wood)
+        kind = tones[int(rng.choice(len(tones), p=np.array(share) / sum(share)))]  # a whole shoot turns at once
+        for k in range(8):
+            t = 0.36 + 0.64 * k / 7 + rng.normal(0, 0.02)
             at = (1 - t) ** 2 * foot + 2 * t * (1 - t) * middle + t * t * top
-            tone = np.array(tones[int(rng.integers(len(tones)))]) * rng.uniform(0.80, 1.15) * (0.70 + 0.35 * t)
-            long = rng.uniform(0.19, 0.26) * (1.0 - 0.25 * (k == 10))
-            p.leaf(at, math.pi / 2 + (-1) ** k * rng.uniform(0.5, 1.05) * (k < 10), long, 0.56 * long, tone, light=1.0, blunt=0.75)
+            tone = np.array(kind) * rng.uniform(0.62, 1.22) * (0.66 + 0.40 * t)
+            long = rng.uniform(0.21, 0.36) * (1.0 - 0.25 * (k == 7))
+            p.leaf(at, math.pi / 2 + (-1) ** k * rng.uniform(0.35, 1.25) * (k < 7), long, 0.52 * long, tone, light=1.0, blunt=0.85, bend=rng.normal(0, 0.2))
     return p
 
 
 def bilberry_pictures(season):
     rng, autumn = np.random.default_rng(8), season == "autumn"
-    tones = [(150, 36, 28), (160, 50, 30), (112, 28, 26), (168, 88, 36), (130, 40, 32)] if autumn else [(84, 112, 42), (96, 124, 48), (62, 88, 32)]
-    pictures = {cell: wiry(rng, tones, (110, 92, 48) if autumn else (92, 112, 52)) for cell in range(3)}
-    pictures[3] = mass(rng, (96, 34, 24) if autumn else (36, 50, 19))
+    tones, share = ([(168, 26, 38), (128, 20, 32), (190, 58, 66), (184, 100, 44), (118, 124, 52)], (5, 3, 2, 1, 1.3)) if autumn else ([(80, 114, 50), (96, 128, 58), (112, 134, 62)], (3, 2, 1))
+    pictures = {cell: wiry(rng, tones, share, [(100, 108, 46), (108, 54, 38)]) for cell in range(3)}
+    pictures[3] = mass(rng, (84, 24, 26) if autumn else (58, 80, 34))
     return pictures
 
 
-def blades(rng, tones, count, spread, *, heads=False, low=0.55, thick=0.030):
+def blades(rng, tones, count, spread, *, heads=False, low=0.55, thick=0.029):
     """A sheaf from one root: each blade leaves it almost upright and arches over to its own side."""
     p = Picture(rng)
     for k in range(count):
@@ -224,32 +226,34 @@ def blades(rng, tones, count, spread, *, heads=False, low=0.55, thick=0.030):
             t = i / steps
             at = (0.16 * side + reach * t**1.7, -1.0 + high * t - droop * t**3)
             if last:
-                p.stem(last, at, thick * (1 - 0.55 * t), tone * (0.55 + 0.50 * t))
+                p.stem(last, at, thick * (1 - 0.25 * t), tone * (0.70 + 0.34 * t))
             last = at
         if heads:
             for i in range(5):
-                p.leaf((last[0] - 0.02 * i * np.sign(side), last[1] - 0.055 * i), math.pi / 2 - 0.5 * side + (-1) ** i * 0.22, 0.085, 0.022, tone * 1.08)
+                p.leaf((last[0] - 0.02 * i * np.sign(side), last[1] - 0.055 * i), math.pi / 2 - 0.4 * side - 0.30 * np.sign(side), 0.085, 0.024, tone * 1.05)
     return p
 
 
 def tussock_pictures(season):
     rng, dry = np.random.default_rng(31), season == "dry"
-    straw = [(152, 130, 80), (138, 114, 66), (165, 146, 97), (123, 98, 56)]
-    green = [(120, 110, 56), (102, 99, 47), (140, 120, 70)] if dry else [(74, 95, 37), (87, 104, 43), (110, 110, 54)]
-    return {0: blades(rng, green, 30, 0.62), 1: blades(rng, straw, 26, 0.86), 2: blades(rng, straw[:3], 9, 0.60, heads=True, low=1.2, thick=0.022), 3: blades(rng, [(104, 86, 54), (124, 102, 63), (90, 74, 46)], 34, 0.95, low=0.4)}
+    straw = [(168, 150, 110), (154, 136, 98), (178, 162, 124), (142, 124, 90)]
+    green = [(156, 138, 94), (142, 126, 82), (168, 150, 108)] if dry else [(84, 110, 48), (96, 116, 54), (128, 124, 70)]
+    return {0: blades(rng, green, 38, 0.72), 1: blades(rng, straw, 34, 0.90), 2: blades(rng, straw[:3], 6, 0.72, heads=True, low=1.35, thick=0.024), 3: blades(rng, [(136, 120, 90), (150, 134, 102), (122, 106, 78)], 40, 0.98, low=0.7)}
 
 
 def tussock(uprights, skirt, stalks):
     """A heart of upright sheaves, a skirt of dead straw that falls outward, and a few stalks above it."""
     rng, mesh = np.random.default_rng(12), Bush("TussockFoliage", 2)
 
-    def sheaf(cell, a, far, lean, wide, high, turn):
+    def sheaf(cell, a, far, lean, wide, high, turn, fallen=False):
         out = np.array([math.cos(a), 0.0, math.sin(a)])
         lean, high = lean + 0.30 * math.cos(a - 0.6) * (lean < 1.0), high * (1 + 0.16 * math.cos(a - 0.6))  # the whole clump leans one way
         side = np.array([-math.sin(a + turn), 0.0, math.cos(a + turn)])
         rows, n = [], out * 0.35 + np.array([0, 0.9, 0])
         for t, bow in ((0.0, 0.0), (0.55, 0.32), (1.0, 1.0)):
             p = (out * [1.12, 1, 0.92]) * (far + high * math.sin(lean) * (0.35 * t + 0.65 * bow)) + np.array([0, high * (math.cos(lean) * t + 0.30 * math.sin(lean) * (t - bow)), 0])
+            if fallen:  # the dead skirt rises a little and lies down again
+                p = out * (far + 0.92 * high * t) + np.array([0, (0.03, 0.17, 0.0)[len(rows)], 0])
             p[1] = max(p[1], -0.02) - 0.02 * (t < 0.01)
             rows.append([mesh.vertex(p + x * wide / 2 * side, n + 0.4 * x * side, mesh.at(cell, x, 2 * t - 1)) for x in (-1, 1)])
         for (q, w), (e, f) in zip(rows, rows[1:]):
@@ -257,17 +261,17 @@ def tussock(uprights, skirt, stalks):
 
     for k in range(uprights):
         a, far = 2.4 * k, 0.30 * math.sqrt((k + 0.5) / uprights)
-        sheaf(0 if rng.uniform() < 0.62 else 1, a, far, 0.15 + 1.9 * far + rng.normal(0, 0.10), rng.uniform(0.55, 0.75), rng.uniform(0.62, 0.86), rng.normal(0, 0.5))
+        sheaf(0 if rng.uniform() < 0.62 else 1, a, far, 0.15 + 1.9 * far + rng.normal(0, 0.10), rng.uniform(0.50, 0.70), rng.uniform(0.44, 0.66), rng.normal(0, 0.5))
     for k in range(skirt):
-        sheaf(3 if k % 3 else 1, 2 * math.pi * (k + rng.uniform(0, 0.7)) / skirt, 0.22, rng.uniform(1.15, 1.50), rng.uniform(0.60, 0.90), rng.uniform(0.52, 0.98), rng.normal(0, 0.25))
+        sheaf(3 if k % 3 else 1, 2 * math.pi * (k + rng.uniform(0, 0.7)) / skirt, rng.uniform(0.08, 0.22), 1.3, rng.uniform(0.55, 0.85), rng.uniform(0.50, 0.88), rng.normal(0, 0.3), fallen=True)
     for k in range(stalks):
-        sheaf(2, 2.4 * k + 1, 0.10, rng.uniform(0.05, 0.55), rng.uniform(0.5, 0.8), rng.uniform(0.80, 1.12), rng.normal(0, 0.8))
+        sheaf(2, 2.4 * k + 1, rng.uniform(0.05, 0.26), rng.uniform(0.10, 0.60), rng.uniform(0.5, 0.8), rng.uniform(0.80, 1.12), rng.normal(0, 0.8))
     return mesh
 
 
 def spray(rng, tones, share):
     """The end of an alder's stem: a zigzag twig with side twigs, `share` of its leaves on it, last year's cones between them."""
-    p, bark, leaves = Picture(rng, 256), np.array([104, 94, 84]), []
+    p, bark, leaves = Picture(rng, 256), np.array([68, 62, 57]), []
 
     def grow(at, angle, length, thick, depth):
         at, side = np.asarray(at, float), rng.choice([-1, 1])
@@ -290,24 +294,24 @@ def spray(rng, tones, share):
     order = rng.permutation(len(leaves))[: int(share * len(leaves))]
     for k in order:
         tone = np.array(tones[int(rng.integers(len(tones)))]) * rng.uniform(0.72, 1.18) * (0.62 + 0.42 * (leaves[k][0][1] + 1) / 2)
-        long = rng.uniform(0.090, 0.135)
-        p.leaf(leaves[k][0], leaves[k][1] + rng.normal(0, 0.25), long, 0.72 * long, tone, blunt=0.62)
+        long = rng.uniform(0.085, 0.155)
+        p.leaf(leaves[k][0], leaves[k][1] + rng.normal(0, 0.25), long, 0.66 * long, tone, blunt=0.80)
     return p
 
 
 def alder_bark(rng):
     p = Picture(rng, 256)
     spots = 1 + 0.10 * np.sin(p.y * 31 + 3 * np.sin(p.x * 4)) + 0.07 * rng.standard_normal(p.x.shape)
-    p.color[:], p.alpha[:] = np.array([112, 106, 98]) * spots[..., None], 1
+    p.color[:], p.alpha[:] = np.array([74, 69, 64]) * spots[..., None], 1
     for _ in range(60):  # the pale cross marks of alder bark
         at = rng.uniform(-1, 1, 2)
-        p.leaf(at, rng.normal(0, 0.1), rng.uniform(0.10, 0.22), 0.022, (168, 160, 148))
+        p.leaf(at, rng.normal(0, 0.1), rng.uniform(0.10, 0.22), 0.022, (112, 107, 100))
     return p
 
 
 def alder_pictures(season):
-    tones = {"green": [(84, 116, 42), (96, 128, 50), (70, 98, 36)], "autumn": [(112, 102, 40), (96, 82, 36), (130, 108, 42), (84, 94, 38)], "bare": [(96, 74, 44)]}[season]
-    pictures = {cell: spray(np.random.default_rng(50 + cell), tones, {"green": 0.52, "autumn": 0.34, "bare": 0.012}[season]) for cell in range(3)}
+    tones = {"green": [(68, 98, 36), (80, 110, 42), (54, 80, 32)], "autumn": [(98, 106, 46), (84, 96, 44), (142, 116, 52), (104, 74, 42), (110, 108, 48)], "bare": [(96, 74, 44)]}[season]
+    pictures = {cell: spray(np.random.default_rng(50 + cell), tones, {"green": 0.52, "autumn": 0.34, "bare": 0.004}[season]) for cell in range(3)}
     pictures[3] = alder_bark(np.random.default_rng(60))
     return pictures
 
@@ -316,12 +320,14 @@ def alder(stems, sides, joints, sprays):
     """Stems that leave the root almost level and bend upwards, as snow has pressed them; sprays on their upper half."""
     rng, mesh = np.random.default_rng(77), Bush("GreenAlderFoliage", 2)
     for k in range(stems):
-        a, far = 2 * math.pi * (k + rng.uniform(-0.35, 0.35)) / stems, rng.uniform(0.22, 0.78)
+        a, far = 2 * math.pi * (k + rng.uniform(-0.25, 0.25)) / stems, rng.uniform(0.20, 0.78)
         out, high, twist = np.array([math.cos(a), 0, math.sin(a)]), rng.uniform(0.62, 0.86) * (1.08 - 0.25 * far), rng.normal(0, 0.16)
         across = np.array([-math.sin(a), 0, math.cos(a)])
 
-        def on(t):
-            return out * (0.05 + far * t**0.72) + np.array([0, high * (0.30 * t + 0.70 * t**1.9), 0]) + across * twist * math.sin(2.6 * t)
+        root = rng.normal(0, 0.055, 3) * [1, 0, 1]
+
+        def on(t):  # all lean one way: downhill, if the layer turns them so
+            return root + np.array([0.20 * t**1.3, 0, 0]) + out * (0.03 + far * t**0.72) + np.array([0, high * (0.30 * t + 0.70 * t**1.9), 0]) + across * twist * math.sin(2.6 * t)
 
         rings = []
         for j in range(joints + 1):
@@ -342,6 +348,7 @@ def alder(stems, sides, joints, sprays):
             t = 0.40 + 0.60 * (j + rng.uniform(0.2, 0.8)) / sprays if j < sprays - 1 else 0.97
             aim = (on(min(t + 0.05, 1.0)) - on(t - 0.05)) + 0.05 * out + rng.normal(0, 0.035, 3)
             aim /= np.linalg.norm(aim)
+            aim[1] = max(aim[1], 0.66)  # no level shelves
             size = rng.uniform(0.29, 0.42)
             card(mesh, on(t) - 0.02 * aim, aim, size * 0.95, size, int(rng.integers(3)), rng.uniform(0, 7), out * 0.55 + np.array([0, 0.7, 0]))
     return mesh
@@ -395,7 +402,7 @@ def card(mesh, foot, direction, wide, high, cell, roll, out):
     mesh.quad(mesh.material, *corners)
 
 
-def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *, tops=0, heads=0, bud=None):
+def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *, ragged=0.13, tops=0, heads=0, bud=None):
     """`uprights` twigs all over an uneven dome, `tops` cups on its upper half, a dark body with `sides` sides, `heads` flowers."""
     rng = np.random.default_rng(seed)
     lumps = []  # what stands out of the carpet, then the hollows
@@ -429,7 +436,7 @@ def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *,
 
     for n in spread(uprights, 0.0):
         shade = rng.uniform() < 0.95 - 0.95 * n[1]
-        high = wide * rng.uniform(0.92, 1.18) * (0.88 if shade else 1.0)
+        high = wide * rng.uniform(1.05 - ragged, 1.05 + ragged) * (0.88 if shade else 1.0)
         aim = outward(n) + rng.normal(0, 0.16, 3)
         aim /= np.linalg.norm(aim)
         foot = skin(n) * (0.95 if shade else 1.0) - aim * high * 0.86
@@ -440,7 +447,7 @@ def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *,
         size = wide * rng.uniform(0.80, 1.05)
         cup(mesh, skin(n) - 0.04 * outward(n), outward(n) + rng.normal(0, 0.2, 3), size, size * rng.uniform(0.25, 0.45), int(rng.choice(TOP)), rng.uniform(0, 7), outward(n))
     rings = []
-    for y, share in ((0.0, 0.74), (0.42, 0.74), (0.80, 0.72)):
+    for y, share in ((0.0, 0.62), (0.42, 0.64), (0.80, 0.64)):
         rings.append([])
         for k in range(sides + 1):
             a = 2 * math.pi * (k % sides) / sides
@@ -449,7 +456,7 @@ def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *,
     for low, high in zip(rings, rings[1:]):
         for k in range(sides):
             mesh.quad(mesh.material, low[k], low[k + 1], high[k + 1], high[k])
-    crown = mesh.vertex(skin(np.array([0, 1.0, 0])) * 0.72, (0, 1, 0), mesh.at(body, 0, -0.75))
+    crown = mesh.vertex(skin(np.array([0, 1.0, 0])) * 0.64, (0, 1, 0), mesh.at(body, 0, -0.75))
     for k in range(sides):
         mesh.triangle(mesh.material, rings[-1][k], rings[-1][k + 1], crown)
     groups = spread(heads * 2 // 3, 0.24) if heads else []
@@ -457,7 +464,7 @@ def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *,
         n = groups[k % len(groups)] + rng.normal(0, 0.05, 3) * (k >= len(groups))
         n /= np.linalg.norm(n)
         size = 0.150 * rng.uniform(0.85, 1.15) * wide / WIDE
-        cup(mesh, skin(n) + 0.07 * outward(n), outward(n), size, -0.42 * size, int(rng.choice(HEAD)), rng.uniform(0, 7), outward(n))
+        cup(mesh, skin(n) * 0.95 + np.array([0, 0.075, 0]), outward(n), size, -0.42 * size, int(rng.choice(HEAD)), rng.uniform(0, 7), outward(n))
     mesh.position = [np.maximum(p, (-9, -0.04, -9)) for p in mesh.position]
     return mesh
 
@@ -474,7 +481,7 @@ def alpenrose(uprights, tops, sides, heads, wide):
 
 
 def bilberry(uprights, sides, wide):
-    return dome(Bush("BilberryFoliage", 2), 5, (1.50, 0.86, 1.30), uprights, sides, wide, (0, 1, 2), (0, 1, 2), 3)
+    return dome(Bush("BilberryFoliage", 2), 5, (1.50, 0.86, 1.30), uprights, sides, wide, (0, 1, 2), (0, 1, 2), 3, ragged=0.36)
 
 
 if __name__ == "__main__":

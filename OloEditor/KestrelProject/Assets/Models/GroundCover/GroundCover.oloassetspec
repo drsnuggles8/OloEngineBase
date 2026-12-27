@@ -37,43 +37,43 @@ AssetSpec:
       Size: [4.241, 1.041, 3.256]
     - Mesh: Bilberry.gltf
       Kind: GroundCover
-      Size: [2.949, 1.038, 2.502]
+      Size: [2.957, 1.038, 2.51]
     - Mesh: BilberryFar.gltf
       Kind: GroundCover
-      Size: [3.035, 1.036, 2.52]
+      Size: [2.979, 1.035, 2.471]
     - Mesh: BilberryAutumn.gltf
       Kind: GroundCover
-      Size: [2.949, 1.038, 2.502]
+      Size: [2.957, 1.038, 2.51]
     - Mesh: BilberryAutumnFar.gltf
       Kind: GroundCover
-      Size: [3.035, 1.036, 2.52]
+      Size: [2.979, 1.035, 2.471]
     - Mesh: Tussock.gltf
       Kind: GroundCover
-      Size: [2.649, 1.019, 2.269]
+      Size: [1.996, 1.018, 1.929]
     - Mesh: TussockFar.gltf
       Kind: GroundCover
-      Size: [2.05, 1.017, 1.94]
+      Size: [1.89, 1.019, 2.039]
     - Mesh: TussockDry.gltf
       Kind: GroundCover
-      Size: [2.649, 1.019, 2.269]
+      Size: [1.996, 1.018, 1.929]
     - Mesh: TussockDryFar.gltf
       Kind: GroundCover
-      Size: [2.05, 1.017, 1.94]
+      Size: [1.89, 1.019, 2.039]
     - Mesh: GreenAlder.gltf
       Kind: LowShrub
-      Size: [1.716, 1.019, 1.944]
+      Size: [1.856, 1.018, 1.792]
     - Mesh: GreenAlderFar.gltf
       Kind: LowShrub
-      Size: [1.891, 1.019, 1.463]
+      Size: [1.388, 1.017, 1.598]
     - Mesh: GreenAlderAutumn.gltf
       Kind: LowShrub
-      Size: [1.716, 1.019, 1.944]
+      Size: [1.856, 1.018, 1.792]
     - Mesh: GreenAlderAutumnFar.gltf
       Kind: LowShrub
-      Size: [1.891, 1.019, 1.463]
+      Size: [1.388, 1.017, 1.598]
     - Mesh: GreenAlderBare.gltf
       Kind: LowShrub
-      Size: [1.716, 1.019, 1.944]
+      Size: [1.856, 1.018, 1.792]
     - Mesh: GreenAlderBareFar.gltf
       Kind: LowShrub
-      Size: [1.891, 1.019, 1.463]
+      Size: [1.388, 1.017, 1.598]

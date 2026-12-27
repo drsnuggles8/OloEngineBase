@@ -21,12 +21,15 @@ bilberry, tussock grass and green alder by `build_low_shrubs.py`.
 | `GreenAlder…Far` | the same with 11 stems | 286 | not placed yet |
 
 **Colour of the new plants:** painted for the light of the start scene at 11:00, so their layers take `BaseColor: [1, 1, 1]`, unlike
-the trees. The alpenrose's greens were measured in a game picture against three photographs; the green alder has not been seen in the game yet. Blender shows them too dark.
+the trees. The alpenrose's greens were measured in a game picture against three photographs, the others judged by eye in the game. Blender shows them too dark.
 
 **Green alder:** 1.5 to 3 m high, in dense thickets in gullies and on wet, shady slopes, where avalanches run. Snow presses its stems
 down, and they rise again. `GreenAlder` from June, `…Autumn` in October (its leaves turn brownish, never bright), `…Bare` from November to
 May. Drawn after [this photograph](https://commons.wikimedia.org/wiki/File:Alnus_viridis_in_Ukrainian_Carpathian_Mountains_path.JPG),
 which is not used in it. Alpha cutoff 0.5.
+
+**On a slope** the plants stand upright, so the downhill edge of a wide bush lifts off: give alpenrose a `SlopeSinkFactor` (the old heath has 0.05).
+In the game picture these densities per square metre looked like a heath: bilberry 0.9 red, alpenrose 0.12 of each kind, tussock 0.6 dry, green alder 0.01.
 
 **Tussock grass:** 0.3 to 0.46 m high; `TussockDry` from September until the snow has gone. Drawn after
 [this photograph](https://commons.wikimedia.org/wiki/File:Nardus_stricta_kz1.jpg), which is not used in it. Alpha cutoff 0.5.
