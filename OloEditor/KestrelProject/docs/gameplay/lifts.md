@@ -161,8 +161,8 @@ reset at midnight. The [Guests overlay and the panel's queue section](guests.md#
 The resort's panel in the HUD reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel gives the queue's skill mix, the guests on their way, the cause in
 words (at its limit, or the share of seats the less skilled riders in the queue miss when it is 5 % or
-more, or getting shorter, each with the riders who joined and boarded in the last five minutes) and what
-shortens it. Condition (#1864) remains unavailable.
+more, or getting shorter, each with the riders who joined and boarded in the last five minutes), whether it is the lift
+that [holds everything up today](problems.md#the-lift-that-holds-everything-up), and what helps. Condition (#1864) remains unavailable.
 The lift has no revenue line because passes are sold for the domain (#1751).
 
 ## Save and digest
