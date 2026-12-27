@@ -134,7 +134,7 @@ namespace Kestrel::LiftVisuals
         u64 Lift = 0;
         glm::vec3 Position{ 0.0f }; // absolute
         f32 Yaw = 0.0f;
-        f32 Share = 0.0f; // of the Attendant clip
+        LiftBoarding::Duty Doing;
         glm::vec3 Snow{ 0.0f, 1.0f, 0.0f };
     };
 
@@ -152,7 +152,9 @@ namespace Kestrel::LiftVisuals
         // What the drawn rope hangs from: Layout with the first and last support at
         // their station's guide wheels, up to which the rope runs level from the wheel.
         LiftLine::Layout Hung;
-        Lifts::Machine Machine;
+        Lifts::Machine Drive;   // the type's
+        Lifts::Machine Machine; // at the lift's speed now (Lifts::AtSpeed)
+        u32 SpeedPercent = 100;
         Lifts::Status Status;
         u64 Fingerprint = 0;
         u64 Lift = 0;
@@ -197,6 +199,14 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<f32> HandAt;                      // per grip of a rope tow: the height its rider's hand has the handle at
         OloEngine::TArray<f32> Loaded;                      // per grip: 0 an empty chair, 1 with somebody in it
         f64 LastBoarded = 1.0e9;                            // drive seconds since a carrier passed the wheel for somebody
+        i32 LastGrip = -1;                                  // that carrier
+        // The T-bar the attendant hands out: its end is where the hand has it.
+        struct
+        {
+            i32 Grip = -1;
+            glm::vec3 End{ 0.0f }; // absolute
+            f32 Weight = 0.0f;
+        } Handed;
         OloEngine::TArray<u64> Owners;
         // Owners[0, Cables): the cable round the wheels, then span by span. One
         // piece in all on a line whose cable does not sway.

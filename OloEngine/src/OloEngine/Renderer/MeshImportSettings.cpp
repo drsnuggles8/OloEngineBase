@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/MeshImportSettings.h"
+#include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
 
 #include <yaml-cpp/yaml.h>
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace OloEngine
 {
@@ -19,6 +21,33 @@ namespace OloEngine
             settings.MaxStepError = *MaxStepError;
         if (MinTriangleCount)
             settings.MinTriangleCount = *MinTriangleCount;
+    }
+
+    bool MeshImportSettings::MarkWetSurfaces(std::span<const Ref<Material>> materials) const
+    {
+        const auto mark = [&materials](const TArray<FString>& names, const char* field, MaterialFlag flag)
+        {
+            bool allFound = true;
+            for (const FString& name : names)
+            {
+                bool found = false;
+                for (Ref<Material> material : materials)
+                {
+                    if (material && material->GetName() == name)
+                    {
+                        material->SetFlag(flag, true);
+                        found = true;
+                    }
+                }
+                if (!found)
+                    OLO_CORE_ERROR("MeshImportSettings - '{}' names '{}', which the model does not have", field, name.ToStdString());
+                allFound &= found;
+            }
+            return allFound;
+        };
+        const bool soaking = mark(SoakingMaterials, "SoakingMaterials", MaterialFlag::SoaksRain);
+        const bool stony = mark(StonyMaterials, "StonyMaterials", MaterialFlag::StonyInRain);
+        return soaking && stony;
     }
 
     namespace MeshImport
@@ -48,7 +77,7 @@ namespace OloEngine
                 for (const auto& field : node)
                 {
                     const std::string key = field.first.as<std::string>();
-                    if (key != "Version" && key != "AutoLOD")
+                    if (key != "Version" && key != "AutoLOD" && key != "SoakingMaterials" && key != "StonyMaterials")
                     {
                         OLO_CORE_ERROR("MeshImport::Parse - unknown field '{}'", key);
                         return false;
@@ -87,6 +116,19 @@ namespace OloEngine
                         }
                     }
                 }
+                for (const auto& [key, names] : { std::pair{ "SoakingMaterials", &out.SoakingMaterials }, std::pair{ "StonyMaterials", &out.StonyMaterials } })
+                {
+                    const YAML::Node list = node[key];
+                    if (!list)
+                        continue;
+                    if (!list.IsSequence())
+                    {
+                        OLO_CORE_ERROR("MeshImport::Parse - '{}' must be a list of material names", key);
+                        return false;
+                    }
+                    for (const auto& name : list)
+                        names->Add(FString(name.as<std::string>()));
+                }
                 return true;
             }
             catch (const YAML::Exception& error)
@@ -115,6 +157,15 @@ namespace OloEngine
                 if (settings.MinTriangleCount)
                     emitter << YAML::Key << "MinTriangleCount" << YAML::Value << *settings.MinTriangleCount;
                 emitter << YAML::EndMap;
+            }
+            for (const auto& [key, names] : { std::pair{ "SoakingMaterials", &settings.SoakingMaterials }, std::pair{ "StonyMaterials", &settings.StonyMaterials } })
+            {
+                if (names->IsEmpty())
+                    continue;
+                emitter << YAML::Key << key << YAML::Value << YAML::Flow << YAML::BeginSeq;
+                for (const FString& name : *names)
+                    emitter << name.ToStdString();
+                emitter << YAML::EndSeq;
             }
             emitter << YAML::EndMap << YAML::EndMap;
             return std::string(emitter.c_str()) + "\n";

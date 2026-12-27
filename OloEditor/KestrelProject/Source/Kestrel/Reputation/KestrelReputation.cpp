@@ -581,9 +581,11 @@ namespace Kestrel::Reputation
         for (const u64 cause : reputation->Memory.Causes)
             hasher.WriteU64(cause);
         hasher.WriteU64(reputation->GuestsRated);
-        hasher.WriteU64(static_cast<u64>(reputation->Days.Num()));
-        for (const RatedDay& day : reputation->Days)
+        const i32 digested = std::min(reputation->Days.Num(), kDigestedRatedDays);
+        hasher.WriteU64(static_cast<u64>(digested));
+        for (i32 i = reputation->Days.Num() - digested; i < reputation->Days.Num(); ++i)
         {
+            const RatedDay& day = reputation->Days[i];
             hasher.WriteU64(day.DayStart);
             hasher.WriteU64(day.Guests);
             hasher.WriteU32(day.Rating);

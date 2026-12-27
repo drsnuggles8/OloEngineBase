@@ -56,6 +56,30 @@ namespace Kestrel::Tests
         const std::vector<std::string> slots{ "quicksave_0", "quicksave_2", "quicksave_resort-3_1", "quicksave_lab-7_0", "quicksave_sandbox-6_0",
                                               "save_resort-5_12", "quicksave_resort-x_0", "quicksave_resort-_0", "manual_9_1" };
         EXPECT_EQ(ResortSaves::NextNumber(slots), 8u) << "one count for every kind of resort and of save";
+        const std::vector<std::string> autosaved{ "quicksave_resort-2_0", "autosave_resort-9_1" };
+        EXPECT_EQ(ResortSaves::NextNumber(autosaved), 10u) << "a resort with autosaves only has its number too";
+    }
+
+    // #2164: due after the chosen minutes of play, counted again from each save; never when off.
+    TEST(KestrelResortSaves, AnAutosaveIsDueAfterTheChosenMinutesOfPlay)
+    {
+        ResortSaves::AutoSaveTimer timer;
+        EXPECT_FALSE(timer.Played(599.0));
+        EXPECT_TRUE(timer.Played(1.0)) << "ten minutes by default";
+        EXPECT_TRUE(timer.Played(0.0)) << "it stays due until a save is queued";
+        timer.Restart();
+        EXPECT_FALSE(timer.Played(599.0));
+        timer.SetMinutes(5);
+        EXPECT_TRUE(timer.Played(0.0)) << "a shorter interval is due at once when its time is past";
+        timer.SetMinutes(0);
+        EXPECT_FALSE(timer.Enabled());
+        EXPECT_FALSE(timer.Played(1.0e6));
+
+        // A world that did not change since its last save is not saved, and waits a whole interval again.
+        ResortSaves::AutoSaveTimer changes;
+        EXPECT_FALSE(changes.Due(600.0, false));
+        EXPECT_FALSE(changes.Due(599.0, true));
+        EXPECT_TRUE(changes.Due(1.0, true));
     }
 
     // The IDs are reserved in the save folder, so these have one of their own.
@@ -96,13 +120,33 @@ namespace Kestrel::Tests
         ResortSaves::CurrentResort second;
         first.StartNew();
         second.StartNew();
-        EXPECT_EQ(first.QuickSave(*m_Scene).value().Group, "resort-1");
-        EXPECT_EQ(second.QuickSave(*m_Scene).value().Group, "resort-2");
-        EXPECT_EQ(first.QuickSave(*m_Scene).value().Group, "resort-1") << "the ID of a saved game never changes";
+        EXPECT_EQ(first.RotatingSave(*m_Scene).value().Group, "resort-1");
+        EXPECT_EQ(second.RotatingSave(*m_Scene).value().Group, "resort-2");
+        EXPECT_EQ(first.RotatingSave(*m_Scene).value().Group, "resort-1") << "the ID of a saved game never changes";
 
         // Two games continued from the same save share the resort, but not a named slot while one is written.
         second.Continue("quicksave_resort-1_0");
         EXPECT_NE(first.NewNamedSlot(), second.NewNamedSlot());
+    }
+
+    // #2164: what was saved belongs to one game. A new or continued game starts with nothing
+    // saved, and a save of the game before that ends later is not this one's.
+    TEST_F(KestrelResortIds, WhatAnEarlierGameSavedIsNotTheNextOnes)
+    {
+        ResortSaves::CurrentResort resort;
+        resort.StartNew();
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene)) << "nothing is saved before the first save";
+        resort.WhenEnded(*m_Scene, {})(SaveLoadResult::Success, "autosave_resort-1_0");
+        EXPECT_FALSE(resort.ChangedSinceSave(*m_Scene));
+        auto lateEnd = resort.WhenEnded(*m_Scene, {});
+        resort.StartNew();
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene)) << "the new game took the old one's save for its own";
+        lateEnd(SaveLoadResult::Success, "autosave_resort-1_1");
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene)) << "the old game's save, ending late, counted for the new one";
+        resort.Loaded(*m_Scene);
+        EXPECT_FALSE(resort.ChangedSinceSave(*m_Scene)) << "a loaded game holds nothing unsaved";
+        resort.Continue("autosave_resort-1_0");
+        EXPECT_TRUE(resort.ChangedSinceSave(*m_Scene));
     }
 
     TEST_F(KestrelResortIds, NeitherACancelledNorAFailedSaveTakesANumber)
@@ -115,16 +159,16 @@ namespace Kestrel::Tests
         EXPECT_EQ(resort.NewNamedSlot(), "save_resort-1_1");
         EXPECT_EQ(Markers(), 2u) << "the resort and the slot, while the save is written";
         bool told = false;
-        resort.WhenEnded([&](SaveLoadResult, const std::string&)
+        resort.WhenEnded(*m_Scene, [&](SaveLoadResult, const std::string&)
                          { told = true; })(SaveLoadResult::IOError, "save_resort-1_1");
         EXPECT_TRUE(told);
         EXPECT_EQ(Markers(), 0u) << "the failed save gave both back";
         EXPECT_EQ(resort.NewNamedSlot(), "save_resort-1_1") << "the next try is the same resort";
-        resort.WhenEnded({})(SaveLoadResult::Success, "save_resort-1_1");
+        resort.WhenEnded(*m_Scene, {})(SaveLoadResult::Success, "save_resort-1_1");
         EXPECT_EQ(Markers(), 1u) << "a saved resort keeps its number";
         ResortSaves::CurrentResort next;
         next.StartNew();
-        EXPECT_EQ(next.QuickSave(*m_Scene).value().Group, "resort-2");
+        EXPECT_EQ(next.RotatingSave(*m_Scene).value().Group, "resort-2");
     }
 
     TEST_F(KestrelResortIds, WithoutAReservationNothingIsSavedAndTheNoticeSaysSo)
@@ -136,7 +180,7 @@ namespace Kestrel::Tests
         ResortSaves::CurrentResort resort;
         ResortSaves::Notice notice;
         resort.StartNew();
-        EXPECT_FALSE(resort.QuickSave(*m_Scene));
+        EXPECT_FALSE(resort.RotatingSave(*m_Scene));
         EXPECT_EQ(resort.NewNamedSlot(), "");
         ResortSaves::QuickSave(*m_Scene, resort, notice);
         Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
@@ -148,7 +192,7 @@ namespace Kestrel::Tests
         // A resort continued from a save has its number, but not the slot of a new named save.
         ResortSaves::CurrentResort continued;
         continued.Continue("quicksave_resort-7_0");
-        EXPECT_EQ(continued.QuickSave(*m_Scene).value().Group, "resort-7");
+        EXPECT_EQ(continued.RotatingSave(*m_Scene).value().Group, "resort-7");
         EXPECT_EQ(continued.NewNamedSlot(), "");
 
         // It works again as soon as the folder does.
@@ -195,6 +239,9 @@ namespace Kestrel::Tests
         {
             ResortSaves::CurrentResort resort;
             resort.Continue("quicksave_resort-1_0");
+            // A world of its own: two games never share one.
+            Ref<Scene> world = Scene::Create();
+            world->SetRenderingEnabled(false);
             for (int i = 0; i < 100; ++i)
             {
                 round.arrive_and_wait();
@@ -206,7 +253,7 @@ namespace Kestrel::Tests
                     ++occupied;
                 else
                     std::ofstream(path) << "x";
-                resort.WhenEnded({})(SaveLoadResult::Success, slot);
+                resort.WhenEnded(*world, {})(SaveLoadResult::Success, slot);
             }
         };
         std::thread other(play);

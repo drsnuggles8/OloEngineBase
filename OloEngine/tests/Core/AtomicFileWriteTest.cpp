@@ -103,6 +103,29 @@ TEST(AtomicFileWriteTest, UnwritableLocationReportsTheReason)
     EXPECT_EQ(StrayEntries(dir, dir / "blocker"), "");
 }
 
+// The other file comes at the last moment, after this one looked: the check is the rename's own.
+TEST(AtomicFileWriteTest, KeepExistingCreatesAFileAndNeverReplacesOne)
+{
+    const fs::path dir = Tests::TempDir();
+    const fs::path target = dir / "file.txt";
+    AtomicWriteOptions options{ .KeepExisting = true };
+    ASSERT_TRUE(FileSystem::WriteFileAtomically(target, "first", options));
+    EXPECT_EQ(ReadBytes(target), "first");
+    EXPECT_EQ(StrayEntries(dir, target), "");
+    fs::remove(target);
+
+    options.BeforeReplace = [&target](const fs::path&)
+    {
+        std::ofstream(target) << "another program's";
+        return true;
+    };
+    std::string error;
+    EXPECT_FALSE(FileSystem::WriteFileAtomically(target, "second", options, &error));
+    EXPECT_FALSE(error.empty());
+    EXPECT_EQ(ReadBytes(target), "another program's");
+    EXPECT_EQ(StrayEntries(dir, target), "");
+}
+
 TEST(AtomicFileWriteTest, FailedStreamLeavesTheOriginalIntact)
 {
     const fs::path dir = Tests::TempDir();

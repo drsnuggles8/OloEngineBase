@@ -22,6 +22,7 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 | `MenuOrder` | integer 1–99 | key order, lowest first, ties by ID; gameplay, since it decides which key (and how many presses) reaches each building |
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
 | `Cost` | integer ≥ 0 | whole currency units charged on placement |
+| `SeatsInside`, `SeatsTerrace` | integer 0–10,000 | optional, default 0; how many guests a restaurant or hut seats at once ([seats](../gameplay/guests.md#seats)) |
 | `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]`; tints the build box of a building drawn without a model |
 | `Mesh` | string | presentation; optional, default `"0"` (no model: the tinted build box, so a mod can add a building before its art): the building's model as its decimal `MeshSource` asset handle, drawn base-down across `Size` ([art pipeline](../../../../docs/guides/kestrel-art-pipeline.md)); a handle that does not load logs an error and draws the box |
 | `SnowMesh` | string | presentation; optional, default `"0"` (the building looks the same all year): the same building with snow on its roof, drawn while snow lies where it stands ([winter look](../experience/winter-look.md#buildings)). One that does not load is an error in the log and the bare model is drawn |
@@ -33,9 +34,9 @@ Native lift operation (#1743, [operated lifts](../gameplay/lifts.md)) reads the 
 
 ### LiftType
 
-IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 5 (#1743 added the operated machine, #1741 the line's
+IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 6 (#1743 added the operated machine, #1741 the line's
 engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), #2157 the stations'
-[level ground](../gameplay/construction-transactions.md#level-ground)). Every line field is a placeholder tunable.
+[level ground](../gameplay/construction-transactions.md#level-ground), #1864 the [wind](../gameplay/lifts.md#wind)). Every line field is a placeholder tunable.
 
 | field | kind | rule |
 |---|---|---|
@@ -49,6 +50,8 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), 
 | `UnloadSeconds` | integer 0–120 | seconds a rider needs to get clear of the top station; added to the ride |
 | `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
 | `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer 0–5,000,000,000 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense. Signed 64-bit minor units must hold a loaded balance plus 31 days of unpaid costs for 4,096 lifts. |
+| `WindSlowKmh`, `WindStopKmh` | integer 1–300 | gusts across the line from which it runs slower, and from which it stops; the first at most the second |
+| `WindSlowPercent` | integer 10–100 | its speed in between, in percent of `RopeSpeed` |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre of line: the price of a lift-kind construction record ([construction transactions](../gameplay/construction-transactions.md#records)) |
 | `MaxGradientPercent` | number 1–300 | a surface lift's steepest ground over 10 m; an aerial lift's steepest line and span |
 | `MinSpanMetres`, `MaxSpanMetres` | number 1–1000, 1–5000 | horizontal metres between two supports (stations and towers); the minimum at most the maximum |

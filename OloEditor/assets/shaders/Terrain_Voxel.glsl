@@ -261,7 +261,7 @@ void main()
     // Weather response + cloud shadow (issue #633) — same order as
     // PBR_MultiLight.glsl (voxel terrain is exposed cave/overhang rock, so
     // both effects still apply where it faces the sky).
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N, OLO_WET_SHINE_ROCK);
     float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     // Direct lighting with shadows
