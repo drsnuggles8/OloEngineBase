@@ -35,3 +35,15 @@ AssetSpec:
     - Mesh: AlpenroseAutumnFar.gltf
       Kind: LowShrub
       Size: [4.241, 1.041, 3.256]
+    - Mesh: Bilberry.gltf
+      Kind: GroundCover
+      Size: [2.949, 1.038, 2.502]
+    - Mesh: BilberryFar.gltf
+      Kind: GroundCover
+      Size: [3.035, 1.036, 2.52]
+    - Mesh: BilberryAutumn.gltf
+      Kind: GroundCover
+      Size: [2.949, 1.038, 2.502]
+    - Mesh: BilberryAutumnFar.gltf
+      Kind: GroundCover
+      Size: [3.035, 1.036, 2.52]

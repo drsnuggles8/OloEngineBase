@@ -1,0 +1,138 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "Bilberry"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "Bilberry",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "BilberryFoliage",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0.0,
+    "roughnessFactor": 0.7
+   },
+   "alphaMode": "MASK",
+   "alphaCutoff": 0.5,
+   "doubleSided": true
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "Bilberry.png"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "Bilberry.bin",
+   "byteLength": 29262
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 9972,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 9972,
+   "byteLength": 9972,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 19944,
+   "byteLength": 6648,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 26592,
+   "byteLength": 2670,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 831,
+   "type": "VEC3",
+   "min": [
+    -1.499400019645691,
+    -0.0379210002720356,
+    -1.3028850555419922
+   ],
+   "max": [
+    1.4498670101165771,
+    1.0,
+    1.1990660429000854
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 831,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 831,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 1335,
+   "type": "SCALAR"
+  }
+ ]
+}

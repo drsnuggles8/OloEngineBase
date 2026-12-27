@@ -1,6 +1,6 @@
-"""Builds the low bushes of the heath: alpenrose, green, in flower and in autumn (issue #2166).
+"""Builds the low bushes of the heath: alpenrose (green, in flower, autumn) and bilberry (green, autumn) (issue #2166).
 
-    python build_low_shrubs.py            # writes Assets/Models/GroundCover/Alpenrose*
+    python build_low_shrubs.py            # writes Assets/Models/GroundCover/Alpenrose* and Bilberry*
 
 All of it is our own work: leaves are painted here one by one, no photograph is used. Needs numpy, Pillow and scipy.
 A bush is one unit tall with its foot at the origin, as a foliage layer expects. Most of it is upright cards, each a twig
@@ -19,8 +19,7 @@ import kestrel_needles as needles
 from kestrel_conifer import Mesh, write_gltf
 
 OUT = Path(__file__).resolve().parents[2] / "Assets" / "Models" / "GroundCover"
-SIZE, CELL, FINE = 512, 128, 6  # the atlas, one picture in it, and how much finer it is painted
-MATERIAL = "AlpenroseFoliage"
+CELL, FINE = 128, 6  # one picture of the atlas, and how much finer it is painted
 IMPORT_MESH = "MeshImportSettings:\n  Version: 1\n  AutoLOD:\n    PruneIslands: false\n"  # every shoot is an island
 IMPORT_COLOUR = "TextureImportSettings:\n  Version: 2\n  Format: BC7\n  ColorSpace: sRGB\n  GenerateMips: true\n  AlphaMipChain: Coverage\n"  # far away the leaves keep their area
 TOP, SIDE, SHADE, BUD, HEAD, MASS = (0, 1, 2), (4, 5, 6, 7), (3, 8, 9), 12, (10, 11), 14
@@ -170,12 +169,11 @@ def mass(rng, leaf):
     return p
 
 
-def atlas(name, season):
+def alpenrose_pictures(season):
     """Shoots in the same places for every season."""
     rng, autumn = np.random.default_rng(21), season == "autumn"
     fresh, deep = ((104, 96, 52), (78, 74, 42)) if autumn else ((116, 136, 62), (60, 80, 40))
     rust = 0.38 if autumn else 0.0
-    sheet, cover = np.zeros((SIZE, SIZE, 3)), np.zeros((SIZE, SIZE))
     pictures = {cell: shoots(rng, fresh, rust=rust) for cell in TOP}
     pictures |= {cell: twig(rng, fresh, rust=rust, light=1.04) for cell in SIDE}
     pictures |= {cell: twig(rng, deep, rust=rust or (0.08 if cell == SHADE[0] else 0), light=0.95) for cell in SHADE}
@@ -183,18 +181,55 @@ def atlas(name, season):
     for cell in HEAD:
         pictures[cell] = flower_head(rng) if season == "flower" else seed_head(rng, fresh) if autumn else shoots(rng, fresh)
     pictures[MASS] = mass(rng, (74, 62, 34) if autumn else (62, 76, 32))
-    for cell in range((SIZE // CELL) ** 2):
-        y, x = divmod(cell, SIZE // CELL)
-        color, alpha = pictures.get(cell, pictures[MASS]).small()
+    return pictures
+
+
+def wiry(rng, tones, stem):
+    """Bilberry: thin upright stems with small oval leaves, one left, one right."""
+    p = Picture(rng)
+    for x in rng.permutation(np.linspace(-0.62, 0.62, 5)):
+        foot, top = np.array([0.35 * x, -1.0]), np.array([x + rng.normal(0, 0.05), rng.uniform(0.35, 0.82)])
+        middle = (foot + top) / 2 + np.array([0.10 * np.sign(x), 0.0])
+        p.stem(foot, middle, 0.050, stem)
+        p.stem(middle, top, 0.036, stem)
+        for k in range(11):
+            t = 0.30 + 0.70 * k / 10
+            at = (1 - t) ** 2 * foot + 2 * t * (1 - t) * middle + t * t * top
+            tone = np.array(tones[int(rng.integers(len(tones)))]) * rng.uniform(0.80, 1.15) * (0.70 + 0.35 * t)
+            long = rng.uniform(0.19, 0.26) * (1.0 - 0.25 * (k == 10))
+            p.leaf(at, math.pi / 2 + (-1) ** k * rng.uniform(0.5, 1.05) * (k < 10), long, 0.56 * long, tone, light=1.0, blunt=0.75)
+    return p
+
+
+def bilberry_pictures(season):
+    rng, autumn = np.random.default_rng(8), season == "autumn"
+    tones = [(172, 40, 34), (186, 58, 36), (128, 30, 30), (196, 104, 44), (150, 44, 38)] if autumn else [(92, 126, 52), (104, 138, 58), (80, 112, 48)]
+    pictures = {cell: wiry(rng, tones, (110, 92, 48) if autumn else (92, 112, 52)) for cell in range(3)}
+    pictures[3] = mass(rng, (112, 40, 30) if autumn else (58, 78, 34))
+    return pictures
+
+
+def atlas(name, pictures, cells, fill):
+    sheet, cover = np.zeros((cells * CELL, cells * CELL, 3)), np.zeros((cells * CELL, cells * CELL))
+    for cell in range(cells**2):
+        y, x = divmod(cell, cells)
+        color, alpha = pictures.get(cell, pictures[fill]).small()
         spot = np.s_[y * CELL : (y + 1) * CELL, x * CELL : (x + 1) * CELL]
         sheet[spot], cover[spot] = color, needles.solidify(alpha)
     Image.fromarray((np.dstack([sheet, cover]).clip(0, 1) * 255).round().astype(np.uint8)).save(OUT / f"{name}.png", optimize=True)
     (OUT / f"{name}.png.oloimport").write_text(IMPORT_COLOUR, encoding="utf-8", newline="\n")
 
 
-def cell_uv(cell, u, v):
-    y, x = divmod(cell, SIZE // CELL)
-    return (x + 0.5 + 0.485 * u) * CELL / SIZE, (y + 0.5 - 0.485 * v) * CELL / SIZE
+class Bush(Mesh):
+    """A mesh with one leaf material whose atlas has `cells` pictures in a row."""
+
+    def __init__(self, material, cells):
+        super().__init__()
+        self.material, self.cells = material, cells
+
+    def at(self, cell, u, v):
+        y, x = divmod(cell, self.cells)
+        return (x + 0.5 + 0.485 * u) / self.cells, (y + 0.5 - 0.485 * v) / self.cells
 
 
 def frame(direction, roll):
@@ -208,22 +243,22 @@ def frame(direction, roll):
 def cup(mesh, at, direction, wide, deep, cell, roll, out):
     """Four triangles round the shoot's heart; `deep` lifts the leaf tips above it, below 0 it is a ball's upper half."""
     d, a, b = frame(direction, roll)
-    heart = mesh.vertex(at, out, cell_uv(cell, 0, 0))
-    ring = [mesh.vertex(at + wide / 2 * (x * a + y * b) + deep * d, 0.75 * out + 0.45 * (x * a + y * b), cell_uv(cell, x, y)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    heart = mesh.vertex(at, out, mesh.at(cell, 0, 0))
+    ring = [mesh.vertex(at + wide / 2 * (x * a + y * b) + deep * d, 0.75 * out + 0.45 * (x * a + y * b), mesh.at(cell, x, y)) for x, y in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
     for k in range(4):
-        mesh.triangle(MATERIAL, heart, ring[k], ring[(k + 1) % 4])
+        mesh.triangle(mesh.material, heart, ring[k], ring[(k + 1) % 4])
 
 
 def card(mesh, foot, direction, wide, high, cell, roll, out):
     """An upright picture on two triangles, its foot in the bush."""
     d, side, _ = frame(direction, roll)
-    corners = [mesh.vertex(foot + x * wide / 2 * side + y * high * d, out + 0.35 * x * side, cell_uv(cell, x, 2 * y - 1)) for x, y in ((-1, 0), (1, 0), (1, 1), (-1, 1))]
-    mesh.quad(MATERIAL, *corners)
+    corners = [mesh.vertex(foot + x * wide / 2 * side + y * high * d, out + 0.35 * x * side, mesh.at(cell, x, 2 * y - 1)) for x, y in ((-1, 0), (1, 0), (1, 1), (-1, 1))]
+    mesh.quad(mesh.material, *corners)
 
 
-def alpenrose(seed, uprights, tops, sides, heads, wide):
+def dome(mesh, seed, stretch, uprights, sides, wide, side, shade_cells, body, *, tops=0, heads=0, bud=None):
     """`uprights` twigs all over an uneven dome, `tops` cups on its upper half, a dark body with `sides` sides, `heads` flowers."""
-    rng, mesh = np.random.default_rng(seed), Mesh()
+    rng = np.random.default_rng(seed)
     lumps = []  # what stands out of the carpet, then the hollows
     for k in range(17):
         a, e = 2.4 * k + rng.uniform(0, 0.8), rng.uniform(0.15, 1.35)
@@ -231,7 +266,7 @@ def alpenrose(seed, uprights, tops, sides, heads, wide):
 
     def skin(n):
         far = 0.86 + min(sum(h * math.exp(-((1 - n @ c) / (0.055 if h > 0 else 0.030))) for c, h in lumps), 0.24)
-        return n * far * np.array([1.62, 0.92, 1.38])
+        return n * far * np.array(stretch)
 
     def outward(n):
         o = n * np.array([0.9, 1.0, 0.9]) + np.array([0, 0.75, 0])
@@ -244,6 +279,8 @@ def alpenrose(seed, uprights, tops, sides, heads, wide):
     skins = np.array([skin(n) for n in ways])
 
     def spread(count, lowest):
+        if not count:
+            return []
         fit = np.where(ways[:, 1] >= lowest, 1.0, 0.0)
         gap, chosen = fit * 9.0, [int(np.argmax(fit))]
         for _ in range(count - 1):
@@ -258,7 +295,7 @@ def alpenrose(seed, uprights, tops, sides, heads, wide):
         aim /= np.linalg.norm(aim)
         foot = skin(n) * (0.95 if shade else 1.0) - aim * high * 0.86
         foot[1] = max(foot[1], -0.04)
-        cell = BUD if rng.uniform() < 0.06 else int(rng.choice(SHADE if shade else SIDE))
+        cell = bud if bud and rng.uniform() < 0.06 else int(rng.choice(shade_cells if shade else side))
         card(mesh, foot, aim, wide * rng.uniform(0.95, 1.15), high, cell, rng.uniform(0, 7), outward(n))
     for n in spread(tops, 0.22):
         size = wide * rng.uniform(0.80, 1.05)
@@ -269,14 +306,14 @@ def alpenrose(seed, uprights, tops, sides, heads, wide):
         for k in range(sides + 1):
             a = 2 * math.pi * (k % sides) / sides
             n = np.array([math.sqrt(1 - y * y) * math.cos(a), y, math.sqrt(1 - y * y) * math.sin(a)])
-            rings[-1].append(mesh.vertex(skin(n) * share * (1 + 0.06 * math.sin(5 * a + 9 * y)), outward(n), cell_uv(MASS, (-0.95, 0.95)[k % 2], (-0.5, 0.5)[len(rings) % 2])))
+            rings[-1].append(mesh.vertex(skin(n) * share * (1 + 0.06 * math.sin(5 * a + 9 * y)), outward(n), mesh.at(body, (-0.95, 0.95)[k % 2], (-0.5, 0.5)[len(rings) % 2])))
     for low, high in zip(rings, rings[1:]):
         for k in range(sides):
-            mesh.quad(MATERIAL, low[k], low[k + 1], high[k + 1], high[k])
-    crown = mesh.vertex(skin(np.array([0, 1.0, 0])) * 0.72, (0, 1, 0), cell_uv(MASS, 0, -0.75))
+            mesh.quad(mesh.material, low[k], low[k + 1], high[k + 1], high[k])
+    crown = mesh.vertex(skin(np.array([0, 1.0, 0])) * 0.72, (0, 1, 0), mesh.at(body, 0, -0.75))
     for k in range(sides):
-        mesh.triangle(MATERIAL, rings[-1][k], rings[-1][k + 1], crown)
-    groups = spread(max(heads * 2 // 3, 1), 0.24)
+        mesh.triangle(mesh.material, rings[-1][k], rings[-1][k + 1], crown)
+    groups = spread(heads * 2 // 3, 0.24) if heads else []
     for k in range(heads):  # some stand in pairs
         n = groups[k % len(groups)] + rng.normal(0, 0.05, 3) * (k >= len(groups))
         n /= np.linalg.norm(n)
@@ -287,16 +324,30 @@ def alpenrose(seed, uprights, tops, sides, heads, wide):
 
 
 def write(mesh, name, picture):
-    material = {MATERIAL: {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.7}, "alphaMode": "MASK", "alphaCutoff": 0.5, "doubleSided": True}}
+    material = {mesh.material: {"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.7}, "alphaMode": "MASK", "alphaCutoff": 0.5, "doubleSided": True}}
     write_gltf(mesh, OUT / f"{name}.gltf", 1 / max(p[1] for p in mesh.position), material, [f"{picture}.png"])
     (OUT / f"{name}.gltf.oloimport").write_text(IMPORT_MESH, encoding="utf-8", newline="\n")
     print(f"{name}: {mesh.triangles()} triangles")
 
 
+def alpenrose(uprights, tops, sides, heads, wide):
+    return dome(Bush("AlpenroseFoliage", 4), 3, (1.62, 0.92, 1.38), uprights, sides, wide, SIDE, SHADE, MASS, tops=tops, heads=heads, bud=BUD)
+
+
+def bilberry(uprights, sides, wide):
+    return dome(Bush("BilberryFoliage", 2), 5, (1.50, 0.86, 1.30), uprights, sides, wide, (0, 1, 2), (0, 1, 2), 3)
+
+
 if __name__ == "__main__":
-    near = alpenrose(3, uprights=262, tops=86, sides=11, heads=32, wide=WIDE)
-    far = alpenrose(3, uprights=76, tops=20, sides=7, heads=11, wide=1.7 * WIDE)
+    near, far = alpenrose(262, 86, 11, 32, WIDE), alpenrose(76, 20, 7, 11, 1.7 * WIDE)
     for suffix, season in (("", "green"), ("Flower", "flower"), ("Autumn", "autumn")):
-        atlas(f"Alpenrose{suffix}", season)
-        write(near, f"Alpenrose{suffix}", f"Alpenrose{suffix}")
-        write(far, f"Alpenrose{suffix}Far", f"Alpenrose{suffix}")
+        name = f"Alpenrose{suffix}"
+        atlas(name, alpenrose_pictures(season), 4, MASS)
+        write(near, name, name)
+        write(far, f"{name}Far", name)
+    near, far = bilberry(200, 9, 0.46), bilberry(62, 6, 0.80)
+    for suffix, season in (("", "green"), ("Autumn", "autumn")):
+        name = f"Bilberry{suffix}"
+        atlas(name, bilberry_pictures(season), 2, 3)
+        write(near, name, name)
+        write(far, f"{name}Far", name)

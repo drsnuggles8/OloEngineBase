@@ -164,7 +164,7 @@ Forest placement and its levels of detail are #1734's, the seasonal look #1736's
 | Young trees and forest edge (3) | same | 1950 | P1 | CP5 | 10,000s | station | snow | wind | as above | 2,500 | M | none |
 | Mountain pine scrub (2) | tree line, **P** | 1950 | P1 | CP5 | 10,000s | station | snow-covered humps | — | CC0 or buy | 2,000 | M | none |
 | Stumps, felled trunks, log piles | trails cut through forest, #1742 | 1950 | P1 | CP3 | 100s | close | snow | — | CC0 (Poly Haven `tree_stump_01`, `tree_stump_02`) | 1,500 | S | none |
-| Low bushes of the heath: alpenrose (green, in flower, autumn) | [ground cover](../../Assets/Models/GroundCover/README.md), #2166 | 1950 | P1 | CP5 | 1,000s | close | summer, flower, autumn | wind | own work | 1,100 | M | model done; look open, not placed |
+| Low bushes of the heath: alpenrose (green, in flower, autumn), bilberry (green, autumn) | [ground cover](../../Assets/Models/GroundCover/README.md), #2166 | 1950 | P1 | CP5 | 1,000s | close | summer, flower, autumn | wind | own work | 1,100 | M | model done; look open, not placed |
 | Alpine meadow: grass, flowers | [U-01](../experience/art-direction.md#u-01), a full year | 1950 | P1 | CP5 | 10,000s | close | summer, autumn | wind | CC0 or buy | 300 | M | none |
 | Boulders (5) and scree (2) | **P** | 1950 | P0 | CP3 | 1,000s | close | snow-capped | — | CC0 (Poly Haven `boulder_01`, `rock_moss_set_01/02`) | 1,500 | M | none |
 | Outcrops and cliff pieces (3) | steep ground the 30 m elevation data cannot show, **P** | 1950 | P1 | CP5 | 100s | station | snow ledges | — | CC0 | 6,000 | M | none |

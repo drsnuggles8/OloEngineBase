@@ -1,7 +1,8 @@
 # Ground cover
 
 What stands on the ground within 80 m of the camera (#2166): grass, bents, bilberry and a few flowers. All of it is our
-own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, the alpenrose by `build_low_shrubs.py`.
+own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, alpenrose and
+bilberry by `build_low_shrubs.py`.
 
 | Mesh | What it is | Triangles | Stands on |
 |---|---|---:|---|
@@ -12,6 +13,12 @@ own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, the alpenro
 | `Flowers` | five heads, white and yellow | 117 | meadow, to 30 m |
 | `Alpenrose`, `AlpenroseFlower`, `AlpenroseAutumn` | a wide, uneven bush of about 1,700 shoots, 4.2 times as wide as high | 1,051 | not placed yet |
 | `Alpenrose…Far` | the same bush with fewer, larger cards | 311 | not placed yet |
+| `Bilberry`, `BilberryAutumn` | a low patch of thin upright stems with small oval leaves | 445 | not placed yet |
+| `Bilberry…Far` | the same with fewer, larger cards | 154 | not placed yet |
+
+**Bilberry:** 0.2 to 0.35 m high. It colours the slopes red from mid-September to the first snow, and drops its leaves then.
+Meant to replace `Heath`. Drawn after [this photograph](https://commons.wikimedia.org/wiki/File:Vaccinium_myrtillus_in_autumn_colors_on_Pieni_Pyh%C3%A4tunturi,_Salla,_Lapland,_Finland,_2021_September.jpg),
+which is not used in it. Alpha cutoff 0.5.
 
 **Alpenrose:** 0.35 to 0.6 m high; at 0.45 m a shoot measures 7 cm, as in nature. The three seasons share their shape and
 differ in the picture. It keeps its leaves in winter and only turns rust-brown in autumn; the red slopes of autumn come
