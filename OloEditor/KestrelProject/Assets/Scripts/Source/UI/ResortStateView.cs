@@ -358,8 +358,8 @@ namespace Kestrel.UI
         internal IReadOnlyList<ulong> Named { get; set; } = Array.Empty<ulong>();
 
         /// <summary>The same message after one of the things it names was given another name (#2286).</summary>
-        internal ResortNotification Renamed(string from, string to) =>
-            new ResortNotification(Id, Kind, MessageText.Renamed(Text, from, to), When, SubjectLiftId, SubjectBuilding, Topic, MessageText.Renamed(More, from, to))
+        internal ResortNotification Renamed(string from, string to, IReadOnlyList<string> names) =>
+            new ResortNotification(Id, Kind, MessageText.Renamed(Text, from, to), When, SubjectLiftId, SubjectBuilding, Topic, MessageText.Renamed(More, from, to), names)
             {
                 Passes = Passes, Others = Others, Named = Named, m_Visited = m_Visited
             };
@@ -374,14 +374,14 @@ namespace Kestrel.UI
         }
 
         public ResortNotification(int id, NotificationKind kind, string text, ResortDate when, int subjectLiftId, ulong subjectBuilding = 0,
-                                  MessageTopic topic = MessageTopic.Lift, string more = null)
+                                  MessageTopic topic = MessageTopic.Lift, string more = null, IReadOnlyList<string> names = null)
         {
             Id = id;
             Kind = kind;
             Text = text;
             Topic = topic;
-            Head = MessageText.Head(text);
-            More = more ?? MessageText.Rest(text);
+            Head = MessageText.Head(text, names);
+            More = more ?? MessageText.Rest(text, names);
             When = when;
             SubjectLiftId = subjectLiftId;
             SubjectBuilding = subjectBuilding;

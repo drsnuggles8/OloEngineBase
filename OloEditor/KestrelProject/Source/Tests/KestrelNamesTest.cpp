@@ -220,10 +220,33 @@ namespace Kestrel::Tests
         refused(m_Lift, "\xC3");                                // half of an umlaut
         refused(m_Lift, "\xED\xA0\x80");                        // half of a surrogate pair
         refused(m_Lift, std::string(Names::kNameStorage, 'x')); // no room for its end
+        refused(m_Lift, std::string(Names::kMaxLetters + 1, 'x'));
         refused(m_Lift, std::format("Lift #{}", m_Lift));
         refused(0, "Nothing");
         refused(m_Kitchen + 1, "Not built yet");
         EXPECT_EQ(Names::Revision(*m_Scene), 0u);
+        // Letters are counted, not bytes.
+        std::string longest;
+        for (u32 i = 0; i < Names::kMaxLetters; ++i)
+            longest += "ü";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, longest)));
+        EXPECT_EQ(Names::Of(*m_Scene, m_Lift), longest);
+    }
+
+    // Found in review: built again after its name was given, then opened, it cannot be undone any more. Its name can.
+    TEST_F(KestrelNames, AnOpenedBuildingGivesItsNameBack)
+    {
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "Kitchen")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ m_Kitchen }));
+        ASSERT_NO_FATAL_FAILURE(Redo());
+        EXPECT_EQ(Names::NextUndo(*m_Scene, m_Kitchen), 0u) << "building it again is the newer step";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kTest, C::ObjectCommand{ m_Kitchen }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + C::Find(*m_Scene)->TestDurationSeconds));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ m_Kitchen }));
+        EXPECT_EQ(Names::NextUndo(*m_Scene, m_Kitchen), m_Kitchen);
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
+        EXPECT_TRUE(Names::GivenTo(*m_Scene, m_Kitchen).empty());
+        EXPECT_TRUE(Stands(m_Kitchen));
     }
 
     TEST_F(KestrelNames, UndoTakesTheNewestStepWhicheverItWas)
@@ -629,6 +652,16 @@ namespace Kestrel::Tests
             Frames(2);
             EXPECT_EQ(Names::Revision(*m_Scene), 0u) << "nothing half typed is kept by itself";
             EXPECT_EQ(Title(), "Gams_") << "it stands there as it was";
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
+            Frames(2);
+
+            // A button that goes down just before the return, in the same step, is no click beside the field either.
+            ASSERT_TRUE(hidden.Hide(*m_Scene));
+            Frames(2);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
+            hidden.Show();
+            Frames(3);
+            EXPECT_EQ(Title(), "Gams_");
             SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
             Frames(2);
 

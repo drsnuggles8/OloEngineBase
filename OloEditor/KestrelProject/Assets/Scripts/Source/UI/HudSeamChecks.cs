@@ -688,6 +688,14 @@ namespace Kestrel.UI
             events.Update(view, new List<ResortProblem>());
             ExpectEqual("St. Anton built", events.All[1].Head, "the message says the new name, all of it");
             ExpectEqual("Something 5 is wrong with 5", events.All[0].Text, "and nothing else changes");
+            var seen = new NotificationFeed(5);
+            seen.Update(events.All);
+            ((PlacedThing)view.Placed[view.Placed.Count - 1]).Name = "Berg. Nord";
+            events.Update(view, new List<ResortProblem>());
+            Expect(seen.Update(events.All), "a message on the screen is drawn again when a name in it changes");
+            ExpectEqual("Berg. Nord built", seen.Visible[0].Head, "with the new name, all of it: the full stop is part of it");
+            ExpectEqual("Berg. Nord passed its test", MessageText.Head("Berg. Nord passed its test. Open it for guests.", new[] { "Berg. Nord" }), "the sentence ends after it");
+            ExpectEqual("Open it for guests.", MessageText.Rest("Berg. Nord passed its test. Open it for guests.", new[] { "Berg. Nord" }), "and the rest starts there");
             ExpectEqual("Bär and Lift #51, Bär", MessageText.Renamed("Lift #5 and Lift #51, Lift #5", "Lift #5", "Bär"), "whole names only");
             ExpectEqual("The test of St. Anton stopped", MessageText.Head("The test of St. Anton stopped. Start a new one."), "a short word's full stop ends no sentence");
             ExpectEqual("Start a new one.", MessageText.Rest("The test of St. Anton stopped. Start a new one."), "the rest starts after the sentence");

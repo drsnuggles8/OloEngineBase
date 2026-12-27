@@ -512,6 +512,8 @@ namespace Kestrel
 
             m_ClickRefused = false;
             string detail = "";
+            // A field of the HUD takes the keys; the name of the piste being drawn is the tool's own.
+            bool toolKeys = overViewport && !HudKeyboard.IsTaken;
             if (m_Trail.Active)
             {
                 Vector3? hitPoint = null;
@@ -524,7 +526,7 @@ namespace Kestrel
                 }
                 // A sketch may be impossible as it is and still take the next point.
                 m_ClickRefused = !hitPoint.HasValue;
-                detail = m_Trail.Update(hitPoint, confirm, overViewport, m_Request);
+                detail = m_Trail.Update(hitPoint, confirm, toolKeys, m_Request);
                 // Undo or redo can change the subject while a sketch stays active.
                 if (m_Trail.SubmittedSubject is ulong subject)
                     TrackSubject(subject, inLine: true);
@@ -538,7 +540,7 @@ namespace Kestrel
                     TryTerrainRay(origin, direction, 40000, out RaycastHit terrain))
                     ground = terrain.Position + ConstructionCommands.WorldOrigin;
                 m_ClickRefused = !ground.HasValue;
-                detail = m_Signs.Update(ground, confirm, overViewport, m_Request);
+                detail = m_Signs.Update(ground, confirm, toolKeys, m_Request);
                 if (m_Signs.Submitted)
                     TrackSubject(0);
             }

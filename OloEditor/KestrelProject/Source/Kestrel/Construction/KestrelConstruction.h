@@ -198,6 +198,8 @@ namespace Kestrel::Construction
     [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
     // The record kUndo takes back when it names none, or 0. It reads the ground: for a click, not for a frame.
     [[nodiscard]] u64 NextUndoable(const OloEngine::Scene& scene);
+    // Whether kUndo would take this record back.
+    [[nodiscard]] bool IsUndoable(const OloEngine::Scene& scene, u64 id);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     // Gives a drawn building the one LOD chain all buildings of its model share.
     void ShareLods(OloEngine::Scene& scene, OloEngine::Entity building, const OloEngine::Ref<OloEngine::MeshSource>& model);

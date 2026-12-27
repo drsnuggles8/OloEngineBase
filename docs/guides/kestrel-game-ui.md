@@ -119,7 +119,7 @@ The player names lifts, pistes and buildings in the title of the selection's pan
 the name or on its pencil takes the keyboard. Enter or a click elsewhere keeps what was typed, Esc the old name, and
 so does an empty field. The old name stays there, faint, until something is typed; Backspace takes it up to change it.
 A name has at most 32 characters. While one is typed no key means anything else (`HudKeyboard.IsTaken`): a new
-shortcut asks that first. While the interface is hidden (#2347) the field takes no key and no click, and what is half
+shortcut asks that first. The app shell's own keys (F1, F3, F5, F8, F9, F10) keep working. While the interface is hidden (#2347) the field takes no key and no click, and what is half
 typed waits until it is seen again.
 
 `Kestrel.Rename` stores the name outside the state digest (`Kestrel/Names/KestrelNames.h`). Native code that shows a

@@ -421,7 +421,7 @@ namespace Kestrel.UI
             }
             bool changed = m_Scratch.Count != m_Visible.Count;
             for (int i = 0; !changed && i < m_Scratch.Count; ++i)
-                changed = m_Scratch[i].Id != m_Visible[i].Id;
+                changed = m_Scratch[i] != m_Visible[i]; // another one, or the same with another name in it (#2286)
             if (changed)
             {
                 m_Visible.Clear();
