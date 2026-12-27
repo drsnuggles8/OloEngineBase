@@ -39,7 +39,7 @@ Collected on 26 December 2026 for #2353, before the model. A belt that lies in t
 
 - **Own face:** covers in warm grey, the cabinet in yellow with a blue lid; a wooden board with a picture of a child on skis; no maker's name.
 - **Parts to move:** the belt is a mesh of its own with raised bars; it moves uphill by 0.25 m, the length of its pattern, and starts again. The flap at the upper end is a part of its own.
-- **States:** bare in summer, in winter with snow on the covers and none on the belt. The posts with the emergency stop, the cabinet and the board are parts to place.
+- **States:** bare in summer, in winter with snow on the covers and none on the belt, sunk by 0.12 m, with snow pushed up against its sides and ends so that the belt is level with it. The posts with the emergency stop, the cabinet and the board are parts to place.
 - **Budget:** each piece 4,500 triangles at most (made: 1,424 to 3,876), its belt 2,500, cabinet 2,000.
 
 ## Sources

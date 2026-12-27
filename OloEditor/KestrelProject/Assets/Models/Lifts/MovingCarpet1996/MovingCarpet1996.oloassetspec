@@ -3,8 +3,8 @@ AssetSpec:
   Parts:
     - Mesh: MovingCarpet1996Lower.gltf
       Kind: CarpetPiece
-      Size: [1.92, 0.31, 2.40]
-      Footprint: [-1.00, -2.44, 1.00, 0.04]
+      Size: [1.92, 0.31, 2.43]
+      Footprint: [-1.00, -2.44, 1.00, 0.07]
       CloseUps:
         - [-2.2, 1.5, -4.4, 0.1, 0.1, -1, 50]
         - [0.6, 0.8, -2.7, 0, 0.15, -1, 56]
@@ -15,8 +15,8 @@ AssetSpec:
           The belt is a part of its own.
     - Mesh: MovingCarpet1996Middle.gltf
       Kind: CarpetPiece
-      Size: [1.50, 0.21, 4.00]
-      Footprint: [-0.79, -0.04, 0.79, 4.04]
+      Size: [1.50, 0.21, 4.03]
+      Footprint: [-0.79, -0.04, 0.79, 4.07]
       CloseUps:
         - [-2.4, 1.6, -1.2, 0, 0.1, 1.7, 56]
         - [1.5, 0.7, 1, 0.5, 0.12, 2, 56]
@@ -63,7 +63,7 @@ AssetSpec:
           Nothing known.
     - Mesh: MovingCarpet1996Board.gltf
       Kind: AnchoredProp
-      Size: [1.16, 1.90, 0.18]
+      Size: [1.16, 1.88, 0.18]
       Footprint: [-0.62, -0.13, 0.62, 0.13]
       CloseUps:
         - [0.9, 1.5, -2.6, 0, 1.1, 0, 46]
@@ -75,8 +75,8 @@ AssetSpec:
           In German only, as the other signs of this sheet.
     - Mesh: MovingCarpet1996LowerSnow.gltf
       Kind: CarpetPiece
-      Size: [1.92, 0.31, 2.40]
-      Footprint: [-1.00, -2.44, 1.00, 0.04]
+      Size: [5.90, 0.31, 4.03]
+      Footprint: [-2.99, -4.04, 2.99, 0.07]
       CloseUps:
         - [-2.2, 1.5, -4.4, 0.1, 0.1, -1, 50]
         - [0.6, 0.8, -2.7, 0, 0.15, -1, 56]
@@ -87,8 +87,8 @@ AssetSpec:
           The belt is a part of its own.
     - Mesh: MovingCarpet1996MiddleSnow.gltf
       Kind: CarpetPiece
-      Size: [1.50, 0.25, 4.00]
-      Footprint: [-0.79, -0.04, 0.79, 4.04]
+      Size: [5.44, 0.26, 4.03]
+      Footprint: [-2.76, -0.04, 2.76, 4.07]
       CloseUps:
         - [-2.4, 1.6, -1.2, 0, 0.1, 1.7, 56]
         - [1.5, 0.7, 1, 0.5, 0.12, 2, 56]
@@ -99,8 +99,8 @@ AssetSpec:
           Straight: on a hollow or a hump the joints open by a few millimetres.
     - Mesh: MovingCarpet1996UpperSnow.gltf
       Kind: CarpetPiece
-      Size: [2.29, 0.40, 2.40]
-      Footprint: [-1.00, -0.04, 1.37, 2.44]
+      Size: [5.90, 0.40, 3.98]
+      Footprint: [-2.99, -0.04, 2.99, 4.02]
       CloseUps:
         - [-2.2, 1.5, 4.2, 0.1, 0.1, 1.4, 50]
         - [2.6, 0.9, 0.2, 0.7, 0.15, 1.5, 54]

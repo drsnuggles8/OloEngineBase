@@ -17,7 +17,7 @@ import kestrel_slope_kit as slope
 from kestrel_art import Builder
 from kestrel_gondola_1986_kit import ENAMEL as RED, WHITE
 from kestrel_materials import LIBRARY, _m
-from kestrel_snow import snow_cap
+from kestrel_snow import SNOW, smooth01, snow_cap, wild
 
 LIBRARY["CarpetYellow"] = _m("CarpetYellow", "Factory enamel of a moving carpet, traffic yellow", color=(0.720, 0.400, 0.012), metallic=0.0, roughness=0.36)
 LIBRARY["CarpetBlue"] = _m("CarpetBlue", "Factory enamel and padding of a moving carpet, blue", color=(0.012, 0.075, 0.260), metallic=0.0, roughness=0.42)
@@ -33,6 +33,7 @@ TOP, BELT_TOP = 0.200, 0.172  # the covers' tops, and the belt between its cleat
 BELT_FOOT = BELT_TOP - 0.012
 ENTRY, EXIT = -1.15, 1.45  # where the belt comes out of the lower plate, and where it goes under the upper one
 WIDE = 0.95  # half the width of both ends
+SUNK = 0.12  # in winter the pieces lie this much lower: the snow's surface is 0.08 m under the covers and `apron` closes the rest
 FOOT = -0.40  # how far the feet reach into the ground: the slope is not quite even
 
 
@@ -85,11 +86,13 @@ def middle(b: Builder, snow: float = 0.0):
             for dz in (0.30, 1.70):
                 lift.bolt(b, (s * (HALF - 0.014), 0.095, z + dz), (s, 0, 0), 0.014)
         for z in (2.0, PIECE):  # the dark strip that covers a joint
-            b.box((s * (BELT + HALF + 0.048) / 2, TOP + 0.003, z - 0.030), (HALF - BELT - 0.052, 0.008, 0.050), RUBBER, bevel=0.002)
+            b.box((s * (BELT + HALF + 0.048) / 2, TOP + 0.003, z), (HALF - BELT - 0.052, 0.008, 0.050), RUBBER, bevel=0.002)
     for z in (0.65, 2.0, 3.35):
         crossbar(b, z)
     if snow > 0.0:
-        cover_snow(b, 0.01, PIECE - 0.01, snow, 3.1)
+        cover_snow(b, 0.03, PIECE - 0.03, snow, 3.1)
+        for s in (-1, 1):
+            apron(b, [((s * HALF, z), (s, 0)) for z in (0.0, 0.3, 0.7, 1.15, 1.6, 2.0, 2.4, 2.85, 3.3, 3.7, PIECE)], 3.1 + s)
 
 
 def cover_snow(b: Builder, z0: float, z1: float, depth: float, seed: float, half: float = HALF):
@@ -97,6 +100,30 @@ def cover_snow(b: Builder, z0: float, z1: float, depth: float, seed: float, half
     for s in (-1, 1):
         x0, x1 = sorted((s * (BELT + 0.075), s * (half - 0.010)))
         snow_cap(b, x0, x1, z0, z1, TOP + 0.004, depth, seed + 2.3 * s, n=4, step=0.13)
+
+
+def end_outline(way: int, wider: float, end: float):
+    """The outline of an end for `apron`, from the joint on one side round to the joint on the other; `way` is the side of the joint it lies on, `wider` where it gets wider."""
+    side = [(HALF, 0.0, 0), (HALF, 0.30, 0), (HALF + 0.01, wider - 0.05, 0), (WIDE, wider + 0.03, 0), (WIDE, 0.55 * wider + 0.45 * end, 0), (WIDE, end - 0.25, 0), (WIDE, end, 12), (WIDE, end, 45), (WIDE, end, 78), (0.60, end, 90), (0.30, end, 90)]
+    points = [((-x, way * z), (-math.cos(math.radians(a)), way * math.sin(math.radians(a)))) for x, z, a in side] + [((0.0, way * end), (0.0, way))]
+    return points + [((-x, z), (-dx, dz)) for (x, z), (dx, dz) in points[-2::-1]]
+
+
+def apron(b: Builder, outline, seed: float):
+    """Snow pushed up against a piece, level with its covers and running out below the ground: a beginner slides on without a step. `outline`: points (x, z) and the way out from each.
+
+    At a joint every piece has the same section, so that the next one goes on without an edge."""
+    out = (0.0, 0.10, 0.28, 0.55, 0.95, 1.45, 2.00)
+
+    def point(u: float, v: float):
+        (x, z), (dx, dz) = outline[round(u * (len(outline) - 1))]
+        d = out[round(v * (len(out) - 1))]
+        x, z = x + dx * d, z + dz * d
+        near_joint = min(1.0, abs(z) / 0.6, abs(PIECE - z) / 0.6)
+        high = TOP - 0.006 - 0.022 * d - 0.150 * smooth01((d - 0.10) / 1.6) - 0.16 * smooth01((d - 1.2) / 0.8)
+        return (x, high + 0.022 * near_joint * min(1.0, d / 0.2) * wild(x / 0.7, z / 0.7, seed), z)
+
+    b.sheet(point, len(outline) - 1, len(out) - 1, SNOW, facing=(0, 1, 0))
 
 
 def mat(b: Builder, z0: float, z1: float, y0: float, y1: float, half: float):
@@ -142,7 +169,8 @@ def guard(b: Builder, side: int, z: float, way: int):
 def lower(b: Builder, snow: float = 0.0):
     """The lower end: a mat to slide onto, a plate, and the belt that comes out from under it."""
     rider(b, -LOWER, 0.0)
-    mat(b, -LOWER, -2.00, 0.012, TOP + 0.012, 0.62)
+    if snow <= 0.0:  # in winter it lies under the apron
+        mat(b, -LOWER, -2.00, 0.012, TOP + 0.012, 0.62)
     platform(b, -2.02, ENTRY, WIDE)
     tray(b, -2.02, -0.62, WIDE)
     frame(b, -0.62, 0.0)
@@ -152,12 +180,13 @@ def lower(b: Builder, snow: float = 0.0):
         b.box((s * (BELT + 0.020), TOP - 0.040, (ENTRY - 0.62) / 2), (0.012, 0.062, -0.62 - ENTRY), RUBBER)
         cover(b, s, ENTRY, -0.62, WIDE)
         cover(b, s, -0.62, 0.0)
-        b.box((s * (BELT + HALF + 0.048) / 2, TOP + 0.003, -0.030), (HALF - BELT - 0.052, 0.008, 0.050), RUBBER, bevel=0.002)
+        b.box((s * (BELT + HALF + 0.048) / 2, TOP + 0.003, 0.0), (HALF - BELT - 0.052, 0.008, 0.050), RUBBER, bevel=0.002)
         guard(b, s, ENTRY, 1)
     crossbar(b, -0.30)
     if snow > 0.0:
         cover_snow(b, ENTRY + 0.28, -0.66, snow, 1.9, WIDE)
-        cover_snow(b, -0.58, -0.07, snow, 5.3)
+        cover_snow(b, -0.58, -0.03, snow, 5.3)
+        apron(b, end_outline(-1, 0.62, 2.0), 5.7)
 
 
 def hood(b: Builder, x: float, z: float, w: float, d: float, h: float, material: str):
@@ -175,10 +204,11 @@ def upper(b: Builder, snow: float = 0.0):
     rider(b, 0.0, UPPER)
     frame(b, 0.0, 0.80)
     tray(b, 0.80, 2.00, WIDE)
-    b.box((0, 0.128, 1.20), (2 * BELT + 0.10, 0.024, 0.80), STEEL)
+    b.box((0, 0.128, 1.14), (2 * BELT + 0.10, 0.024, 0.68), STEEL)
     platform(b, EXIT + 0.32, 2.00, WIDE)
-    mat(b, UPPER, 1.98, 0.012, TOP + 0.012, 0.62)
-    b.tube((-0.42, TOP - 0.155, EXIT + 0.17), (0.42, TOP - 0.155, EXIT + 0.17), 0.150, RUBBER, sides=20)
+    if snow <= 0.0:
+        mat(b, UPPER, 1.98, 0.012, TOP + 0.012, 0.62)
+    b.tube((-BELT, BELT_FOOT - 0.151, EXIT + 0.17), (BELT, BELT_FOOT - 0.151, EXIT + 0.17), 0.150, RUBBER, sides=20)
     for s in (-1, 1):
         b.box((s * (BELT + 0.020), TOP - 0.040, (0.80 + EXIT + 0.32) / 2), (0.012, 0.062, EXIT + 0.32 - 0.80), RUBBER)
         cover(b, s, 0.0, 0.80)
@@ -190,7 +220,8 @@ def upper(b: Builder, snow: float = 0.0):
         b.box((WIDE + 0.372, 0.10 + 0.026 * k, EXIT + 0.17), (0.008, 0.010, 0.22), RUBBER)
     b.pipe([(WIDE + 0.19, 0.06, EXIT - 0.03), (WIDE + 0.19, 0.03, EXIT - 0.25), (WIDE + 0.19, -0.20, EXIT - 0.42)], 0.013, RUBBER, sides=8, bend=0.08, steps=4)
     if snow > 0.0:
-        cover_snow(b, 0.04, 0.76, snow, 2.7)
+        cover_snow(b, 0.03, 0.76, snow, 2.7)
+        apron(b, end_outline(1, 0.80, 1.98), 9.2)
         cover_snow(b, 0.84, EXIT - 0.28, snow, 6.1, WIDE)
         snow_cap(b, WIDE + 0.03, WIDE + 0.35, EXIT + 0.02, EXIT + 0.32, 0.372, 0.06, 9.4, n=4, step=0.07)
 
@@ -294,7 +325,7 @@ def child(b: Builder, x: float, y: float, z: float):
 def board(b: Builder, snow: float = 0.0):
     """The board at the lower end, read on the way in (-Z): the child on skis over the word for the way in, on two larch posts."""
     for x in (-0.43, 0.43):
-        b.tube((x, FOOT, 0.045), (x, 1.90, 0.045), 0.045, LARCH, sides=12, radius_b=0.040)
+        b.tube((x, FOOT, 0.045), (x, 1.85, 0.040), 0.045, LARCH, sides=12, radius_b=0.040)
     for k in range(5):
         y = 0.915 + 0.182 * k
         b.box((0.006 * (-1) ** k, y, -0.014), (1.08 - 0.012 * (k % 3), 0.176, 0.030), PLANKS[k % 2], bevel=0.006)

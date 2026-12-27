@@ -20,15 +20,16 @@ Uphill is +Z. The ground's line is y = 0, and all pieces are tilted with the slo
 
 | | |
 |---|---|
+| **How deep it sits** | **in winter 0.12 m: put the `…Snow` pieces, their belts and the flap at y = -0.12.** The covers are then 0.08 m over the snow's surface, the belt 0.06 m, and the pieces' own apron of snow, 2 m wide, rises to them: one slides on without a step. In summer at y = 0, on its feet. Do not sink it deeper: the ground would come through the belt. Cabinet, posts and board always stand at y = 0 |
 | Putting it together | lower end at 0, middle piece k at 4.0 k, upper end at 4.0 n: with 3 middle pieces it is 16.8 m long over all |
 | Running | move all belts of a carpet uphill together by 0 to **0.25 m** and start again at 0. The pattern repeats after 0.25 m, so nobody sees the jump. At 0.7 m/s that is once every 0.36 s |
 | Where people stand | on the belt, y = 0.18, from z = -1.15 on the lower end to z = 1.45 on the upper one. The belt is 0.73 m wide |
-| Way in | (0, 0, -3.6), (0, 0, -2.4), then the mat rises to (0, 0.21, -2.0); the landing plate reaches to z = -1.15 |
-| Way out | from z = 1.45 over the flap and the plate, from (0, 0.21, 1.98) down the mat to (0, 0, 2.4), then away from its end at once |
+| Way in | in winter (0, 0.12, -3.6), then up the snow to (0, 0.21, -2.0); in summer (0, 0, -2.4) and up the mat to the same place; the landing plate reaches to z = -1.15 |
+| Way out | from z = 1.45 over the flap and the plate, from (0, 0.21, 1.98) down the snow, in summer down the mat to (0, 0, 2.4), then away from its end at once |
 | Flap | pivot (0, 0.206, 1.77) on the upper end. It lifts by up to 40° about its X axis; the belt stands still then |
 | Beside it | cabinet at the upper end, (1.35, 0, 0.7); motor hood on the +X side, so it stays free. A stop post beside each end, (-1.25, 0, -1.0) in the lower end's space. The board on the way in, (1.9, 0, -1.3) |
-| Ground | feet reach 0.40 m below y = 0. The snow beside a groomed carpet is level with its covers, 0.20 m |
-| Snow | lies on the covers, never on the belt, the plates or the mats |
+| Ground | the ground beside it must be even to about 0.05 m, over 3 m on each side. The feet reach 0.40 m below y = 0, the apron's edge 0.17 m |
+| Snow | lies on the covers and against the sides and ends, never on the belt or the plates. The winter ends have no mat: it is buried |
 
 A fence along one side is the [QueueFence](../../Piste/QueueFence/) or the [SnowFence](../../Piste/SnowFence/).
 

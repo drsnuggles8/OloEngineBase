@@ -163,7 +163,7 @@
    "max": [
     0.75,
     0.2069999873638153,
-    4
+    4.025000095367432
    ],
    "min": [
     -0.75,
@@ -261,35 +261,35 @@
   {
    "bufferView": 12,
    "componentType": 5126,
-   "count": 686,
+   "count": 821,
    "max": [
-    0.7390482425689697,
-    0.25142720341682434,
-    3.990000009536743
+    2.7249999046325684,
+    0.2586613893508911,
+    4
    ],
    "min": [
-    -0.7398742437362671,
-    0.1762658655643463,
-    0.009999999776482582
+    -2.7249999046325684,
+    -0.17291243374347687,
+    0
    ],
    "type": "VEC3"
   },
   {
    "bufferView": 13,
    "componentType": 5126,
-   "count": 686,
+   "count": 821,
    "type": "VEC3"
   },
   {
    "bufferView": 14,
    "componentType": 5126,
-   "count": 686,
+   "count": 821,
    "type": "VEC2"
   },
   {
    "bufferView": 15,
    "componentType": 5123,
-   "count": 2376,
+   "count": 3096,
    "type": "SCALAR"
   }
  ],
@@ -368,32 +368,32 @@
   },
   {
    "buffer": 0,
-   "byteLength": 8232,
+   "byteLength": 9852,
    "byteOffset": 82784,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 8232,
-   "byteOffset": 91016,
+   "byteLength": 9852,
+   "byteOffset": 92636,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 5488,
-   "byteOffset": 99248,
+   "byteLength": 6568,
+   "byteOffset": 102488,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteLength": 4752,
-   "byteOffset": 104736,
+   "byteLength": 6192,
+   "byteOffset": 109056,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 109488,
+   "byteLength": 115248,
    "uri": "MovingCarpet1996MiddleSnow.bin"
   }
  ],
