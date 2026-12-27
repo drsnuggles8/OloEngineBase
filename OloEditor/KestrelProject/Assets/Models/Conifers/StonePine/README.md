@@ -5,9 +5,9 @@ The trees are at unit height (y from 0 to 1, a little below for slopes), as a fo
 
 | Mesh | What it is | Real size | Triangles | Middle level (`...Mid`) |
 |---|---|---|---:|---:|
-| `StonePine` | free-standing on a pasture, in its prime: needles almost to the ground | 13 m, stem 62 cm | 10,248 | 2,940 |
-| `StonePineOld` | very old: a stout stem, an uneven crown, its top gone long ago | 11 m, stem 90 cm | 8,814 | 2,616 |
-| `StonePineYoung` | young: single boughs that all turn up, daylight between them | 4.5 m, stem 13 cm | 4,528 | 1,100 |
+| `StonePine` | free-standing on a pasture, in its prime: needles almost to the ground | 13 m, stem 62 cm | 10,268 | 2,952 |
+| `StonePineOld` | very old: a stout stem, an uneven crown, its top gone long ago | 11 m, stem 90 cm | 8,720 | 2,656 |
+| `StonePineYoung` | young: single boughs that all turn up, daylight between them | 4.5 m, stem 13 cm | 4,548 | 1,112 |
 
 Give each a layer height near its real size: its needles are drawn for it.
 

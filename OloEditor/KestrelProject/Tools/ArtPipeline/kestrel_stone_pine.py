@@ -5,7 +5,7 @@ No Blender: numpy and Pillow. The brush is the mountain pine's with longer needl
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -15,7 +15,7 @@ import kestrel_needles as needles
 from kestrel_conifer import UP, Mesh, Patch, TreeShape, _unit, trunk_axis
 
 # Needles in fives, 5 to 9 cm, slender, bluish: a shoot is a brush as thick as a forearm.
-STYLE = needles.NeedleStyle(needle=0.078, needle_width=0.0021, per_metre=1150, spread=60, old=(0.034, 0.066, 0.030), young=(0.130, 0.205, 0.078), wood=(0.120, 0.095, 0.070))
+STYLE = needles.NeedleStyle(needle=0.078, needle_width=0.0015, per_metre=1650, spread=60, old=(0.034, 0.066, 0.030), young=(0.130, 0.205, 0.078), wood=(0.120, 0.095, 0.070))
 
 
 def brush(rng, length: float, width: float) -> needles.Strokes:
@@ -45,10 +45,11 @@ def clump(rng, length: float, width: float, shoots: int) -> needles.Strokes:
 def spray(rng, length: float, width: float) -> needles.Strokes:
     """A whole rounded clump of an old tree from beside: brushes in three rows, one behind the other, those in front lower."""
     s, room = needles.Strokes(), width - 0.18
-    for row, (many, high, z, age) in enumerate(((3, 1.0, -0.10, 0.75), (4, 0.84, 0.0, 0.40), (3, 0.60, 0.10, 0.10))):
+    for many, high, z, age in ((rng.integers(2, 5), 1.0, -0.10, 0.75), (rng.integers(3, 6), rng.uniform(0.74, 0.90), 0.0, 0.40), (rng.integers(1, 4), rng.uniform(0.45, 0.68), 0.10, 0.10)):
         for k in range(many):
-            y = room * ((k + 0.5) / many - 0.5) * 1.08 + rng.normal(0, 0.02)
-            top = (length - 0.09) * high * (1 - 0.30 * abs(2 * y / room) ** 2) * rng.uniform(0.88, 1.0)
+            y = room * ((k + 0.5) / many - 0.5) * 1.08 + rng.normal(0, 0.045)
+            y = float(np.clip(y, -room / 2, room / 2))
+            top = (length - 0.09) * high * (1 - 0.30 * abs(2 * y / room) ** 2) * rng.uniform(0.70, 1.0)
             t = np.linspace(0, 1, 11)[:, None]
             foot, knee, tip = np.array([0.0, 0, 0]), np.array([top * 0.35, y * 0.9, z]), np.array([top, y * 1.03, z + rng.uniform(-0.03, 0.03)])
             pine.brush(s, (1 - t) ** 2 * foot + 2 * t * (1 - t) * knee + t**2 * tip, 0.0075, rng, age, 1 - min(0.30 / top, 0.75), STYLE, 90)
@@ -112,6 +113,12 @@ def grow(mesh: Mesh, c: Crown, clumps: list[Patch], sprays: list[Patch], brushes
     rng = np.random.default_rng(c.shape.seed)
     big = 1.0 if near else 1.6
     clumps = sprays if c.full else clumps
+    top = trunk_axis(c.shape, c.shape.height * 0.93)
+    for k in range(5 if near else 3):  # the leader and the shoots round it: no tree ends in a ball
+        lean = _unit(UP + (0.0 if k == 0 else 0.45) * np.array([math.cos(k * 1.6), 0, math.sin(k * 1.6)]))
+        long = brushes[0].length * (1.5 if c.full else 1.0) * (1.25 if k == 0 else rng.uniform(0.7, 1.0))
+        foot = top + UP * ((c.shape.height * 1.035 - top[1] - long) if k == 0 else 0.0)
+        pine.add_candle(mesh, foot, lean, long, brushes[k], size, green, _unit(lean + 0.2), 2, k * 0.7)
     for n, (m, r, d, t) in enumerate(boughs(c, rng)):
         many = c.cards if near else max(2, round(c.cards * 0.34))
         for k in range(many):  # over the outer and upper side of a flattened ball
@@ -126,7 +133,9 @@ def grow(mesh: Mesh, c: Crown, clumps: list[Patch], sprays: list[Patch], brushes
             out = _unit(o * 0.7 + d * 0.5 + UP * 0.15)
             whole = k % (5 if c.full else 3) != 2
             patch = (clumps if whole else brushes)[rng.integers(len(clumps if whole else brushes))]
-            long = patch.length * rng.uniform(0.85, 1.12) * big * (1 - 0.18 * t)
+            if rng.random() < 0.5:
+                patch = replace(patch, y0=patch.y1, y1=patch.y0)  # mirrored: twice as many different ones
+            long = patch.length * rng.uniform(0.70, 1.18) * big * (1 - 0.18 * t)
             foot = p - axis * long * 0.72
             foot[1] = max(foot[1], 0.05)
             pine.add_candle(mesh, foot, axis, long, patch, size, green, out, 2, rng.uniform(0, math.pi))

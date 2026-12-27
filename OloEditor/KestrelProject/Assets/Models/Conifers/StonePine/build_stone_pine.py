@@ -117,7 +117,7 @@ def paint(stage: Path) -> list[str]:
     return names
 
 
-BARK_METRES = 3.2
+BARK_METRES = 11.0  # the strip is 200 of 2048 pixels wide and goes round half a stout stem
 TREES = {
     # Free-standing on a pasture, in its best years: dense, almost to the ground, a blunt top.
     "StonePine": stone.Crown(tree.TreeShape(height=13, dbh=0.62, lean=(0.25, 0.15), seed=6), wide=3.0, low=1.0, belly=0.26, blunt=0.42, boughs=96, clump=(0.62, 0.92), cards=12),
@@ -132,7 +132,7 @@ def build(crown: stone.Crown, near: bool) -> tree.Mesh:
     mesh, top = tree.Mesh(), crown.shape.height
     foot = -0.035 * top
     rings = [foot, 0.0, 0.14, 0.34, 0.75, 1.4, *(top * t for t in (0.2, 0.35, 0.5, 0.65, 0.8, 0.97))] if near else [foot, 0.0, 0.4, top * 0.3, top * 0.6, top * 0.97]
-    larch.add_stem(mesh, crown.shape, BARK, SIZE, "Bark", 12 if near else 6, sorted(rings), BARK_METRES, 0.34)
+    larch.add_stem(mesh, crown.shape, BARK, SIZE, "Bark", 12 if near else 6, sorted(rings), BARK_METRES, 0.26)
     stone.grow(mesh, crown, CLUMPS, SPRAYS, BRUSHES, STARS, BARK, SIZE, "StonePineFoliage", "Bark", near)
     return mesh
 

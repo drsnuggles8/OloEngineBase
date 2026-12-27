@@ -4,19 +4,19 @@ AssetSpec:
   Parts:
     - Mesh: StonePine.gltf
       Kind: Tree
-      Size: [0.502, 1.034, 0.549]
+      Size: [0.551, 1.034, 0.522]
     - Mesh: StonePineMid.gltf
       Kind: Tree
-      Size: [0.506, 1.034, 0.549]
+      Size: [0.539, 1.033, 0.53]
     - Mesh: StonePineOld.gltf
       Kind: Tree
-      Size: [0.611, 1.035, 0.645]
+      Size: [0.6, 1.034, 0.622]
     - Mesh: StonePineOldMid.gltf
       Kind: Tree
-      Size: [0.611, 1.034, 0.655]
+      Size: [0.65, 1.033, 0.604]
     - Mesh: StonePineYoung.gltf
       Kind: Tree
-      Size: [0.632, 1.034, 0.573]
+      Size: [0.66, 1.034, 0.632]
     - Mesh: StonePineYoungMid.gltf
       Kind: Tree
-      Size: [0.619, 1.033, 0.612]
+      Size: [0.612, 1.033, 0.684]
