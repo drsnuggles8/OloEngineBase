@@ -30,6 +30,8 @@ Give each a layer height near its real size: its stem and needles are drawn for 
 `AlphaCutoff: 0.5`, `BaseColor: [1, 1, 1]`.
 
 - Bark and needles share the atlas because a layer has one normal and one thickness map for all its parts.
+- The bark in the atlas is redder than spruce bark is, because a layer's `BaseColor` falls on the stem as well: the start scene's `[0.64, 0.84, 0.70]` made it blue-grey. With another tint, or once the
+  engine leaves bark untinted, give `bark_strip` its old colour back (linear 0.108, 0.083, 0.060).
 - The normal map must stay BC7: the leaf shader reads its blue channel, which BC5 does not store.
 - Thickness: R = how much light passes, G = where snow can rest (#2165), B is free.
 - Normals follow the branch: up on top, sideways at the edges, outwards on hanging twigs.

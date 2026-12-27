@@ -83,7 +83,8 @@ def bark_strip():
     color = strip(load("Diffuse", True))
     grey = (color @ np.array([0.2126, 0.7152, 0.0722], np.float32))[..., None]
     detail = (grey + (color - grey) * 0.45) / color.mean((0, 1))
-    color = np.clip(np.array([0.108, 0.083, 0.060], np.float32) * detail**0.9, 0.004, 0.7)
+    # Redder than bark is: the start scene's tint for the needles, [0.64, 0.84, 0.70], falls on the stem too and made it blue-grey.
+    color = np.clip(np.array([0.151, 0.080, 0.052], np.float32) * detail**0.9, 0.004, 0.7)
     normal = strip(load("nor_gl", False)) * 2 - 1
     return color, normal / np.linalg.norm(normal, axis=-1, keepdims=True)
 
