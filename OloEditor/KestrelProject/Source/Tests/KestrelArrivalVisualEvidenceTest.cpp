@@ -383,6 +383,27 @@ namespace Kestrel::Tests
             return;
         }
 
+        // Only the people who wait in the evening, from above and from the ground, and the yard at the village road's end.
+        if (Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "waiting")
+        {
+            ASSERT_NO_FATAL_FAILURE(advance(today + (16 * 60 + 36) * 60));
+            const glm::vec3 waiting = onGround(Metres(A::Places::kStop) + 1.9f * kDoorsFrom);
+            ASSERT_NO_FATAL_FAILURE(shoot(strategy("Waiting_Above", onGround(Metres(A::Places::kStop) + kDoorsFrom), 25.0f), ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Waiting_EyeHeight", waiting, { -1.0f, 0.5f }, 17.0f), ""));
+            const auto& street = A::Places::kRoad;
+            const glm::vec3 yard = onGround(Metres(street.back()));
+            ASSERT_NO_FATAL_FAILURE(shoot(strategy("Yard_Above", yard, 24.0f), ""));
+            // The house by the yard, from where the evening's film sees it.
+            const auto& house = *std::ranges::min_element(A::Places::kHouses, {}, [&](const auto& one)
+                                                          { return glm::distance(Metres(one.At), Metres(street.back())); });
+            const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
+            const glm::vec3 out(std::sin(yaw), 0.0f, std::cos(yaw)), side(out.z, 0.0f, -out.x), home = onGround(Metres(house.At));
+            const glm::vec3 eye = home + 27.0f * out + 9.0f * side;
+            ASSERT_NO_FATAL_FAILURE(shoot({ "Yard_House", glm::vec3(eye.x, std::max(onGround({ eye.x, eye.z }).y, home.y) + 9.0f, eye.z), home + 8.0f * out + glm::vec3(0.0f, 1.0f, 0.0f) }, ""));
+            ASSERT_NO_FATAL_FAILURE(shoot(standing("Yard_EyeHeight", yard, Metres(street[street.size() - 4]) - Metres(street.back()), 14.0f), ""));
+            return;
+        }
+
         if (autumn)
         {
             const auto look = [&](const std::string& suffix)

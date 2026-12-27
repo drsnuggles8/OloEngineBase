@@ -91,6 +91,7 @@ namespace Kestrel::GuestFlow
         Lifts::LiftState State = Lifts::LiftState::Stopped;
         Lifts::StopCause Cause = Lifts::StopCause::None;
         u32 Closures = 0; // Construction::Closure bits of its record
+        u32 WindKmh = 0;  // Lifts::Status
         u32 Waiting = 0;
         std::array<u32, Lifts::kSkillCount> Skills{}; // of those waiting
         u32 WaitSeconds = 0;                          // Lifts::QueueWaitSeconds

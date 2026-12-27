@@ -77,6 +77,8 @@ olo_add_game_module(Kestrel
         Kestrel/Lifts/KestrelLiftLine.h
         Kestrel/Lifts/KestrelLiftTool.cpp
         Kestrel/Lifts/KestrelLiftTool.h
+        Kestrel/Lifts/KestrelLiftWind.cpp
+        Kestrel/Lifts/KestrelLiftWind.h
         Kestrel/Lifts/KestrelLifts.cpp
         Kestrel/Lifts/KestrelLifts.h
         Kestrel/Lifts/KestrelLiftsComponent.h
@@ -330,6 +332,9 @@ olo_add_game_module(Kestrel
         Tests/KestrelStandingAboutTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
+        Tests/KestrelLiftWindTest.cpp
+        Tests/KestrelLiftWindTestSupport.h
+        Tests/KestrelLiftWindVisualEvidenceTest.cpp
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp
         Tests/KestrelSkiSchoolVisualEvidenceTest.cpp

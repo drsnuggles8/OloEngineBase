@@ -155,11 +155,26 @@ temporal anti-aliasing, or the fades show as see-through trees
 ([why](../agent-rules/foliage-lod-transition-coverage.md#5-dither-a-fade-only-where-a-temporal-resolve-averages-it)). Across the final fade, the ground takes on the canopy
 colour of surviving trees. Each forest recipe uses the terrain macro texture
 slot for premultiplied colour and cover, replacing any authored macro tint.
-This happens after the virtual texture resolve. Each distant tile estimates
-coverage from the species' density, height, slope, altitude and the same mask.
-There are no horizon instances. Use the recipe mask for continuous features
-across the boundary because painted central splatmaps and per-layer clumping
-affect the central roots only.
+This happens after the virtual texture resolve.
+
+The tiles around the terrain get such a map too, but no horizon instances
+(`ForestLand` in `ForestCanopy.h`):
+
+| Tiles | Map | Texel on a 10 km tile | Painted from |
+|---|---|---|---|
+| the terrain itself | 4096 | 2.4 m | its trees |
+| the eight around it | 2048 | 4.9 m | the trees the same generator places on them |
+| the next ring | 512 | 20 m | the mean cover of the same rule |
+| farther out | 256 | 39 m | the mean cover of the same rule |
+
+So the forest does not change where the play area ends (#2265). Openings, trails
+and clumps go on across the border, and so do the crowns that stand on it. A
+painted central splatmap affects the central roots only, so use the recipe mask
+for features that cross. The terrain's own map takes 85 MiB with its mips. Those
+around it are BC7, packed while the game loads (`TextureCompression::EncodeBC7Quick`):
+50 MiB for a radius of 3. A tile's map is painted again when its
+own heights, the species, the mask or a clearing that leaves the terrain
+changes. A grade inside the terrain leaves it alone.
 
 Call `TerrainData::SetForestClearings` with the full set of committed
 `ForestCorridor` segments on the resident field, between frames. Each segment

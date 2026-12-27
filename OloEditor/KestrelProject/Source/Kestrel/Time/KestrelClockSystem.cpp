@@ -523,6 +523,8 @@ namespace Kestrel
             if ((command.StopMask & ~Clock::kSpeedStops) != 0)
                 return GameCommandVerdict::Refuse(std::format("a speed stops at the end of the ski season ({:#x}) or not at all, and {:#x} asks for more",
                                                               Clock::kSpeedStops, command.StopMask));
+            if (command.Borrowed > 1)
+                return GameCommandVerdict::Refuse(std::format("a speed is borrowed (1) or not (0), and {} is neither", command.Borrowed));
             return GameCommandVerdict::Accept();
         }
 
@@ -535,7 +537,7 @@ namespace Kestrel
                 clock.Pacing.LastStop = {};
             clock.Pacing.Speed = command.Speed;
             clock.Pacing.AdvanceStopMask = command.StopMask;
-            if (command.Speed != 0)
+            if (command.Speed != 0 && command.Borrowed == 0)
                 clock.Pacing.LastRunningSpeed = command.Speed;
             ResetRateWindow(clock.Rate);
         }

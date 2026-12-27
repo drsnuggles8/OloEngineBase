@@ -28,6 +28,10 @@ namespace OloEngine
         // The one false return that leaves the NEW file in place is a failed
         // directory sync: the bytes landed, their durability is not promised.
         bool Durable = false;
+        // Write a new file only: when the target exists at the moment of the
+        // rename, the write fails and that file stays. Checked by the rename
+        // itself, so two programs that chose one name cannot replace each other.
+        bool KeepExisting = false;
         // Called with the finished temporary just before it replaces the
         // target. Returning false abandons the write: the temporary is
         // removed, the target is untouched, and the write returns false
