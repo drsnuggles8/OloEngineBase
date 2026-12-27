@@ -35,7 +35,7 @@ As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath
 
 ## Not there yet
 
-- **The look is not approved.** Its cost in the game is not measured.
+- The owner approved the look as the direction on 27 December 2026. **How it is planted in the valley is not approved yet.** Its cost in the game is not measured.
 - **It costs more than planned.** The [asset catalogue](../../../../docs/content/asset-catalogue.md) has 2,000 triangles for it and tens of thousands of bushes on a mountain. The middle level
   is near that; the near one, as heavy as a tree, is for the few bushes beside the camera. A distant level is missing.
 - No photograph of a snowed-in hump was found that is sharp enough to measure against; the hump is reasoned from the bush under it.

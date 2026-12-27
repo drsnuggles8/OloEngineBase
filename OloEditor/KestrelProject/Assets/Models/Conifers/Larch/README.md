@@ -63,7 +63,7 @@ So multiply each golden tree's green by 0.77 to 1.08, most of them between 0.90 
 
 ## Not there yet
 
-- **The look is not approved.** Its cost in the game is not measured.
+- The owner approved the look as the direction on 27 December 2026. **How it is planted in the valley is not approved yet.** Its cost in the game is not measured.
 - **In the game use `…Bare` in winter, not `…Snow`.** Trees hold no snow of their own ([standard](../../../../docs/content/environment-quality-standard.md)): the engine lays the simulated
   snow on what points up, and would snow on the painted one a second time. `…Snow` is for pictures and for what draws trees without that snow.
 - **Spruces beside them are not too dark.** An earlier version of this page said that our spruce has two thirds of the brightness of its photograph. That was the preview's mistake: Blender
