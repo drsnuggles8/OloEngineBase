@@ -29,7 +29,7 @@ above all **the stations**, and says what we build. Two cabins go up and down in
 | | We build |
 |---|---|
 | Cabin | 24 people and the attendant; 3.2 x 1.8 x 2.3 m, hanger 3.2 m from roof to rope; a doorway on each long side with two sliding leaves |
-| Carriage | 8 wheels, 2.6 m long |
+| Carriage | 8 wheels over 2.6 m; 3.7 m with the sockets of the haul rope |
 | Tracks | two, 6.0 m apart, one rope each; the haul rope between the wheels |
 | Tower | 16 m and 24 m to the shoes, foot 4.5 m and 6 m wide; a plank guard at the height of the cabin |
 | Stations | hall for both cabins with **one platform between them**, 3.7 m wide, so that one attendant sees both doors. Valley: hall 11 m wide and 9 m high, a lower wing on each side. Top: the hall and one wing |

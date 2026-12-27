@@ -7,7 +7,7 @@ AssetSpec:
       CloseUps:
         - [-5.6, -3.0, 5.0, 0, -3.4, 0, 50]
         - [-2.4, -4.2, -1.3, 0.2, -4.8, 0.2, 62]
-        - [2.2, 0.6, 2.6, 0.1, -0.5, 0, 46]
+        - [2.0, 0.2, 2.3, 0.1, -0.8, 0, 38]
       Notes:
         Good: >-
           The whole cabin on its hanger: cut corners with a pane each, a roof edge like a brim, two pairs of sliding leaves, rails, shelves and the attendant's corner inside.
@@ -19,7 +19,7 @@ AssetSpec:
       CloseUps:
         - [-5.6, -3.0, 5.0, 0, -3.4, 0, 50]
         - [-2.4, -4.2, -1.3, 0.2, -4.8, 0.2, 62]
-        - [2.2, 0.6, 2.6, 0.1, -0.5, 0, 46]
+        - [2.0, 0.2, 2.3, 0.1, -0.8, 0, 38]
       Notes:
         Good: >-
           A night's snow on the roof.
@@ -31,7 +31,7 @@ AssetSpec:
       CloseUps:
         - [-5.6, -3.0, 5.0, 0, -3.4, 0, 50]
         - [-2.4, -4.2, -1.3, 0.2, -4.8, 0.2, 62]
-        - [2.2, 0.6, 2.6, 0.1, -0.5, 0, 46]
+        - [2.0, 0.2, 2.3, 0.1, -0.8, 0, 38]
       Notes:
         Good: >-
           The same cabin without its four leaves, for doors that move.
@@ -113,7 +113,7 @@ AssetSpec:
       Footprint: [-4.7, -4.65, 4.7, 4.65]
       CloseUps:
         - [6, 25.8, 6.5, 1.6, 23.6, 0, 46]
-        - [12, 3, 12, 0, 1, 0, 50]
+        - [8.5, 2.6, 8.5, 0, 1.4, 0, 46]
       Notes:
         Good: >-
           As the lower one.

@@ -80,7 +80,8 @@ WORK = {
         (("R 14.902", BLACK, WHITE), ("TALFRACHT", (0.155, 0.255, 0.290), WHITE), ("HOLZ", (0.155, 0.255, 0.290), WHITE), ("3,5 T", (0.155, 0.255, 0.290), WHITE))),
     "Farm": (((0.470, 0.085, 0.045), (0.560, 0.500, 0.340), (0.300, 0.200, 0.130)),
         (("R 877", BLACK, WHITE), ("R 877", BLACK, WHITE), ("16 PS", (0.470, 0.085, 0.045), WHITE), ("R 877", BLACK, WHITE))),
-    # The touring coach of about 1975 (#2353): cream over a brown band. The firm's name is a cell of this map, so another language is another map.
+    # The touring coach of about 1975 (#2353): cream over a brown band. "REISEBUS" is a cell of this map, so another language is another map; the
+    # firm's name is geometry (build_touring_coach.py).
     "Touring": (((0.835, 0.790, 0.665), (0.265, 0.150, 0.085), (0.460, 0.235, 0.095)),
         (("R 52.318", BLACK, WHITE), ("REISEBUS", WHITE, BLACK), ("SKICLUB", WHITE, BLACK), ("48 SITZE", WHITE, BLACK))),
 }

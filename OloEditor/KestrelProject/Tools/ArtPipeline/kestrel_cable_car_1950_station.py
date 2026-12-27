@@ -97,7 +97,7 @@ def hall(b: Builder, rng: random.Random, top: bool, wings, snow: float):
     if snow:
         st.snow_blanket(b, roof, snow, 5.0)
         if not top:
-            kit.icicles(b, roof, rng, 8, 0.32)
+            kit.icicles(b, roof, rng, 6, 0.32)
     inner = s - THICK
     for way in (-1, 1):  # boards under the rafters
         n = round(inner / 0.26)
@@ -218,7 +218,7 @@ def wing(b: Builder, rng: random.Random, way: int, snow: float, office: bool):
         kit.shingles(b, roof, rng, covered=snow > 0, piece=0.62)
         if snow:
             st.snow_blanket(b, roof, snow, 7.0 + way)
-        kit.chimney(b, front * 1.2, long * 0.55, WING_WALL, roof.y(1.2) + 1.05) if not snow or office else None
+        kit.chimney(b, front * 1.2, long * 0.55, WING_WALL, roof.y(1.2) + 1.05)
 
 
 # --- what the cabins need --------------------------------------------------------------------------
@@ -383,7 +383,7 @@ def haul_down(b: Builder, sx: int):
     for k in range(6):
         a = math.tau * k / 6
         b.beam((x, cy + 0.05 * math.sin(a), cz + 0.05 * math.cos(a)), (x, cy + (r - 0.04) * math.sin(a), cz + (r - 0.04) * math.cos(a)), 0.060, 0.030, GREY, up=(1, 0, 0))
-    b.tube((x - 0.075, cy, cz), (x + 0.30, cy, cz), 0.045, GREY, sides=12)
+    b.tube((x - sx * 0.075, cy, cz), (x + sx * 0.30, cy, cz), 0.045, GREY, sides=12)
     b.pipe([(x, y, FRONT), (x, y, cz), *[(x, cy + r * math.cos(math.pi / 2 * k / 8), cz - r * math.sin(math.pi / 2 * k / 8)) for k in range(1, 9)], (x, PLATFORM - 0.1, cz - r)], 0.0125, STEEL, sides=6)
     xx = x + sx * 0.26
     b.section((xx, PLATFORM, cz), (xx, cy + 0.12, cz), lift.i_beam(0.16, 0.14, 0.008, 0.011), IRON, up=(0, 0, 1))
@@ -445,7 +445,7 @@ def haul_round(b: Builder):
 
 
 def fittings(b: Builder, rng: random.Random, top: bool, snow: float):
-    """The attendant's desk and signals, benches along the rear wall, lamps."""
+    """The attendant's desk and signals, and the lamps."""
     x, z = 0.0, 2.35
     for dx in (-0.52, 0.52):  # posts, a skirting, boards between them, open towards the attendant with one shelf
         for dz in (-0.20, 0.20):
@@ -459,7 +459,7 @@ def fittings(b: Builder, rng: random.Random, top: bool, snow: float):
     b.box((x - 0.22, PLATFORM + 1.20, z + 0.10), (0.46, 0.24, 0.20), IRON, bevel=0.030)
     b.lathe((x - 0.08, PLATFORM + 1.235, z), (0, 0, -1), [(0.052, 0.0), (0.052, 0.012), (0.044, 0.014), (0.042, 0.008), (0.0, 0.008)], [ZINC, ZINC, ZINC, "TrimLift:white"], segments=16)  # the speed
     for k, colour in enumerate(("TrimLift:red", "TrimLift:cream", "TrimLift:cream")):
-        b.lathe((x - 0.36 + 0.14 * k, PLATFORM + 1.21, z - 0.002), (0, 0, -1), [(0.0, 0.0), (0.030, 0.0), (0.030, 0.014), (0.020, 0.024), (0.0, 0.026)], colour, segments=12)
+        b.lathe((x - 0.40 + 0.09 * k, PLATFORM + 1.21, z - 0.002), (0, 0, -1), [(0.0, 0.0), (0.030, 0.0), (0.030, 0.014), (0.020, 0.024), (0.0, 0.026)], colour, segments=12)
     b.box((x + 0.28, PLATFORM + 1.15, z + 0.04), (0.20, 0.13, 0.24), car.RUBBER, bevel=0.025)  # the telephone and its receiver
     b.pipe([(x + 0.28, PLATFORM + 1.24, z - 0.10), (x + 0.28, PLATFORM + 1.27, z - 0.04), (x + 0.28, PLATFORM + 1.27, z + 0.12), (x + 0.28, PLATFORM + 1.24, z + 0.18)], 0.018, car.RUBBER, sides=8, bend=0.03, steps=2)
     lift.signal_post(b, -1.35, PLATFORM, 2.55)

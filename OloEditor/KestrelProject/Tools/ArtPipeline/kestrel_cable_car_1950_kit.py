@@ -311,7 +311,7 @@ def door_rails(b: Builder):
 
 
 def plates(b: Builder):
-    """A blank plate on both ends, for the game to write the cabin's number on, and a lamp under each window."""
+    """A blank plate on both ends, for the game to write the cabin's number on."""
     for side in (2, 6):
         y = 0.60
         p, up = BODY.at((side, 0.0), y, 0.004), [m - n for m, n in zip(BODY.at((side, 0.0), y + 0.1), BODY.at((side, 0.0), y - 0.1))]
