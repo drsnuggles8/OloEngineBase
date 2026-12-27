@@ -686,8 +686,9 @@ fails the PR's pre-commit job until the twin changes too (#1516; #1667 left 28 s
    It runs the full nightly, two to three hours.
 2. Download both artifacts, `gpu_amd_rebaked_baselines_1` and `_2`: one per shard,
    each with the images that shard's suites changed and a `rebake_record_<shard>.txt`. The
-   rebake is complete when both records are there and both say `suite step: success`; an
-   image count of 0 is then a real result. Do not commit the records. A dispatch with a filter is one
+   rebake is complete when both records are there and both say `suite step: success` and
+   `GPU tests actually ran: success`; an image count of 0 is then a real result. Without the
+   second line's success the suite may have skipped every GPU test and still passed. Do not commit the records. A dispatch with a filter is one
    job and one artifact, without a number. Commit only the twins of the
    goldens your branch changed. Treat any other image that moved beyond its
    test's threshold as drift, and decide about it separately.
