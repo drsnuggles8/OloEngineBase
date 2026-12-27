@@ -307,6 +307,8 @@ namespace Kestrel::Tests
                 const auto second = above("QueueNear", foot + 17.0f * side - 17.0f * up, 4.0f, foot + 3.0f * side - 4.0f * up);
                 ASSERT_NO_FATAL_FAILURE(take(first, static_cast<f64>(begins) + 4.0, static_cast<f64>(begins) + 34.0));
                 ASSERT_NO_FATAL_FAILURE(take(second, static_cast<f64>(begins) + 38.0, static_cast<f64>(begins) + 63.0));
+                const auto third = above("QueueBoarding", foot + 8.0f * side + 5.0f * up, 2.6f, foot + 1.6f * side + 1.0f * up);
+                ASSERT_NO_FATAL_FAILURE(take(third, static_cast<f64>(begins) + 67.0, static_cast<f64>(begins) + 82.0));
                 return;
             }
             struct Moment

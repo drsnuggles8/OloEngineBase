@@ -3036,20 +3036,9 @@ namespace Kestrel::GuestCrowd
 
     namespace
     {
-        // Somebody on their way, among the members of a frame.
-        struct Walker
-        {
-            u64 Id = 0;
-            u32 Body = 0;
-            i32 Index = 0;
-            f32 Yields = 0.0f;
-            f32 Yaw = 0.0f;
-            glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
-        };
-
         // Whoever walks steps aside for people who stand or walk in their way: where they are least in anybody's, and
         // no faster than a step to the side (#2377). `out` holds everybody where they would be without that.
-        void StepAside(std::span<const Walker> walkers, const ProxyWorld& world, const glm::vec3& origin, const Frame& previous, Frame& out)
+        void StepAside(const ProxyWorld& world, const glm::vec3& origin, const Frame& previous, Frame& out)
         {
             constexpr f32 kCell = 3.0f;
             constexpr f32 kRoom = 0.75f;      // metres between two people who pass
@@ -3057,37 +3046,49 @@ namespace Kestrel::GuestCrowd
             constexpr f32 kStepsAside = 1.3f; // metres a second
             constexpr std::array<f32, 7> kWays{ 0.0f, 0.3f, -0.3f, 0.6f, -0.6f, 0.9f, -0.9f };
             out.Aside.clear();
+            const auto& walkers = out.Walkers;
             if (walkers.empty())
                 return;
             const auto cell = [](const glm::vec3& at)
             { return std::pair{ static_cast<i32>(std::floor(at.x / kCell)), static_cast<i32>(std::floor(at.z / kCell)) }; };
             const auto key = [](i32 x, i32 z)
             { return static_cast<u64>(static_cast<u32>(x)) << 32 | static_cast<u32>(z); };
-            const auto placeOf = [&](const Walker& walker)
+            const auto placeOf = [&](const Frame::Walker& walker)
             { return glm::vec3(out.Members[walker.Body][walker.Index].Transform[3]); };
-            struct Neighbour
+            // Everybody near one of them, by cells: of 20,000 people only a few stand there.
+            auto& cells = out.Cells;
+            auto& around = out.Around;
+            cells.clear();
+            around.clear();
+            glm::vec2 low(std::numeric_limits<f32>::max()), high(std::numeric_limits<f32>::lowest());
+            for (const Frame::Walker& walker : walkers)
             {
-                u64 Id = 0;
-                glm::vec3 At{ 0.0f };
-            };
-            std::unordered_map<u64, std::vector<Neighbour>> around;
-            for (const Walker& walker : walkers)
-            {
-                const auto [x, z] = cell(placeOf(walker));
+                const glm::vec3 at = placeOf(walker);
+                low = glm::min(low, glm::vec2(at.x, at.z) - 2.0f * kCell);
+                high = glm::max(high, glm::vec2(at.x, at.z) + 2.0f * kCell);
+                const auto [x, z] = cell(at);
                 for (i32 i = 0; i < 9; ++i)
-                    around.try_emplace(key(x + i % 3 - 1, z + i / 3 - 1));
+                    cells.push_back(key(x + i % 3 - 1, z + i / 3 - 1));
             }
+            std::ranges::sort(cells);
+            cells.erase(std::ranges::unique(cells).begin(), cells.end());
             for (const auto& members : out.Members)
             {
                 for (const auto& member : members)
                 {
                     const glm::vec3 at(member.Transform[3]);
+                    if (at.x < low.x || at.z < low.y || at.x > high.x || at.z > high.y)
+                        continue;
                     const auto [x, z] = cell(at);
-                    if (const auto found = around.find(key(x, z)); found != around.end())
-                        found->second.push_back({ member.StableID, at });
+                    if (const u64 here = key(x, z); std::ranges::binary_search(cells, here))
+                        around.push_back({ here, member.StableID, at });
                 }
             }
-            const f32 passed = static_cast<f32>(std::clamp(out.At - previous.At, 0.0, 0.5));
+            std::ranges::sort(around, [](const Frame::Neighbour& a, const Frame::Neighbour& b)
+                              { return std::pair(a.Cell, a.Id) < std::pair(b.Cell, b.Id); });
+            // After a gap in what was shown (a load, another speed) everybody is at once where they would be.
+            const bool gap = out.At < previous.At || out.At - previous.At > 0.5;
+            const f32 passed = gap ? 10.0f : static_cast<f32>(out.At - previous.At);
             // No room to step into: what is built at a lift, a coach, and the way to a door.
             const auto built = [&](const glm::vec3& at)
             {
@@ -3107,12 +3108,12 @@ namespace Kestrel::GuestCrowd
                 { return glm::distance(place, door.Threshold) < 4.0f; };
                 return std::ranges::any_of(world.Cableways.Lines, inStation) || std::ranges::any_of(out.Coaches, inCoach) || std::ranges::any_of(world.Valley.Doors, atDoor);
             };
-            for (const Walker& walker : walkers)
+            for (const Frame::Walker& walker : walkers)
             {
-                const auto had = std::ranges::lower_bound(previous.Aside, walker.Id, {}, &std::pair<u64, f32>::first);
-                const f32 before = had != previous.Aside.end() && had->first == walker.Id ? had->second : 0.0f;
+                const glm::vec2 stood = gap ? glm::vec2(0.0f) : previous.AsideOf(walker.Id);
                 const glm::vec3 at = placeOf(walker);
                 const glm::vec2 ahead(std::sin(walker.Yaw), std::cos(walker.Yaw)), left(ahead.y, -ahead.x);
+                const f32 before = glm::dot(stood, left);
                 std::array<f32, kWays.size()> crowded{};
                 const auto stepped = [&](f32 metres)
                 { return at + metres * glm::vec3(left.x, 0.0f, left.y); };
@@ -3122,13 +3123,19 @@ namespace Kestrel::GuestCrowd
                 const auto [x, z] = cell(at);
                 for (i32 i = 0; i < 9; ++i)
                 {
-                    for (const Neighbour& other : around.at(key(x + i % 3 - 1, z + i / 3 - 1)))
+                    for (const Frame::Neighbour& other : std::ranges::equal_range(around, key(x + i % 3 - 1, z + i / 3 - 1), {}, &Frame::Neighbour::Cell))
                     {
                         if (other.Id == walker.Id || std::abs(other.At.y - at.y) > 1.2f)
                             continue;
                         const glm::vec2 offset(other.At.x - at.x, other.At.z - at.z);
-                        const f32 along = glm::dot(offset, ahead), beside = glm::dot(offset, left);
+                        const f32 along = glm::dot(offset, ahead);
+                        f32 beside = glm::dot(offset, left);
                         const f32 beyond = along - std::clamp(along, 0.0f, kAhead);
+                        if (std::abs(beyond) >= kRoom || std::abs(beside) >= kRoom + kWays[5])
+                            continue;
+                        // Two on one line part to either side, by their numbers.
+                        if (std::abs(beside) < 0.12f)
+                            beside = walker.Id < other.Id ? 0.12f : -0.12f;
                         for (sizet way = 0; way < kWays.size(); ++way)
                             crowded[way] += std::max(kRoom - std::hypot(beyond, beside - kWays[way]), 0.0f);
                     }
@@ -3144,35 +3151,36 @@ namespace Kestrel::GuestCrowd
                         best = kWays[way];
                     }
                 }
-                f32 aside = before + std::clamp(best - before, -kStepsAside * passed, kStepsAside * passed);
-                // Something came up beside it: back, but not in one leap.
-                if (built(stepped(aside)))
-                    aside = std::copysign(std::max(std::abs(before) - 2.5f * kStepsAside * passed, 0.0f), before);
-                // Back where it belongs when its way ends.
-                aside = std::clamp(aside, -kWays[5] * walker.Yields, kWays[5] * walker.Yields);
-                if (std::abs(aside) < 1e-3f)
+                // Back faster than aside, where its way ends or something came up beside it, but never in one leap.
+                const auto towards = [&](glm::vec2 wanted, f32 most)
+                {
+                    const glm::vec2 way = wanted - stood;
+                    const f32 length = glm::length(way);
+                    return length > most ? stood + way * (most / length) : wanted;
+                };
+                const f32 most = kWays[5] * walker.Yields;
+                glm::vec2 aside = towards(std::clamp(best, -most, most) * left, kStepsAside * passed);
+                if (glm::length(aside) > most || built(at + glm::vec3(aside.x, 0.0f, aside.y)))
+                    aside = towards(glm::vec2(0.0f), 1.5f * kStepsAside * passed);
+                if (glm::length(aside) < 1e-3f)
                     continue;
-                out.Aside.emplace_back(walker.Id, aside);
-                glm::vec3 step(left.x * aside, 0.0f, left.y * aside);
+                out.Aside.push_back({ walker.Id, aside });
+                glm::vec3 step(aside.x, 0.0f, aside.y);
                 step.y = -(walker.Ground.x * step.x + walker.Ground.z * step.z) / std::max(walker.Ground.y, 0.3f);
                 auto& member = out.Members[walker.Body][walker.Index];
                 member.Transform[3] += glm::vec4(step, 0.0f);
                 for (i32 axis = 0; axis < 3; ++axis)
                     member.Normal[axis].w -= glm::dot(glm::vec3(member.Normal[axis]), step);
             }
-            std::ranges::sort(out.Aside);
-        }
-
-        // How far aside somebody stood in that frame, metres in the world.
-        [[nodiscard]] glm::vec3 AsideIn(const Frame& frame, u64 id, const glm::mat4& transform)
-        {
-            const auto had = std::ranges::lower_bound(frame.Aside, id, {}, &std::pair<u64, f32>::first);
-            if (had == frame.Aside.end() || had->first != id)
-                return glm::vec3(0.0f);
-            const glm::vec2 ahead = glm::normalize(glm::vec2(transform[2].x, transform[2].z));
-            return had->second * glm::vec3(ahead.y, 0.0f, -ahead.x);
+            std::ranges::sort(out.Aside, {}, &Frame::Sidestep::Id);
         }
     } // namespace
+
+    glm::vec2 Frame::AsideOf(u64 id) const
+    {
+        const auto known = std::ranges::lower_bound(Aside, id, {}, &Sidestep::Id);
+        return known != Aside.end() && known->Id == id ? known->By : glm::vec2(0.0f);
+    }
 
     u32 BuildMembers(const Scene& scene, const ProxyWorld& world, f64 now, f32 animation,
                      const std::array<BodyClips, kMaxBodies>& clips, const Frame& previous, Frame& out, f32 reach)
@@ -3182,7 +3190,7 @@ namespace Kestrel::GuestCrowd
         out.Sleds.Reset();
         out.Aside.clear();
         out.At = now;
-        std::vector<Walker> walkers;
+        out.Walkers.clear();
         const auto* guests = Guests::Find(scene);
         const std::span<const Guests::CoachRun> aheadCoaches =
             world.Watching ? std::span<const Guests::CoachRun>(world.Ahead.Coaches.GetData(), static_cast<sizet>(world.Ahead.Coaches.Num()))
@@ -3233,15 +3241,17 @@ namespace Kestrel::GuestCrowd
                     sled->At.Position = glm::vec3((*last)[3]) + origin;
                 return;
             }
+            const glm::vec2 stood = previous.AsideOf(stable);
+            const bool aside = std::abs(stood.x) + std::abs(stood.y) > 0.0f;
             if (last && reach > 0.0f)
             {
-                const glm::vec3 there = glm::vec3((*last)[3]) + origin - AsideIn(previous, stable, *last);
+                const glm::vec3 there = glm::vec3((*last)[3]) + origin - glm::vec3(stood.x, 0.0f, stood.y);
                 const f32 way = glm::distance(there, proxy.Position);
                 if (way > reach)
                     proxy.Position = glm::mix(there, proxy.Position, reach / way);
             }
-            if (world.Watching && proxy.Yields > 0.0f)
-                walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, proxy.Yaw, proxy.Ground });
+            if (world.Watching && (proxy.Yields > 0.0f || aside))
+                out.Walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, proxy.Yaw, proxy.Ground });
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
             ++drawn;
             if (sled)
@@ -3424,7 +3434,7 @@ namespace Kestrel::GuestCrowd
         if (reach >= 0.0f && reach <= 0.0f)
             out.Aside = previous.Aside;
         else
-            StepAside(walkers, world, origin, previous, out);
+            StepAside(world, origin, previous, out);
         return guestsDrawn;
     }
 

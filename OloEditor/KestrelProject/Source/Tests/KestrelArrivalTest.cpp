@@ -1376,7 +1376,24 @@ namespace Kestrel::Tests
             glm::vec3 At{ 0.0f };
             const G::Guest* Record = nullptr;
             f32 Speed = 0.0f;
+            glm::vec2 Ahead{ 0.0f, 1.0f };
         };
+        // The skis of two people as thin lines of 1.9 m: how near they come to each other.
+        const auto skisApart = [](const Seen& a, const Seen& b)
+        {
+            f32 nearest = std::numeric_limits<f32>::max();
+            for (const auto& [one, other] : { std::pair{ &a, &b }, std::pair{ &b, &a } })
+            {
+                for (f32 along = -0.95f; along <= 0.951f; along += 0.19f)
+                {
+                    const glm::vec2 offset = glm::vec2(one->At.x, one->At.z) + along * one->Ahead - glm::vec2(other->At.x, other->At.z);
+                    nearest = std::min(nearest, glm::distance(offset, std::clamp(glm::dot(offset, other->Ahead), -0.95f, 0.95f) * other->Ahead));
+                }
+            }
+            return nearest;
+        };
+        constexpr f32 kSkis = 0.2f; // a pair is 0.35 m wide: nearer than that they lie on each other
+        std::map<std::string, u64> skis;
         const auto does = [](const Seen& person)
         {
             return person.Record ? std::format("act {} errand {} {}", static_cast<u32>(person.Record->Act), static_cast<u32>(person.Record->About), person.Speed > 3.0f ? "fast" : person.Speed > 0.2f ? "moving"
@@ -1426,7 +1443,7 @@ namespace Kestrel::Tests
                             continue;
                         const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
                         const auto was = before.find(member.StableID);
-                        seen[member.StableID] = { at, record == records.end() ? nullptr : record->second, was == before.end() ? 0.0f : glm::distance(at, was->second) / kStep };
+                        seen[member.StableID] = { at, record == records.end() ? nullptr : record->second, was == before.end() ? 0.0f : glm::distance(at, was->second) / kStep, glm::normalize(glm::vec2(member.Transform[2].x, member.Transform[2].z)) };
                     }
                 }
                 before.clear();
@@ -1467,6 +1484,21 @@ namespace Kestrel::Tests
                         for (auto other = std::next(one); other != close.end(); ++other)
                         {
                             const glm::vec3 apart = one->second.At - other->second.At;
+                            const auto wears = [](const Seen& person)
+                            { return person.Record && person.Record->Act == G::Activity::WithLift; };
+                            if (std::abs(apart.y) < 0.8f && glm::length(glm::vec2(apart.x, apart.z)) < 2.0f && wears(one->second) && wears(other->second) &&
+                                (one->second.Speed > 0.2f || other->second.Speed > 0.2f) && skisApart(one->second, other->second) < kSkis)
+                            {
+                                const glm::vec3 offset = one->second.At - line.Stations[0].Origin;
+                                const f32 z = offset.x * sine + offset.z * cosine;
+                                // Who came within half a minute walks into the queue or along it; the others move up with it.
+                                const auto joins = [&](const Seen& person)
+                                { return person.Speed > 0.2f && now - static_cast<f64>(person.Record->Since) < 30.0; };
+                                if (z <= -1.0f && (joins(one->second) || joins(other->second)))
+                                    ++skis["of somebody who joins"];
+                                ++skis[z > -1.0f ? "at the mark" : one->second.Speed > 0.2f && other->second.Speed > 0.2f ? "in the queue, both move"
+                                                                                                                          : "in the queue, one stands"];
+                            }
                             if (std::abs(apart.y) > 1.2f || glm::length(glm::vec2(apart.x, apart.z)) >= kBodies)
                                 continue;
                             const std::string a = does(one->second), b = does(other->second);
@@ -1483,6 +1515,8 @@ namespace Kestrel::Tests
             }
         }
         std::cout << "[Solid] looked at " << looked << " people, " << most << " at once: " << inLift << " in the lift, " << inEachOther << " in each other, " << pairs.size() << " pairs\n";
+        for (const auto& [where, count] : skis)
+            std::cout << "[Skis] " << count << " x on each other " << where << "\n";
         for (const auto& [kind, count] : kinds)
             std::cout << "[Solid] " << count << " x " << kind << "\n";
         EXPECT_EQ(inLift, 0u);

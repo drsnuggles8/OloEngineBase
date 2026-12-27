@@ -80,6 +80,10 @@ namespace Kestrel::LiftBoarding
         f32 CarrierForward = 0.0f; // a rider ahead of the grip, metres
         f32 TakeSeconds = 1.0f;    // from standing still to the rope's speed
         f32 HeadSpread = 0.0f;     // half the distance between two people at the head
+        // Seconds before its carrier passes the wheel: beside the mark by then, off that place, and on the mark.
+        f32 BesideBefore = 4.6f;
+        f32 StepInFrom = 3.8f;
+        f32 StepInTo = 1.4f;
         glm::vec3 Attendant{ 0.0f };
         f32 AttendantFloor = 0.0f;
         f32 AttendantYaw = 0.0f;

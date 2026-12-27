@@ -300,9 +300,34 @@ namespace Kestrel::GuestCrowd
         // What some of them ride in or lie on.
         OloEngine::TArray<ValleyVisuals::Coach> Coaches;
         OloEngine::TArray<ValleyVisuals::Sled> Sleds;
-        // At the watch speed: who has stepped how far aside for others (#2377), metres to their left, by StableID.
-        std::vector<std::pair<u64, f32>> Aside;
+        // At the watch speed: who has stepped aside for others (#2377) and how far, metres along world X and Z, by StableID.
+        struct Sidestep
+        {
+            u64 Id = 0;
+            glm::vec2 By{ 0.0f };
+        };
+        std::vector<Sidestep> Aside;
+        [[nodiscard]] glm::vec2 AsideOf(u64 id) const;
         f64 At = 0.0; // the instant shown
+        // Scratch of that, kept for its memory.
+        struct Walker
+        {
+            u64 Id = 0;
+            u32 Body = 0;
+            i32 Index = 0;
+            f32 Yields = 0.0f; // 0: only back to where it belongs
+            f32 Yaw = 0.0f;
+            glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
+        };
+        struct Neighbour
+        {
+            u64 Cell = 0;
+            u64 Id = 0;
+            glm::vec3 At{ 0.0f };
+        };
+        std::vector<Walker> Walkers;
+        std::vector<u64> Cells;
+        std::vector<Neighbour> Around;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
     // negative: anywhere. 0: whoever was there stays exactly as they were.

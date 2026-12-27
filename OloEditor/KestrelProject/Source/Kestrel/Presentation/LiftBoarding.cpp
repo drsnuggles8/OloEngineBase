@@ -36,11 +36,6 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kWavePerPlace = 0.2f;
         constexpr f32 kWaveMost = 2.6f;  // no more: ForgottenAfterSeconds
         constexpr f32 kWalkSpeed = 1.1f; // metres a second, on skis among others
-        // Before the carrier passes the wheel: at the place beside the mark, stepping
-        // onto it, on it, and ready.
-        constexpr f32 kBesideBefore = 4.6f;
-        constexpr f32 kStepInFrom = 3.8f;
-        constexpr f32 kStepInTo = 1.4f;
         constexpr f32 kReadyAt = 0.2f;
         // The second of two leaves a moment after the first.
         constexpr f32 kSecondLater = 0.7f;
@@ -257,6 +252,11 @@ namespace Kestrel::LiftBoarding
                 // Between the wheel and the planks.
                 plan.CarrierForward = -0.26f;
                 plan.TakeSeconds = 1.0f;
+                // The rope takes somebody every six seconds: not up to the mark before the one before has gone, and a
+                // ski's length more (#2377).
+                plan.BesideBefore = 2.7f;
+                plan.StepInFrom = 2.6f;
+                plan.StepInTo = 1.0f;
                 plan.Mark = { g, 0.0f, 2.2f };
                 plan.Queue.Add(Snow(g + 0.42f, -1.4f));
                 plan.Queue.Add(Snow(g + 0.60f, -3.2f));
@@ -341,7 +341,9 @@ namespace Kestrel::LiftBoarding
         constexpr std::array<f32, kFiles> kOrder{ -1.5f, 0.5f, -0.5f, 1.5f };
         const f32 widened = Widened(ahead);
         const f32 file = kFileWidth * kOrder[ordinal % kFiles] + (ordinal / kFiles % 2 == 0 ? -kRowAside : kRowAside);
-        const f32 atHead = ordinal % 2 == 0 ? -plan.HeadSpread : plan.HeadSpread;
+        // At a rope tow they stand one behind the other, 1.6 m apart with skis of 1.9 m: every second one a pair of skis beside.
+        const f32 spread = plan.Type == Kind::RopeTow ? 0.2f : plan.HeadSpread;
+        const f32 atHead = ordinal % 2 == 0 ? -spread : spread;
         // Nobody is untidy at the very front: it is where the way in begins.
         const f32 untidy = std::clamp(0.5f * ahead, 0.0f, 1.0f);
         const f32 across = glm::mix(atHead, file, widened) + untidy * kUntidyAcross * (look.x - 0.5f);
@@ -380,7 +382,7 @@ namespace Kestrel::LiftBoarding
     {
         // One more place's length than the way itself: the second of two starts there.
         const f32 walk = (plan.Path.Length() + 1.0f) / kWalkSpeed;
-        return kBesideBefore + walk - (slot ? kSecondLater : 0.0f);
+        return plan.BesideBefore + walk - (slot ? kSecondLater : 0.0f);
     }
 
     f32 ForgottenAfterSeconds()
@@ -703,8 +705,8 @@ namespace Kestrel::LiftBoarding
         // seat: one who missed a seat is still there when the next in line comes,
         // and neighbours in the order never share a place.
         const f32 side = plan.Seats > 1 ? (ordinal % 2 == 0 ? -1.0f : 1.0f) : 0.0f;
-        const f64 arrive = own->First - kBesideBefore + (own->Slot ? kSecondLater : 0.0f);
-        const f64 stepIn = own->Pass - kStepInFrom;
+        const f64 arrive = own->First - plan.BesideBefore + (own->Slot ? kSecondLater : 0.0f);
+        const f64 stepIn = own->Pass - plan.StepInFrom;
         const auto abreast = [&](Stance at, f32 weight)
         {
             const f32 aside = side * kAbreast * weight;
@@ -740,7 +742,7 @@ namespace Kestrel::LiftBoarding
         const Stance end = abreast(plan.Path.At(plan.Path.Length()), 1.0f);
         const glm::vec3 beside = end.At + ahead;
         const f32 besideFloor = end.Floor;
-        const f32 step = static_cast<f32>((time - stepIn) / (kStepInFrom - kStepInTo));
+        const f32 step = static_cast<f32>((time - stepIn) / (plan.StepInFrom - plan.StepInTo));
         const f32 share = Steadily(step);
         out.Place.At = glm::mix(beside, plan.Mark + glm::vec3(across, 0.0f, 0.0f), share);
         // Level with each other only at the end: after a missed seat the two change sides, one before the other.
@@ -780,7 +782,7 @@ namespace Kestrel::LiftBoarding
         // Knees bent for a chair only in the last second before it comes: nobody sits on nothing for longer.
         // Ready kReadyAt early, because over a ridge the rope runs up to a seventh faster along the ground.
         const f64 ready = plan.Type == Kind::Chair ? (plan.Mark.z - reach - plan.CarrierForward) / plan.RopeSpeed - kReadyAt : -kReadyAt;
-        const f64 takes = plan.Type == Kind::Chair ? 1.0 - kReadyAt : kStepInTo - kReadyAt;
+        const f64 takes = plan.Type == Kind::Chair ? 1.0 - kReadyAt : plan.StepInTo - kReadyAt;
         out.Share = s > 0.0f ? 0.5f + 0.5f * s : 0.5f * std::clamp(static_cast<f32>((since - ready + takes) / takes), 0.0f, 1.0f);
         out.Place.At = plan.Mark + glm::vec3(AcrossOnMark(plan, seat, out.Share), 0.0f, reach * s * s);
         return out;
@@ -981,6 +983,7 @@ namespace Kestrel::LiftBoarding
         };
 
         constexpr f32 kBodyRoom = 0.3f; // half a person who stands or walks
+        constexpr f32 kSkiRoom = 1.0f;  // and one who passes others with skis on
 
         // Adds `one`, unless an end of the way is in it: whoever is there goes on from there. An end right beside it
         // only takes the room away.
@@ -988,7 +991,9 @@ namespace Kestrel::LiftBoarding
         {
             if (count == all.size() || one.Ground.Contains(from) || one.Ground.Contains(to))
                 return;
-            if (one.Holds(from) || one.Holds(to))
+            while (one.Room > 0.05f && (one.Holds(from) || one.Holds(to)))
+                one.Room *= 0.7f;
+            if (one.Room <= 0.05f)
                 one.Room = 0.0f;
             all[count++] = one;
         }
@@ -1108,10 +1113,12 @@ namespace Kestrel::LiftBoarding
                 back = glm::normalize(b - a);
             }
         }
-        // Into it from behind, along its own file: beside it and right before it others stand.
+        // Into it from behind, along its own file: beside it and right before it others stand. It turns with a ski's
+        // length of room and slides on into its place.
+        constexpr f32 kTurnsIn = 2.7f;
         const bool others = behind > 0.4f * kFileSpacing;
         if (others)
-            to += (kFileSpacing - 0.1f) * back;
+            to += kTurnsIn * back;
         for (f32 further = behind; within(to) && further < behind + 20.0f; further += 0.25f)
         {
             const auto gate = plan.Queue.At(further).At;
@@ -1130,7 +1137,7 @@ namespace Kestrel::LiftBoarding
             const glm::vec3 a = plan.Queue.Points[i].At;
             const glm::vec3 b = glm::mix(a, plan.Queue.Points[i + 1].At, (ends - plan.Queue.Along[i]) / std::max(plan.Queue.Along[i + 1] - plan.Queue.Along[i], 1e-3f));
             const f32 half = glm::mix(plan.HeadSpread, 1.5f * kFileWidth + kRowAside, Ease((ends - narrow) / (wide - narrow)));
-            add(box(std::min(a.x, b.x) - half, std::min(a.z, b.z), std::max(a.x, b.x) + half, std::max(a.z, b.z)), kBodyRoom, 0.8f);
+            add(box(std::min(a.x, b.x) - half, std::min(a.z, b.z), std::max(a.x, b.x) + half, std::max(a.z, b.z)), kSkiRoom, kSkiRoom + 0.4f);
         }
         Corners corners;
         const auto round = std::span(all).first(count);
@@ -1237,7 +1244,7 @@ namespace Kestrel::LiftBoarding
             low = std::min(low, plan.Queue.Points[i].At.x);
             high = std::max(high, plan.Queue.Points[i].At.x);
         }
-        constexpr f32 half = 1.5f * kFileWidth + 0.8f;
+        constexpr f32 half = 1.5f * kFileWidth + 1.4f; // the skis of who passes swing out
         areas.Add({ origin, forward, { low - half, -400.0f, high + half, plan.Queue.Points[0].At.z + room } });
         areas.Add({ origin, forward, { -g - 1.0f, 0.0f, g + 1.6f, 40.0f } });
     }

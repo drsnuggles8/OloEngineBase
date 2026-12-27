@@ -2287,7 +2287,34 @@ namespace Kestrel::ValleyVisuals
                         (void)LiftBoarding::RoundAreas(solids, glm::vec2(beside.Last()), round[i], beside);
                     beside.Add(round[i]);
                 }
-                round = std::move(beside);
+                // Pulled tight near the station: there and back again on one line would turn people round on the spot.
+                TArray<glm::vec2> tight;
+                for (i32 i = 0; i < beside.Num();)
+                {
+                    tight.Add(beside[i]);
+                    i32 next = i + 1;
+                    for (i32 further = beside.Num() - 1; further > next; --further)
+                    {
+                        if (glm::distance(beside[i], station->At) > 45.0f || glm::distance(beside[further], station->At) > 45.0f)
+                            continue;
+                        const bool open = std::ranges::none_of(solids, [&](const LiftBoarding::Area& area)
+                                                               { return !area.Contains(beside[i]) && !area.Contains(beside[further]) && area.Crosses(beside[i], beside[further], 0.2f); });
+                        if (open && glm::distance(besideBuildings(0.5f * (beside[i] + beside[further]), begins, ends), 0.5f * (beside[i] + beside[further])) < 0.1f)
+                            next = further;
+                        if (next == further)
+                            break;
+                    }
+                    // In pieces, so that it follows the ground.
+                    if (next < beside.Num())
+                    {
+                        const glm::vec2 a = beside[i], b = beside[next];
+                        const i32 pieces = std::max(static_cast<i32>(std::ceil(glm::distance(a, b) / kWayStep)), 1);
+                        for (i32 piece = 1; piece < pieces; ++piece)
+                            tight.Add(glm::mix(a, b, static_cast<f32>(piece) / static_cast<f32>(pieces)));
+                    }
+                    i = next;
+                }
+                round = std::move(tight);
             }
             rounded = std::move(round);
             Track track = Laid(rounded, [&](glm::vec2 point)
