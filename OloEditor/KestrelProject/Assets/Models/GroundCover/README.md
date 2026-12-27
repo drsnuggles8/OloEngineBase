@@ -31,6 +31,9 @@ which is not used in it. Alpha cutoff 0.5.
 **On a slope** the plants stand upright, so the downhill edge of a wide bush lifts off: give alpenrose a `SlopeSinkFactor` (the old heath has 0.05).
 In the game picture these densities per square metre looked like a heath: bilberry 0.9 red, alpenrose 0.12 of each kind, tussock 0.6 dry, green alder 0.01.
 
+**Open:** with the grass layer's transmission (`TransmissionColor: [0.42, 0.55, 0.14]`, strength 0.2) a green alder that stands against the sun becomes a
+flat olive patch. It needs a darker colour or less strength; nobody has tried values yet.
+
 **Tussock grass:** 0.3 to 0.46 m high; `TussockDry` from September until the snow has gone. Drawn after
 [this photograph](https://commons.wikimedia.org/wiki/File:Nardus_stricta_kz1.jpg), which is not used in it. Alpha cutoff 0.5.
 
