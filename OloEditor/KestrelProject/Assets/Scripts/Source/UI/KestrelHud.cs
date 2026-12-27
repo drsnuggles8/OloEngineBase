@@ -151,7 +151,7 @@ namespace Kestrel.UI
 
         private void UpdateTests(float dt)
         {
-            if (m_NoticeTime > 0 && (m_NoticeTime -= dt) <= 0)
+            if (m_NoticeTime > 0 && !InterfaceState.Hidden && (m_NoticeTime -= dt) <= 0)
                 m_Visibility.SetShown(m_Notice, false);
             m_Finished.Clear();
             foreach (var test in m_Tests)
@@ -652,6 +652,7 @@ namespace Kestrel.UI
             m_Piste = new PistePanel(FindEntityByName, m_Visibility);
             m_LiftCrew = new CrewRow(FindEntityByName, m_Visibility, "Lift Crew");
             m_LiftCrew.Show(false);
+            m_Name = new NameField(FindEntityByName, m_Visibility, "Lift Rename");
             m_LiftCloseEntity = FindEntityByName("Lift Close");
             m_LiftClose = new ButtonClick(m_LiftCloseEntity);
             m_LiftCloseIcon = FindEntityByName("Lift Close Icon")?.GetComponent<UIImageComponent>();
@@ -669,7 +670,7 @@ namespace Kestrel.UI
 
             m_Research = new ResearchPanel(FindEntityByName, () => m_View.ClockAvailable ? m_View.Date.Year : (int?)null, () => m_View.Money);
             m_Finance = new FinancePanel(FindEntityByName, () => m_View, () => m_Resort.Book);
-            m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today, m_Resort.Patrol.StateLine(), m_Resort.Lessons));
+            m_ResortPanel = new ResortPanel(FindEntityByName, () => ResortPanel.Read(m_View, m_Resort.Today, m_Resort.GuestsToExpect, m_Resort.Patrol.StateLine(), m_Resort.Lessons));
             m_Season = new SeasonPanel(FindEntityByName);
             m_Problems = new ProblemsPanel(FindEntityByName, ShowProblem);
             m_Reputation = new ReputationPanel(FindEntityByName, m_Resort.Reputation, () => m_Dock?.ActiveOverlay ?? MapOverlay.None,
@@ -848,6 +849,9 @@ namespace Kestrel.UI
             m_PresentedRevision = -1;
         }
 
+        /// <summary>A lift being planned between two absolute places, for a visual evidence test.</summary>
+        internal void PlanLift(string type, Vector2 bottom, Vector2 top) => m_BuildMode?.PlanLiftBetween(type, bottom, top);
+
         /// <summary>Points the camera at a place, for a visual evidence test.</summary>
         internal void LookAt(Vector3 place, float distance) => m_BuildMode?.LookAt(place, distance);
 
@@ -866,6 +870,8 @@ namespace Kestrel.UI
 
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
+            // What nobody sees takes no click and no key but the clock's, and no message runs out (#2347).
+            bool hidden = InterfaceState.Hidden;
 
             ++m_UpdateCount;
             // A theme chosen in Settings (or anywhere else that changed the player's setting)
@@ -892,12 +898,17 @@ namespace Kestrel.UI
             // Esc that closes something here is consumed; one that closes nothing reaches
             // the app shell, which opens the pause menu (#1759, #2068).
             AmountField.Tick();
-            if (Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
+            NameField.Tick();
+            if (!hidden && Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolWasActiveAtTickStart())
             {
                 bool closed = true;
                 if (m_AdvancePanel.CancelTyping())
                 {
                     // The amount is as it was; the panel stays.
+                }
+                else if (m_Name.Cancel())
+                {
+                    // So is the name.
                 }
                 else if (m_Dock?.IsMenuOpen == true)
                     m_Dock.SetMenuOpen(false);
@@ -924,7 +935,9 @@ namespace Kestrel.UI
                 if (closed)
                     Input.ConsumeKeyPress(KeyCode.Escape);
             }
-            UpdateHover(dt, cursor, viewport);
+            UpdateName();
+            if (!hidden)
+                UpdateHover(dt, cursor, viewport);
             // One contextual panel at a time: opening research, finance, the resort's panel, the rating,
             // the advance dialog or the build menu (KestrelBuildDock) closes the others.
             bool advanceWasOpen = m_Advance.IsOpen;
@@ -1153,10 +1166,15 @@ namespace Kestrel.UI
         private void HandleUndo()
         {
             int undo = (int)(m_BuildMode?.Construction.Undoable ?? 0), redo = (int)(m_BuildMode?.Construction.Redo ?? 0);
+            // Names have steps of their own (#2286).
+            if (InternalCalls.Names_GetCanUndo())
+                ++undo;
+            if (InternalCalls.Names_GetRedo() != 0)
+                ++redo;
             if (m_UndoClick.Poll(undo > 0))
-                m_BuildMode.UndoStep();
+                m_BuildMode?.UndoStep();
             if (m_RedoClick.Poll(redo > 0))
-                m_BuildMode.RedoStep();
+                m_BuildMode?.RedoStep();
             var now = (undo > 0, redo > 0, KestrelStyle.Version, HudLayout.Revision, UiText.Growth);
             if (now.Equals(m_PresentedUndo))
                 return;
@@ -1287,7 +1305,7 @@ namespace Kestrel.UI
 
         // A lift's staffing controls are open.
         private bool OperatorKeysOpen =>
-            m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Season.IsOpen && !m_Problems.IsOpen &&
+            !InterfaceState.Hidden && m_ShowDetail && !m_Advance.IsOpen && !m_Research.IsOpen && !m_Finance.IsOpen && !m_ResortPanel.IsOpen && !m_Reputation.IsOpen && !m_Season.IsOpen && !m_Problems.IsOpen &&
             m_Dock?.IsMenuOpen != true && m_BuildMode?.IsToolActive != true;
 
         /// <summary>Page Up and Page Down change the shown lift's operators, so the camera leaves them alone.</summary>
@@ -1370,8 +1388,10 @@ namespace Kestrel.UI
             if (!liftShortcutPressed)
                 HandleOperatorInput();
 
-            // N goes to what the newest message is about, without the mouse.
-            if (m_Messages.Update(dt, !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N)) is int id)
+            // N goes to what the newest message is about, without the mouse. While the interface is hidden no message runs out.
+            bool hidden = InterfaceState.Hidden;
+            bool keyed = !hidden && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) && Input.IsKeyJustPressed(KeyCode.N);
+            if (m_Messages.Update(hidden ? 0 : dt, keyed) is int id)
                 OpenNotification(id);
         }
 
@@ -1406,6 +1426,12 @@ namespace Kestrel.UI
         private void HandleWorldClick(Vector2 cursor, Vector2 viewport)
         {
             bool left = Input.IsMouseButtonDown(0);
+            if (InterfaceState.Hidden)
+            {
+                m_PressStartedOverWorld = false;
+                m_LeftWasDown = left;
+                return;
+            }
             bool over = StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport);
             if (left && !m_LeftWasDown)
             {
@@ -1756,9 +1782,11 @@ namespace Kestrel.UI
         // record selected for commands while the expanded panel shows the line.
         internal static InfoPanelContent RoutePanel(IResortStateView view, IBuildingView row, bool isLift, bool expanded)
         {
-            ILiftView line = expanded && isLift ? LineFor(view, row.Id) : null;
+            ILiftView lift = isLift ? LineFor(view, row.Id) : null;
+            ILiftView line = expanded ? lift : null;
+            string slower = lift?.Status == LiftStatus.Running && !string.IsNullOrEmpty(lift.StatusCause) ? lift.StatusCause : null;
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line);
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line, slower);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>

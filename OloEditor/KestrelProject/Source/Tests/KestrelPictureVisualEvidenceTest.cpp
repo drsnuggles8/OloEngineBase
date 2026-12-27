@@ -14,6 +14,7 @@
 //   FullLift_Game.png, FullLift_Picture.png
 //                         the film's valley at its first lift with guests waiting: the game shows its
 //                         sign over the station, the picture of the same view does not
+//   FullLift_Hidden.png   the running game there with its interface hidden (F10, #2347)
 //
 // Asserts what a number can: sizes, that a picture is the view, that the panel is on the screen
 // and not in the picture, that the four-times picture made small is the picture, and that the
@@ -26,6 +27,7 @@
 #include "KestrelVisualCapture.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Playtest/MenuTheme.h"
 #include "Kestrel/Playtest/PictureScreen.h"
 #include "Kestrel/Playtest/StyledMenu.h"
@@ -343,6 +345,18 @@ namespace Kestrel::Tests
             EXPECT_LT(inPicture, inGame / 20.0) << name << " is on the ground in the picture";
             EXPECT_LT(afterwards, inGame / 20.0) << name << " is not as before after the picture";
         }
+
+        // The game runs on without it, and with it again.
+        HiddenInterface hidden;
+        ASSERT_TRUE(hidden.Hide(*scene));
+        frames(20);
+        const u64 whileHidden = SignYellow(CaptureUIComposite(pictures / "FullLift_Hidden.png"));
+        hidden.Show();
+        frames(20);
+        const u64 again = SignYellow(CaptureUIComposite(pictures / "FullLift_Again.png"));
+        std::cout << std::format("[KestrelPicture] {} full lift: sign yellow {} pixels while hidden, {} afterwards\n", backend, whileHidden, again);
+        EXPECT_LE(whileHidden, inTheGame / 10) << "the sign is over the running game";
+        EXPECT_GE(again, inTheGame / 2) << "the sign did not come back";
     }
 
     TEST(KestrelPictureVisualEvidence, PicturesPanelAndFlightOfTheValley)

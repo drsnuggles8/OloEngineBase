@@ -284,10 +284,12 @@ namespace Kestrel.UI
         int Experts { get; }
         /// <summary>Guests who chose this lift and have not joined its queue yet.</summary>
         int OnTheirWay { get; }
-        /// <summary>Why the queue is what it is, in the module's words.</summary>
+        /// <summary>Why the queue is what it is, and whether the lift holds everything up today, in the module's words.</summary>
         string QueueCause { get; }
-        /// <summary>What shortens the queue, or empty when nothing needs to.</summary>
+        /// <summary>What helps against either, or empty when nothing needs to.</summary>
         string QueueRemedy { get; }
+        /// <summary>Whether the queue is longer now than guests accept, and not getting shorter.</summary>
+        bool QueueTooLong { get; }
     }
 
     /// <summary>A building's operating lifecycle, value for value Construction::Lifecycle:
@@ -377,6 +379,15 @@ namespace Kestrel.UI
         /// <summary>The other placed things that began with it: one row, and each click goes to the next of them.</summary>
         internal IReadOnlyList<ulong> Others { get; set; } = Array.Empty<ulong>();
         private int m_Visited;
+        /// <summary>Every placed thing its words name.</summary>
+        internal IReadOnlyList<ulong> Named { get; set; } = Array.Empty<ulong>();
+
+        /// <summary>The same message after one of the things it names was given another name (#2286).</summary>
+        internal ResortNotification Renamed(string from, string to) =>
+            new ResortNotification(Id, Kind, MessageText.Renamed(Text, from, to), When, SubjectLiftId, SubjectBuilding, Topic, MessageText.Renamed(More, from, to))
+            {
+                Passes = Passes, Others = Others, Named = Named, m_Visited = m_Visited
+            };
 
         /// <summary>Where this click goes: to the subject, then to each of <see cref="Others"/>.</summary>
         /// <param name="last">Nothing is left to show: the row can go.</param>

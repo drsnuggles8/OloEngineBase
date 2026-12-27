@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelTrailFit.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelConstructionShape.h"
@@ -215,18 +216,18 @@ namespace Kestrel::PisteNetwork
         }
 
         // The piste a segment belongs to, by the name the player gave it.
-        std::string PisteOf(const Network& network, Id segment)
+        std::string PisteOf(const Scene& scene, const Network& network, Id segment)
         {
             for (const auto& [key, piste] : network.GetPistes())
             {
                 if (std::ranges::find(piste.Segments, segment) != piste.Segments.end())
-                    return std::string(std::string_view(piste.Name));
+                    return Names::Of(scene, piste);
             }
             return {};
         }
 
         // The network's own geometry report, for the first thing it found.
-        TrailProblem ProblemOf(const Network& network, const GeometryIssue& issue, const Construction::TrailDesign& design, i32 sections, const TrailQuote& quote)
+        TrailProblem ProblemOf(const Scene& scene, const Network& network, const GeometryIssue& issue, const Construction::TrailDesign& design, i32 sections, const TrailQuote& quote)
         {
             const auto own = [&](Id segment)
             { return segment >= design.FirstSegment && segment < design.FirstSegment + static_cast<Id>(sections); };
@@ -253,7 +254,7 @@ namespace Kestrel::PisteNetwork
                         problem.Text = "The piste runs into itself here. Move this point farther out, or make it narrower with [.";
                         return problem;
                     }
-                    const std::string name = PisteOf(network, issue.Other);
+                    const std::string name = PisteOf(scene, network, issue.Other);
                     problem.What = TrailProblem::Kind::Piste;
                     problem.Object = issue.Other;
                     problem.Text = std::format("It runs into {} here. Click on a point of that piste to join it, or keep beside it.",
@@ -294,7 +295,7 @@ namespace Kestrel::PisteNetwork
             auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
             if (!line || !type)
             {
-                around.Refusal = std::format("Lift #{} is of a kind this resort does not know. Remove it before building a piste.", other.Id);
+                around.Refusal = std::format("{} is of a kind this resort does not know. Remove it before building a piste.", Names::Of(scene, other));
                 return around;
             }
             around.Lifts.push_back({ &other, std::move(*line), std::move(*type) });
@@ -485,7 +486,7 @@ namespace Kestrel::PisteNetwork
         State.Apply(piste);
         const auto issues = State.ValidatePiste(piste.Key, kTrailMinimumWidthCm, *around.Content);
         if (!issues.IsEmpty())
-            return fail(ProblemOf(State, issues[0], record.Trail, record.Shape.Points.Num() - 1, quote));
+            return fail(ProblemOf(scene, State, issues[0], record.Trail, record.Shape.Points.Num() - 1, quote));
         return {};
     }
 
@@ -828,7 +829,7 @@ namespace Kestrel::PisteNetwork
             command.To = it->Trail.To;
             command.Flags = Construction::IsSmoothTrail(*it) ? kSmoothTrail : 0u;
             command.Count = static_cast<u32>(it->Shape.Points.Num());
-            const auto name = it->Trail.Name.ToView();
+            const auto name = Names::Of(*scene, *it);
             if (name.size() >= command.Name.size() || command.Count > command.Points.size())
                 return false;
             std::ranges::copy(name, command.Name.begin());

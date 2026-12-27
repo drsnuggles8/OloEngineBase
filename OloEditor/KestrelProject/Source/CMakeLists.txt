@@ -77,9 +77,14 @@ olo_add_game_module(Kestrel
         Kestrel/Lifts/KestrelLiftLine.h
         Kestrel/Lifts/KestrelLiftTool.cpp
         Kestrel/Lifts/KestrelLiftTool.h
+        Kestrel/Lifts/KestrelLiftWind.cpp
+        Kestrel/Lifts/KestrelLiftWind.h
         Kestrel/Lifts/KestrelLifts.cpp
         Kestrel/Lifts/KestrelLifts.h
         Kestrel/Lifts/KestrelLiftsComponent.h
+        Kestrel/Names/KestrelNames.cpp
+        Kestrel/Names/KestrelNames.h
+        Kestrel/Names/KestrelNamesComponent.h
         Kestrel/Network/KestrelPisteGeometry.cpp
         Kestrel/Network/KestrelPisteNetwork.cpp
         Kestrel/Network/KestrelPisteNetwork.h
@@ -105,6 +110,8 @@ olo_add_game_module(Kestrel
         Kestrel/Patrol/KestrelPatrolComponent.h
         Kestrel/Patrol/KestrelPatrolPlan.cpp
         Kestrel/Patrol/KestrelPatrolState.cpp
+        Kestrel/Playtest/HiddenInterface.cpp
+        Kestrel/Playtest/HiddenInterface.h
         Kestrel/Playtest/KestrelStress.cpp
         Kestrel/Playtest/KestrelStress.h
         Kestrel/Playtest/MenuForm.cpp
@@ -244,6 +251,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestFlowTest.cpp
         Tests/KestrelGuestFlowTestSupport.h
         Tests/KestrelGoalsTest.cpp
+        Tests/KestrelNamesTest.cpp
         Tests/KestrelGuestFlowCostTest.cpp
         Tests/KestrelGuestFlowVisualEvidenceTest.cpp
         Tests/LiftBoardingTest.cpp
@@ -299,6 +307,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelHiddenInterfaceTest.cpp
         Tests/KestrelPictureModeTest.cpp
         Tests/KestrelPictureVisualEvidenceTest.cpp
         Tests/KestrelFrameRateCounterTest.cpp
@@ -323,6 +332,9 @@ olo_add_game_module(Kestrel
         Tests/KestrelStandingAboutTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
+        Tests/KestrelLiftWindTest.cpp
+        Tests/KestrelLiftWindTestSupport.h
+        Tests/KestrelLiftWindVisualEvidenceTest.cpp
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp
         Tests/KestrelSkiSchoolVisualEvidenceTest.cpp
@@ -332,6 +344,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftFilmTest.cpp
         Tests/KestrelWindFilmTest.cpp
         Tests/KestrelRunFilmTest.cpp
+        Tests/KestrelStaffFilmTest.cpp
         Tests/KestrelCrowdMemoryTest.cpp
         Tests/KestrelReferenceAssetsInGameTest.cpp
         Tests/KestrelMountainInGameTest.cpp

@@ -130,6 +130,11 @@ namespace Kestrel::Picture
         }
     } // namespace
 
+    std::span<const std::string_view> WorkingMarks()
+    {
+        return kNotInThePicture;
+    }
+
     const char* WeatherLabel(const Weather weather)
     {
         return weather < Weather::Count ? kWeather[static_cast<sizet>(weather)].Label : "";

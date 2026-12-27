@@ -7,6 +7,7 @@
 // strategy camera.
 // Run in its own process with OLO_KESTREL_SIGNS=vulkan or gl. Nothing is shown on screen.
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/signs/.
+// OLO_KESTREL_SIGNS_RENAMED=1 shows only the signs from three metres after everything got another name (#2286).
 // OLO_KESTREL_SIGNS_COST=1 measures instead: the draws and the time of a frame with and without
 // the signs of a resort with a thousand markers and 72 named runs that meet at 60 signposts, all
 // of these in range of the camera. A developer GPU only reports a trend.
@@ -15,6 +16,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Signs/PisteSigns.h"
@@ -190,6 +192,8 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
         const bool vulkan = *mode == "vulkan";
         const bool cost = Env::IsTruthy("OLO_KESTREL_SIGNS_COST");
+        // Only the signs from three metres, after everything was given another name in its panel (#2286).
+        const bool renamed = Env::IsTruthy("OLO_KESTREL_SIGNS_RENAMED");
 
         VisualCaptureDevice device;
         ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL signs in the start valley"));
@@ -248,6 +252,25 @@ namespace Kestrel::Tests
         ASSERT_NE(shortRun, 0u);
         if (cost)
             ASSERT_NO_FATAL_FAILURE(AddManyRuns(*scene));
+        if (renamed)
+        {
+            const auto rename = [&](u64 record, std::string_view name)
+            {
+                Names::RenameCommand command;
+                command.Record = record;
+                std::ranges::copy(name, command.Name.begin());
+                Apply(*scene, Names::kRenameCommand, command);
+            };
+            ASSERT_NO_FATAL_FAILURE(rename(built->Record, "\xC3\x9C" // U umlaut
+                                                          "bungslift S\xC3\xBC"
+                                                          "d"));
+            // As many letters as the panel's field takes: 32.
+            ASSERT_NO_FATAL_FAILURE(rename(meadowRun, "Gro\xC3\x9F"
+                                                      "glockner Westgipfel Nordbahn"));
+            ASSERT_NO_FATAL_FAILURE(rename(shortRun, "B\xC3\xA4"
+                                                     "r"));
+            ASSERT_NO_FATAL_FAILURE(rename(restaurant, "Zur sch\xC3\xB6nen Aussicht"));
+        }
 
         bool clear = false;
         for (u64 day = kFirstDay; day < kFirstDay + 40 && !clear; ++day)
@@ -461,7 +484,12 @@ namespace Kestrel::Tests
             EXPECT_LT(luminance, 250.0) << view.Name << " is blown out";
         };
         for (const View& view : views)
-            ASSERT_NO_FATAL_FAILURE(shoot(view, ""));
+        {
+            if (!renamed || view.Name.ends_with("_1_3m"))
+                ASSERT_NO_FATAL_FAILURE(shoot(view, renamed ? "_Renamed" : ""));
+        }
+        if (renamed)
+            return;
         // The other rendering paths, for one signpost.
         for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
         {

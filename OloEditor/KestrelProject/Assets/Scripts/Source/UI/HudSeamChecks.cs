@@ -202,6 +202,7 @@ namespace Kestrel.UI
             HungryAndColdGuestsAreToldOnceADayEach();
             WhatIsBuiltAndServesNobodySaysWhatIsMissing();
             TheResortsPanelSaysWhatIsCounted();
+            TheForecastIsARoughRange();
             EveryTooltipNamesItsKeys();
             ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
             SlowerAndFasterLeaveAStoppedClockAlone();
@@ -384,6 +385,8 @@ namespace Kestrel.UI
             ExpectEqual("Closed\nIt has 0 of 20 cm.\nIt usually opens in about 20 days.\nMore", ProblemList.PanelSummary("Closed", new[] { bareRun }, "More"), "what comes by itself is not called help");
             Expect(InfoPanel.ForRoute(row, true, new[] { queue }, 0, 1_000, null).Summary.Contains("Guests can ride it"), "a queue is told by its own card");
             Expect(InfoPanel.ForRoute(row, true, null, 0, 1_000, null).Summary.Contains("Guests can ride it"), "a lift without a problem runs");
+            const string slower = "Slower in gusts of 55 km/h across the line.";
+            Expect(InfoPanel.ForRoute(row, true, null, 0, 1_000, null, slower).Summary.Contains(slower), "one the wind slows says so, in the small panel too");
             var good = new StatusBadge(">", "Open", BadgeTone.Good);
             ExpectEqual(BadgeTone.Alert, ProblemList.PanelBadge(good, new[] { queue, noOperator }).Tone, "an open lift that does not run is not shown as well");
             ExpectEqual("Open", ProblemList.PanelBadge(good, new[] { noOperator }).Label, "and it is still open");
@@ -685,6 +688,14 @@ namespace Kestrel.UI
             events.Update(view, new List<ResortProblem>());
             ExpectEqual(MessageLevel.Good, MessageText.LevelOf(events.All[1].Kind), "something built is good news");
             ExpectEqual(MessageTopic.Lift, events.All[1].Topic, "about a lift");
+            // Another name for the thing: its messages follow (#2286), and "Lift #5" is no part of "Lift #51".
+            ((PlacedThing)view.Placed[view.Placed.Count - 1]).Name = "St. Anton";
+            events.Update(view, new List<ResortProblem>());
+            ExpectEqual("St. Anton built", events.All[1].Head, "the message says the new name, all of it");
+            ExpectEqual("Something 5 is wrong with 5", events.All[0].Text, "and nothing else changes");
+            ExpectEqual("Bär and Lift #51, Bär", MessageText.Renamed("Lift #5 and Lift #51, Lift #5", "Lift #5", "Bär"), "whole names only");
+            ExpectEqual("The test of St. Anton stopped", MessageText.Head("The test of St. Anton stopped. Start a new one."), "a short word's full stop ends no sentence");
+            ExpectEqual("Start a new one.", MessageText.Rest("The test of St. Anton stopped. Start a new one."), "the rest starts after the sentence");
             var daily = new ResortNotification(1, NotificationKind.Warning, "Guests go home cold. A hut on the way warms them up.", today, -1);
             Expect(daily.Head == "Guests go home cold" && daily.More == "A hut on the way warms them up.", "the first sentence is the line, the rest is under it");
 
@@ -1039,9 +1050,27 @@ namespace Kestrel.UI
             ExpectEqual("62 %, the average of today's guests", rows[0].Text, "satisfaction");
             ExpectEqual("14 sold for 1,240", rows[2].Text, "meals and what they brought in");
             ExpectEqual("No lifts built yet", rows[3].Text, "how the lifts run");
+            ExpectEqual("Unavailable", rows[4].Text, "a forecast nobody has made is not a day without guests");
+            rows = ResortPanel.Read(view, day, "Tomorrow: nobody can come", "On patrol");
+            ExpectEqual("Guests to expect", rows[4].Name, "the forecast has a row of its own");
+            ExpectEqual("Tomorrow: nobody can come", rows[4].Text, "and its words");
+            ExpectEqual("Ski patrol", rows[5].Name, "above the patrol's");
             ExpectEqual("No guests yet today", ResortPanel.Read(view, null)[0].Text, "before the first guest");
             view.GuestCount = null;
             ExpectEqual("Unavailable", ResortPanel.Read(view, null)[0].Text, "without the view it is said, never shown as 0");
+        }
+
+        private static void TheForecastIsARoughRange()
+        {
+            var friday = new ResortDate(1950, 12, 15, 600);
+            ExpectEqual("Tomorrow, Saturday: about 100 to 300 guests", HudFormat.GuestsToExpect(friday, (100, 300), (100, 300)), "one line for one day");
+            var saturday = new ResortDate(1950, 12, 16, 600);
+            ExpectEqual("Tomorrow: about 80 to 200 guests\nSaturday 23 Dec: about 150 to 400 guests", HudFormat.GuestsToExpect(saturday, (80, 200), (150, 400)),
+                        "on a Saturday the next one is a week away");
+            var overNewYear = new ResortDate(1950, 12, 31, 0);
+            ExpectEqual("Tomorrow: nobody can come\nSaturday 6 Jan: about 14,000 to 20,000 guests", HudFormat.GuestsToExpect(overNewYear, (0, 0), (14_000, 20_000)),
+                        "0 to 0 is no range, and long numbers are grouped");
+            ExpectEqual("Tomorrow: up to about 30 guests\nSaturday 6 Jan: about 10 guests", HudFormat.GuestsToExpect(overNewYear, (0, 30), (10, 10)), "no range from 0, none from a number to itself");
         }
 
         private static void EveryTooltipNamesItsKeys()
@@ -1554,6 +1583,16 @@ namespace Kestrel.UI
             ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.TestRun, LiftCause.TestRun), "a test run carries no public riders");
             ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.Stopped, LiftCause.NoOperators), "no operators stops it");
             ExpectEqual(LiftStatus.Closed, LiftCauses.Status(LiftOperation.Stopped, LiftCause.AfterHours), "after hours it is closed");
+            ExpectEqual(LiftStatus.Stopped, LiftCauses.Status(LiftOperation.Stopped, LiftCause.Wind), "strong wind stops it");
+            ExpectEqual("Gusts of 72 km/h across the line.", LiftCauses.Describe(LiftOperation.Stopped, LiftCause.Wind, 72), "and it says how strong");
+            ExpectEqual("Slower in gusts of 55 km/h across the line.", LiftCauses.Describe(LiftOperation.Running, LiftCause.None, 55), "less wind slows it");
+            Expect(LiftCauses.Describe(LiftOperation.Running, LiftCause.None) == null, "and a lift in no wind says nothing");
+            ExpectEqual("", LiftTool.WindNote(-1), "no weather, no words about it");
+            ExpectEqual("Sheltered: the wind hardly ever stops it", LiftTool.WindNote(0.4f), "a sheltered line");
+            ExpectEqual("The wind stops it on about 1 day a winter", LiftTool.WindNote(1.2f), "one day");
+            ExpectEqual("The wind stops it on about 1 day a winter", LiftTool.WindNote(0.5f), "half a day is not none");
+            ExpectEqual("The wind stops it on about 12 days a winter", LiftTool.WindNote(11.6f, 14), "an open ridge");
+            ExpectEqual("The wind stops it on about 7 days a winter, up to 14 in a windy one", LiftTool.WindNote(6.8f, 14), "one with a wide spread");
             ExpectEqual("No lifts built yet", HudFormat.LiftOperations(new List<ILiftView>()), "an empty lift list is a fact, not unavailable");
 
             var resort = new PlaceholderResort(() => 0);
@@ -1571,6 +1610,7 @@ namespace Kestrel.UI
             public int OnTheirWay => 45;
             public string QueueCause { get; set; }
             public string QueueRemedy { get; set; }
+            public bool QueueTooLong => false;
         }
 
         private static void AQueueIsExplainedWithSharesThatAddUp()
@@ -1628,6 +1668,7 @@ namespace Kestrel.UI
             public int OnTheirWay => 0;
             public string QueueCause { get; set; }
             public string QueueRemedy { get; set; }
+            public bool QueueTooLong => false;
             public ulong ConstructionObject { get; set; }
             public uint OperatorLimit => 0;
             public uint Hired => 0;
@@ -1759,6 +1800,15 @@ namespace Kestrel.UI
             ExpectEqual("This morning", AdvanceDialog.TargetLabel(AdvanceTarget.NextMorning, view), "before the lifts open it is today's");
             view.NowSeconds = 44 * day + 6 * 3600; // 15 December, before the lifts open: the season has begun at midnight
             ExpectEqual("Sat 15 Dec 1951, in 365 days", Note(AdvanceTarget.SeasonOpening), "the next season is a year away, not this morning");
+
+            bool untouched = true;
+            ExpectEqual("Bär", NameField.Apply("", "Lift #1", "Bär", ref untouched, out char end), "what is typed takes the old name's place");
+            ExpectEqual("Bä", NameField.Apply("Bär", "Lift #1", "\b", ref untouched, out end), "and backspace works on it");
+            untouched = true;
+            ExpectEqual("Lift #", NameField.Apply("", "Lift #1", "\b", ref untouched, out end), "backspace first takes the old name up");
+            ExpectEqual(32, NameField.Apply("Lift #", "Lift #1", new string('x', 50), ref untouched, out end).Length, "no more than signs and lists hold");
+            Expect(NameField.Accepted("  ", "Lift #1") == null && NameField.Accepted("Lift #1", "Lift #1") == null, "no name keeps the old one");
+            ExpectEqual("Bär 2", NameField.Accepted(" Bär 2 ", "Lift #1"), "without the spaces around it");
 
             ExpectEqual("25", AmountField.Apply("2", "5x-", out char finish), "only digits are taken");
             ExpectEqual('\0', finish, "and it goes on");

@@ -1069,7 +1069,7 @@ namespace Kestrel::Tests
         Entity indicators = MakeLabel("HUD Indicators");
         Entity status = MakeLabel("HUD Clock");
         Entity feed = MakeLabel("Feed Text 0");
-        std::array<Entity, 4> resort;
+        std::array<Entity, 5> resort;
         for (sizet i = 0; i < resort.size(); ++i)
             resort[i] = MakeLabel(std::format("Resort Text {}", i));
         Entity hud = m_Scene->CreateEntity("Kestrel HUD");
@@ -1098,6 +1098,7 @@ namespace Kestrel::Tests
             RunFrames(1);
             EXPECT_EQ(resort[0].GetComponent<UITextComponent>().m_Text, "No guests yet today");
             EXPECT_EQ(resort[3].GetComponent<UITextComponent>().m_Text, "Unavailable") << "the lifts' view is not published";
+            EXPECT_EQ(resort[4].GetComponent<UITextComponent>().m_Text, "Unavailable") << "no demand, no forecast (#2293)";
         }
         EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Paused");
         EXPECT_EQ(probe->GetFieldValue<i32>("MaxSpeed"), 5);
