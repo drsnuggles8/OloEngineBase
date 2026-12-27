@@ -93,14 +93,15 @@ namespace OloEngine
         std::filesystem::path Backup;
     };
 
-    // Which rotation a quick-save joins, and its name in the load list.
-    struct QuickSaveOptions
+    // Which rotation a quick-save or an auto-save joins, and its name in the load list.
+    struct RotatingSaveOptions
     {
-        // Empty: the slots quicksave_0 to quicksave_2. A group has its own three,
-        // quicksave_<Group>_0 to _2, so one playthrough never replaces another's
-        // saves. A valid slot name (letters, digits, '-').
+        // Empty: the slots quicksave_0 to quicksave_2 (autosave_0 to _2). A group has its
+        // own three, quicksave_<Group>_0 to _2 (autosave_<Group>_0 to _2), so one
+        // playthrough never replaces another's saves, and an auto-save never a quick-save.
+        // A valid slot name (letters, digits, '-').
         std::string Group;
-        // Empty: "Quick Save".
+        // Empty: "Quick Save" or "Auto Save".
         std::string DisplayName;
         // How long this playthrough has been played, for the load list (the metadata's
         // PlaytimeSeconds). 0: unknown.
@@ -137,7 +138,7 @@ namespace OloEngine
         // --- Save Operations ---
 
         // Save to a named slot (async by default). `playtimeSeconds` is
-        // QuickSaveOptions::PlaytimeSeconds.
+        // RotatingSaveOptions::PlaytimeSeconds.
         static SaveLoadResult Save(Scene& scene,
                                    const std::string& slotName,
                                    const std::string& displayName = {},
@@ -151,16 +152,19 @@ namespace OloEngine
         static SaveLoadResult QuickSave(Scene& scene,
                                         const std::vector<u8>& thumbnailPNG = {},
                                         SaveLoadCompletionCallback callback = nullptr,
-                                        const QuickSaveOptions& options = {});
+                                        const RotatingSaveOptions& options = {});
 
-        // The group of a quick-save slot ("quicksave_resort-4_1" is "resort-4"); empty for
-        // an ungrouped quick-save and for any other slot.
-        [[nodiscard]] static std::string QuickSaveGroupOf(std::string_view slotName);
+        // The group of a quick-save or auto-save slot ("quicksave_resort-4_1" and
+        // "autosave_resort-4_1" are "resort-4"); empty for an ungrouped one and for any
+        // other slot.
+        [[nodiscard]] static std::string RotatingSaveGroupOf(std::string_view slotName);
 
-        // Auto-save to an empty auto-save slot, else over the oldest one
+        // Auto-save to an empty auto-save slot of the group, else over its oldest auto-save,
+        // as QuickSave does with its own slots.
         static SaveLoadResult AutoSave(Scene& scene,
                                        const std::vector<u8>& thumbnailPNG = {},
-                                       SaveLoadCompletionCallback callback = nullptr);
+                                       SaveLoadCompletionCallback callback = nullptr,
+                                       const RotatingSaveOptions& options = {});
 
         // --- Load Operations ---
 
@@ -247,6 +251,11 @@ namespace OloEngine
         // Check if a save file has a valid checksum
         static bool ValidateSave(const std::string& slotName);
 
+        // For tests: a save whose file `fails` answers true for is written in full and then
+        // abandoned before it replaces that file, as a full disk or a crash during the write
+        // leaves it. Empty (the default): every write goes through.
+        static void SetWriteFailureForTesting(std::function<bool(const std::filesystem::path& target)> fails);
+
         // The save-file extension. PUBLIC because it is part of the on-disk format contract, not
         // an implementation detail: the Steam Cloud mirror (#644) maps "<slot>.olosave" between
         // the flat cloud namespace and the local Saves/ directory, and its tests need the same
@@ -270,6 +279,8 @@ namespace OloEngine
 
         // Ensure save directory exists
         static void EnsureSaveDirectory();
+
+        [[nodiscard]] static std::function<bool(const std::filesystem::path&)> WriteFailureForTesting();
 
         static std::atomic<f32> s_AutoSaveInterval;
         static std::atomic<f32> s_AutoSaveTimer;

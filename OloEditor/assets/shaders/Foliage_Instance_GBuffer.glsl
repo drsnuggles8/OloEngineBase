@@ -177,6 +177,7 @@ void main()
                       ? oloEncodeGBufferPbrFlagsEx(OLO_MATERIAL_KIND_FOLIAGE,
                                                    int(u_LeafIds.x + 0.5))
                       : 0.0;
+    flags += oloEncodeGBufferWetShine(oloFoliageWetShine(snowCover));
     o_GBufferEmissive = vec4(u_WindWeights.w > 0.5 ? v_Color : vec3(0.0), u_WindWeights.w > 0.5 ? 1.0 : flags); // debug sets unlit bit 0; normal foliage is lit
 
     // Camera + wind-reprojection velocity. v_PrevWorldPos already includes the

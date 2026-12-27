@@ -130,6 +130,7 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 
 // The G-Buffer normal encoder, shared by every writer (issue #1874).
 #include "include/GBufferNormalEncode.glsl"
+#include "include/WetShine.glsl"
 
 float voxelLayerIndex()
 {
@@ -218,7 +219,7 @@ void main()
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);
-    o_GBufferEmissive = vec4(0.0, 0.0, 0.0, 0.0);
+    o_GBufferEmissive = vec4(0.0, 0.0, 0.0, oloEncodeGBufferWetShine(OLO_WET_SHINE_ROCK));
     o_GBufferVelocity = vec4(0.0, 0.0, 1.0, 0.0);
     o_GBufferEntityID = instances[v_InstanceIndex].EntityID;
     o_GBufferBakedGI = vec4(0.0); // no baked lightmap on this surface (issue #865)

@@ -99,7 +99,7 @@ their distances.
   within 30 m, or takes it away; R puts all of them back. The tool submits `Kestrel.EditSign` (`SignEdits.h`). These
   choices are saved, since nothing else tells them. One holds while it is the same run and the game would put that sign
   in the same place, so a redrawn run, and a new one that gets an undone run's number, start with the game's places
-  again. When something is built where the player put a sign, it stands in the game's place until that is gone.
+  again. A piste or lift that is renamed in its panel has the new name on them at once. When something is built where the player put a sign, it stands in the game's place until that is gone.
 
 ## Commands and queries
 

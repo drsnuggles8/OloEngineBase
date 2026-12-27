@@ -331,7 +331,7 @@ and its riders share one grip transform (#1744).
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
 | riding | The arrival second and carrier phase identify the grip. A seated skier follows its chair's swing with the `Chair` clip. A chair hangs by its weight, its seat 13 degrees to the front when empty and 6 with somebody in it. T-bar and rope-tow riders use `TBar` on the snow. The clip runs in whole cycles from getting on to getting off, by the lift's own time, so it joins both and hangs still when the lift does. Network fixtures without engineered supports have the queue and an approximate station-to-station ride. |
 | at work on a lift | its attendant, while the lift has hired one and takes riders: the Attendant body, which no guest wears, in boots, skis and poles stuck in the snow beside it |
-| learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)) |
+| learning at a ski school | practising beside it ([the class on screen](ski-school.md#on-screen)), with an instructor: the Instructor body, which no guest wears |
 | resting in a restaurant or hut | walks over from its place and back again before the break ends; inside, not drawn |
 | on the way in or out | [in the valley](#in-the-valley) |
 | gone home | not drawn |
@@ -357,11 +357,11 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 |---|---|
 | coming to the queue | in steps over the snow from where the guest stood or its run ended, round the station and not through it |
 | the queue | one file (two at a T-bar or double chair) that widens to four, along a way past the station's walls and straight on for as many as there are. A guest's file comes from its number among the day's riders, so nobody changes sides. When one leaves, the rest move up a place as a wave. In between they now and then stand on the other leg, lean on their poles, stamp their skis or beat their gloves, each mostly in a way of their own. Two who have stood side by side in the inner files for a while talk: turned to each other, one telling while the other listens |
-| going to the carrier | 8 to 13 s before it: past the wheel (up a ramp or steps to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
+| going to the carrier | 8 to 13 s before it: past the wheel (up a ramp of packed snow to a chair's deck) to a place beside the boarding mark, and onto the mark once the riders before have gone |
 | a missed seat (G-07) | the guest is beside the mark, its carrier goes by without it, and it waits there for the next one. An empty T-bar stays wound in, so it shows on the line too |
 | getting on | knees bent, looking back; the carrier comes up from behind and they meet at the rope's speed |
 | getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow in front of the notice, well away from the wheel, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
-| the attendant | beside the mark; reaches for each carrier somebody boards, looks round otherwise |
+| the attendant | beside the mark; helps with each carrier somebody boards. A T-bar is taken by its end out of the air, drawn down behind the two riders and let go of. In between four short scenes on one leg or the other: along the queue, up the line, a mitten pulled up, back to the wheel. The last one before a carrier lasts until it comes, so the attendant never stands frozen (`AttendantDuty`) |
 
 ### In the valley
 
@@ -422,7 +422,7 @@ Within 130 m of the camera people stand on the ground as it is under the tips, t
 
 Between two scenes everybody stands in a way of their own: `Moment::Way` is a phase of the clip `AtEase`, which has six of them (`kWays`), another one after each scene, and as `Queue` whenever anything else begins or ends. Whoever walks takes long sliding steps of 0.9 m, two or three a second at most (`kStride`, `Steadily`).
 
-The poses are the clips `Shuffle`, `AtEase`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair` and `Attendant` of the skier, held at a phase. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
+The poses are the clips `Shuffle`, `AtEase`, `Wait`, `WaitCold`, `WaitTalk`, `BoardBar`, `BoardChair`, `Attendant`, `AttendantHelp` and `AttendantBar` of the skier, held at a phase. While the attendant has the T-bar the game puts the bar's end where the hand is (`BarInHand`). Two side by side keep their arms on their own side; on the mark they stand 28 cm further apart until the inner hand is back at the hip (`AcrossOnMark`), and at the top they slide apart as their arms open (`Leaving`): off at once and gently into the end, in 0.55 s, or 0.7 s off a chair, where the way bends soon after. When two change sides on the way to the mark, the one who crosses behind comes level with the other only in the last third of the step. The second rider of a T-bar has its stem on the right and plays `BoardBarRight` and `TBarRight`; the rope tow has `BoardRope` and `RopeTow`, a hand on its handle.
 Getting off plays a quarter of `GetOff` (one for each kind of lift), then `GlideOut` while the guest slides, and `SetOff` backwards to stand. Each begins and ends in a pose of the clip next to it, because the crowd
 renderer does not blend two clips of a member. The crowd bakes a clip for a body only when somebody first plays it.
 

@@ -181,10 +181,12 @@ def hair_piece(tx, look):
     strand = 0.70 * noise(grid, 0.0029, 12) + 0.30 * noise(grid, 0.0055, 13)
     lock = noise(grid * np.array([1.0, 0.5]), 0.0130, 14)
     shine = ridge(np.sin(high * 6.4 * 1.9 + 0.55 * np.sin(2 * across + 1)) - 0.65, 0.35)
-    tone = 0.82 + 0.17 * strand + 0.06 * lock + 0.10 * shine
+    # Locks one can tell apart, a few strands paler than the rest, and hardly any shine: even and glossy, hair is a shell of plastic.
+    pale = step(0.45, 0.85, noise(grid * np.array([1.0, 0.7]), 0.0042, 15))
+    tone = 0.80 + 0.30 * strand + 0.24 * lock + 0.16 * pale + 0.05 * shine - 0.22 * step(-0.35, -0.75, lock)
     deep = np.clip(-tx.fold, 0, 1)
     color = look["hair"] * np.maximum(tone, 0.12)[:, None] * (1 - 0.18 * deep)[:, None]
-    return Coat(np.maximum(color, 0.003), 0.78 - 0.05 * shine + 0.08 * strand, 0.00030 * strand + 0.00025 * lock)
+    return Coat(np.maximum(color, 0.003), 0.90 - 0.03 * shine + 0.05 * strand, 0.00042 * strand + 0.00075 * lock)
 
 
 def twisted_hair(tx, look):
@@ -805,7 +807,7 @@ def skin_and_hair(tx, look):
     hair = look["hair"] * (0.72 + 0.50 * strand + 0.55 * step(0.35, 0.9, strand) + 0.22 * noise(b, 0.02, 14))[:, None]
     color = color * (1 - k)[:, None] + np.maximum(hair, 0.003) * k[:, None]
     height = height * (1 - k) + 0.0010 * strand * k
-    rough = rough * (1 - k) + 0.68 * k  # glossier, it mirrors the sky and turns blue
+    rough = rough * (1 - k) + 0.80 * k  # glossier, it mirrors the sky and turns blue, or pale where the sun grazes it
     # Brows: short hairs that rise from the nose and lie down towards the temple.
     s = (side - 0.0135) / 0.034
     arch = m["eye"] + 0.0128 + look.get("brow_lift", 0.0) + look.get("brow_arch", 0.0050) * np.sin(np.clip(s * 1.25, 0, 1.25) * 2.0) - 0.0050 * np.clip(s - 0.55, 0, 1) ** 2 * 4

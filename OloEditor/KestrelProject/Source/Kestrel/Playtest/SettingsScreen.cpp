@@ -26,7 +26,7 @@ namespace Kestrel
         constexpr std::array<VideoMode, 9> kWindowSizes{ { { 960, 540, 0 }, { 1024, 576, 0 }, { 1152, 648, 0 }, { 1280, 720, 0 }, { 1366, 768, 0 }, { 1600, 900, 0 }, { 1920, 1080, 0 }, { 2560, 1440, 0 }, { 3840, 2160, 0 } } };
 
         // Rebinding them waits for input actions (#2083).
-        constexpr std::array<SettingsScreen::KeyRow, 30> kKeys{ {
+        constexpr std::array<SettingsScreen::KeyRow, 31> kKeys{ {
             { "Right mouse drag", "Turn and tilt the view round the place under the pointer" },
             { "Mouse wheel", "Zoom to the place under the pointer" },
             { "Middle mouse drag", "Move the ground with the pointer" },
@@ -56,6 +56,7 @@ namespace Kestrel
             { "F5", "Quick save" },
             { "F8", "Send feedback" },
             { "F9", "Picture mode: take pictures and films of the mountain" },
+            { "F10", "Hide everything over the mountain, for a recording; F10 or Esc brings it back" },
             { "Esc", "Cancel the tool or close the panel, then the pause menu" },
         } };
 
@@ -400,5 +401,15 @@ namespace Kestrel
         if (const i32 step = ui.Stepper("Frame rate", FrameRateCounter::Label(shown), at > 0, at + 1 < displays.size()); step != 0)
             m_Edit.Interface.FrameRate = displays[static_cast<sizet>(static_cast<i32>(at) + step)];
         ui.Note("Shown in the lower left corner. F3 switches it while you play.");
+
+        // #2164: the minutes of play between two autosaves, and Off.
+        constexpr auto& choices = UserInterfaceSettings::kAutosaveChoices;
+        const auto chosen = std::ranges::find(choices, m_Edit.Interface.AutosaveMinutes);
+        const auto autosaveAt = static_cast<sizet>(chosen == choices.end() ? std::ranges::find(choices, UserInterfaceSettings{}.AutosaveMinutes) - choices.begin()
+                                                                           : chosen - choices.begin());
+        const std::string label = choices[autosaveAt] == 0 ? std::string("Off") : std::format("Every {} minutes", choices[autosaveAt]);
+        if (const i32 step = ui.Stepper("Autosave", label, autosaveAt > 0, autosaveAt + 1 < choices.size()); step != 0)
+            m_Edit.Interface.AutosaveMinutes = choices[static_cast<sizet>(static_cast<i32>(autosaveAt) + step)];
+        ui.Note("Three autosaves per resort, the oldest replaced. Also when you leave the game.");
     }
 } // namespace Kestrel

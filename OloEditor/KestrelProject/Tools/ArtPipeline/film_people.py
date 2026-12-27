@@ -868,12 +868,19 @@ def film_foot(scene, camera, bodies, fps):
     return side_by_side(scene, camera, bodies, lanes, 0, 1.5, ((10.4, 18, 9),), fps)
 
 
+def walks(clip, length, pace, begins):
+    seconds = CLIPS[clip].seconds / pace
+    return (lambda t: skier_pose(motion.clip_style(clip, (begins + t / seconds) % 1))), straight_on(length / seconds)
+
+
+def film_carrying(scene, camera, bodies, fps):
+    """The three ways to carry skis, close: front, side, behind, two double steps each."""
+    lanes = [Lane("On the shoulder", *walks("Walk", SKIS_LENGTH, 1.0, .5)), Lane("Under the arm", *walks("WalkUnderArm", SKIS_LENGTH, 1.0, .15)), Lane("In the hand", *walks("WalkInHand", SKIS_LENGTH, 1.0, .7))]
+    return side_by_side(scene, camera, bodies, lanes, 0, 2.0, ((2.7, 8, 5), (2.7, -58, 7), (2.7, 172, 8)), fps)
+
+
 def film_walk(scene, camera, bodies, fps):
     """Walking in boots, each at their own pace, without skis and with them carried three ways: front, side, behind."""
-    def walks(clip, length, pace, begins):
-        seconds = CLIPS[clip].seconds / pace
-        return (lambda t: skier_pose(motion.clip_style(clip, (begins + t / seconds) % 1))), straight_on(length / seconds)
-
     lanes = [Lane("Easy", *walks("WalkShoes", WALK_LENGTH, 1.0, 0), bare=True), Lane("In a hurry", *walks("WalkShoes", WALK_LENGTH, 1.22, .3), bare=True, body="Garnet"),
              Lane("On the shoulder", *walks("Walk", SKIS_LENGTH, 1.0, .5)), Lane("Under the arm", *walks("WalkUnderArm", SKIS_LENGTH, 1.06, .15)), Lane("In the hand", *walks("WalkInHand", SKIS_LENGTH, .94, .7))]
     return side_by_side(scene, camera, bodies, lanes, 0, 2.0, ((3.6, 8, 5), (4.4, 58, 7), (3.6, 172, 8)), fps)
@@ -919,7 +926,7 @@ def films(name, scene, camera, bodies, fps, models):
         ability, _, steep = name.removeprefix("close-").partition("-")
         row = [lane for lane in abilities(bool(steep)) if lane.title.lower() == ability]
         return side_by_side(scene, camera, bodies, row, 28 if steep else 11, 4.4, ((3.3, 12, 7), (3.3, 84, 6), (3.3, 168, 44 if steep else 16)), fps)  # from behind over the slope, not under it
-    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "jumps": film_jump, "falls": film_falls, "whole-run": film_run, "more-falls": film_more_falls, "collision": film_collision, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "puts-skis-on": film_put_on, "at-work": film_work}
+    groups = {"flat-and-speed": film_flat, "stop-and-jump": film_air, "jumps": film_jump, "falls": film_falls, "whole-run": film_run, "more-falls": film_more_falls, "collision": film_collision, "queue": film_queue, "lifts": film_lifts, "on-foot": film_foot, "walks": film_walk, "carrying": film_carrying, "puts-skis-on": film_put_on, "at-work": film_work}
     if name in groups:
         return groups[name](scene, camera, bodies, fps)
     if name == "hill":

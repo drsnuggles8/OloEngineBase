@@ -517,6 +517,7 @@ vec2 octEncode(vec3 n)
 #include "include/TerrainPixelNormal.glsl"
 #include "include/TerrainRelief.glsl"
 #include "include/TerrainOpenGround.glsl"
+#include "include/TerrainWetShine.glsl"
 
 // =============================================================================
 // MAIN FRAGMENT SHADER
@@ -681,7 +682,8 @@ void main()
     // Weather response + cloud shadow (issue #633) — same order as
     // PBR_MultiLight.glsl. Terrain is mostly up-facing, so it carries the
     // strongest rain-wet darkening and the clearest cloud shadows.
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N,
+                           oloTerrainWetShine(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, geometricN, placeDx, placeDy, canopyCover, snowWeight));
     float sunVisibility = atmosphereSunVisibility(v_WorldPos);
 
     // Calculate direct lighting from all lights. `LoDiffuse` is the diffuse
