@@ -33,7 +33,7 @@ GLASS, ZINC = "HoodGlass", lift.ZINC
 LIBRARY["CabinRed"] = _m("CabinRed", "Gloss enamel of a cabin, red", color=(0.430, 0.012, 0.011), metallic=0.0, roughness=0.20)
 LIBRARY["CabinWhite"] = _m("CabinWhite", "Satin enamel of a cabin's roof and insides, white", color=(0.640, 0.640, 0.620), metallic=0.0, roughness=0.34)
 LIBRARY["SeatCloth"] = _m("SeatCloth", "Grey needle felt on benches", color=(0.150, 0.154, 0.164), metallic=0.0, roughness=0.95)
-LIBRARY["ColumnGrey"] = _m("ColumnGrey", "Satin paint on the round columns of a hall", color=(0.300, 0.325, 0.350), metallic=0.0, roughness=0.42)
+LIBRARY["ColumnGrey"] = _m("ColumnGrey", "Satin grey: the round columns of a hall, the floor of a cabin", color=(0.300, 0.325, 0.350), metallic=0.0, roughness=0.42)
 LIBRARY["CabinGlass"] = _m("CabinGlass", "Smoked acrylic of a cabin", color=(0.022, 0.025, 0.028), metallic=0.0, roughness=0.03)
 machine.ALPHA["CabinGlass"] = 0.56
 SMOKED = "CabinGlass"
@@ -44,73 +44,93 @@ FOOT, ROPE = q.FOOT, q.ROPE
 
 DOOR, BACK, FAR, FRONT = range(4)  # its sides in the order one walks round it: -X, +Z, +X, -Z
 OUT = ((-1.0, 0.0), (0.0, 1.0), (1.0, 0.0), (0.0, -1.0))  # where each looks (x, z)
-STRAIGHT = 0.58  # this far from a side's middle, a place keeps its distance at every height; beyond, it follows the narrowing corner
 
 
-class Body:
+class Shape:
     """The cabin's outer surface. A column is (side, metres from the side's middle) or (side, "c", share of the corner after that side)."""
 
-    @staticmethod
-    def half(side: int, y: float) -> float:
-        """From the cabin's middle to a side's face."""
-        return q.HX - q.inset(y) if side in (DOOR, FAR) else q.HZ - q.ENDS * q.inset(y)
+    def __init__(self, numbers):
+        self.n = numbers  # a module with HX, HZ, CORNER, CORNER_GROWS, BOW_SIDE, BOW_END, ENDS, FACE, FOOT, STRAIGHT and inset(y)
 
-    @staticmethod
-    def corner(y: float) -> float:
-        return q.CORNER - 0.12 * q.inset(y)
+    def half(self, side: int, y: float) -> float:
+        """From the cabin's middle to the middle of a side's face, where it stands out furthest."""
+        return self.n.HX - self.n.inset(y) if side in (DOOR, FAR) else self.n.HZ - self.n.ENDS * self.n.inset(y)
 
-    @staticmethod
-    def reach(side: int, y: float) -> float:
-        """Half the length of a side's straight part."""
-        return Body.half((side + 1) % 4, y) - Body.corner(y)
+    def bow(self, side: int) -> float:
+        """How far a side's face has gone back where its corner begins: no wall of a cabin is flat."""
+        return self.n.BOW_SIDE if side in (DOOR, FAR) else self.n.BOW_END
 
-    @staticmethod
-    def flat(column, y: float):
+    def tilt(self, side: int) -> float:
+        return math.atan(2 * self.bow(side) / self.n.FACE)
+
+    def corner(self, y: float) -> float:
+        return self.n.CORNER + self.n.CORNER_GROWS * self.n.inset(y)
+
+    def reach(self, side: int, y: float) -> float:
+        """Half the length of a side's face between its corners."""
+        other = (side + 1) % 4
+        return self.half(other, y) - self.bow(other) - self.corner(y) * (math.cos(self.tilt(other)) - math.sin(self.tilt(side)))
+
+    def flat(self, column, y: float):
         """((x, z), (outward x, z)) of a column at a height over the foot."""
         side = column[0]
         n, t = OUT[side], OUT[(side + 1) % 4]
         if column[1] != "c":
-            d = column[1]
-            if abs(d) > STRAIGHT:
-                wide, here = Body.reach(side, 0.86), Body.reach(side, y)
-                d = math.copysign(STRAIGHT + (abs(d) - STRAIGHT) * (here - STRAIGHT) / (wide - STRAIGHT), d)
-            h = Body.half(side, y)
-            return (n[0] * h + t[0] * d, n[1] * h + t[1] * d), n
-        a, r = math.pi / 2 * column[2], Body.corner(y)
-        h, d = Body.half(side, y) - r, Body.reach(side, y)
+            straight = self.n.STRAIGHT[side % 2]
+            d, here = column[1], self.reach(side, y)
+            if abs(d) > straight:
+                wide = self.reach(side, 0.86)
+                d = math.copysign(straight + (abs(d) - straight) * (here - straight) / (wide - straight), d)
+            h, m = self.half(side, y) - self.bow(side) * (d / here) ** 2, 2 * self.bow(side) * d / here**2
+            e = math.hypot(1.0, m)
+            return (n[0] * h + t[0] * d, n[1] * h + t[1] * d), ((n[0] + t[0] * m) / e, (n[1] + t[1] * m) / e)
+        other, r = (side + 1) % 4, self.corner(y)
+        a0, a1 = self.tilt(side), math.pi / 2 - self.tilt(other)
+        a = a0 + (a1 - a0) * column[2]
+        h, d = self.half(side, y) - self.bow(side) - r * math.cos(a0), self.half(other, y) - self.bow(other) - r * math.sin(a1)
         c, s = math.cos(a), math.sin(a)
         nx, nz = n[0] * c + t[0] * s, n[1] * c + t[1] * s
         return (n[0] * h + t[0] * d + nx * r, n[1] * h + t[1] * d + nz * r), (nx, nz)
 
-    @staticmethod
-    def at(column, y: float, out: float = 0.0):
+    def at(self, column, y: float, out: float = 0.0):
         """A point `out` metres off the surface, in the carrier's frame."""
-        (x, z), (nx, nz) = Body.flat(column, y)
-        lean = (q.inset(y + 0.01) - q.inset(y - 0.01)) / 0.02 if out else 0.0
+        (x, z), (nx, nz) = self.flat(column, y)
+        lean = (self.n.inset(y + 0.01) - self.n.inset(y - 0.01)) / 0.02 if out else 0.0
         d = math.hypot(1.0, lean)
-        return x + nx * out / d, FOOT + y + out * lean / d, z + nz * out / d
+        return x + nx * out / d, self.n.FOOT + y + out * lean / d, z + nz * out / d
 
 
-def columns(a, c, arc: int = 3):
+Body = Shape(q)
+
+
+def columns(a, c, arc: int = 5, body=None, grid=(-0.425, 0.0, 0.425)):
     """The columns from one place to another, walking door, back, far, front; a corner is cut `arc` times. Places are (side, metres)."""
+    body = body or Body
     out, side = [a], a[0]
     while side != c[0] or (side == a[0] and len(out) == 1 and a[1] > c[1]):
-        out += [(side, Body.reach(side, 0.86)), *((side, "c", k / arc) for k in range(1, arc)), ((side + 1) % 4, -Body.reach((side + 1) % 4, 0.86))]
+        out += [(side, body.reach(side, 0.86)), *((side, "c", k / arc) for k in range(1, arc)), ((side + 1) % 4, -body.reach((side + 1) % 4, 0.86))]
         side = (side + 1) % 4
     out.append(c)
-    return [p for k, p in enumerate(out) if not k or p != out[k - 1]]
+    full = []
+    for p, n in zip(out, out[1:]):  # a bowed face needs places between its ends
+        full.append(p)
+        if p[1] != "c" and n[1] != "c" and p[0] == n[0]:
+            full += [(p[0], d) for d in grid if p[1] + 0.05 < d < n[1] - 0.05]
+    full.append(out[-1])
+    return [p for k, p in enumerate(full) if not k or p != full[k - 1]]
 
 
-def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: float = 0.0, thick: float = 0.034, closed: bool = False, move=(0.0, 0.0), span=None, edge: str | None = None):
+def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: float = 0.0, thick: float = 0.034, closed: bool = False, move=(0.0, 0.0), span=None, edge: str | None = None, body=None):
     """A piece of the wall: its outer face, its inner one and the edges between. `rows` are heights over the foot. `move` (x, z) shifts it as a door slides.
     `span`: the heights over which the enamel's strip runs, so that its dirt lies at the foot of the whole wall."""
+    body = body or Body
     put = lambda p: b.bm.verts.new(to_blender(b.world((p[0] + move[0], p[1], p[2] + move[1]))))  # noqa: E731
-    outer = [[put(Body.at(c, y, out)) for c in cols] for y in rows]
-    inner = [[put(Body.at(c, y, out - thick)) for c in cols] for y in rows] if inside else None
+    outer = [[put(body.at(c, y, out)) for c in cols] for y in rows]
+    inner = [[put(body.at(c, y, out - thick)) for c in cols] for y in rows] if inside else None
     n = len(cols)
     along = [0.0]
     for c, d in zip(cols, cols[1:]):
-        along.append(along[-1] + math.dist(Body.at(c, 0.86), Body.at(d, 0.86)))
+        along.append(along[-1] + math.dist(body.at(c, 0.86), body.at(d, 0.86)))
     low, high = span or (rows[0], rows[-1])
 
     def skin(grid, name, flip):
@@ -125,7 +145,7 @@ def slab(b: Builder, cols, rows, outside: str, inside: str | None = None, out: f
                 made.append(f)
                 if ":" not in name:
                     continue
-                um = along[m] if m else along[-1] + math.dist(Body.at(cols[-1], 0.86), Body.at(cols[0], 0.86))
+                um = along[m] if m else along[-1] + math.dist(body.at(cols[-1], 0.86), body.at(cols[0], 0.86))
                 v = [v0 + (v1 - v0) * min(0.98, max(0.02, (rows[i] - low) / (high - low))) for i in (j, j + 1)]
                 b._set_uv(f, dict(zip(ring, ((along[k] / SHEET_METRES, v[0]), (um / SHEET_METRES, v[0]), (um / SHEET_METRES, v[1]), (along[k] / SHEET_METRES, v[1])))))
         return made
@@ -143,38 +163,43 @@ def _steps(n: int, closed: bool):
     return [(k, (k + 1) % n) for k in range(n if closed else n - 1)]
 
 
-def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: float = -0.010, move=(0.0, 0.0), rows: int = 4, seal: bool = True, across: int = 2):
+def pane(b: Builder, a: float, c: float, side: int, y0: float, y1: float, out: float = -0.010, move=(0.0, 0.0), rows: int = 4, seal: bool = True, across: int = 2, body=None, glass: str = "", enamel: str = "", round_: float = 0.048, levels=()):
     """A window: tinted acrylic bent like the wall, and the rubber profile that holds it."""
-    ys = [y0 + (y1 - y0) * k / rows for k in range(rows + 1)]
+    body = body or Body
+    ys = list(levels) or [y0 + (y1 - y0) * k / rows for k in range(rows + 1)]
+    rows = len(ys) - 1
     cs = [(side, a + (c - a) * k / across) for k in range(across + 1)]
     put = lambda p: b.bm.verts.new(to_blender(b.world((p[0] + move[0], p[1], p[2] + move[1]))))  # noqa: E731
     for off, flip in ((out, False), (out - 0.004, True)):
-        grid = [[put(Body.at(k, y, off)) for k in cs] for y in ys]
+        grid = [[put(body.at(k, y, off)) for k in cs] for y in ys]
         for j in range(rows):
             for k in range(across):
                 ring = [grid[j][k], grid[j][k + 1], grid[j + 1][k + 1], grid[j + 1][k]]
-                b._paint([b.bm.faces.new(ring[::-1] if flip else ring)], SMOKED, True)
+                b._paint([b.bm.faces.new(ring[::-1] if flip else ring)], glass or SMOKED, True)
     if seal:
-        g = 0.004
+        g, leg = 0.004, 0.034 / 0.048 * round_
+        off_ = 0.006 if round_ < 0.055 else 0.009  # a larger corner reaches over a bend
         for d, way in ((a, 1), (c, -1)):  # the wall's rounded corners behind the profile
             for y, up in ((y0, 1), (y1, -1)):
-                ring = [(d, y), (d + way * 0.034, y), (d, y + up * 0.034)]
-                for off, turn in ((out + 0.006, 1), (out - 0.006, -1)):
-                    face = [Body.at((side, m), h, off) for m, h in ring]
-                    b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], ENAMEL if turn > 0 else VINYL)
-        ring = [Body.at((side, d), y, out + 0.008) for d, y in ((((a + c) / 2, y0 + g), (a + g, y0 + g), *((a + g, y) for y in ys[1:-1]), (a + g, y1 - g), (c - g, y1 - g), *((c - g, y) for y in reversed(ys[1:-1])), (c - g, y0 + g), ((a + c) / 2, y0 + g)))]
-        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=5, bend=0.045, steps=2, caps=False)
+                ring = [(d, y), (d + way * leg, y), (d, y + up * leg)]
+                for off, turn in ((out + off_, 1), (out - off_, -1)):
+                    face = [body.at((side, m), h, off) for m, h in ring]
+                    b.poly([(x + move[0], h, z + move[1]) for x, h, z in (face if way * up * turn > 0 else face[::-1])], (enamel or ENAMEL) if turn > 0 else VINYL)
+        between = [m for _, m in cs[1:-1]] if across > 2 else []
+        steps = [y for y in ys[1:-1] if y0 + 2 * round_ < y < y1 - 2 * round_] if levels else ys[1:-1]  # none so close to a corner that it could not be round
+        ring = [body.at((side, d), y, out + 0.008) for d, y in (((a + c) / 2, y0 + g), *((m, y0 + g) for m in reversed(between) if m < (a + c) / 2 - 0.01), (a + g, y0 + g), *((a + g, y) for y in steps), (a + g, y1 - g), *((m, y1 - g) for m in between), (c - g, y1 - g), *((c - g, y) for y in reversed(steps)), (c - g, y0 + g), *((m, y0 + g) for m in reversed(between) if m > (a + c) / 2 + 0.01), ((a + c) / 2, y0 + g))]
+        b.pipe([(x + move[0], y, z + move[1]) for x, y, z in ring], 0.0125, VINYL, sides=4, bend=round_, steps=3 if round_ < 0.06 else 5, caps=False)
 
 
-LOW_ROWS = (0.02, 0.09, 0.27, 0.45, 0.62, q.SILL)
+LOW_ROWS = (0.02, 0.055, 0.11, 0.22, 0.34, 0.48, 0.63, q.SILL)
 HIGH_ROWS = tuple(q.SILL + (q.HEAD - q.SILL) * k / 4 for k in range(5))  # as the panes between them are cut
 END_SILL, END_HEAD = 0.768, 1.888  # the ends are glass from the white band to the roof
-END_PANE, FAR_PANE, SIDE_PANE, FLAP = 0.895, 0.790, 0.800, 1.670  # half the width of the windows, and where the flap above the end's begins
+END_PANE, FAR_PANE, SIDE_PANE, FLAP = 0.850, 0.780, 0.785, 1.670  # half the width of the windows, and where the flap above the end's begins
 LEAF_TOP = q.HEAD + 0.045
 GAP = q.LEAF + 0.012  # half the doorway
 
 
-ROOF = [(1.918, 0.001), (1.936, 0.004), (1.954, 0.016), (1.974, 0.050), (1.996, 0.140), (2.020, 0.400)]  # height over the foot, drawn in from the eaves
+ROOF = [(1.918, 0.001), (1.930, 0.004), (1.948, 0.012), (1.968, 0.032), (1.986, 0.066), (2.002, 0.120), (2.016, 0.220), (2.028, 0.420)]  # height over the foot, drawn in from the eaves
 
 
 def shell(b: Builder):
@@ -192,20 +217,24 @@ def shell(b: Builder):
     slab(b, everything, (END_HEAD, q.EAVE), ENAMEL, WHITE, closed=True, span=(0.5, 2.2), **red)
     pane(b, GAP + 0.035, SIDE_PANE, DOOR, q.SILL, q.HEAD, across=1)
     pane(b, -SIDE_PANE, -GAP - 0.035, DOOR, q.SILL, q.HEAD, across=1)
-    pane(b, -FAR_PANE, FAR_PANE, FAR, q.SILL, q.HEAD)
-    for side in (BACK, FRONT):  # one large pane, and a flap for air above it in an aluminium frame
-        pane(b, -END_PANE, END_PANE, side, END_SILL, FLAP - 0.012)
+    pane(b, -FAR_PANE, FAR_PANE, FAR, q.SILL, q.HEAD, across=4)
+    for side in (BACK, FRONT):  # one large pane, and a flap for air above it in an pale frame
+        pane(b, -END_PANE, END_PANE, side, END_SILL, FLAP - 0.012, across=4)
         for y in (FLAP, END_HEAD - 0.012):
-            b.pipe([Body.at((side, d), y, 0.002) for d in (-END_PANE, END_PANE)], 0.013, ALU, sides=4)
+            b.pipe([Body.at((side, d), y, 0.002) for d in (-END_PANE, -END_PANE / 2, 0.0, END_PANE / 2, END_PANE)], 0.017, WHITE, sides=4)
         for d in (0.012 - END_PANE, 0.0, END_PANE - 0.012):
-            b.pipe([Body.at((side, d), y, 0.002) for y in (FLAP, END_HEAD - 0.012)], 0.012, ALU, sides=4)
-        pane(b, 0.010 - END_PANE, END_PANE - 0.010, side, FLAP, END_HEAD - 0.012, rows=1, seal=False)
+            b.pipe([Body.at((side, d), y, 0.002) for y in (FLAP, END_HEAD - 0.012)], 0.017, WHITE, sides=4)
+        pane(b, 0.010 - END_PANE, END_PANE - 0.010, side, FLAP, END_HEAD - 0.012, rows=1, seal=False, across=4)
     # The white band under the windows, and the rubber fender that meets the next cabin in the shed.
     a, c = (DOOR, GAP + 0.03), (DOOR, -GAP - 0.03)
     slab(b, columns(a, c), (0.700, 0.752), WHITE, None, out=0.0035)
     # It stops short of the doors' side, where the leaves slide past.
-    for cols in (columns((BACK, -0.86), (FAR, -0.62)), columns((FAR, 0.62), (FRONT, 0.86))):
-        lift._loft(b, [[Body.at(k, 0.575 + up, out) for up, out in ((-0.075, -0.004), (-0.062, 0.050), (-0.030, 0.072), (0.030, 0.072), (0.062, 0.050), (0.075, -0.004))] for k in cols], VINYL)
+    bar = ((-0.075, -0.004), (-0.062, 0.050), (-0.030, 0.072), (0.030, 0.072), (0.062, 0.050), (0.075, -0.004))
+    for side, turn in ((BACK, 1), (FRONT, -1)):  # its ends are rounded off
+        cols = columns((BACK, -0.80), (FAR, -0.66)) if turn > 0 else columns((FAR, 0.66), (FRONT, 0.80))[::-1]
+        ends = [((side, -turn * d), full) for d, full in ((0.860, 0.25), (0.852, 0.62), (0.832, 0.90))]
+        tail = [((FAR, -turn * d), full) for d, full in ((0.640, 0.90), (0.622, 0.62), (0.614, 0.25))]
+        lift._loft(b, [[Body.at(k, 0.575 + up * (0.55 + 0.45 * full), out * full if out > 0 else out) for up, out in bar] for k, full in (*ends, *((k, 1.0) for k in cols), *tail)], VINYL)
     # The roof: the walls run up into it and round over; a flat dome.
     loops = [[b.bm.verts.new(to_blender(b.world(_drawn_in(k, y, by)))) for k in everything] for y, by in ROOF]
     for one, two in zip(loops, loops[1:]):
@@ -216,25 +245,26 @@ def shell(b: Builder):
     ceiling = [Body.at(k, 1.90, -0.034) for k in everything]
     b.poly([(x, FOOT + 1.90, z) for x, _, z in reversed(ceiling)], WHITE)
     # The floor's tray and the ribbed covering on it.
-    b.poly([(x, FOOT + q.FLOOR, z) for x, _, z in (Body.at(k, 0.12, -0.020) for k in everything)], ALU)
+    b.poly([(x, FOOT + q.FLOOR, z) for x, _, z in (Body.at(k, 0.12, -0.020) for k in everything)], "ColumnGrey")
     b.poly([(x, FOOT + 0.022, z) for x, _, z in (Body.at(k, 0.022, -0.002) for k in reversed(everything))], ALU)
     for z in (-0.40, 0.40):  # two skids under it, and the roller that runs along the rail in the station's floor
         b.box((0, FOOT + 0.006, z), (1.18, 0.036, 0.060), ALU)
     b.tube((0.42, FOOT + 0.02, 0), (0.42, FOOT - 0.085, 0), 0.020, GALV, sides=8)
     b.lathe((0.42, FOOT - 0.070, 0), (0, 1, 0), [(0.0, -0.022), (0.045, -0.022), (0.050, -0.014), (0.050, 0.014), (0.045, 0.022), (0.0, 0.022)], TYRE, segments=12)
     # The doorway: sill, the two rails the leaves hang and stand in.
-    b.box((Body.at((DOOR, 0.0), 0.06)[0] + 0.028, FOOT + 0.062, 0), (0.100, 0.084, 2 * GAP), ALU, bevel=0.004)
+    b.box((Body.at((DOOR, 0.0), 0.06)[0] + 0.046, FOOT + 0.062, 0), (0.100, 0.084, 2 * GAP), ALU, bevel=0.004)
     x = Body.at((DOOR, 0.0), 1.90)[0]
     b.box((x - 0.012, FOOT + 1.900, 0), (0.050, 0.036, 1.60), ALU)
 
 
-def _drawn_in(column, y: float, by: float):
+def _drawn_in(column, y: float, by: float, body=None, eave: float = 1.94):
     """A point of the roof: the eaves' outline drawn in by `by` metres, at height y over the foot."""
-    (x, z), (nx, nz) = Body.flat(column, 1.94)
-    hx, hz = Body.half(DOOR, 1.94), Body.half(BACK, 1.94)
+    body = body or Body
+    (x, z), (nx, nz) = body.flat(column, eave)
+    hx, hz = body.half(DOOR, eave), body.half(BACK, eave)
     if by <= 0.02:
-        return x - nx * by, FOOT + y, z - nz * by
-    return x * (hx - by) / hx, FOOT + y, z * (hz - by) / hz
+        return x - nx * by, body.n.FOOT + y, z - nz * by
+    return x * (hx - by) / hx, body.n.FOOT + y, z * (hz - by) / hz
 
 
 def leaf(b: Builder, way: int, opened: float):
@@ -242,14 +272,14 @@ def leaf(b: Builder, way: int, opened: float):
     move = (-q.PUSHED * min(1.0, opened / 0.2), way * q.OPENED * max(0.0, opened - 0.2) / 0.8)
     a, c = sorted((way * 0.004, way * q.LEAF))
     post = 0.060
-    low = (0.105, 0.27, 0.45, 0.62, q.SILL)
-    slab(b, [(DOOR, a), (DOOR, c)], low, ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.0, 0.9))
+    low = (0.105, 0.22, 0.34, 0.48, 0.63, q.SILL)
+    slab(b, [(DOOR, a), (DOOR, c)], low, ENAMEL, WHITE, out=0.004, thick=0.030, move=move, edge=VINYL, span=(0.0, 0.9))
     slab(b, [(DOOR, a), (DOOR, c)], (0.700, 0.752), WHITE, None, out=0.0075, move=move)
     for d0, d1 in ((a, a + post), (c - post, c)):
-        slab(b, [(DOOR, d0), (DOOR, d1)], (*HIGH_ROWS, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
-    slab(b, [(DOOR, a + post), (DOOR, c - post)], (q.HEAD, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, span=(0.5, 2.2))
+        slab(b, [(DOOR, d0), (DOOR, d1)], (*HIGH_ROWS, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, edge=VINYL, span=(0.5, 2.2))
+    slab(b, [(DOOR, a + post), (DOOR, c - post)], (q.HEAD, LEAF_TOP), ENAMEL, WHITE, out=0.004, thick=0.030, move=move, edge=VINYL, span=(0.5, 2.2))
     pane(b, a + post, c - post, DOOR, q.SILL, q.HEAD, out=-0.006, move=move, across=1)
-    lips = (0.105, 0.27, 0.45, 0.62, *HIGH_ROWS, LEAF_TOP)
+    lips = (0.105, 0.22, 0.34, 0.48, 0.63, *HIGH_ROWS, LEAF_TOP)
     for d, way_in, broad in ((a, 1, 0.026 if way > 0 else 0.036), (c, -1, 0.036 if way > 0 else 0.026)):  # broad rubber down both edges: a hand can be caught in it without harm
         for out, inset in ((0.012, 0.0), (0.018, 0.006)):
             e0, e1 = sorted((d - way_in * (0.004 - inset), d + way_in * (broad - inset)))
@@ -330,7 +360,7 @@ def inside(b: Builder):
             for k in range(1, len(edge) - 1):
                 turn_to(b, b.poly([edge[0], edge[k], edge[k + 1]], CLOTH), (x, 0, 0))
         # The backrest, padded, up to the window's sill.
-        b.box((0, seat + 0.150, s * (q.SEAT_BACK + 0.008)), (1.560, 0.24, 0.036), CLOTH, bevel=0.010)
+        b.box((0, seat + 0.150, s * (q.SEAT_BACK - 0.012)), (1.500, 0.24, 0.036), CLOTH, bevel=0.010)
         for x in (-0.62, 0.62):  # struts to the wall's foot: the floor below stays free for boots
             b.beam((x, seat - 0.040, s * (q.SEAT_FRONT + 0.05)), (x, FOOT + 0.20, s * 0.75), 0.036, 0.020, ALU)
         x, _, z = Body.at((DOOR, s * (GAP + 0.022)), 1.35, -0.075)
@@ -401,7 +431,7 @@ def grip(b: Builder):
     for z in (-0.205, 0.205):
         b.box((-0.008, -0.012, z), (0.060, 0.074, 0.190), CAST, bevel=0.014)
         b.box((-0.092, 0.012, z), (0.078, 0.120, 0.190), CAST, bevel=0.014)
-        b.lathe((-0.100, 0.026, z * 1.02), (0, 0, 1), [(0.0, -0.125), (0.034, -0.125), (0.050, -0.110), (0.050, 0.110), (0.034, 0.125), (0.0, 0.125)], [CAST, CAST, BLUE, CAST, CAST], segments=12)  # the springs in their housing
+        b.lathe((-0.100, 0.026, z * 1.02), (0, 0, 1), [(0.0, -0.125), (0.046, -0.120), *((0.052 if k % 2 else 0.039, -0.105 + 0.030 * k) for k in range(8)), (0.046, 0.120), (0.0, 0.125)], [CAST, CAST, *[BLUE] * 7, CAST, CAST], segments=8)  # coiled springs between two plates
         b.beam((0, 0.0, z * 1.30), (0, 0.004, z * 1.98), 0.056, 0.044, CAST)
         b.box((-0.075, 0.070, z), (0.026, 0.040, 0.034), CAST)
         y = q.RAIL_TOP + 0.055
@@ -410,9 +440,9 @@ def grip(b: Builder):
         b.lathe((-q.RAIL_OUT, y, zz), (1, 0, 0), [(0.0, -0.026), (0.040, -0.026), (0.055, -0.022), (0.055, 0.022), (0.040, 0.026), (0.0, 0.026)], [CAST, TYRE, TYRE, TYRE, CAST], segments=14)
     b.box((-0.098, 0.005, 0), (0.080, 0.100, 0.30), CAST, bevel=0.010)
     b.box((-0.105, -0.055, 0), (0.084, 0.060, 0.150), CAST, bevel=0.008)  # the neck: everything below the rope stays outside the towers' wheels
-    b.box((-0.060, q.PLATE - 0.007, 0), (0.115, 0.014, 0.88), GALV)
+    b.box((-q.PLATE_OUT, q.PLATE - 0.007, 0), (0.115, 0.014, 0.88), GALV)  # outside the wheels that press on the rope before the station
     for s in (-1, 1):
-        b.beam((-0.060, q.PLATE - 0.007, s * 0.435), (-0.060, q.PLATE - 0.035, s * 0.520), 0.014, 0.115, GALV, up=(0, 1, 0))
+        b.beam((-q.PLATE_OUT, q.PLATE - 0.007, s * 0.435), (-q.PLATE_OUT, q.PLATE - 0.035, s * 0.520), 0.014, 0.115, GALV, up=(0, 1, 0))
     b.beam((-0.110, 0.045, 0.0), (-0.310, 0.042, 0.0), 0.036, 0.024, GALV, up=(0, 1, 0))
     b.lathe((-0.315, 0.044, 0.0), (0, 0, 1), [(0.0, -0.018), (0.034, -0.018), (0.040, -0.012), (0.040, 0.012), (0.034, 0.018), (0.0, 0.018)], TYRE, segments=12)
 
@@ -441,11 +471,11 @@ def cabin(b: Builder, opened: float = 0.0, snow: float = 0.0):
 
 def cap_snow(b: Builder, depth: float):
     """A night's snow on the roof, round the carriers and thinner towards the edge; a little in the ski boxes' grid."""
-    hx, hz = Body.half(DOOR, 1.94) - 0.02, Body.half(BACK, 1.94) - 0.02
+    hx, hz = Body.half(DOOR, 1.94) - 0.055, Body.half(BACK, 1.94) - 0.075
 
     def skin(x: float, z: float) -> float:
         """The roof's own height: its rings, by how far a place is drawn in."""
-        by = min(Body.half(DOOR, 1.94) - abs(x), Body.half(BACK, 1.94) - abs(z))
+        by = min(Body.half(DOOR, 1.94) - q.BOW_SIDE * (z / 0.75) ** 2 - abs(x), Body.half(BACK, 1.94) - q.BOW_END * (x / 0.75) ** 2 - abs(z))
         for (y0, d0), (y1, d1) in zip(ROOF, ROOF[1:]):
             if by <= d1:
                 return FOOT + y0 + (y1 - y0) * max(0.0, by - d0) / (d1 - d0)
@@ -454,7 +484,7 @@ def cap_snow(b: Builder, depth: float):
     def point(u: float, v: float):
         t, v = math.tau * u, 1.0 - (1.0 - v) ** 1.9  # rows close together where it rounds over
         c, s = math.cos(t), math.sin(t)
-        k = (abs(c) ** 5 + abs(s) ** 5) ** (-1 / 5)  # a square with soft corners
+        k = (abs(c) ** 4 + abs(s) ** 4) ** (-1 / 4)  # a square with soft corners
         x, z = c * k * hx * v, s * k * hz * v
         share = min(1.0, (1.0 - v) * 0.85 / (0.085 + 0.05 * wild(x / 0.3, z / 0.3, 7.0)))  # one cushion, round at its rim, which lies under the roof's skin all the way round
         return x, skin(x, z) - 0.008 + (depth * (0.85 + 0.35 * wild(x / 0.5, z / 0.5, 3.0)) + 0.012) * math.sqrt(1.0 - (1.0 - share) ** 2), z
@@ -485,23 +515,25 @@ def grating(b: Builder, x0: float, x1: float, z0: float, z1: float, y: float, al
         b.box((q0, y - 0.050, (a + c) / 2) if along_x else ((a + c) / 2, y - 0.050, q0), (0.030, 0.030, c - a) if along_x else (c - a, 0.030, 0.030), ZINC)
 
 
-def disc_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.215, segments: int = 20):
+def disc_wheel(b: Builder, x: float, y: float, z: float, radius: float = 0.215, segments: int = 30):
     """A tower's wheel of these years: an aluminium flange, the rubber lining's edge inside it, a web set back, a hub with its bolt."""
     r = radius
     half = [(0.0, 0.052), (0.052, 0.048), (0.060, 0.012), (r - 0.056, 0.012), (r - 0.016, 0.036), (r + 0.022, 0.038), (r, 0.013)]
-    names = [ALU, ALU, CAST, lift.RUBBER, ALU, ALU]
+    names = [ZINC, ZINC, lift.GREY, lift.RUBBER, ZINC, ZINC]  # all of one sheet: rings of several cannot be simplified together, and the tower had no third level of detail
     b.lathe((x, y, z), (1, 0, 0), [(d, -o) for d, o in half] + [(d, o) for d, o in reversed(half)], [*names, lift.RUBBER, *reversed(names)], segments=segments)
 
 
-def rocker(b: Builder, x: float, a, c, pin, gap: float, deep: float):
-    """Two slender side plates that bend down to a pin, with a wheel's axle or a smaller rocker's pin at each end: points are (z, y)."""
+def rocker(b: Builder, x: float, a, c, pin, gap: float, deep: float, sides=(-1, 1), material: str = ZINC):
+    """Two slender side plates that bend down to a pin, with a wheel's axle or a smaller rocker's pin at each end: points are (z, y).
+    `sides`: only one plate where a grip has to pass on the other side."""
     e, f = min(0.046, deep * 0.52), 0.014  # the small ones stay low: a swung cabin's grip passes over them
-    for side in (-1, 1):
+    for side in sides:
         ring = [(pin[0] - 0.07, pin[1] + deep), (a[0] - f, a[1] + e), (a[0] - e, a[1] + f), (a[0] - e, a[1] - f), (a[0] - f, a[1] - e), (pin[0] - 0.07, pin[1] - deep), (pin[0] + 0.07, pin[1] - deep),
                 (c[0] + f, c[1] - e), (c[0] + e, c[1] - f), (c[0] + e, c[1] + f), (c[0] + f, c[1] + e), (pin[0] + 0.07, pin[1] + deep)]
-        b.plate([(x + side * gap + 0.007, y, z) for z, y in ring], (-1, 0, 0), 0.014, ZINC, bevel=0.004)
+        b.plate([(x + side * gap + 0.007, y, z) for z, y in ring], (-1, 0, 0), 0.014, material, bevel=0.004)
+    low, high = (gap + 0.026 if side in sides else 0.050 for side in (-1, 1))
     for z, y in (a, c, pin):
-        b.tube((x - gap - 0.026, y, z), (x + gap + 0.026, y, z), 0.021, lift.STEEL, sides=6)
+        b.tube((x - low, y, z), (x + high, y, z), 0.021, lift.STEEL, sides=6)
 
 
 def eight_wheels(b: Builder, x: float, rope_y: float, pin_y: float, pitch: float = 0.57, radius: float = 0.215):
@@ -656,7 +688,7 @@ def tyres(b: Builder):
     y, r, pitch = ROPE + q.PLATE + 0.233, 0.235, 0.54
     count = round((q.TYRES_TO - q.SLOW_TO) / pitch)
     for sx in (-1, 1):
-        x, inner = sx * (q.HALF + 0.060), sx * (q.HALF - 0.180)
+        x, inner = sx * (q.HALF + q.PLATE_OUT), sx * (q.HALF - 0.180)
         b.section((inner, y, q.SLOW_TO - 0.1), (inner, y, q.TYRES_TO + 0.1), lift.channel(0.18, 0.065, 0.008, flip=sx > 0), BLUE)
         for k in range(count):
             z = q.SLOW_TO + pitch * (k + 0.5)
@@ -755,7 +787,7 @@ def guides(b: Builder, above: bool):
             b.push((0, 0, z))
         for k in (-0.5, 0.5):
             disc_wheel(b, sx * q.HALF, ROPE - 0.215, k * 0.52, segments=14)
-        rocker(b, sx * q.HALF, (-0.26, ROPE - 0.215), (0.26, ROPE - 0.215), (0.0, ROPE - st.PIN_OFF), 0.062, 0.050)
+        rocker(b, sx * q.HALF, (-0.26, ROPE - 0.215), (0.26, ROPE - 0.215), (0.0, ROPE - st.PIN_OFF), 0.062, 0.050, sides=(-sx,) if above else (-1, 1))
         b.pop()
 
 
@@ -777,7 +809,7 @@ def floor_rail(b: Builder):
 
 # --- the hall -----------------------------------------------------------------------------------------
 
-OVER, SHEET = 0.75, 0.10  # the roof's reach over the walls; its thickness
+OVER, SHEET = 1.15, 0.10  # the roof's reach over the walls; its thickness
 SLOPE = math.tan(math.radians(q.PITCH))
 
 
@@ -804,9 +836,8 @@ def flat(b: Builder, corners, material: str, us, vs, facing):
 
 
 def roof(b: Builder):
-    """Two slopes of brown ribbed sheet, boards under them, a fascia all round, and the ridge's cap."""
+    """Two slopes of brown ribbed sheet, white sheet under them, a fascia all round, and the ridge's cap."""
     z0, z1, half = q.HALL_BACK - OVER, q.HALL_FRONT + OVER + 0.25, q.HALL_SIDE + OVER
-    run = half / math.cos(math.radians(q.PITCH))
     pieces = 5
     for sx in (-1, 1):
         for k in range(pieces):  # sheets lapped down the slope: a strip of the texture each, so its ribs keep their size
@@ -817,13 +848,17 @@ def roof(b: Builder):
             z = z0 + (z1 - z0) * (k + 0.5) / 16
             b.beam((sx * half, roof_y(half) + 0.022, z), (sx * 0.05, roof_y(0.05) + 0.030, z), 0.044, 0.050, BROWN)
         y = lambda x: roof_y(x) - SHEET  # noqa: E731
-        w = 0.36
-        n = round(run / w)
-        for k in range(n):
-            a, c = half * k / n, half * (k + 1) / n
-            turn_to(b, b.poly([(sx * a, y(a), z0), (sx * c, y(c), z0), (sx * c, y(c), z1), (sx * a, y(a), z1)], "TrimTimber:grey0"), (0, -1, 0))
+        for k in range(pieces):  # what one sees from the platform: white ribbed sheet, as on the hood
+            a, c = half * k / pieces, half * (k + 1) / pieces
+            flat(b, [(sx * a, y(a), z0), (sx * c, y(c), z0), (sx * c, y(c), z1), (sx * a, y(a), z1)], RIB_WHITE, (z0, z0, z1, z1), (0.96, 0.04, 0.04, 0.96), (0, -1, 0))
         b.box((sx * (half + 0.012), roof_y(half) - 0.085, (z0 + z1) / 2), (0.034, 0.23, z1 - z0), kit.HEWN, bevel=0.006)
         b.section((sx * (half + 0.095), roof_y(half) - 0.075, z0), (sx * (half + 0.095), roof_y(half) - 0.075, z1), [(-0.065, 0.05), (-0.060, -0.02), (-0.030, -0.055), (0.030, -0.055), (0.060, -0.02), (0.065, 0.05), (0.055, 0.05), (0.050, -0.015), (0.025, -0.045), (-0.025, -0.045), (-0.050, -0.015), (-0.055, 0.05)], BROWN)
+        for k in range(13):  # the rafters' ends under the eaves
+            z = q.HALL_BACK + 0.12 + (q.HALL_FRONT - q.HALL_BACK - 0.24) * k / 12
+            b.beam((sx * (q.HALL_SIDE - 0.05), y(q.HALL_SIDE - 0.05) - 0.085, z), (sx * (half - 0.03), y(half - 0.03) - 0.085, z), 0.17, 0.11, kit.HEWN)
+        for x in (0.25, 3.25, q.HALL_SIDE - 0.10):  # and the purlins' at the gables
+            for za, zc in ((z0 + 0.03, q.HALL_BACK + 0.06), (q.HALL_FRONT - 0.06, z1 - 0.03)):
+                b.box((sx * x, y(x) - 0.13, (za + zc) / 2), (0.14, 0.22, zc - za), kit.HEWN)
         for z in (z0, z1):
             s = 1 if z > 0 else -1
             b.beam((sx * half, roof_y(half) - 0.085, z + s * 0.012), (0.0, roof_y(0) - 0.085, z + s * 0.012), 0.23, 0.034, kit.HEWN)
@@ -915,12 +950,12 @@ def window(b: Builder, a: float, c: float, snow: float):
 STROKES = {  # letters 1 high on a base of 0.72, as polylines; built from flat bars
     "G": ([(0.70, 0.80), (0.55, 0.97), (0.36, 1.0), (0.16, 0.92), (0.03, 0.70), (0.0, 0.5), (0.03, 0.30), (0.16, 0.08), (0.36, 0.0), (0.58, 0.05), (0.70, 0.20), (0.70, 0.46), (0.40, 0.46)],),
     "O": ([(0.36, 1.0), (0.16, 0.92), (0.03, 0.70), (0.0, 0.5), (0.03, 0.30), (0.16, 0.08), (0.36, 0.0), (0.56, 0.08), (0.69, 0.30), (0.72, 0.5), (0.69, 0.70), (0.56, 0.92), (0.36, 1.0)],),
-    "N": ([(0.0, 0.0), (0.0, 1.0), (0.66, 0.0), (0.66, 1.0)],),
+    "N": ([(0.0, 0.0), (0.0, 1.0)], [(0.66, 0.0), (0.66, 1.0)], [(0.02, 0.952), (0.64, 0.048)]),
     "D": ([(0.0, 0.0), (0.0, 1.0), (0.32, 1.0), (0.54, 0.90), (0.67, 0.68), (0.69, 0.5), (0.67, 0.32), (0.54, 0.10), (0.32, 0.0), (0.0, 0.0)],),
     "E": ([(0.58, 1.0), (0.0, 1.0), (0.0, 0.0), (0.58, 0.0)], [(0.0, 0.52), (0.50, 0.52)]),
     "L": ([(0.0, 1.0), (0.0, 0.0), (0.54, 0.0)],),
     "B": ([(0.0, 0.0), (0.0, 1.0), (0.36, 1.0), (0.54, 0.92), (0.58, 0.76), (0.52, 0.60), (0.36, 0.53), (0.0, 0.53)], [(0.36, 0.53), (0.58, 0.44), (0.65, 0.27), (0.57, 0.08), (0.38, 0.0), (0.0, 0.0)]),
-    "A": ([(0.0, 0.0), (0.34, 1.0), (0.68, 0.0)], [(0.12, 0.32), (0.56, 0.32)]),
+    "A": ([(0.0, 0.0), (0.315, 0.972)], [(0.365, 0.972), (0.68, 0.0)], [(0.12, 0.32), (0.56, 0.32)]),
     "H": ([(0.0, 0.0), (0.0, 1.0)], [(0.64, 0.0), (0.64, 1.0)], [(0.0, 0.52), (0.64, 0.52)]),
 }
 
@@ -1088,36 +1123,139 @@ def threshold(b: Builder, side: int, way: str):
 HOOD_LOW, HOOD_EAVE, HOOD_TOP = ROPE - 0.12, ROPE + 1.16, ROPE + 2.02
 
 
+ROLL, NOSE = 0.55, 0.38  # the radius of the hood's eaves, and of its front edge
+HOOD_FALL = (HOOD_TOP - HOOD_EAVE) / q.HOOD_SIDE
+
+
+def hood_section(e: float):
+    """Half the hood's outline, drawn in by `e`: (white points from the foot up and round the eaves, brown ones on to the ridge)."""
+    s, lean, r = q.HOOD_SIDE, math.atan(HOOD_FALL), ROLL
+    turn = math.pi / 2 - lean
+    y0 = HOOD_TOP - (s - r + r * math.cos(turn)) * HOOD_FALL - r * math.sin(turn)
+    side = [(s - e, HOOD_LOW), (s - e, y0), *((s - r + (r - e) * math.cos(turn * k / 6), y0 + (r - e) * math.sin(turn * k / 6)) for k in range(1, 7))]
+    top = HOOD_TOP - e / math.cos(lean)
+    return side, [(side[-1][0] * (1 - k / 3), side[-1][1] + (top - side[-1][1]) * k / 3) for k in range(4)]
+
+
+def hood_y(x: float) -> float:
+    """The hood's upper side."""
+    side, _ = hood_section(0.0)
+    x = abs(x)
+    if x <= side[-1][0]:
+        return HOOD_TOP - x * HOOD_FALL
+    return side[1][1] + math.sqrt(max(0.0, ROLL**2 - (x - q.HOOD_SIDE + ROLL) ** 2))
+
+
 def hood(b: Builder):
-    """White ribbed sheet over the tyres, from the hall to the line: upright sides, a gabled roof, two mouths in its end; inside a plain lining."""
+    """White ribbed sheet over the tyres, from the hall to the line: its eaves and its front are rolled, as on covers of these years; two mouths in its end; inside a plain lining."""
     s, za, zc = q.HOOD_SIDE, q.HALL_FRONT + 0.05, q.COUPLE_TO
+    path = [(za, 0.0), (zc - NOSE, 0.0), *((zc - NOSE + NOSE * math.sin(math.pi / 2 * k / 5), NOSE * (1 - math.cos(math.pi / 2 * k / 5))) for k in range(1, 6))]
+    along_, gone = [0.0], 0.0
+    for (z, e), (z2, e2) in zip(path, path[1:]):
+        gone += math.hypot(z2 - z, e2 - e)
+        along_.append(gone)
     for sx in (-1, 1):
-        flat(b, [(sx * s, HOOD_LOW, za), (sx * s, HOOD_LOW, zc), (sx * s, HOOD_EAVE, zc), (sx * s, HOOD_EAVE, za)], RIB_WHITE, (za, zc, zc, za), (0.02, 0.02, 0.98, 0.98), (sx, 0, 0))
-        for k in range(3):
-            a, c = s * (1 - k / 3) + (0.10 if not k else 0), s * (1 - (k + 1) / 3)
-            y = lambda x: HOOD_EAVE + (s - x) * (HOOD_TOP - HOOD_EAVE) / s  # noqa: E731
-            flat(b, [(sx * a, y(a), za), (sx * a, y(a), zc + 0.12), (sx * c, y(c), zc + 0.12), (sx * c, y(c), za)], RIB_BROWN, (za, zc, zc, za), (0.04, 0.04, 0.96, 0.96), (sx * 0.24, 1, 0))
-            flat(b, [(sx * a, y(a) - 0.035, za), (sx * a, y(a) - 0.035, zc + 0.12), (sx * c, y(c) - 0.035, zc + 0.12), (sx * c, y(c) - 0.035, za)], PANEL, (za, zc, zc, za), (0.1, 0.1, 0.9, 0.9), (0, -1, 0))
-        g = 0.05
-        flat(b, [(sx * (s - g), HOOD_LOW, za), (sx * (s - g), HOOD_LOW, zc), (sx * (s - g), HOOD_EAVE, zc), (sx * (s - g), HOOD_EAVE, za)], PANEL, (za, zc, zc, za), (0.0, 0.0, 1.0, 1.0), (-sx, 0, 0))
-        b.box((sx * (s - 0.02), HOOD_LOW, (za + zc) / 2), (0.09, 0.07, zc - za), RED, bevel=0.005)  # the red line that runs round it
-        b.beam((sx * (s + 0.10), HOOD_EAVE - 0.06, za), (sx * (s + 0.10), HOOD_EAVE - 0.06, zc + 0.12), 0.12, 0.05, BROWN)
-    b.beam((0, HOOD_TOP + 0.02, za), (0, HOOD_TOP + 0.02, zc + 0.12), 0.04, 0.26, BROWN)
+        for deep, inwards in ((0.0, False), (0.05, True)):
+            for part, name in ((0, PANEL if inwards else RIB_WHITE), (1, PANEL if inwards else RIB_BROWN)):
+                rings = [hood_section(e + deep)[part] for _, e in path]
+                if part and not inwards:  # each run of roof sheet has the band's whole height, or its ribs would grow
+                    runs = [(k, k + 1) for k in range(3)]
+                else:
+                    runs = [(0, len(rings[0]) - 1)]
+                for first, last in runs:
+                    nv = last - first
+                    share = [0.0]
+                    for k in range(first, last):
+                        share.append(share[-1] + math.dist(rings[0][k], rings[0][k + 1]))
+                    _, v0, _, v1 = b._band_rect(name)
+                    grid = lambda u, v, first=first, nv=nv, rings=rings: (rings[round(u * (len(path) - 1))][first + round(v * nv)], path[round(u * (len(path) - 1))][0])  # noqa: E731
+
+                    def point(u, v, sx=sx, grid=grid, deep=deep):
+                        (x, y), z = grid(u, v)
+                        return sx * x, y, z - deep
+
+                    def uv(u, v, share=share, nv=nv, v0=v0, v1=v1):
+                        return along_[round(u * (len(path) - 1))] / SHEET_METRES, v0 + (v1 - v0) * (0.03 + 0.94 * share[round(v * nv)] / share[-1])
+
+                    way = -1 if inwards else 1
+                    b.sheet(point, len(path) - 1, nv, name, uv=uv, facing=(way * sx, 0, 0) if not part else (0, way, 0))
+        b.box((sx * (s - 0.02), HOOD_LOW, (za + zc - NOSE) / 2), (0.09, 0.07, zc - NOSE - za), RED, bevel=0.005)  # the red line that runs round it
+        for (z, e), (z2, e2) in zip(path[1:], path[2:]):
+            b.beam((sx * (s - 0.02 - e), HOOD_LOW, z - 0.01), (sx * (s - 0.02 - e2), HOOD_LOW, z2 - 0.01), 0.07, 0.09, RED)
+    b.beam((0, HOOD_TOP + 0.02, za), (0, HOOD_TOP + 0.02, zc - NOSE), 0.04, 0.26, BROWN)
     # The end: sheet round two mouths, through which cabins' grips and the rope pass.
     low, mouth = ROPE - 0.62, ROPE + 0.80
     inner, outer = q.HALF - 0.62, q.HALF + 0.78
-    for off, name, face in ((zc, RIB_WHITE, 1), (zc - 0.05, PANEL, -1)):
+    for off, name, face, e in ((zc, RIB_WHITE, 1, NOSE), (zc - 0.05, PANEL, -1, NOSE + 0.05)):
+        side, up = hood_section(e)
+        edge = side[0][0]
         flat(b, [(-inner, low, off), (inner, low, off), (inner, mouth, off), (-inner, mouth, off)], name, (-inner, inner, inner, -inner), (0.02, 0.02, 0.9, 0.9), (0, 0, face))
-        flat(b, [(-s, mouth, off), (s, mouth, off), (s, HOOD_EAVE, off), (0, HOOD_TOP - 0.02, off), (-s, HOOD_EAVE, off)], name, (-s, s, s, 0, -s), (0.02, 0.02, 0.32, 0.98, 0.32), (0, 0, face))
+        high = [(edge, mouth), *((x, y) for x, y in side[1:] if y > mouth + 0.01), (0.0, up[-1][1])]
+        ring = [(-edge, mouth), *high, *((-x, y) for x, y in reversed(high[1:-1]))]
+        flat(b, [(x, y, off) for x, y in ring], name, [x for x, _ in ring], [0.02 + 0.96 * (y - mouth) / (HOOD_TOP - mouth) for _, y in ring], (0, 0, face))
         for sx in (-1, 1):
-            flat(b, [(sx * outer, HOOD_LOW, off), (sx * s, HOOD_LOW, off), (sx * s, mouth, off), (sx * outer, mouth, off)], name, (outer, s, s, outer), (0.02, 0.02, 0.7, 0.7), (0, 0, face))
+            flat(b, [(sx * outer, HOOD_LOW, off), (sx * edge, HOOD_LOW, off), (sx * edge, mouth, off), (sx * outer, mouth, off)], name, (outer, edge, edge, outer), (0.02, 0.02, 0.7, 0.7), (0, 0, face))
     for sx in (-1, 1):
         for x0, y0, x1, y1 in ((inner, low, inner, mouth), (outer, HOOD_LOW, outer, mouth), (inner, mouth, outer, mouth)):
             b.beam((sx * x0, y0, zc - 0.02), (sx * x1, y1, zc - 0.02), 0.08, 0.10, RED, up=(0, 0, 1))
-        b.beam((sx * (s + 0.10), HOOD_EAVE - 0.05, zc + 0.10), (0, HOOD_TOP - 0.03, zc + 0.10), 0.16, 0.035, BROWN)
     b.box((0, low, zc - 0.02), (2 * inner, 0.08, 0.10), RED, bevel=0.005)
     # A ceiling under the main beams keeps snow and grease off the cabins; wheel, tyres and rails stay open.
     b.box((0, ROPE + 0.60, (q.SLOW_TO + zc) / 2 + 0.3), (2 * q.HALF - 1.5, 0.035, zc - q.SLOW_TO - 1.6), PANEL, bevel=0.004)
+
+
+# --- what is built on to the hall ---------------------------------------------------------------------
+
+
+def lean_to(b: Builder, x0: float, x1: float, high: float, low: float, deep: float, snow: float, seed: float, braces: bool = True):
+    """A small roof against a wall, in the wall's frame (x along it, z outwards): brown sheet over boards, a fascia round it, timber braces under it."""
+    fall = (high - low) / deep
+    for k in range(max(1, round(deep / 1.4))):
+        n = max(1, round(deep / 1.4))
+        za, zc = deep * k / n, deep * (k + 1) / n
+        flat(b, [(x0, high - za * fall, za), (x1, high - za * fall, za), (x1, high - zc * fall, zc), (x0, high - zc * fall, zc)], RIB_BROWN, (x0, x1, x1, x0), (0.96, 0.96, 0.04, 0.04), (0, 1, 0))
+    turn_to(b, b.poly([(x0, high - 0.09, 0), (x1, high - 0.09, 0), (x1, low - 0.09, deep), (x0, low - 0.09, deep)], "TrimTimber:grey0"), (0, -1, 0))
+    b.box(((x0 + x1) / 2, low - 0.055, deep + 0.012), (x1 - x0 + 0.05, 0.17, 0.034), kit.HEWN, bevel=0.005)
+    for x in (x0, x1):
+        b.beam((x, high - 0.055, 0.0), (x, low - 0.055, deep), 0.17, 0.034, kit.HEWN)
+    n = max(2, round((x1 - x0) / 0.9))
+    for k in range(n + 1):
+        x = x0 + 0.10 + (x1 - x0 - 0.20) * k / n
+        b.beam((x, high - 0.15, 0.0), (x, low - 0.15, deep - 0.02), 0.12, 0.08, kit.HEWN)
+    if braces:
+        for x in (x0 + 0.10, x1 - 0.10):
+            b.beam((x, high - 0.95, 0.02), (x, low - 0.17, deep * 0.82), 0.12, 0.10, kit.HEWN)
+            b.box((x, high - 0.62, 0.05), (0.12, 0.92, 0.10), kit.HEWN)
+    if snow:
+        def point(u: float, v: float):
+            x, z = x0 - 0.03 + (x1 - x0 + 0.06) * u, (deep + 0.05) * v
+            edge = min(x - x0 + 0.03, x1 + 0.03 - x, deep + 0.05 - z)
+            return x, high - z * fall - 0.006 + snow * 0.62 * (0.8 + 0.4 * wild(x / 0.9, z / 0.9, seed)) * smooth01(edge / (0.16 + 0.08 * wild(x / 0.4, z / 0.4, seed + 3))), z
+
+        b.sheet(point, max(6, round((x1 - x0) / 0.35)), 5, kit.SNOW, facing=(0, 1, 0))
+
+
+ROOM = (-10.9, -6.5, 2.7)  # the ticket desk's room beside the hall: from z to z, how far it stands out
+
+
+def side_room(b: Builder, rng: random.Random, snow: float):
+    """A low room built on to the hall's wall, where tickets are sold: it breaks the hall's long side and stands clear of the guests' way in."""
+    za, zc, deep = ROOM
+    s, x1 = q.HALL_SIDE, q.HALL_SIDE + deep
+    high, low = 3.98, 3.42
+    top = lambda x: high - (high - low) * (x - s) / deep - 0.10  # noqa: E731
+    with b.push((s, 0, zc), 0):
+        wall(b, rng, deep, [(0.55, deep - 0.55)], [], lambda x: top(s + x), snow)
+        b.box((deep / 2, SILL_Y + 0.055, 0.13), (deep - 0.8, 0.045, 0.30), kit.HEWN, bevel=0.006)  # the desk's shelf under its window
+    picture(b, s + 0.80, zc, 0, "TrimRopeway:kasse", 0.70, 0.323, 3.20)
+    with b.push((x1, 0, zc), 90):
+        wall(b, rng, zc - za, [(0.7, zc - za - 0.7)], [], lambda x: top(x1), snow, between=True)
+    with b.push((x1, 0, za), 180):
+        wall(b, rng, deep, [], [], lambda x: top(x1 - x), snow)
+    lift.cast(b, ((s + x1) / 2, (q.PLATFORM - st.DEEP) / 2, (za + zc) / 2), (deep - 0.3, q.PLATFORM + st.DEEP, zc - za - 0.3), 0.01)
+    for z in (za, zc):
+        b.box((x1 - 0.02, (SILL_Y + low) / 2 - 0.05, z), (0.16, low - SILL_Y - 0.12, 0.16), kit.HEWN, bevel=0.006)
+    with b.push((s, 0, za - 0.35), 90):
+        lean_to(b, -(zc - za) - 0.70, 0.0, high + 0.02, low - 0.10, deep + 0.45, snow, 51.0, braces=False)
 
 
 # --- the whole station -------------------------------------------------------------------------------
@@ -1135,14 +1273,13 @@ def roof_snow(b: Builder, depth: float, seed: float):
         return x, roof_y(min(abs(x), q.HALL_SIDE + OVER)) + 0.030 - ridge + full + 0.012 * wild(x / 0.3, z / 0.3, seed + 5), z
 
     b.sheet(main, 36, 44, kit.SNOW, facing=(0, 1, 0))
-    s, za, zc = q.HOOD_SIDE + 0.12, z1 - 0.15, q.COUPLE_TO + 0.16
-    fall = (HOOD_TOP - HOOD_EAVE) / q.HOOD_SIDE
+    s, za, zc = q.HOOD_SIDE - 0.16, z1 - 0.15, q.COUPLE_TO - NOSE + 0.12
 
     def small(u: float, v: float):
         x, z = (2 * u - 1) * s, za + (zc - za) * v
         edge = min(s - abs(x), zc - z)
-        full = depth * (0.75 + 0.45 * wild(x / 2.1, z / 2.9, seed + 9)) * smooth01((edge + 0.03) / (0.30 + 0.16 * wild(x / 0.6, z / 0.6, seed + 11)))
-        return x, HOOD_EAVE + (q.HOOD_SIDE - abs(x)) * fall + 0.012 + full, z
+        full = depth * (0.75 + 0.45 * wild(x / 2.1, z / 2.9, seed + 9)) * smooth01(edge / (0.30 + 0.16 * wild(x / 0.6, z / 0.6, seed + 11)))
+        return x, hood_y(x) - 0.010 + full, z
 
     b.sheet(small, 20, 26, kit.SNOW, facing=(0, 1, 0))
 
@@ -1186,11 +1323,17 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
     s = q.HALL_SIDE
     for yaw, x, z in ((90, s, -7.6), (270, -s, -7.6)):
         with b.push((x, 0, z), yaw):
-            lettering(b, "GONDELBAHN", 0.0, 4.02, 0.03, 0.62, PANEL)
+            lettering(b, "GONDELBAHN", 0.0, 4.62, 0.03, 0.62, PANEL)
     if driven:
         with b.push((0, 0, q.HALL_BACK), 180):
             lettering(b, "GONDELBAHN", 0.0, 4.55, 0.03, 0.82, PANEL)
-        picture(b, 2.05, q.HALL_BACK, 180, "TrimRopeway:kasse", 1.04, 0.48, 3.36)
+        with b.push((0, 0, q.HALL_BACK), 180):
+            lean_to(b, -2.35, 2.35, 3.46, 2.98, 1.60, snow, 41.0)
+        side_room(b, rng, snow)
+    for side, way in ((-1, "out"), (1, "in")):  # a small roof over each doorway in the long walls
+        a, c = DOORS[way]
+        with b.push((side * s, 0, (a + c) / 2), 90 * side):
+            lean_to(b, (a - c) / 2 - 0.30, (c - a) / 2 + 0.30, 3.40, 3.04, 1.25, snow, 43.0 + side)
     for z in (-7.4, -3.6, 0.2):  # lamps on the trusses' ties
         for x in (-4.6, 4.6):
             b.tube((x, q.WALL + 0.14, z), (x, q.WALL - 0.12, z), 0.010, GALV, sides=6)
@@ -1198,8 +1341,9 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
     if snow:
         roof_snow(b, snow, 4.0)
         for sx in (-1, 1):  # what slid off the hall's roof
-            slope.snow_heap(b, sx * (s + 1.25), -8.2, 0.80, 2.30, 0.70, 31.0 + sx, yaw=3.0, below=1.4, rings=9, sides=22)
-            slope.snow_heap(b, sx * (s + 1.15), 3.1, 0.70, 1.55, 0.55, 37.0 + sx, yaw=-4.0, below=1.4, rings=9, sides=20)
+            if sx < 0 or not driven:
+                slope.snow_heap(b, sx * (s + 1.45), -8.2, 0.80, 2.30, 0.70, 31.0 + sx, yaw=3.0, below=1.4, rings=9, sides=22)
+            slope.snow_heap(b, sx * (s + 1.35), 3.1, 0.70, 1.55, 0.55, 37.0 + sx, yaw=-4.0, below=1.4, rings=9, sides=20)
 
 
 def passing(b: Builder, s: float):

@@ -1,0 +1,117 @@
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: Gondola1972Cabin.gltf
+      Kind: Cabin
+      Size: [1.45, 3.16, 1.87]
+      CloseUps:
+        - [-2.8, -1.6, -2.4, 0, -2, 0, 48]
+        - [-2, -1.9, 0.1, 0.2, -2.4, -0.1, 58]
+        - [2.6, -1.6, 2.3, 0, -2.1, 0, 48]
+      Notes:
+        Good: >-
+          A moulded shell without an edge, bubble windows round both ends, a door in two halves with a rubber lip, four moulded seats, aluminium ski boxes on bent tubes, one fork on the roof.
+        Not there yet: >-
+          The door is no part of its own yet, so the game cannot move it; no photograph beside it has a free licence.
+    - Mesh: Gondola1972CabinOpen.gltf
+      Kind: Cabin
+      Size: [1.52, 3.16, 1.87]
+      CloseUps:
+        - [-2.8, -1.6, -2.4, 0, -2, 0, 48]
+        - [-2, -1.9, 0.1, 0.2, -2.4, -0.1, 58]
+        - [2.6, -1.6, 2.3, 0, -2.1, 0, 48]
+      Notes:
+        Good: >-
+          Both halves of the door slid apart.
+        Not there yet: >-
+          As the shut one.
+    - Mesh: Gondola1972CabinSnow.gltf
+      Kind: Cabin
+      Size: [1.45, 3.16, 1.87]
+      CloseUps:
+        - [-2.8, -1.6, -2.4, 0, -2, 0, 48]
+        - [-2, -1.9, 0.1, 0.2, -2.4, -0.1, 58]
+        - [2.6, -1.6, 2.3, 0, -2.1, 0, 48]
+      Notes:
+        Good: >-
+          A night's snow on the crown.
+        Not there yet: >-
+          Only with the door shut.
+    - Mesh: Gondola1972Tower.gltf
+      Kind: LiftTower
+      Size: [4.74, 13.06, 2.95]
+      Footprint: [-0.7, -0.7, 0.7, 0.7]
+      CloseUps:
+        - [7.5, 8, 8.5, 0, 9.5, 0, 46]
+        - [4, 12.9, -3.4, 1.4, 11.7, 0, 46]
+      Notes:
+        Good: >-
+          The round tower of the chairlifts of these years, 12 m to the rope, six wheels a side.
+        Not there yet: >-
+          Wheels do not turn; every tower carries the same number.
+    - Mesh: Gondola1972TowerSnow.gltf
+      Kind: LiftTower
+      Size: [4.74, 13.06, 3.55]
+      Footprint: [-1.95, -1.8, 1.95, 1.8]
+      CloseUps:
+        - [7.5, 8, 8.5, 0, 9.5, 0, 46]
+        - [4, 12.9, -3.4, 1.4, 11.7, 0, 46]
+      Notes:
+        Good: >-
+          A drift round the block, snow on the beam.
+        Not there yet: >-
+          No snow on the gratings.
+    - Mesh: Gondola1972ValleyStation.gltf
+      Kind: LiftStation
+      Size: [13, 4.98, 16.65]
+      Footprint: [-6.5, -8.8, 6.5, 7.85]
+      CloseUps:
+        - [3.6, 1.8, 4, -0.8, 1.9, -3, 74]
+        - [-4.1, 1.75, -5.9, 0.6, 1.9, 0, 74]
+        - [-10, 2.6, 17, 0, 2.6, 2, 44]
+        - [13.5, 2.6, -12, 0, 2.5, -1, 44]
+      Notes:
+        Good: >-
+          A hall with round corners, concrete below, a ribbon of glass, an orange band round a flat roof; rail, wheel and drive stand open to view.
+        Not there yet: >-
+          No photograph of such a station is known to us: the building and everything in it are reasoned.
+    - Mesh: Gondola1972ValleyStationSnow.gltf
+      Kind: LiftStation
+      Size: [13, 5.37, 16.65]
+      Footprint: [-6.5, -8.8, 6.5, 7.85]
+      CloseUps:
+        - [3.6, 1.8, 4, -0.8, 1.9, -3, 74]
+        - [-4.1, 1.75, -5.9, 0.6, 1.9, 0, 74]
+        - [-10, 2.6, 17, 0, 2.6, 2, 44]
+        - [13.5, 2.6, -12, 0, 2.5, -1, 44]
+      Notes:
+        Good: >-
+          A winter's snow on the flat roof.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
+    - Mesh: Gondola1972TopStation.gltf
+      Kind: LiftStation
+      Size: [13, 4.98, 16.1]
+      Footprint: [-6.5, -7.85, 6.5, 7.4]
+      CloseUps:
+        - [-3.6, 1.8, -4, 0.8, 1.9, 3, 74]
+        - [10, 2.6, -17, 0, 2.6, -2, 44]
+        - [-13.5, 2.6, 12, 0, 2.5, 1, 44]
+      Notes:
+        Good: >-
+          The same hall turned round, the wheel without a drive.
+        Not there yet: >-
+          As the valley station.
+    - Mesh: Gondola1972TopStationSnow.gltf
+      Kind: LiftStation
+      Size: [13, 5.37, 16.1]
+      Footprint: [-6.5, -7.85, 6.5, 7.4]
+      CloseUps:
+        - [-3.6, 1.8, -4, 0.8, 1.9, 3, 74]
+        - [10, 2.6, -17, 0, 2.6, -2, 44]
+        - [-13.5, 2.6, 12, 0, 2.5, 1, 44]
+      Notes:
+        Good: >-
+          As the bare one, under snow.
+        Not there yet: >-
+          The game cannot switch to a snow variant yet.
