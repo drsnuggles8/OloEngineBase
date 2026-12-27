@@ -684,6 +684,30 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Shown("Lift Rename Icon"));
     }
 
+    // Found in review: the row on the screen kept the old name until another message came or one went.
+    TEST_F(KestrelNamesHud, AMessageOnTheScreenFollowsTheNewName)
+    {
+        const auto says = [this](const std::string& words)
+        {
+            for (u32 row = 0; row < 5; ++row)
+            {
+                if (Shown(std::format("Feed Row {}", row).c_str()) &&
+                    m_Scene->FindEntityByName(std::format("Feed Text {}", row)).GetComponent<UITextComponent>().m_Text.contains(words))
+                    return true;
+            }
+            return false;
+        };
+        const std::string old = Names::Of(*m_Scene, m_Kitchen);
+        ASSERT_TRUE(says(old + " built"));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "St. Bernhard")));
+        Frames(3);
+        EXPECT_TRUE(says("St. Bernhard built"));
+        EXPECT_FALSE(says(old));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kUndoCommand, Names::HistoryCommand{ m_Kitchen }));
+        Frames(3);
+        EXPECT_TRUE(says(old + " built")) << "undo takes it back there too";
+    }
+
     TEST_F(KestrelNamesHud, BackspaceTakesTheOldNameUp)
     {
         ASSERT_NO_FATAL_FAILURE(Select(m_Kitchen, 0));
