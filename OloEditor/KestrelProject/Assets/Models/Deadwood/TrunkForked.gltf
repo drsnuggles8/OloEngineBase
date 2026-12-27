@@ -1,0 +1,145 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "TrunkForked"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "TrunkForked",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "Deadwood",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.95
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "Deadwood_Color.jpg"
+  },
+  {
+   "uri": "Deadwood_Normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "TrunkForked.bin",
+   "byteLength": 54314
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 17004,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 17004,
+   "byteLength": 17004,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 34008,
+   "byteLength": 11336,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 45344,
+   "byteLength": 8970,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 1417,
+   "type": "VEC3",
+   "min": [
+    -2.983588933944702,
+    -0.2199999988079071,
+    -0.7892259955406189
+   ],
+   "max": [
+    2.9521169662475586,
+    1.2984730005264282,
+    0.7844769954681396
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 1417,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 1417,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 4485,
+   "type": "SCALAR"
+  }
+ ]
+}

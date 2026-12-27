@@ -1,0 +1,10 @@
+Scans used here, all by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-27. No attribution is required; it is given with thanks.
+
+StumpMossy: tree_stump_01 (https://polyhaven.com/a/tree_stump_01), Rob Tuytel.
+StumpCut: tree_stump_02 (https://polyhaven.com/a/tree_stump_02), Rob Tuytel.
+TrunkForked: dead_tree_trunk_02 (https://polyhaven.com/a/dead_tree_trunk_02), Jenelle van Heerden, Rico Cilliers.
+TrunkBare: dead_tree_trunk (https://polyhaven.com/a/dead_tree_trunk), Rob Tuytel.
+
+Built by Tools/ArtPipeline/build_deadwood.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.

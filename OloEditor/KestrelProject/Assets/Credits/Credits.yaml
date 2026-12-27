@@ -553,6 +553,12 @@ Assets:
     Licence: KESTREL-Proprietary
   - Path: Models/Props/RescueSled/
     Licence: KESTREL-Proprietary
+  - Path: Models/Deadwood/
+    Licence: CC0-1.0
+    Notice: Models/Deadwood/NOTICE.txt
+  - Path: Models/Rock/Boulders/
+    Licence: CC0-1.0
+    Notice: Models/Rock/Boulders/NOTICE.txt
   - Path: Models/Rock/Crag/
     Licence: CC0-1.0
     Notice: Models/Rock/Crag/NOTICE.txt

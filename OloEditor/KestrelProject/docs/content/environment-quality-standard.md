@@ -90,6 +90,9 @@ Each line is yes or no; one "no" sends the asset back.
 | buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
 | [Rock faces](../../Assets/Models/Rock/Faces/README.md): blocks and mirror, 20 m wide | 9,000 | the owner, on 2026-12-23 |
 | boulder, stone | 1,000; 899 | same |
+| [Boulders](../../Assets/Models/Rock/Boulders/README.md): five; three smaller stones | 1,500; 600 each | not approved |
+| scree: fan; tongue | 8,152; 6,702 | not approved |
+| [Dead wood](../../Assets/Models/Deadwood/README.md): two stumps, two trunks | 1,498 each | not approved |
 
 The rock faces cover all steep ground of the start valley. The crag stands in no scene.
 

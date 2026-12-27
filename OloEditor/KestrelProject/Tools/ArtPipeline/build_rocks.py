@@ -199,7 +199,7 @@ def folded_sheets(position, normal, uv, face, flat, fold, side):
     return position[origin], normal[origin], np.concatenate([uv, sheet_at])[used], face.reshape(-1, 3).astype(np.uint32)
 
 
-def reduce(position, normal, uv, face, triangles):
+def reduce(position, normal, uv, face, triangles, error=0.2):
     attributes = np.ascontiguousarray(np.concatenate([normal, uv], 1).astype(np.float32))
     into = np.zeros(face.size, np.uint32)
     size = ctypes.c_size_t  # the package declares no argument types, and C expects 64 bits and a float
@@ -207,7 +207,7 @@ def reduce(position, normal, uv, face, triangles):
         into, face.reshape(-1).astype(np.uint32), position.astype(np.float32), attributes,
         np.array([0.3, 0.3, 0.3, 0.5, 0.5], np.float32), index_count=size(face.size), vertex_count=size(len(position)),
         vertex_positions_stride=size(12), vertex_attributes_stride=size(20), attribute_count=size(5),
-        target_index_count=size(triangles * 3), target_error=ctypes.c_float(0.2))  # fmt: skip
+        target_index_count=size(triangles * 3), target_error=ctypes.c_float(error))  # fmt: skip
     return into[:count]
 
 

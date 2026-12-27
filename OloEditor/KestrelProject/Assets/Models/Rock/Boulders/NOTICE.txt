@@ -1,0 +1,9 @@
+Scans used here, all by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-27. No attribution is required; it is given with thanks.
+
+BoulderPeak, BoulderLong, BoulderStep: rock_moss_set_01 (https://polyhaven.com/a/rock_moss_set_01), Kless Gyzen.
+BoulderBlock, BoulderLichen, StoneFlat, StoneWedge, StoneRound: rock_moss_set_02 (https://polyhaven.com/a/rock_moss_set_02), Kless Gyzen.
+ScreeFan, ScreeTongue: the stones and the block above, laid out by the generator.
+
+Built by Tools/ArtPipeline/build_boulders.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.
