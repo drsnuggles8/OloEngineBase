@@ -264,6 +264,16 @@ ArtPipeline:
       Height: [0.95, 1.05]
       MaxBelowGround: 0.05
       Pivot: BaseAnchor
+    # Low bushes of the heath, about one to a square metre of it (#2166).
+    - Kind: LowShrub
+      MaxTriangles: 1100
+      MaxTextureSize: 512
+      MaxTextureMiB: 1
+      # The far bush is a mesh of its own (<Shrub>Far): edge collapse cannot thin alpha cards.
+      MinLodLevels: 1
+      Height: [0.95, 1.05]
+      MaxBelowGround: 0.05
+      Pivot: BaseAnchor
     # Rock faces stand in a slope and reach below it; all crags share one pair of 4096 sheets.
     - Kind: Rock
       MaxTriangles: 15000

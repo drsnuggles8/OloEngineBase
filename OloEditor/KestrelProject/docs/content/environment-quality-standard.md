@@ -97,7 +97,7 @@ reads as a flat, grainy sheet from eye height.
 
 ## Budgets
 
-The kinds `Tree`, `Rock`, `RockFace` and `GroundCover` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
+The kinds `Tree`, `Rock`, `RockFace`, `GroundCover` and `LowShrub` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
 
 | Kind | Triangles | Largest map | Maps | Note |
 |---|---:|---:|---:|---|
@@ -105,6 +105,7 @@ The kinds `Tree`, `Rock`, `RockFace` and `GroundCover` in [ArtPipeline.yaml](../
 | Rock | 15,000 | 4096 | 48 MiB | all crags together, not each |
 | RockFace | 9,000 | 2048 | 12 MiB | scanned pieces, thousands in view; the two block pieces share their maps |
 | GroundCover | 450 | 256 | 1 MiB | per tuft; density and `CoverRadius` set what a view draws |
+| LowShrub | 1,100 near, about 320 far | 512 | 1 MiB | per bush about 1.5 m wide; three seasons are three pictures on one shape |
 
 The [frame budget](../../../../docs/analysis/kestrel-performance-budget.md) for the forest (1.0 ms, shadows included) does not
 change. The cost of the new trees on the target class is **owed**: the numbers above are upper limits for the look, and the

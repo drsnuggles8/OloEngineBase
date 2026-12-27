@@ -17,3 +17,21 @@ AssetSpec:
     - Mesh: Flowers.obj
       Kind: GroundCover
       Size: [0.661, 1.0, 0.987]
+    - Mesh: Alpenrose.gltf
+      Kind: LowShrub
+      Size: [3.5, 1.0, 2.795]
+    - Mesh: AlpenroseFar.gltf
+      Kind: LowShrub
+      Size: [3.505, 1.0, 2.828]
+    - Mesh: AlpenroseFlower.gltf
+      Kind: LowShrub
+      Size: [3.5, 1.0, 2.795]
+    - Mesh: AlpenroseFlowerFar.gltf
+      Kind: LowShrub
+      Size: [3.505, 1.0, 2.828]
+    - Mesh: AlpenroseAutumn.gltf
+      Kind: LowShrub
+      Size: [3.5, 1.0, 2.795]
+    - Mesh: AlpenroseAutumnFar.gltf
+      Kind: LowShrub
+      Size: [3.505, 1.0, 2.828]

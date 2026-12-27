@@ -1,7 +1,7 @@
 # Ground cover
 
 What stands on the ground within 80 m of the camera (#2166): grass, bents, bilberry and a few flowers. All of it is our
-own work, built by `python Tools/ArtPipeline/build_ground_cover.py`.
+own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, the alpenrose by `build_low_shrubs.py`.
 
 | Mesh | What it is | Triangles | Stands on |
 |---|---|---:|---|
@@ -10,6 +10,15 @@ own work, built by `python Tools/ArtPipeline/build_ground_cover.py`.
 | `DryGrass` | straw stalks with seed heads over a green foot | 170 | dry meadow, to 80 m |
 | `Heath` | a cushion of small leaves | 408 | heath, to 45 m |
 | `Flowers` | five heads, white and yellow | 117 | meadow, to 30 m |
+| `Alpenrose`, `AlpenroseFlower`, `AlpenroseAutumn` | a wide, uneven bush of about 1,000 shoots, 3.5 times as wide as high | 1,060 | not placed yet |
+| `Alpenrose…Far` | the same bush with fewer, larger shoots | 311 | not placed yet |
+
+**Alpenrose:** 0.35 to 0.6 m high; at 0.45 m a shoot measures 7 cm, as in nature. The three seasons share their shape and
+differ in the picture. It keeps its leaves in winter and only turns rust-brown in autumn; the red slopes of autumn come
+from bilberry. Flowers in June and July. Alpha cutoff 0.5. Drawn after photographs, none of which is used in it:
+[whole bush](https://commons.wikimedia.org/wiki/File:Rhododendron_ferrugineum_Habitus_besser.jpg),
+[leaves](https://commons.wikimedia.org/wiki/File:Rhododendron_ferrugineum_Viote_02.jpg),
+[flowers](https://commons.wikimedia.org/wiki/File:Rhododendron_ferrugineum_Bl%C3%BCten_fern.jpg).
 
 A plant is one unit tall with its foot at the origin; the foliage layer's height gives its size. The normals lean
 towards the sky, so a meadow is lit like the ground under it. Density and distances are in the scene's foliage layers
