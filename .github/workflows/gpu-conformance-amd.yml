@@ -131,7 +131,7 @@ on:
         default: 'gpu-conformance-amd.yml'
       red_streak_job:
         type: string
-        default: 'Linux / AMD Navi 10 (radeonsi, hardware)'
+        default: ''
       # Red runs in a row before the streak issue opens: two nights for the
       # nightly; a weekly caller passes 1, or a regression would wait a fortnight.
       red_streak_threshold:
@@ -193,11 +193,24 @@ jobs:
             sleep 2
           done
 
+  # A FULL RUN IS TWO SHARDS (#2106): the suite outgrew 90 minutes on 2026-12-25, and every
+  # case after the cut-off went unseen. scripts/vulkan_scene_shards.py gives each shard whole
+  # suites by the seconds in OloEngine/tests/amd_suite_weights.json, and each shard checks
+  # that it lists exactly its own share. `fill-ccache` (below) runs first on a full run only;
+  # whether it was skipped is what decides one job or two. A filtered or benchmark dispatch
+  # and the weekly showcase stay one job, under the name without a shard number.
   amd-hardware:
-    name: Linux / AMD Navi 10 (radeonsi, hardware)
+    name: Linux / AMD Navi 10 (radeonsi, hardware)${{ needs.fill-ccache.result != 'skipped' && format(' {0}/2', matrix.shard) || '' }}
+    needs: fill-ccache
     # Defence in depth: even though no fork-reachable trigger exists, refuse to
     # run if this workflow file ever executes outside the upstream repository.
-    if: github.repository == 'drsnuggles8/OloEngineBase'
+    # Not after a failed fill-ccache either way: each shard then builds for itself and is red
+    # by its own name. Skipped, it would leave the red-streak alert nothing to judge.
+    if: ${{ !cancelled() && github.repository == 'drsnuggles8/OloEngineBase' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.fill-ccache.result != 'skipped' && '[1, 2]' || '[1]') }}
     # `olo-ci`, NOT `gpu-amd`. The dedicated runner is retired (see below); this
     # job now takes one of the two CI slots like every other self-hosted job.
     #
@@ -250,7 +263,7 @@ jobs:
     # build up to ~80, the suite step's 95, uploads ~5: 185.
     timeout-minutes: ${{ inputs.job_timeout_minutes || 190 }}
 
-    env:
+    env: &build-env
       BUILD_TYPE: Release
       # Build width, set here rather than as a `--parallel` flag so it applies
       # to EVERY `cmake --build` in the job, including any added later that
@@ -304,20 +317,22 @@ jobs:
       # this job used to point at (5 GiB default). Same Unix account, so the
       # olo-ci jobs' objects are reachable, though clang's and gcc's never collide.
       CCACHE_DIR: /home/gh-runner-olo/.cache/olo/ccache
-      # Every engine target uses a precompiled header, and ccache refuses to
-      # cache a PCH-using compile unless sloppiness allows pch_defines and
-      # time_macros (ccache manual, "Precompiled headers"). Without this line the
-      # job's own statistics read "Could not use precompiled header: 1417 / 1417",
-      # i.e. a warm cache that rebuilt everything. The two include_file_* entries
-      # are the manual's recommendation for freshly checked-out trees.
+      # As setup-linux-build sets it. The include_file_* entries are the ccache manual's
+      # recommendation for freshly checked-out trees.
       CCACHE_SLOPPINESS: pch_defines,time_macros,include_file_mtime,include_file_ctime
+      # The two slots build in different directories. With these two and the prefix map that
+      # OLO_ENABLE_COMPILER_CACHE adds, one slot's objects serve the other. The mechanism is
+      # described in .github/actions/setup-linux-build/action.yml.
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 1
 
     steps:
       # A self-hosted runner's workspace PERSISTS between jobs. Even with an
       # ephemeral runner the _work directory can survive re-registration, so
       # never assume a clean tree: a stale generated .inl or CMake cache from a
       # previous commit produces failures that look like real regressions.
-      - name: Wipe workspace
+      - &wipe
+        name: Wipe workspace
         run: |
           set -euo pipefail
           ws="${{ github.workspace }}"
@@ -345,6 +360,22 @@ jobs:
           find "$ws" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
           mkdir -p "$ws"
 
+      # On 2026-12-25 the box's /home had under 4 GB free. A full disk fails a build an hour in,
+      # with an error that reads like a compiler fault. After the wipe, so this runner's own old
+      # tree does not count. 25 is for the whole run, not for each shard: both shards read the same
+      # free space at about the same time, and together they took about 18 GB of it in run
+      # 51903028205. They hold both slots, so no other job of this pool builds beside them.
+      - &disk
+        name: Require 25 GB of free disk
+        run: |
+          set -euo pipefail
+          free=$(df --output=avail -B1G "$GITHUB_WORKSPACE" | tail -n 1 | tr -d ' ')
+          echo "$free GB free on the disk of $GITHUB_WORKSPACE"
+          if [ "$free" -lt 25 ]; then
+            echo "::error title=Disk almost full::only $free GB are free for $GITHUB_WORKSPACE on $RUNNER_NAME, and a run, both shards together, needs 25. Free some space on the machine, then run this again."
+            exit 1
+          fi
+
       - name: Require both olo-ci slots before starting benchmark work
         if: inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && inputs.kestrel_benchmark != 'visual'
         run: |
@@ -358,7 +389,8 @@ jobs:
           done
           touch "$lease.start"
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # This job makes no authenticated git writes. Don't leave the token in
           # .git/config where a later step or a compromised dependency can read
@@ -388,7 +420,8 @@ jobs:
       - name: Restore full model and groom assets
         uses: ./.github/actions/restore-lfs-assets
 
-      - name: Preflight — build toolchain
+      - &toolchain
+        name: Preflight — build toolchain
         run: |
           set -euo pipefail
           missing=0
@@ -441,7 +474,7 @@ jobs:
           set -euo pipefail
           test -e /dev/dri/renderD128 || { echo "::error::no /dev/dri/renderD128 - amdgpu not loaded?"; exit 1; }
 
-          cat > /tmp/glprobe.c <<'PROBE'
+          cat > "$RUNNER_TEMP/glprobe.c" <<'PROBE'
           #include <EGL/egl.h>
           #include <EGL/eglext.h>
           #include <GL/gl.h>
@@ -482,8 +515,9 @@ jobs:
           }
           PROBE
 
-          gcc -O1 -o /tmp/glprobe /tmp/glprobe.c -lEGL -lGL
-          if ! /tmp/glprobe; then
+          # Not /tmp: the other shard writes and runs the same probe at the same time.
+          gcc -O1 -o "$RUNNER_TEMP/glprobe" "$RUNNER_TEMP/glprobe.c" -lEGL -lGL
+          if ! "$RUNNER_TEMP/glprobe"; then
             echo "::error::Preflight failed - no hardware GL 4.6 context (see output above)."
             exit 1
           fi
@@ -496,7 +530,8 @@ jobs:
       # the SDK is provisioned on the box and pointed at via CMAKE_PREFIX_PATH —
       # a single prefix resolves all of them. Checked here so the failure reads
       # as "provision the runner" rather than a CMake stack trace 5 minutes in.
-      - name: Preflight — Vulkan SDK
+      - &vulkan-sdk
+        name: Preflight — Vulkan SDK
         run: |
           set -euo pipefail
           : "${VULKAN_SDK:?VULKAN_SDK is not set - see docs/ops/self-hosted-gpu-runner.md}"
@@ -522,13 +557,15 @@ jobs:
       # SELF-HOSTED runner with no VCPKG_INSTALLATION_ROOT, so setup-vcpkg clones
       # vcpkg under RUNNER_TEMP on first use; the Actions binary cache then keeps
       # subsequent runs from rebuilding ports.
-      - name: Setup vcpkg
+      - &vcpkg
+        name: Setup vcpkg
         id: vcpkg
         uses: ./.github/actions/setup-vcpkg
         with:
           triplet: x64-linux
 
-      - name: Configure CMake
+      - &configure
+        name: Configure CMake
         # Heavy optional interchange deps (USD/Alembic/MaterialX) and the FFmpeg
         # from-source build are all irrelevant to GPU rendering conformance and
         # cost far more than they'd tell us — same reasoning as cross-vendor.yml.
@@ -537,7 +574,10 @@ jobs:
         # OLO_WITH_USD=ON build fails as non-root regardless.
         #
         # ccache: unlike a hosted runner, this box keeps its cache between runs,
-        # so a warm rebuild is minutes rather than an hour.
+        # so a warm rebuild is minutes rather than an hour. Only without the precompiled
+        # header: each run builds a new one, every file that uses it then hashes differently,
+        # and the nightly of 2026-12-25 hit on 28 of 2339 compiles (#2213 measured the same
+        # for the Clang jobs).
         #
         # OLO_LINK_JOBS is the Ninja pool and bounds links WITHIN this build.
         # OLO_LINK_SEMAPHORE_SLOTS bounds them ACROSS jobs: the other CI slot is a
@@ -576,8 +616,9 @@ jobs:
           -DOLO_GAME_PROJECT=${{ inputs.kestrel_benchmark && inputs.kestrel_benchmark != 'disabled' && 'KestrelProject' || '' }}
           -DCMAKE_PREFIX_PATH="$VULKAN_SDK"
           -DVulkan_LIBRARY="$OLO_VULKAN_LIBRARY"
-          -DCMAKE_C_COMPILER_LAUNCHER=ccache
-          -DCMAKE_CXX_COMPILER_LAUNCHER="/bin/sh;$GITHUB_WORKSPACE/scripts/ccache-pch-launcher.sh;ccache"
+          -DOLO_ENABLE_COMPILER_CACHE=ON
+          -DOLO_COMPILER_CACHE_TOOL=ccache
+          -DOLO_ENABLE_PCH=OFF
           -DOLO_VIDEO_FFMPEG=OFF
           -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
           -DOLO_LINK_JOBS=1
@@ -608,7 +649,8 @@ jobs:
       # than the counters shared with every other job using CCACHE_DIR. Set in a
       # step, not in the job env: the `runner` context is not available there, and
       # $RUNNER_TEMP is only defined once a step is running.
-      - name: Point ccache at a per-run statistics log
+      - &statslog
+        name: Point ccache at a per-run statistics log
         # The runner unit's memory.events counters are cumulative since the unit
         # started, so the memory report step compares against this snapshot.
         run: |
@@ -617,7 +659,8 @@ jobs:
           echo "OLO_OOM_KILLS_BEFORE_BUILD=$(sed -n 's/^oom_kill //p' "/sys/fs/cgroup$cg/memory.events" 2>/dev/null)" >> "$GITHUB_ENV"
           echo "OLO_MEMMAX_HITS_BEFORE_BUILD=$(sed -n 's/^max //p' "/sys/fs/cgroup$cg/memory.events" 2>/dev/null)" >> "$GITHUB_ENV"
 
-      - name: Build tests
+      - &build-tests
+        name: Build tests
         # Width comes from CMAKE_BUILD_PARALLEL_LEVEL in the job env — see the
         # note there for why it must be set explicitly rather than left to the
         # generator default.
@@ -653,7 +696,8 @@ jobs:
       # An older ccache ignores the variable and leaves the file absent, so the
       # fallback below reports the shared counters and says so rather than
       # labelling them as this build's.
-      - name: ccache statistics
+      - &ccache-stats
+        name: ccache statistics
         if: always()
         run: |
           set -euo pipefail
@@ -672,7 +716,8 @@ jobs:
       # log. The ranking comes from OLO_COMPILE_RSS_LOG (see the configure step), and
       # memory.events is THIS runner's unit: an `oom_kill` count that moved during the
       # job means the unit cap, not a neighbour, killed something.
-      - name: Compile memory report
+      - &compile-memory
+        name: Compile memory report
         if: always()
         run: |
           set -uo pipefail
@@ -707,6 +752,7 @@ jobs:
       # yields missing-shader failures that look like rendering regressions.
       # ---------------------------------------------------------------------
       - name: Run full suite on AMD hardware
+        id: suite
         working-directory: OloEditor
         # 80, not 60 (#1473). The suite took 38 min with a quiet neighbour
         # (run 36188061625) and ran out of 55-60 min twice with the other olo-ci
@@ -726,6 +772,8 @@ jobs:
           OLO_SUITE_MINUTES: ${{ inputs.suite_minutes || '90' }}
           OLO_STEP_MINUTES: ${{ inputs.step_timeout_minutes || 95 }}
           OLO_AMD_DEBUG: ${{ inputs.amd_debug }}
+          OLO_SHARD: ${{ matrix.shard }}
+          OLO_SHARDS: ${{ strategy.job-total }}
           # Belt and braces against a silent software fallback mid-run.
           MESA_LOADER_DRIVER_OVERRIDE: radeonsi
           # Passed as an ENVIRONMENT VARIABLE, never interpolated into the
@@ -789,6 +837,17 @@ jobs:
             *-*) FILTER="$FILTER:NetworkIntegrationTest.*" ;;
             *) FILTER="$FILTER:-NetworkIntegrationTest.*" ;;
           esac
+          if [ "$OLO_SHARDS" -gt 1 ]; then
+            # Each case runs in exactly one shard: every shard splits the same full listing
+            # by the same weights, then checks what its own filter lists.
+            tests=../build/OloEngine/tests/OloEngine-Tests
+            split=(python3 ../scripts/vulkan_scene_shards.py --listing ../test_results/all_cases.txt
+                   --weights ../OloEngine/tests/amd_suite_weights.json --shards "$OLO_SHARDS" --shard "$OLO_SHARD")
+            "$tests" --olo-gl-backend=none --gtest_list_tests --gtest_filter="$FILTER" > ../test_results/all_cases.txt
+            FILTER=$("${split[@]}" --filter "$FILTER")
+            "$tests" --olo-gl-backend=none --gtest_list_tests --gtest_filter="$FILTER" > ../test_results/shard_cases.txt
+            "${split[@]}" --check ../test_results/shard_cases.txt
+          fi
           echo "gtest filter: $FILTER"
           # gtest writes its XML only when the run ENDS. A run the step timeout
           # kills, the OOM killer takes, or a crash stops leaves no report, and
@@ -1027,21 +1086,41 @@ jobs:
       # read-only by design. So the documented bootstrap step "re-run with
       # --olo-golden-rebase and commit the resulting PNGs" had no way to hand
       # the PNGs back. Upload them whenever a rebase was explicitly requested.
+      # Only the images this job changed: each shard's checkout still has the other shard's
+      # old ones, and unpacking both artifacts must not put those back. The record says that the
+      # shard got here and how its suite ended: a shard that changed no image and one that died
+      # look the same without it.
+      - name: Collect the baselines this job rewrote
+        if: always() && (inputs.golden_rebase || inputs.perf_rebase)
+        env:
+          SUITE_OUTCOME: ${{ steps.suite.outcome }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: |
+          set -euo pipefail
+          mkdir -p test_results/rebaked/OloEditor/assets/tests
+          git ls-files -z --modified --others -- 'OloEditor/assets/tests/golden/amd/*.png' 'OloEditor/assets/tests/visual/amd/*.png' \
+            | xargs -0 -r cp --parents -t test_results/rebaked
+          find test_results/rebaked -name '*.png' | sort
+          {
+            echo "run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, commit $GITHUB_SHA"
+            echo "shard $SHARD of $SHARDS, suite step: $SUITE_OUTCOME"
+            echo "images changed: $(find test_results/rebaked -name '*.png' | wc -l)"
+          } | tee "test_results/rebaked/OloEditor/assets/tests/rebake_record_$SHARD.txt"
+
       - name: Upload rebaked baselines (rebase dispatch only)
         if: always() && (inputs.golden_rebase || inputs.perf_rebase)
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gpu_amd_rebaked_baselines
-          path: |
-            OloEditor/assets/tests/golden/amd/**/*.png
-            OloEditor/assets/tests/visual/amd/**/*.png
+          name: gpu_amd_rebaked_baselines${{ strategy.job-total > 1 && format('_{0}', matrix.shard) || '' }}
+          path: test_results/rebaked/OloEditor/assets/tests/
           if-no-files-found: warn
 
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gpu_amd_results
+          name: gpu_amd_results${{ strategy.job-total > 1 && format('_{0}', matrix.shard) || '' }}
           path: |
             test_results/gpu_amd.xml
             test_results/gpu_amd.log
@@ -1055,7 +1134,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: gpu_amd_golden_diffs
+          name: gpu_amd_golden_diffs${{ strategy.job-total > 1 && format('_{0}', matrix.shard) || '' }}
           path: |
             OloEditor/assets/tests/golden/*.actual.png
             OloEditor/assets/tests/golden/*.diff.png
@@ -1069,6 +1148,45 @@ jobs:
       - name: Report disk usage
         if: always()
         run: df -h "${{ github.workspace }}" && du -sh build 2>/dev/null || true
+
+      # The next run on this slot may be days away, and its wipe is what would free the space.
+      # Everything git does not track in this job's own checkout: the build tree, the
+      # dependencies and the tests' output. The uploads above are done.
+      - &clean-up
+        name: Clean up the build tree and test output
+        if: always()
+        run: |
+          if [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(realpath "$GITHUB_WORKSPACE")" ]; then
+            git clean -ffdxq
+            df -h "$GITHUB_WORKSPACE"
+          fi
+
+  # One cold build instead of two. A cold build takes about 75 minutes (run 51697230154), and
+  # after a day of merges two shards starting together would each pay for the same misses. This job's
+  # compiles fill the cache both slots share, so the shards' own builds hit. They do build: the
+  # binary holds the absolute paths of the runner that built it. Below amd-hardware because a YAML alias follows its anchor.
+  fill-ccache:
+    name: Fill the compiler cache for both shards
+    if: >-
+      github.repository == 'drsnuggles8/OloEngineBase' && !inputs.gtest_filter && !inputs.crowd_benchmark
+      && !inputs.mountain_benchmark && !inputs.forest_benchmark
+      && (!inputs.kestrel_benchmark || inputs.kestrel_benchmark == 'disabled')
+    runs-on: [self-hosted, linux, x64, olo-ci]
+    timeout-minutes: 150
+    env: *build-env
+    steps:
+      - *wipe
+      - *disk
+      - *checkout
+      - *toolchain
+      - *vulkan-sdk
+      - *vcpkg
+      - *configure
+      - *statslog
+      - *build-tests
+      - *ccache-stats
+      - *compile-memory
+      - *clean-up
 
   # -------------------------------------------------------------------------
   # Make a red streak visible without anyone opening the Actions tab (#1473).
@@ -1087,8 +1205,10 @@ jobs:
   # -------------------------------------------------------------------------
   red-streak:
     name: Red-streak alert
-    needs: amd-hardware
-    if: always() && github.repository == 'drsnuggles8/OloEngineBase'
+    needs: [fill-ccache, amd-hardware]
+    # Skipped hardware means the run was cancelled during fill-ccache: no night to judge, and
+    # no job for the script to find.
+    if: always() && needs.amd-hardware.result != 'skipped' && github.repository == 'drsnuggles8/OloEngineBase'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -1110,7 +1230,11 @@ jobs:
         uses: ./.github/actions/red-streak-alert
         with:
           workflow: ${{ inputs.red_streak_workflow || 'gpu-conformance-amd.yml' }}
-          jobs: ${{ inputs.red_streak_job || 'Linux / AMD Navi 10 (radeonsi, hardware)' }}
+          # The fill job too: the shards can pass without it, but then the run is red, and
+          # an alert that called the night green would contradict it.
+          jobs: ${{ inputs.red_streak_job || (needs.fill-ccache.result != 'skipped' && 'Fill the compiler cache for both shards') || '' }}
+          # Every shard, or the one job of the nights before the split.
+          job-prefix: ${{ !inputs.red_streak_job && 'Linux / AMD Navi 10 (radeonsi, hardware)' || '' }}
           result: ${{ needs.amd-hardware.result }}
           timeout-minutes: ${{ inputs.job_timeout_minutes || 190 }}
           threshold: ${{ inputs.red_streak_threshold || 2 }}

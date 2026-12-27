@@ -49,7 +49,7 @@ def crossing(kind="DoubleChair", people=40, seconds=60):
     for t in np.arange(20, 20 + seconds, 2.3):
         rows = []
         for k in range(people):
-            if t < valley.passes[k] - 3.6:
+            if t < valley.passes[k] - 4.6:
                 m = valley.moment(k, t)
                 p, q = measure.BODY.pose(m.clip, m.phase)
                 f = m.frame()

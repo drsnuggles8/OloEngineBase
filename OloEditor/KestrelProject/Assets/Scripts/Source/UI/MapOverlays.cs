@@ -24,7 +24,7 @@ namespace Kestrel
         internal static extern ulong Overlay_GetLiftAt(uint overlay, ref Vector3 absolute);
         // "why the lift's queue is what it is\nwhat shortens it", or null for a lift that is not operated.
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Overlay_GetQueue(ulong lift, out uint onTheirWay);
+        internal static extern string Overlay_GetQueue(ulong lift, out uint onTheirWay, out uint tooLong);
         // The construction record of the lift whose symbol is drawn at a point of the view ((0, 0)
         // top left to (1, 1)), or 0.
         [MethodImpl(MethodImplOptions.InternalCall)]

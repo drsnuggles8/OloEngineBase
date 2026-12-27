@@ -4,6 +4,8 @@
 player a free camera** (issue #2183), for pictures and films to share. It changes nothing in the game:
 no simulation state, no save, no state digest.
 
+To record the running game with another program, use [**F10**](#recording-the-running-game) instead.
+
 ## For the player
 
 | | |
@@ -30,6 +32,28 @@ The panel has four tabs.
   still for three seconds first, so a recording begins cleanly. The game records no video itself: any
   recording program does, and the screen holds nothing but the mountain.
 - **Places**: views to come back to, kept for the next time and for every resort on the same mountain.
+
+## Recording the running game
+
+**F10, or *Hide the interface* in the pause menu, takes away everything the game draws over the mountain
+while the game goes on** (issue #2347): panels, messages, signs, name labels, map overlays, piste lines, the
+marks of a tool in hand, the frame rate and the pointer. The signposts at the pistes stay: they stand there.
+
+| | |
+| --- | --- |
+| Camera, `Space`, `-` and `=` | Work as always |
+| `F5` | Makes a quick save. It says nothing unless it fails |
+| `F10` or `Esc`, B on a gamepad | Brings everything back as it was, and does nothing else |
+| `F8`, `F9` | Bring everything back, then open the feedback form or picture mode |
+| Clicks and all other keys | Do nothing |
+
+The first time after the game is started, a line names the key for two seconds. A save that failed, and a
+clock that stopped by itself, bring the interface back, so that the player sees why.
+
+`Source/Kestrel/Playtest/HiddenInterface` does it with the same override as picture mode, without a view of
+its own (`ScenePresentationOverride::OwnView` off). The HUD's scripts run on and ask `InterfaceState.Hidden`:
+**a new key or click in the HUD or a build tool must do nothing while that is true.** What picture mode leaves
+out (`Picture::WorkingMarks`) goes here too.
 
 ## How it works
 
@@ -86,6 +110,9 @@ Rules for a change here:
   name a file go to `OloEngine.log`.
 
 ## Checking it
+
+`KestrelHiddenInterface` and `KestrelHiddenHud` cover F10, the second with the real HUD. For its look, run
+`KestrelUiThemeVisualEvidence` with `OLO_KESTREL_THEME_VISUAL=gl` or `vulkan` and `OLO_KESTREL_THEME_HIDDEN=1`.
 
 `KestrelPictureCamera`, `KestrelPictureFiles` and `KestrelPictureMode` (`Kestrel-Tests`) need no GPU; the
 last one holds the state digest and the bytes of a save after a long use of everything against a game

@@ -114,8 +114,12 @@ practise in groups of eight on the gentlest ground beside or behind the school, 
 in a line across the slope, snowplough 14 m down one after another, then side-step back up together. The place a
 pupil holds fixes its lane for the whole lesson, so nobody jumps when others come and go. The clips run in real time
 like the rest of the [crowd](guests.md#on-screen). The building is `kestrel.building.ski_school`'s stand-in model
-([asset catalogue](../content/asset-catalogue.md)). No instructor is drawn: the crowd draws guests, and the
-instructor's figure is in the catalogue. The lesson has no sound yet (#1756 brings the resort's sounds).
+([asset catalogue](../content/asset-catalogue.md)).
+
+Every class with pupils in it has its instructor (`GuestCrowd::MapInstructor`): the
+[Instructor body](../../Assets/Models/People/README.md) stands beside the outermost lane, skis across the slope, shows the plough, points
+at a pupil and waves them on (`Instruct`), then watches for a while. One stands there for as many pupils as `GroupSize` gives an
+instructor, but never two beside the same eight lanes, whatever the group size. A school without a class in progress shows nobody. Pointed at, they read `Ski instructor`, `Teaches a class` (`PeopleAt`). The lesson has no sound yet (#1756 brings the resort's sounds).
 
 ## Evidence
 

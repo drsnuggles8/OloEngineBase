@@ -802,7 +802,7 @@ namespace OloEngine
     SaveLoadResult SaveGameManager::QuickSave(Scene& scene,
                                               const std::vector<u8>& thumbnailPNG,
                                               SaveLoadCompletionCallback callback,
-                                              const QuickSaveOptions& options)
+                                              const RotatingSaveOptions& options)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -811,23 +811,29 @@ namespace OloEngine
                             SaveSlotType::QuickSave, thumbnailPNG, std::move(callback), s_QuickSaveInFlight, options.PlaytimeSeconds);
     }
 
-    std::string SaveGameManager::QuickSaveGroupOf(const std::string_view slotName)
+    std::string SaveGameManager::RotatingSaveGroupOf(const std::string_view slotName)
     {
-        if (!slotName.starts_with(kQuickSavePrefix))
+        std::string_view rest;
+        if (slotName.starts_with(kQuickSavePrefix))
+            rest = slotName.substr(kQuickSavePrefix.size());
+        else if (slotName.starts_with(kAutoSavePrefix))
+            rest = slotName.substr(kAutoSavePrefix.size());
+        else
             return {};
-        const std::string_view rest = slotName.substr(kQuickSavePrefix.size());
         const auto separator = rest.rfind('_');
         return separator == std::string_view::npos ? std::string{} : std::string(rest.substr(0, separator));
     }
 
     SaveLoadResult SaveGameManager::AutoSave(Scene& scene,
                                              const std::vector<u8>& thumbnailPNG,
-                                             SaveLoadCompletionCallback callback)
+                                             SaveLoadCompletionCallback callback,
+                                             const RotatingSaveOptions& options)
     {
         OLO_PROFILE_FUNCTION();
 
-        return SaveRotating(scene, std::string(kAutoSavePrefix), "Auto Save", SaveSlotType::AutoSave, thumbnailPNG,
-                            std::move(callback), s_AutoSaveInFlight);
+        const std::string prefix = std::string(kAutoSavePrefix) + (options.Group.empty() ? std::string{} : options.Group + "_");
+        return SaveRotating(scene, prefix, options.DisplayName.empty() ? "Auto Save" : options.DisplayName, SaveSlotType::AutoSave,
+                            thumbnailPNG, std::move(callback), s_AutoSaveInFlight, options.PlaytimeSeconds);
     }
 
     // ========================================================================
@@ -1299,6 +1305,24 @@ namespace OloEngine
         s_AutoSaveTimer.store(0.0f, std::memory_order_relaxed);
     }
 
+    namespace
+    {
+        std::mutex s_WriteFailureMutex;
+        std::function<bool(const std::filesystem::path&)> s_WriteFailure;
+    } // namespace
+
+    void SaveGameManager::SetWriteFailureForTesting(std::function<bool(const std::filesystem::path& target)> fails)
+    {
+        std::scoped_lock lock(s_WriteFailureMutex);
+        s_WriteFailure = std::move(fails);
+    }
+
+    std::function<bool(const std::filesystem::path&)> SaveGameManager::WriteFailureForTesting()
+    {
+        std::scoped_lock lock(s_WriteFailureMutex);
+        return s_WriteFailure;
+    }
+
     f32 SaveGameManager::GetAutoSaveInterval()
     {
         OLO_PROFILE_FUNCTION();
@@ -1494,7 +1518,13 @@ namespace OloEngine
                 // Write to disk
                 const auto& writePayload = compressed ? compressedPayload : payload;
                 SaveLoadResult result = SaveLoadResult::Success;
-                if (!SaveGameFile::Write(path, header, metadata, thumbnailPNG, writePayload))
+                std::function<bool(const std::filesystem::path&)> beforeReplace;
+                if (auto fails = WriteFailureForTesting())
+                {
+                    beforeReplace = [fails = std::move(fails), path](const std::filesystem::path&)
+                    { return !fails(path); };
+                }
+                if (!SaveGameFile::Write(path, header, metadata, thumbnailPNG, writePayload, std::move(beforeReplace)))
                 {
                     OLO_CORE_ERROR("[SaveGameManager] Failed to write save file: {}", path.string());
                     result = SaveLoadResult::IOError;

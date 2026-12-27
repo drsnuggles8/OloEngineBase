@@ -37,9 +37,9 @@ namespace Kestrel
         constexpr u32 kSettleFrames = 30;
         // Wall time, not frames: a Vulkan frame here is several times shorter than an OpenGL one,
         // and the simulation steps at a fixed rate whatever the frame rate.
-        // How long the running state is watched before Esc: many simulation steps.
+        // The least time the running state is watched before Esc: many simulation steps.
         constexpr auto kRunningSpan = std::chrono::seconds(1);
-        // How long the round trip keeps the pause menu open while the state must hold.
+        // The least time the round trip keeps the pause menu open while the state must hold.
         constexpr auto kPausedSpan = std::chrono::seconds(2);
         constexpr u32 kPausedFrames = 30;
         constexpr auto kEscTimeout = std::chrono::seconds(10);
@@ -64,6 +64,15 @@ namespace Kestrel
             if (const auto* clock = Clock::Find(scene); clock && clock->Pacing.Initialized)
                 return Clock::Now(scene);
             return std::nullopt;
+        }
+
+        // How long one tick of the clock takes at the speed the game last ran at: six real seconds at speed 1. An empty
+        // resort's state changes only with a tick, so nothing shorter shows whether the game runs or is paused.
+        [[nodiscard]] std::chrono::milliseconds TickSpan(const Scene& scene)
+        {
+            const auto* clock = Clock::Find(scene);
+            const u64 rate = clock ? Clock::RateOf(*clock, clock->Pacing.LastRunningSpeed) : 0;
+            return std::chrono::milliseconds(rate == 0 ? 0 : static_cast<u64>(clock->TickSeconds) * 1'000 / rate);
         }
 
         // The size a windowed 1600x900 request gets: the window code clamps it to the work area.
@@ -92,6 +101,9 @@ namespace Kestrel
         // A scene starts unpaused, and keys pressed in the scene before it are not its own.
         m_Paused = false;
         m_PausedScene = nullptr;
+        m_GameScene = onGame ? &started : nullptr;
+        m_LeaveAutosaveTried = false;
+        m_AutosavedToClose = false;
         m_Page = Page::Menu;
         m_Requested = PauseAction::None;
         m_PausedFrames = 0;
@@ -184,8 +196,21 @@ namespace Kestrel
             case PauseAction::Picture:
                 step.OpenPictureMode = true;
                 break;
+            case PauseAction::HideInterface:
+                Resume(running);
+                step.HideInterface = true;
+                break;
             case PauseAction::MainMenu:
+                // A save still being written ends first, so that what changed after it is
+                // autosaved too: the choice stands, and is taken again on the next frame.
+                if (m_AutosaveOnLeave && !IsScripted() && m_Notice && m_Notice->Saving())
+                {
+                    m_Requested = PauseAction::MainMenu;
+                    break;
+                }
                 settings.Close();
+                // The world is captured now, on this frame; the file is written after the game is gone.
+                (void)AutosaveBeforeLeaving(running);
                 OLO_CORE_INFO("[Menu] Returning to the main menu");
                 m_Returning = true;
                 m_ReturnError.clear();
@@ -227,6 +252,8 @@ namespace Kestrel
         m_Paused = false;
         m_PausedScene = nullptr;
         m_ReturnError.clear();
+        // Back in the game: the next leave autosaves what is played from here.
+        m_LeaveAutosaveTried = false;
         // A choice clicked on the menu but not yet acted on (Quit, then Esc before the next
         // frame) belongs to this pause only: it never acts on the next one.
         m_Requested = PauseAction::None;
@@ -285,6 +312,8 @@ namespace Kestrel
             m_Requested = PauseAction::Settings;
         if (ui.Button("Picture mode (F9)"))
             m_Requested = PauseAction::Picture;
+        if (ui.Button("Hide the interface (F10)"))
+            m_Requested = PauseAction::HideInterface;
         if (ui.Button("Keys and mouse"))
             m_Page = Page::Keys;
         if (ui.Button("Return to main menu"))
@@ -391,7 +420,7 @@ namespace Kestrel
         const std::string slot = m_Replacing ? m_Replacing->FilePath.stem().string() : m_Resort->NewNamedSlot();
         m_Replacing.reset();
         m_Page = Page::Menu;
-        auto ended = m_Resort->WhenEnded(m_Notice->Begin(m_Name));
+        auto ended = m_Resort->WhenEnded(running, m_Notice->Begin(m_Name));
         if (slot.empty())
         {
             ResortSaves::Refuse(std::move(ended));
@@ -431,10 +460,31 @@ namespace Kestrel
             if (m_AnswerFramesOwed > 0 && m_Page != Page::Menu && !m_Notice->Saving())
                 return CloseAnswer::Stay;
         }
+        // The game runs on while its autosave is written, so it has always changed again by the end:
+        // one autosave is enough to close, or a fast clock would never let the game go.
+        if (onGame && !m_Returning && m_GameScene && (!m_AutosavedToClose || m_Notice->Failed()))
+            m_AutosavedToClose = AutosaveBeforeLeaving(*m_GameScene);
         m_ClosesAfterSave = m_Notice->Saving();
         if (m_ClosesAfterSave)
             return CloseAnswer::Wait;
+        m_AutosavedToClose = false;
         return m_Notice->ShowUnseenFailure(now) ? CloseAnswer::Stay : CloseAnswer::Close;
+    }
+
+    bool MenuFlow::AutosaveBeforeLeaving(Scene& running)
+    {
+        if (!m_AutosaveOnLeave || IsScripted() || !m_Resort || !m_Notice || m_Notice->Saving())
+            return false;
+        // A leave whose autosave failed goes the next time, once the player has seen why. A save
+        // that worked since, or going back to the game, makes the next leave try again.
+        if (m_LeaveAutosaveTried && m_Notice->Failed())
+            return false;
+        if (!m_Resort->ChangedSinceSave(running))
+            return false;
+        m_LeaveAutosaveTried = true;
+        OLO_CORE_INFO("[Menu] Autosaving before leaving the game");
+        ResortSaves::AutoSave(running, *m_Resort, *m_Notice);
+        return true;
     }
 
     bool MenuFlow::KeyPressed(const KeyCode key, Scene& running, const bool onGame, SettingsScreen& settings)
@@ -453,6 +503,9 @@ namespace Kestrel
                 Resume(running);
             return true;
         }
+        // The menu's own entry; a page of it, and Settings, may hold what is not saved yet.
+        if (key == Key::F10 && m_Page == Page::Menu && !settings.IsOpen())
+            m_Requested = PauseAction::HideInterface;
         // Quick save still works while paused; every other key belongs to the menu.
         return key != Key::F5 && key != Key::F8;
     }
@@ -512,8 +565,12 @@ namespace Kestrel
             {
                 if (StateDigest::Compute(running).ToString() == m_RunningDigest)
                 {
-                    step.Request = GameAppShellRequest::Fail(
-                        "[Menu] The running game's state did not change in a second, so a paused state would prove nothing");
+                    // Several ticks: a slow machine's steps fall behind real time.
+                    const auto limit = kRunningSpan + 5 * TickSpan(running);
+                    if (now - m_Sampled >= limit)
+                        step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format(
+                            "[Menu] The running game's state did not change in {} s, so a paused state would prove nothing",
+                            std::chrono::duration<f64>(limit).count()))));
                     return step;
                 }
                 Input::OnKeyAction(Key::Escape, true);
@@ -533,7 +590,8 @@ namespace Kestrel
             m_PausedDigest = StateDigest::Compute(running).ToString();
             m_Sampled = WallClock::now();
         }
-        else if (m_PausedFrames >= kPausedFrames && m_PausedFrames > 1 && WallClock::now() - m_Sampled >= kPausedSpan)
+        else if (m_PausedFrames >= kPausedFrames && m_PausedFrames > 1 &&
+                 WallClock::now() - m_Sampled >= std::max<std::chrono::milliseconds>(kPausedSpan, TickSpan(running) * 3 / 2))
         {
             const auto now = SimulatedSecond(running).value_or(0);
             const auto digest = StateDigest::Compute(running).ToString();
@@ -577,7 +635,7 @@ namespace Kestrel
         {
             Pause(running);
             m_SaveOutcome = std::make_shared<SaveOutcome>();
-            const auto options = m_Resort ? m_Resort->QuickSave(running) : std::optional<QuickSaveOptions>(std::in_place);
+            const auto options = m_Resort ? m_Resort->RotatingSave(running) : std::optional<RotatingSaveOptions>(std::in_place);
             if (!options)
             {
                 step.Request = GameAppShellRequest::Fail("[Menu] No resort number could be reserved for the quick save");
@@ -590,7 +648,7 @@ namespace Kestrel
                 outcome->Done = true;
             };
             if (m_Resort)
-                done = m_Resort->WhenEnded(std::move(done));
+                done = m_Resort->WhenEnded(running, std::move(done));
             const auto queued = SaveGameManager::QuickSave(running, {}, std::move(done), *options);
             m_SaveQueued = true;
             if (queued != SaveLoadResult::Pending)

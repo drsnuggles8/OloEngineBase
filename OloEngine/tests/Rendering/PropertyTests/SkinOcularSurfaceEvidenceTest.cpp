@@ -44,6 +44,7 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -788,6 +789,7 @@ namespace OloEngine::Tests
 
     TEST_F(SkinOcularPathTest, TheCostOfTheEyeIsRecorded)
     {
+        const bool sharesTheCard = Env::Get("OLO_SHARDS").value_or("1") != "1";
         OLO_ENSURE_GPU_OR_SKIP();
 
         // Criterion 4's first half: what does it cost? Written to a file beside
@@ -824,8 +826,11 @@ namespace OloEngine::Tests
             // and anything that did would be a bug rather than a cost. A tight
             // bound here would be a flake on a shared box, which is worse than
             // no bound.
-            EXPECT_LT(refractingMs, neutralMs * 2.0 + 2.0)
-                << PathName(path) << ": the eye more than doubled the frame time";
+            // The Radeon workflow runs its shards side by side on one card (OLO_SHARDS):
+            // there a frame's time is the other shard's as well, so it is only recorded.
+            if (!sharesTheCard)
+                EXPECT_LT(refractingMs, neutralMs * 2.0 + 2.0)
+                    << PathName(path) << ": the eye more than doubled the frame time";
         }
 
         const fs::path timingFile = VisualOutputPath("EyeCornea_Timing").replace_extension(".txt");

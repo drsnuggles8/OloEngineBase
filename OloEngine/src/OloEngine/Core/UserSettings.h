@@ -6,6 +6,7 @@
 #include "OloEngine/Core/Window.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 
+#include <array>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -120,6 +121,10 @@ namespace OloEngine
         // stores it and does not interpret it.
         std::string Theme;
         FrameRateDisplay FrameRate = FrameRateDisplay::GameDefault;
+        // Minutes of play between two autosaves; 0 turns them off. The game offers
+        // kAutosaveChoices; the engine stores the number and does not interpret it.
+        u32 AutosaveMinutes = 10;
+        static constexpr std::array<u32, 4> kAutosaveChoices{ 0, 5, 10, 20 };
 
         [[nodiscard]] bool operator==(const UserInterfaceSettings&) const = default;
     };

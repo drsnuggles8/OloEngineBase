@@ -14,12 +14,14 @@
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
+#include "OloEngine/Core/Input.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -405,6 +407,62 @@ namespace Kestrel::Tests
                             }
                         }
                         // At 100 % a few authored boxes in Glacier Instrument are a hair tight.
+                        ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
+                    }
+                }
+            }
+        }
+
+        // The longest name a player can type (#2286), given to everything: the panels wrap it or make room, in every
+        // look, and so does the field while the name is typed.
+        TEST_F(KestrelHudLayout, TheLongestNamesFitWhereverTheyStand)
+        {
+            const auto* site = Construction::Find(*m_Scene);
+            ASSERT_NE(site, nullptr);
+            for (const auto& record : site->Records)
+            {
+                if (record.Kind != Construction::Kind::Building && record.Kind != Construction::Kind::Lift && record.Trail.Piste == 0)
+                    continue;
+                Names::RenameCommand command;
+                command.Record = record.Id;
+                std::ranges::copy(std::string_view("Großglockner Westgipfel Nordbahn"), command.Name.begin());
+                const auto receipt = m_Scene->GetGameState().Commands.Submit(*m_Scene, Names::kRenameCommand, command);
+                EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
+            }
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f })
+                {
+                    SetTextSize(scale);
+                    for (const Stage& stage : kStages)
+                    {
+                        const std::string_view panel = stage.Panel ? stage.Panel : "";
+                        if (stage.Id >= 30 || (panel != "Lift Panel" && panel != "Resort Panel" && panel != "Problems Panel" && panel != "Finance Panel" && panel != "Build Menu"))
+                            continue;
+                        SCOPED_TRACE(std::format("theme {} at {} %, {}", theme, static_cast<int>(scale * 100), stage.Name));
+                        ASSERT_NO_FATAL_FAILURE(Show(theme, stage.Id));
+                        const auto box = BoxOf(stage.Panel);
+                        ASSERT_TRUE(box) << stage.Panel << " is open";
+                        ExpectOnScreen(*box);
+                        ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
+                        if (panel != "Lift Panel")
+                            continue;
+                        const auto apart = [&]()
+                        {
+                            const auto field = BoxOf("Lift Rename"), close = BoxOf("Lift Close");
+                            ASSERT_TRUE(field && close);
+                            ExpectApart(*field, *close);
+                            EXPECT_GE(field->Min.x, box->Min.x - 1.0f);
+                            EXPECT_LE(field->Max.x, box->Max.x + 1.0f);
+                        };
+                        ASSERT_NO_FATAL_FAILURE(apart());
+                        ASSERT_NO_FATAL_FAILURE(Click("Lift Rename"));
+                        for (const char32_t letter : std::u32string_view(U"Großglockner Westgipfel Nordbahn"))
+                            Input::OnCharTyped(static_cast<u32>(letter));
+                        Settle();
+                        EXPECT_TRUE(m_Scene->FindEntityByName("Lift Title").GetComponent<UITextComponent>().m_Text.ends_with("Nordbahn_"));
+                        EXPECT_FALSE(BoxOf("Lift Rename Icon")) << "the pencil makes room for the words";
+                        ASSERT_NO_FATAL_FAILURE(apart());
                         ExpectLabelsFit(scale < 1.5f ? 6.0f : 1.5f);
                     }
                 }
