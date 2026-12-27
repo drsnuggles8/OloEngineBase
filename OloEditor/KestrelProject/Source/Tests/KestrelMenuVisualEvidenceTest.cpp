@@ -129,7 +129,7 @@ namespace Kestrel::Tests
         constexpr VideoMode kCaptureDesktop{ 2560, 1440, 144 };
 
         // What the Load page lists: a resort with a name, one from before the names (#2208), each
-        // kind of save, one this build cannot load and one from before the resort IDs.
+        // kind of save (autosaves too), one this build cannot load and one from before the resort IDs.
         std::vector<SaveFileInfo> CaptureSaves()
         {
             constexpr i64 noon = 1'797'940'800; // 22 December 2026, 12:00 UTC
@@ -148,6 +148,9 @@ namespace Kestrel::Tests
                 save("quicksave_resort-4_1", noon - 7200, "Falkenalm: 2 January 1950, 14:05, 1 lift", 15'600.0f),
                 save("quicksave_lab-3_2", noon - 86'400, "First Descent lab 3: 1 January 1950, 10:15"),
                 save("quicksave_0", noon - 500'000, "Quick Save"),
+                // #2164: the game's own saves beside the player's.
+                save("autosave_resort-4_2", noon + 600, "Falkenalm: 3 January 1950, 09:45, 2 lifts", 23'400.0f),
+                save("autosave_resort-4_0", noon - 3600, "Falkenalm: 3 January 1950, 07:30, 2 lifts", 19'200.0f),
             };
             saves[3].Compatible = false;
             saves[3].IncompatibleReason = "Kestrel save version 13; this build loads 15";

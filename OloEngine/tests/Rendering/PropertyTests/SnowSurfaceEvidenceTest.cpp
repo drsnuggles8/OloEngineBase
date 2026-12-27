@@ -8,9 +8,11 @@
 //    for byte: no snow means none. Forward+ and Deferred must match Forward.
 // 2. The same stand of trees drawn as meshes and as impostors gains the same
 //    brightness from the same canopy load, so no level of detail changes a tree's snow.
+// 3. That stand without snow, from above in the sun, is about as bright and as green
+//    as impostors as it is as meshes with their own shade (#2345).
 //
 // Evidence PNGs: SnowSurface[Off]_<Backend>_<Path>_<Angle>.png and
-// SnowTrees[Off]_<Backend>_<Path>_<Shape>.png under OloEditor/assets/tests/visual/.
+// SnowTrees[Off]_<Backend>_<Path>_<Shape>.png and SunnyTrees_<Backend>_<Path>_<Shape>.png under OloEditor/assets/tests/visual/.
 // =============================================================================
 #include "OloEnginePCH.h"
 #include "TestPaths.h"
@@ -106,8 +108,8 @@ namespace OloEngine::Tests
             rs.ShowWorldAxisHelper = false;
             rs.EditorDebugDrawsEnabled = false;
 
-            Entity sun = GetScene().CreateEntity("Sun");
-            auto& light = sun.AddComponent<DirectionalLightComponent>();
+            m_Sun = GetScene().CreateEntity("Sun");
+            auto& light = m_Sun.AddComponent<DirectionalLightComponent>();
             light.m_Direction = glm::normalize(glm::vec3(0.75f, -0.42f, -0.35f));
             light.m_Color = glm::vec3(1.0f, 0.95f, 0.88f);
             light.m_Intensity = 2.4f;
@@ -199,6 +201,31 @@ namespace OloEngine::Tests
             return glm::ivec2((ndc * 0.5f + 0.5f) * glm::vec2(kWidth, kHeight));
         }
 
+        // A stand of spruces, all drawn as near meshes or all as impostors.
+        [[nodiscard]] static FoliageLayer SpruceLayer(bool mesh)
+        {
+            FoliageLayer spruce;
+            spruce.Name = "Spruce";
+            spruce.MeshPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject/Assets/Models/Conifers/Spruce.obj").generic_string();
+            spruce.Density = 0.006f;
+            spruce.MinHeight = 14.0f;
+            spruce.MaxHeight = 18.0f;
+            spruce.ViewDistance = 1200.0f;
+            spruce.FadeStartDistance = 1100.0f;
+            spruce.WindStrength = 0.0f;
+            spruce.Roughness = 0.84f;
+            spruce.UseAuthoredMesh = true;
+            spruce.MeshViewDistance = mesh ? 1000.0f : 2.0f;
+            spruce.MeshFadeStartDistance = mesh ? 990.0f : 1.0f;
+            spruce.UseImpostor = true;
+            spruce.ImpostorStartDistance = 1.0f;
+            spruce.ImpostorTransitionBand = 1.0f;
+            spruce.ImpostorAtlasResolution = 2048;
+            spruce.CastShadows = false;
+            return spruce;
+        }
+
+        Entity m_Sun;
         Entity m_Terrain;
         Ref<SnowSurfaceMap> m_Map;
         SnowSettings m_SavedSnow{};
@@ -293,22 +320,6 @@ namespace OloEngine::Tests
         OLO_ENSURE_GPU_OR_SKIP();
         const RenderingPath path = GetParam();
         UsePath(path);
-        FoliageLayer spruce;
-        spruce.Name = "Spruce";
-        spruce.MeshPath = (std::filesystem::path(OLO_TEST_EDITOR_ROOT) / "KestrelProject/Assets/Models/Conifers/Spruce.obj").generic_string();
-        spruce.Density = 0.006f;
-        spruce.MinHeight = 14.0f;
-        spruce.MaxHeight = 18.0f;
-        spruce.ViewDistance = 1200.0f;
-        spruce.FadeStartDistance = 1100.0f;
-        spruce.WindStrength = 0.0f;
-        spruce.Roughness = 0.84f;
-        spruce.UseAuthoredMesh = true;
-        spruce.UseImpostor = true;
-        spruce.ImpostorStartDistance = 1.0f;
-        spruce.ImpostorTransitionBand = 1.0f;
-        spruce.ImpostorAtlasResolution = 2048;
-        spruce.CastShadows = false;
         m_Terrain.AddComponent<FoliageComponent>();
         m_Camera.SetPose({ 0.0f, 42.0f, 170.0f }, 0.0f, 0.22f);
 
@@ -319,10 +330,8 @@ namespace OloEngine::Tests
             SCOPED_TRACE(shape);
             auto& foliage = m_Terrain.GetComponent<FoliageComponent>();
             // The same plants, all on one side of the hand-over.
-            spruce.MeshViewDistance = mesh ? 1000.0f : 2.0f;
-            spruce.MeshFadeStartDistance = mesh ? 990.0f : 1.0f;
             foliage.m_Layers.Reset();
-            foliage.m_Layers.Add(spruce);
+            foliage.m_Layers.Add(SpruceLayer(mesh));
             foliage.m_NeedsRebuild = true;
 
             const auto withLoad = [](f32 load)
@@ -355,6 +364,66 @@ namespace OloEngine::Tests
         }
         EXPECT_GT(gained[0], 20.0) << "the trees carry no visible snow";
         EXPECT_NEAR(gained[1] / gained[0], 1.0, 0.25) << "a tree changes its snow with its level of detail";
+    }
+
+    // An impostor has no shade finer than a tree, so its lower crown is darkened instead. That
+    // darkening took the middle of the tree for its foot and covered nearly all of it, which
+    // left sunlit trees blue-grey from 100 m on (#2345).
+    TEST_P(SnowSurfaceEvidence, AFarTreeInTheSunLooksLikeItsNearMesh)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const RenderingPath path = GetParam();
+        UsePath(path);
+        ShowSnow(false);
+        auto& light = m_Sun.GetComponent<DirectionalLightComponent>();
+        light.m_MaxShadowDistance = 600.0f;
+        auto& foliage = m_Terrain.AddComponent<FoliageComponent>();
+        // 57 degrees down from 350 m: past 320 m the darkening is whole.
+        m_Camera.SetPose({ 0.0f, 294.0f, 190.0f }, 0.0f, 0.995f);
+
+        const auto capture = [&](const char* arm, const char* shape)
+        { return Capture(TestRenderBackend::EvidenceName(std::string("SunnyTrees") + arm) + PathName(path) + "_" + shape); };
+        light.m_CastShadows = false;
+        foliage.m_Enabled = false;
+        const auto ground = capture("Ground", "None");
+        foliage.m_Enabled = true;
+
+        std::array<glm::dvec3, 2> colour{};
+        for (const bool mesh : { true, false })
+        {
+            const char* shape = mesh ? "Mesh" : "Impostor";
+            SCOPED_TRACE(shape);
+            foliage.m_Layers.Reset();
+            foliage.m_Layers.Add(SpruceLayer(mesh));
+            foliage.m_Layers[0].CastShadows = true;
+            foliage.m_NeedsRebuild = true;
+            light.m_CastShadows = false;
+            ASSERT_NO_FATAL_FAILURE(WaitForPlants(m_Terrain, [this]()
+                                                  { RunEditorFrames(m_Camera, 1u, 0.0f); }));
+            const auto unshaded = capture("Unshaded", shape); // says which pixels are trees: the ground has no shade here
+            light.m_CastShadows = true;
+            const auto sunny = capture("", shape);
+
+            u64 count = 0;
+            for (sizet pixel = 0; pixel < sunny.size(); pixel += 4)
+            {
+                if (std::abs(Luma(ground, pixel) - Luma(unshaded, pixel)) < 12.0)
+                    continue;
+                for (i32 channel = 0; channel < 3; ++channel)
+                    colour[mesh ? 0 : 1][channel] += std::pow(sunny[pixel + static_cast<sizet>(channel)] / 255.0, 2.2);
+                ++count;
+            }
+            ASSERT_GT(count, 3000u) << "no trees in the frame";
+            colour[mesh ? 0 : 1] /= static_cast<f64>(count);
+            GTEST_LOG_(INFO) << PathName(path) << ' ' << shape << ": " << count << " tree pixels, linear " << colour[mesh ? 0 : 1].r << " / "
+                             << colour[mesh ? 0 : 1].g << " / " << colour[mesh ? 0 : 1].b;
+        }
+        const glm::dvec3 share = colour[1] / colour[0];
+        GTEST_LOG_(INFO) << PathName(path) << ": impostor over mesh " << share.r << " / " << share.g << " / " << share.b;
+        // 0.75 on every path; 0.65 with the darkening counted from the middle of the tree.
+        EXPECT_GT(share.g, 0.70) << "a tree turns dark with its level of detail";
+        EXPECT_LT(share.g, 1.15) << "a tree turns bright with its level of detail";
+        EXPECT_GT(share.g / share.b, 0.68) << "a green tree turns blue with its level of detail";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, SnowSurfaceEvidence,

@@ -13,11 +13,17 @@
 #include "Kestrel/Picture/PictureCamera.h"
 #include "Kestrel/Picture/PictureFiles.h"
 #include "Kestrel/Picture/PictureMode.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#ifdef OLO_PLATFORM_WINDOWS
+#include "Kestrel/Playtest/MenuGamepad.h"
+#include "Kestrel/Playtest/PictureScreen.h"
+#include "Kestrel/Playtest/StyledMenu.h"
+#endif
 
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -225,6 +231,16 @@ namespace Kestrel::Tests
 
         camera.Place(Looking({ 0, -200, 0 }, { 10, -300, 0 }));
         ExpectOnTheMountain(camera);
+
+        // Beyond the map with its back to it, high and low: the nearest edge.
+        for (const f32 height : { 9'000.0f, 700.0f, -50.0f })
+        {
+            const auto away = Looking({ -3'000, height, 200 }, { -4'000, height, 200 });
+            camera.Place(away);
+            ExpectOnTheMountain(camera);
+            EXPECT_LT(camera.Get().At.Position.x, -800.0f);
+            EXPECT_NEAR(camera.Get().At.YawDegrees, away.At.YawDegrees, 1.0e-3f) << "it still looks where it looked";
+        }
     }
 
     TEST(KestrelPictureCamera, TurningKeepsItsCentreInTheMiddleAndGoesAllTheWayRound)
@@ -277,6 +293,25 @@ namespace Kestrel::Tests
         std::ofstream(renamed / "kestrel-0007.Png") << "x";
         EXPECT_EQ(P::NextPictureFile(renamed).filename().string(), "KESTREL-0008.png");
         EXPECT_FALSE(std::filesystem::exists(P::NextPictureFile(renamed)));
+    }
+
+    TEST(KestrelPictureFiles, APictureNeverReplacesOneAnotherKestrelJustTook)
+    {
+        const auto folder = FreshTempDir("PictureTwoGames");
+        // Both games chose the number 1 while the folder was empty; the other one was faster.
+        auto file = P::NextPictureFile(folder);
+        std::ofstream(file) << "the other game's picture";
+        const std::array<u8, 12> pixels{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12 };
+        std::string reason;
+        ASSERT_TRUE(P::WriteNewPicture(file, 2, 2, pixels, reason)) << reason;
+        EXPECT_EQ(file.filename().string(), "KESTREL-0002.png") << "and the player is told this name";
+        std::ifstream first(folder / "KESTREL-0001.png");
+        EXPECT_EQ(std::string(std::istreambuf_iterator<char>(first), {}), "the other game's picture");
+        EXPECT_GT(std::filesystem::file_size(file), 12u);
+        // A folder that cannot be written is no other game: it gives up with a reason.
+        file = folder / "KESTREL-0001.png" / "KESTREL-0001.png";
+        EXPECT_FALSE(P::WriteNewPicture(file, 2, 2, pixels, reason));
+        EXPECT_FALSE(reason.empty());
     }
 
     TEST(KestrelPictureFiles, PlacesComeBackAsTheyWereAndWhatIsNoPlaceIsLeftOut)
@@ -443,6 +478,126 @@ namespace Kestrel::Tests
         EXPECT_TRUE(Clock::Find(*scene)->Pacing.Advancing);
     }
 
+    // A clock that never ran has no speed to resume at, and still has none after the picture.
+    TEST(KestrelPictureMode, AClockThatNeverRanStaysOneThatNeverRan)
+    {
+        auto scene = BusyResort();
+        auto& pacing = Clock::Find(*scene)->Pacing;
+        pacing.Speed = 0;
+        pacing.LastRunningSpeed = 0;
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureNeverRan")));
+        mode.SetRunning(true);
+        Play(*scene, 5);
+        EXPECT_EQ(pacing.Speed, Clock::kWatchSpeed) << "the control: it runs for the picture";
+        EXPECT_EQ(pacing.LastRunningSpeed, 0u) << "a save made now resumes at the player's speed too";
+        mode.Leave();
+        Play(*scene, 1);
+        EXPECT_EQ(pacing.Speed, 0u);
+        EXPECT_EQ(pacing.LastRunningSpeed, 0u);
+    }
+
+    // The clock can stop by itself while the mountain runs for the picture. Leaving must not hide
+    // that, nor run the game past it.
+    TEST(KestrelPictureMode, AStopDuringThePictureIsStillThereAfterwards)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ClockStopReport stop;
+        stop.Reason = ClockStopReason::Event;
+        stop.EventClass = ClockEventClass::SkiSeasonClose;
+        for (const u32 before : { 0u, 3u })
+        {
+            SCOPED_TRACE(before);
+            auto& pacing = Clock::Find(*scene)->Pacing;
+            pacing.Speed = before;
+            pacing.LastRunningSpeed = 3;
+            pacing.LastStop = {};
+            ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureStop")));
+            mode.SetRunning(true);
+            Play(*scene, 1);
+            ASSERT_EQ(pacing.Speed, Clock::kWatchSpeed);
+            stop.At = Clock::Now(*scene);
+            pacing.Speed = 0;
+            pacing.LastStop = stop;
+            mode.Leave();
+            Play(*scene, 1);
+            EXPECT_EQ(pacing.Speed, 0u) << "the game stands where the clock stopped";
+            EXPECT_EQ(pacing.LastStop, stop) << "and still knows why";
+            EXPECT_EQ(pacing.LastRunningSpeed, 3u);
+        }
+
+        // An older stop does not keep the speed from coming back, also when the player leaves
+        // before the clock has made a step.
+        auto& pacing = Clock::Find(*scene)->Pacing;
+        ASSERT_EQ(pacing.LastStop, stop);
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureOldStop")));
+        mode.SetRunning(true);
+        mode.Leave();
+        Play(*scene, 1);
+        EXPECT_EQ(pacing.Speed, 0u) << "not the watch speed";
+    }
+
+    // At five frames a second a film takes as long as the player set, and the keys still move the
+    // camera no further in one frame than a tenth of a second would.
+    TEST(KestrelPictureMode, AFilmTakesItsTimeHoweverSlowTheFramesAre)
+    {
+        auto scene = BusyResort();
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, TestFolders("PictureSlowFrames")));
+        constexpr f32 kSlow = 0.2f;
+        ASSERT_TRUE(mode.AddFlightPoint());
+        const glm::vec3 at = mode.View().Get().At.Position;
+        mode.View().Place(Looking(at + glm::vec3(80, 20, 0), at));
+        ASSERT_TRUE(mode.AddFlightPoint());
+        mode.Choices().FlightSeconds = 5;
+        ASSERT_TRUE(mode.StartFlight());
+        f32 seconds = 0.0f;
+        for (; mode.CurrentShot() == P::Shot::Flight && seconds < 60.0f; seconds += kSlow)
+            mode.Update({}, kSlow);
+        EXPECT_NEAR(seconds, 5.0f + 2.0f * P::Mode::kHoldSeconds, 2.0f * kSlow);
+
+        // Round the middle of the map: at its edge the camera would slide along that instead.
+        glm::vec2 sum(0.0f);
+        u32 found = 0;
+        for (f32 x = -4'000.0f; x <= 4'000.0f; x += 20.0f)
+        {
+            for (f32 z = -4'000.0f; z <= 4'000.0f; z += 20.0f)
+            {
+                if (mode.View().Ground(x, z))
+                {
+                    sum += glm::vec2(x, z);
+                    ++found;
+                }
+            }
+        }
+        ASSERT_GT(found, 25u);
+        const glm::vec2 middle = sum / static_cast<f32>(found);
+        const glm::vec3 from(middle.x, *mode.View().Ground(middle.x, middle.y) + 30.0f, middle.y);
+        mode.View().Place(Looking(from, from + glm::vec3(1, -1, 0)));
+        mode.Choices().TurnSeconds = 20;
+        ASSERT_TRUE(mode.StartTurn());
+        for (f32 t = 0.0f; t < P::Mode::kHoldSeconds + 3.0f; t += kSlow)
+            mode.Update({}, kSlow);
+        const f32 yaw = mode.View().Get().At.YawDegrees;
+        for (u32 i = 0; i < 10; ++i)
+            mode.Update({}, kSlow);
+        EXPECT_NEAR(std::abs(std::remainder(mode.View().Get().At.YawDegrees - yaw, 360.0f)), 36.0f, 1.0f) << "two of twenty seconds";
+        mode.StopShot();
+
+        const auto moved = [&mode](const f32 frame)
+        {
+            mode.View().Release(); // from standing still
+            const glm::vec3 before = mode.View().Get().At.Position;
+            mode.Update({ .Move = { 0, 1, 0 } }, frame);
+            return glm::distance(mode.View().Get().At.Position, before);
+        };
+        const f32 tenth = moved(P::Mode::kLongestMove);
+        EXPECT_GT(tenth, 0.0f);
+        EXPECT_LT(moved(5.0f), 1.5f * tenth);
+        mode.Leave();
+    }
+
     TEST(KestrelPictureMode, FollowingKeepsTheOneChosenInTheMiddle)
     {
         auto scene = BusyResort();
@@ -591,6 +746,16 @@ namespace Kestrel::Tests
             ADD_FAILURE() << "'" << name << "' is in no list: is it the mountain's, or a sign of the game to leave out of a picture?";
         EXPECT_GE(signs, 1u) << "the control: the lifts' signs over their stations were found at all";
 
+        // A recording of the running game (F10, #2347) shows nothing that a picture leaves out, and no piste lines.
+        const auto recorded = HiddenInterface::Look();
+        const auto unrecorded = [&recorded](const std::string_view name)
+        { return recorded.HiddenEntities.ContainsByPredicate([name](const FString& entry)
+                                                             { return entry.ToView() == name; }); };
+        EXPECT_TRUE(recorded.HideUI);
+        for (const auto& name : look.HiddenEntities)
+            EXPECT_TRUE(unrecorded(name.ToView())) << name.ToView();
+        EXPECT_TRUE(unrecorded(Kestrel::PisteMarks::kMarkName));
+
         // And the interface is off for every picture the mode draws.
         {
             ScopedScenePresentation presenting(*scene, look, 1080);
@@ -685,6 +850,101 @@ namespace Kestrel::Tests
         EXPECT_EQ(kept("PictureMode.unreadable-2.json"), "{ broken again");
     }
 
+    TEST(KestrelPictureMode, PlacesThatCouldNotBeWrittenAreKeptUntilTheyCan)
+    {
+        auto scene = BusyResort();
+        const auto root = FreshTempDir("PicturePlacesLater");
+        // Where the folder should be there is a file, so nothing can be written.
+        std::ofstream(root / "KESTREL") << "x";
+        const P::Mode::Folders folders{ root / "Pictures", root / "KESTREL" / "PictureMode.json" };
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        ASSERT_TRUE(mode.SavePlace());
+        ASSERT_TRUE(mode.LastMessage().Caution) << "the player is told that it is not in the file";
+        mode.View().SetFov(20.0f);
+        ASSERT_TRUE(mode.SavePlace());
+        mode.DeletePlace(0);
+        mode.Leave();
+
+        // Another profile's file has nothing to do with them.
+        ASSERT_TRUE(mode.Enter(*scene, { root / "Pictures", root / "Other" / "PictureMode.json" }));
+        EXPECT_EQ(mode.PlaceCount(), 0);
+        mode.Leave();
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        EXPECT_EQ(mode.PlaceCount(), 0) << "and going there gave them up";
+        ASSERT_TRUE(mode.SavePlace());
+        mode.View().SetFov(30.0f);
+        ASSERT_TRUE(mode.SavePlace());
+        mode.DeletePlace(0);
+        mode.Leave();
+
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        ASSERT_EQ(mode.PlaceCount(), 1) << "kept until KESTREL closes, as it said";
+        mode.GoToPlace(0);
+        EXPECT_NEAR(mode.View().Get().FovDegrees, 30.0f, 1.0e-3f);
+        std::filesystem::remove(root / "KESTREL");
+        ASSERT_TRUE(mode.SavePlace());
+        mode.Leave();
+        P::Mode later;
+        ASSERT_TRUE(later.Enter(*scene, folders));
+        EXPECT_EQ(later.PlaceCount(), 2) << "the next one that can be written takes them along";
+        later.Leave();
+    }
+
+    TEST(KestrelPictureMode, PlacesAnotherKestrelSavedMeanwhileStay)
+    {
+        auto scene = BusyResort();
+        const auto folders = TestFolders("PicturePlacesTwoGames");
+        P::Mode mode;
+        ASSERT_TRUE(mode.Enter(*scene, folders));
+        for (const f32 fov : { 20.0f, 30.0f })
+        {
+            mode.View().SetFov(fov);
+            ASSERT_TRUE(mode.SavePlace());
+        }
+        const auto inFile = [&folders]
+        {
+            std::ifstream file(folders.Places);
+            TArray<P::SavedPlace> places;
+            u32 skipped = 0;
+            EXPECT_TRUE(P::ReadPlaces(std::string(std::istreambuf_iterator<char>(file), {}), places, skipped));
+            return places;
+        };
+        // The other game deletes the first place and saves one of another mountain.
+        auto theirs = inFile();
+        ASSERT_EQ(theirs.Num(), 2);
+        theirs.RemoveAt(0);
+        theirs.Add({ 7, theirs[0].View });
+        std::ofstream(folders.Places, std::ios::trunc) << P::WritePlaces(theirs);
+
+        mode.View().SetFov(40.0f);
+        ASSERT_TRUE(mode.SavePlace());
+        auto now = inFile();
+        ASSERT_EQ(now.Num(), 3) << "the deleted one is not back, and theirs is not gone";
+        EXPECT_NEAR(now[0].View.FovDegrees, 30.0f, 1.0e-3f);
+        EXPECT_EQ(now[1].Map, 7u);
+        EXPECT_NEAR(now[2].View.FovDegrees, 40.0f, 1.0e-3f);
+        ASSERT_EQ(mode.PlaceCount(), 2) << "the panel shows what the file has";
+        mode.DeletePlace(0);
+        now = inFile();
+        ASSERT_EQ(now.Num(), 2);
+        EXPECT_EQ(now[0].Map, 7u);
+
+        // How much room there is, is the file's to say as well, both ways.
+        const auto view = now[0].View;
+        while (now.Num() < static_cast<i32>(P::kMaxSavedPlaces))
+            now.Add({ 7, view });
+        std::ofstream(folders.Places, std::ios::trunc) << P::WritePlaces(now);
+        EXPECT_FALSE(mode.SavePlace());
+        EXPECT_TRUE(mode.LastMessage().Caution);
+        EXPECT_EQ(inFile().Num(), static_cast<i32>(P::kMaxSavedPlaces));
+        now.Pop();
+        std::ofstream(folders.Places, std::ios::trunc) << P::WritePlaces(now);
+        EXPECT_TRUE(mode.SavePlace());
+        EXPECT_EQ(mode.PlaceCount(), 2) << "the refused one did not come along";
+        mode.Leave();
+    }
+
     // The host drops the scene it runs before it says that another one does.
     TEST(KestrelPictureMode, ASceneTheHostHasDroppedIsStillThereToLeave)
     {
@@ -704,6 +964,45 @@ namespace Kestrel::Tests
         EXPECT_FALSE(mode.IsActive());
         EXPECT_FALSE(mode.View().Ground(0.0f, 0.0f)) << "nor does the camera ask it for its ground any more";
     }
+
+#ifdef OLO_PLATFORM_WINDOWS // the shell and its screens are built only there
+    // With the panel hidden no screen has controls, and a gamepad's B is still the way back.
+    TEST(KestrelPictureMode, AGamepadGetsOutOfAHiddenPanelAndOutOfAFilm)
+    {
+        auto scene = BusyResort();
+        Menu::Ui ui;
+        PictureScreen screen;
+        ASSERT_TRUE(screen.Enter(*scene, TestFolders("PictureGamepad")));
+        Menu::PadKeys pad;
+        const auto back = [&]
+        {
+            // As the shell does it, with what is on the screen then.
+            if (Menu::PadKeys::HasListener({ .Controls = screen.ShowsPanel(), .PictureMode = screen.IsActive(), .Focused = true }))
+            {
+                for (const KeyCode key : pad.Press({ .Back = true }, 0.016))
+                    screen.KeyPressed(key, ui);
+            }
+            (void)pad.Press({}, 0.016);
+        };
+        screen.KeyPressed(Key::H, ui);
+        ASSERT_FALSE(screen.ShowsPanel());
+        back();
+        EXPECT_TRUE(screen.ShowsPanel());
+        const glm::vec3 at = screen.Mode().View().Get().At.Position;
+        screen.Mode().View().Place(Looking(at, at + glm::vec3(1, -10, 0)));
+        ASSERT_TRUE(screen.Mode().StartTurn());
+        ASSERT_FALSE(screen.ShowsPanel());
+        back();
+        EXPECT_EQ(screen.Mode().CurrentShot(), P::Shot::None);
+        EXPECT_TRUE(screen.ShowsPanel());
+        back();
+        EXPECT_FALSE(screen.IsActive());
+        EXPECT_FALSE(Menu::PadKeys::HasListener({ .Focused = true })) << "in the game itself the keys are not the menus'";
+        EXPECT_TRUE(Menu::PadKeys::HasListener({ .HiddenInterface = true, .Focused = true }));
+        EXPECT_FALSE(Menu::PadKeys::HasListener({ .PictureMode = true, .Focused = false }));
+        EXPECT_FALSE(Menu::PadKeys::HasListener({ .PictureMode = true, .Feedback = true, .Focused = true }));
+    }
+#endif
 
     TEST(KestrelPictureMode, NeedsACameraAndAMountain)
     {

@@ -14,6 +14,9 @@
 // The eyes are those of tools/kestrel-terrain/preview_form.py.
 // OLO_KESTREL_MOUNTAIN_DAY=70 shows it in January. OLO_KESTREL_MOUNTAIN_SHOTS=9_6km_Noon_Rain,9_6km_Noon_Snowfall
 // takes these pictures alone. OLO_KESTREL_MOUNTAIN_SCENE=<file> takes them of a changed copy of KestrelStart.olo.
+// OLO_KESTREL_MOUNTAIN_PATH=Forward, ForwardPlus or Deferred draws them on another render path than the project's.
+// The day of rain also shows what is sealed (#2266): an asphalt road, a car park and a roof,
+// and the valley road at the coach stop.
 // Run in its own process with OLO_KESTREL_MOUNTAIN=vulkan or gl. Writes PNGs into git-ignored
 // OloEditor/assets/tests/visual/mountain/.
 
@@ -21,12 +24,16 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/Material.h"
+#include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -89,7 +96,43 @@ namespace Kestrel::Tests
         const View kNamedViews[] = {
             { "10_Forest600m", { 0.0f, 504.9f, 324.2f }, { 341.0f, 0.0f, -1791.0f }, true },
             { "11_Forest2600m", { 0.0f, 2187.8f, 1404.8f }, { 341.0f, 0.0f, -1791.0f }, true },
+            // Along and across the east border of the play area, x = 5000 (#2265): up from the valley, down from a ridge on
+            // it, and from 2.5 km over it.
+            { "12_EdgeFromTheValley", { 4300.0f, 260.0f, -600.0f }, { 5200.0f, 450.0f, 300.0f } },
+            { "13_EdgeFromTheRidge", { 4700.0f, 1230.0f, 2700.0f }, { 5000.0f, 500.0f, 900.0f } },
+            { "14_EdgeFrom2500m", { 4500.0f, 3300.0f, 637.0f }, { 4500.0f, 743.0f, -1153.0f } },
         };
+
+        // On the valley floor, out of every other view, on the day of rain.
+        constexpr glm::vec2 kRoad{ 363.0f, -1774.0f };
+        const View kSealedViews[] = {
+            { "12_Road", { -3.0f, 7.0f, -34.0f }, { kRoad.x, 0.0f, kRoad.y }, true },
+            { "13_Roof", { -17.0f, 14.0f, -18.0f }, { kRoad.x + 15.0f, 0.0f, kRoad.y + 12.0f }, true },
+            { "14_CoachStop", { 0.0f, 38.7f, 45.9f }, { 3605.0f, 0.0f, -2875.0f }, true }, // the valley road, packed snow (#2209)
+        };
+
+        // A level strip of asphalt with a ticket office and the car park beside it, in winter both under snow.
+        void BuildSealedGround(Scene& scene, EditorAssetManager& assets, bool winter)
+        {
+            const auto at = [&](f32 x, f32 z)
+            {
+                const auto height = C::GroundHeight(scene, { kRoad.x + x, kRoad.y + z });
+                EXPECT_TRUE(height);
+                return glm::vec3(kRoad.x + x, height.value_or(0.0f), kRoad.y + z);
+            };
+            const std::string buildings = "Assets/Models/Buildings/";
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + (winter ? "TicketOffice/TicketOfficeSnow.gltf" : "TicketOffice/TicketOffice.gltf"), at(15.0f, 12.0f), 0.0f));
+            ASSERT_NO_FATAL_FAILURE(PlaceModel(scene, assets, buildings + (winter ? "Parking/ParkingSnow.gltf" : "Parking/Parking.gltf"), at(-24.0f, 6.0f), 0.0f));
+            auto road = scene.CreateEntity("Asphalt");
+            auto& transform = road.GetComponent<TransformComponent>();
+            transform.Translation = scene.AbsoluteToRebased(at(0.0f, 0.0f) + glm::vec3(0.0f, 0.1f, 0.0f));
+            transform.Scale = { 6.0f, 1.0f, 70.0f };
+            road.AddComponent<MeshComponent>(MeshPrimitives::CreateCube()->GetMeshSource());
+            auto& material = road.AddComponent<MaterialComponent>().m_Material;
+            material.SetBaseColorFactor({ 0.055f, 0.055f, 0.058f, 1.0f });
+            material.SetRoughnessFactor(0.9f);
+            material.SetMetallicFactor(0.0f);
+        }
 
         struct Hour
         {
@@ -167,7 +210,7 @@ namespace Kestrel::Tests
                 AdvanceTo(*scene, to, 0);
                 scene->SetRenderingEnabled(true);
             };
-            const std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
+            std::string season = day == 6 ? "" : "_Day" + std::to_string(day);
             for (u64 passed = 1; passed <= day; ++passed)
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, passed * kDay, 0));
 
@@ -181,6 +224,14 @@ namespace Kestrel::Tests
             // project's quality tier.
             SceneTransition::ApplySceneRenderSettings(*scene);
             scene->SetRenderingEnabled(true);
+            if (const auto wanted = Env::Get("OLO_KESTREL_MOUNTAIN_PATH"); wanted && !wanted->empty())
+            {
+                const auto path = TryParseRenderingPath(*wanted);
+                ASSERT_TRUE(path) << *wanted;
+                Renderer3D::GetRendererSettings().Path = *path;
+                Renderer3D::ApplyRendererSettings();
+                season += "_" + *wanted;
+            }
             std::cout << "[Mountain] preset=" << QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset)
                       << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << " day=" << day << '\n';
 
@@ -201,6 +252,8 @@ namespace Kestrel::Tests
                 if (later > 0)
                     ASSERT_NO_FATAL_FAILURE(advance((day + later) * kDay));
                 const bool rain = days[later].front() == "Rain";
+                if (rain)
+                    ASSERT_NO_FATAL_FAILURE(BuildSealedGround(*scene, *device.Assets, day != 6));
                 const bool falls = rain || days[later].front() == "Snowfall";
                 const bool overcast = falls || days[later].front() == "Overcast";
                 auto& today = Weather::Find(*scene)->Today;
@@ -222,7 +275,8 @@ namespace Kestrel::Tests
                     const auto isWantedNow = [&](const View& view)
                     { return std::ranges::any_of(days[later], [&](std::string_view stage)
                                                  { return isWanted(view, hour, stage); }); };
-                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow) && std::ranges::none_of(kNamedViews, isWantedNow))
+                    if (std::ranges::none_of(kViews, isWantedNow) && std::ranges::none_of(kGameViews, isWantedNow) && std::ranges::none_of(kNamedViews, isWantedNow) &&
+                        !(rain && std::ranges::any_of(kSealedViews, isWantedNow)))
                         continue;
                     const u64 time = (day + later) * kDay + hour.Time;
                     ASSERT_NO_FATAL_FAILURE(advance(time));
@@ -238,8 +292,11 @@ namespace Kestrel::Tests
                         Renderer3D::GetRendererSettings().MountainShade = stage == "NoShade" ? MountainShadeQuality::Off : shade;
                         std::vector<View> views(std::begin(kViews), std::end(kViews));
                         views.insert(views.end(), std::begin(kNamedViews), std::end(kNamedViews));
-                        if (stage != "NoShade" && stage != "Bare" && stage != "NoForm")
+                        // Asked for by name, a game view comes in the other stages too.
+                        if (!shots.empty() || (stage != "NoShade" && stage != "Bare" && stage != "NoForm"))
                             views.insert(views.end(), std::begin(kGameViews), std::end(kGameViews));
+                        if (rain)
+                            views.insert(views.end(), std::begin(kSealedViews), std::end(kSealedViews));
                         for (const View& view : views)
                         {
                             if (!isWanted(view, hour, stage))
@@ -259,6 +316,8 @@ namespace Kestrel::Tests
                                     auto& transform = camera.GetComponent<TransformComponent>();
                                     transform.Translation = scene->AbsoluteToRebased(eye);
                                     transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+                                    if (rain)
+                                        GuestCrowd::Present(*scene, 1.0f / 60.0f, true); // builds the valley road
                                     WinterLook::Present(*scene, 1.0f / 60.0f);
                                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
                             }

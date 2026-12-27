@@ -58,7 +58,8 @@ neither forgotten nor forgiven. The runs' memory moves only on a day with runs.
 than 1000 share it in proportion. A category without evidence (no run was ever begun) is left out of the average. The
 rating is 0 to 1000, shown as 0 to 5 stars. The causes' costs add up to what the rating lacks, up to rounding.
 
-**Rated** from 50 guests on. Until then the HUD says `not rated yet`. The last 60 rated days are kept, for the trend.
+**Rated** from 50 guests on. Until then the HUD says `not rated yet`. The last 200 rated days are kept: for the trend, and so that the [page at the
+season's end](../validation/simulation-clock.md#the-seasons-end) knows what the rating was before the season.
 
 All of it is integer arithmetic. It draws no random number.
 

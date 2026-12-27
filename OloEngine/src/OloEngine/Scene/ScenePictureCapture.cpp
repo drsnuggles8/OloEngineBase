@@ -189,8 +189,8 @@ namespace OloEngine
         if (m_Scene)
             return refuse("a picture is already being taken");
         const auto* look = scene.GetPresentationOverride();
-        if (!look)
-            return refuse("the scene has no presentation override to draw the picture with");
+        if (!look || !look->OwnView)
+            return refuse("the scene has no presentation override with a view to draw the picture from");
         if (!Renderer3D::IsInitialized() || !scene.IsRenderingEnabled())
             return refuse("nothing is drawn");
         // The picture's bytes are held in one array, which counts them in 32 bits.
@@ -228,6 +228,8 @@ namespace OloEngine
         }
         // The picture has its own resolution; nothing is reconstructed from a smaller one.
         post.Upscale = UpscaleMode::Off;
+        // The file has eight bits: on an HDR display too its highlights roll off as SDR's do.
+        post.ComposeForSdr = true;
 
         // First, because it is what can fail for want of memory: nothing is held yet.
         m_Stitcher.emplace(tiles);
