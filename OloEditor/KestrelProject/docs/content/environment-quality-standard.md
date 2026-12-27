@@ -80,8 +80,9 @@ Each line is yes or no; one "no" sends the asset back.
 | edge tree | 12,662 / 3,634 | open-grown spruce |
 | young tree | 3,296 / 1,382 | the edges of the Schmittenhöhe slope |
 | dead tree | 544 / 114 | — |
-| [Larch](../../Assets/Models/Conifers/Larch/README.md): old, free-standing | 12,338 / 4,074 | a larch at Guarda in winter |
-| young, with room | 9,116 / 3,042 | young larches in autumn and summer |
+| [Larch](../../Assets/Models/Conifers/Larch/README.md): free-standing, two | 12,338 / 4,074; 9,046 / 3,126 | a larch at Guarda in winter |
+| from a stand | 8,530 / 2,846 | a stand in autumn |
+| young, two | 9,116 / 3,042; 5,654 / 1,888 | young larches in autumn and summer |
 | [Crag](../../Assets/Models/Rock/Crag/README.md): wall, 28 m wide | 13,999 | St. Johann face |
 | buttress, outcrop, fallen blocks | 6,999; 2,999; 2,599 | same |
 | [Rock faces](../../Assets/Models/Rock/Faces/README.md): blocks and mirror, 20 m wide | 9,000 | the owner, on 2026-12-23 |

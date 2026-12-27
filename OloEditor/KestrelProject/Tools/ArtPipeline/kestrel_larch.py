@@ -276,8 +276,9 @@ def swing(rng, start, azimuth: float, length: float, leave: float, droop: float,
     return np.concatenate([[np.asarray(start, float)], np.asarray(start, float) + np.cumsum(steps, 0)])
 
 
-def old_tree(shape: TreeShape) -> tuple[list[Limb], np.ndarray]:
-    """Few heavy limbs that bend, each with limbs of its own; thinner ones between them; gaps; and a second leader. Returns the limbs and the leader's line."""
+def old_tree(shape: TreeShape, twin: bool = True) -> tuple[list[Limb], np.ndarray | None]:
+    """Few heavy limbs that bend, each with limbs of its own; thinner ones between them; gaps; and, if `twin`, a second leader.
+    Returns the limbs and the leader's line."""
     rng = np.random.default_rng(shape.seed)
     H, R, out = shape.height, shape.crown_radius, []
 
@@ -314,6 +315,8 @@ def old_tree(shape: TreeShape) -> tuple[list[Limb], np.ndarray]:
         leave = float(np.interp(level, (0, 0.35, 0.7, 1), (4, 20, 34, 44))) + rng.normal(0, 9)
         heavy(start, turn, reach * 1.10, level, 0.009 + 0.0125 * reach, leave, float(np.interp(level, (0, 0.5, 1), (30, 24, 10))) * rng.uniform(0.6, 1.3), rng.uniform(18, 46), 13 if big else 9, int(round(reach * 0.95)) if big else 1)
         y += float(np.interp(level, (0, 0.4, 1), (0.40, 0.29, 0.20))) * rng.uniform(0.45, 1.65)
+    if not twin:
+        return out, None
     # The second leader: it leaves the stem low, swings out and climbs beside it.
     foot = trunk_axis(shape, 0.36 * H)
     leader = swing(rng, foot, 0.7, 0.50 * H, 60, 0, 68, 5, 13)
@@ -327,20 +330,25 @@ def old_tree(shape: TreeShape) -> tuple[list[Limb], np.ndarray]:
     return out, leader
 
 
-def young_tree(shape: TreeShape, leader: float) -> list[Limb]:
+def slender_tree(shape: TreeShape, leader: float, step: float = 1.0, foot: float = 0.74, droop: float = 19.0, lone: int = 0) -> list[Limb]:
     """A slender cone of many thin branches at every angle: steep near the top, level in the middle, hanging and lifting their ends below. `leader`: how much of the
-    top is a bare shoot."""
+    top is a bare shoot. `step`: scale of the gaps between branches. `foot`: how long the lowest branches are, as a share of the longest.
+    `lone`: thin living branches far apart on the stem below the crown."""
     rng = np.random.default_rng(shape.seed)
     H, out, y, turn = shape.height, [], shape.crown_base * shape.height, 0.0
     while y < H - 0.42 * leader:
         level = (y / H - shape.crown_base) / (1 - shape.crown_base)
         turn += 2.39996 + rng.normal(0, 0.25)
         down = max(H - leader * 0.62 - y, 0.0) / H
-        reach = shape.crown_radius * min(1.0, (down / 0.74) ** shape.fullness) * float(np.interp(level, (0, 0.14, 1), (0.74, 1, 1))) * rng.uniform(0.80, 1.12)
+        reach = shape.crown_radius * min(1.0, (down / 0.74) ** shape.fullness) * float(np.interp(level, (0, 0.14, 1), (foot, 1, 1))) * rng.uniform(0.80, 1.12)
         leave = float(np.interp(level, (0, 0.35, 0.75, 1), (6, 18, 38, 60))) + rng.normal(0, 12)
-        path = swing(rng, trunk_axis(shape, y), turn, max(reach, 0.16) * 1.12, leave, float(np.interp(level, (0, 0.6, 1), (19, 14, 2))) * rng.uniform(0.6, 1.3), rng.uniform(22, 48), 8, 9)
+        path = swing(rng, trunk_axis(shape, y), turn, max(reach, 0.16) * 1.12, leave, float(np.interp(level, (0, 0.6, 1), (droop, 14, 2))) * rng.uniform(0.6, 1.3), rng.uniform(22, 48), 8, 9)
         out.append(Limb(path, 0.0055 + 0.0068 * reach, level, 0.10, int(rng.integers(1 << 30))))
-        y += float(np.interp(level, (0, 0.5, 1), (0.062, 0.050, 0.075))) * rng.uniform(0.5, 1.5)
+        y += float(np.interp(level, (0, 0.5, 1), (0.062, 0.050, 0.075))) * step * rng.uniform(0.5, 1.5)
+    for k in range(lone):
+        y = shape.crown_base * H * (0.42 + 0.56 * (k + rng.uniform(0.1, 0.9)) / lone)
+        path = swing(rng, trunk_axis(shape, y), rng.uniform(0, math.tau), shape.crown_radius * rng.uniform(0.45, 0.95), rng.normal(4, 9), 16, rng.uniform(15, 40), 13, 9)
+        out.append(Limb(path, 0.026, 0.0, 0.16, int(rng.integers(1 << 30))))
     return out
 
 

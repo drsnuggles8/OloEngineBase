@@ -1,12 +1,15 @@
 # European larch
 
 Needles in tufts, a crown one looks through, and four faces in a year ([environment quality standard](../../../../docs/content/environment-quality-standard.md),
-#2166). Both trees are at unit height (y from 0 to 1, a little below for slopes), as a foliage layer expects, and share one set of cards.
+#2166). The five trees are at unit height (y from 0 to 1, a little below for slopes), as a foliage layer expects, and share one set of cards.
 
 | Mesh | What it is | Real size | Triangles | Middle level (`...Mid`) |
 |---|---|---|---:|---:|
-| `LarchOld…` | old and free-standing, for pastures and the tree line: a stout stem, few heavy crooked limbs, a second leader | 15 m, stem 72 cm | 12,338 | 4,074 |
-| `LarchYoung…` | with room: a slender cone that runs out into one long shoot | 9 m, stem 17 cm | 9,116 | 3,042 |
+| `LarchOld…` | old and free-standing, for pastures and the tree line: a stout stem, few heavy crooked limbs, a second leader. **One among many**: twin tops are rare | 15 m, stem 74 cm | 12,338 | 4,074 |
+| `LarchOldB…` | the same kind of tree with one top | 18 m, stem 68 cm | 9,046 | 3,126 |
+| `LarchStand…` | grown up in a stand: a bare stem with dead stubs, a narrow crown in the upper half. **Most larches of a forest look like this** | 24 m, stem 36 cm | 8,530 | 2,846 |
+| `LarchYoung…` | young, with room: a slender cone that runs out into one long shoot | 9 m, stem 17 cm | 9,116 | 3,042 |
+| `LarchYoungB…` | younger and lower, its branches almost to the ground | 6 m, stem 11 cm | 5,654 | 1,888 |
 
 Each comes as `…Green`, `…Gold`, `…Bare` and `…Snow`. **The four are one mesh** (`LarchOld.bin`) with another colour map: green from May, golden in October,
 bare from November, and bare with snow on limbs and twigs. A game that can exchange a layer's colour map needs only one of the four. **The engine cannot do that yet.**
@@ -21,7 +24,7 @@ Give each a layer height near its real size: its stem and twigs are drawn for it
 - **Sprays** (`kestrel_larch.py`): a side branch from beside, with shoots up and ahead and long ones that fall like a curtain, and the same in any other plane through its line.
   Each twig has a spur every 31 mm and a tuft of 17 to 26 needles on each; the last part of a shoot has single needles; cones sit on the older wood. A spray is grown once and drawn
   once for each season. In the pictures without needles it has more fine twigs, which nobody would see among needles.
-- **Trees**: every limb is a tube of wood, because in winter one sees it. The old tree has few heavy limbs that bend and fork, gaps, and a second leader; the young one many thin
+- **Trees**: every limb is a tube of wood, because in winter one sees it. An old tree has few heavy limbs that bend and fork, and gaps between them; a slender one many thin
   branches and a long shoot at its top. Side branches stand **all round** a limb, on cards that are never level: level cards make a crown of shelves, as a cedar has.
   A limb's strip of bark meets on its upper side: there the winter picture has its snow.
 - **Middle level**: the same limbs with a third of the side branches, each larger.
@@ -34,7 +37,8 @@ As the [spruce](../Spruce/README.md#using-it-in-a-foliage-layer): `NormalMapPath
 ## Not there yet
 
 - **The look is not approved.** No look at it in the game, and its cost there is not measured.
-- A tree of the closed forest, with a long clear stem and a narrow crown.
+- **Spruces beside them:** in the light of the larch's previews our spruce has about two thirds of the brightness of the open-grown spruce in its photograph (mean linear luminance of the
+  crown against the sky 0.019 and 0.028, colour (21, 30, 30) and (35, 38, 37)). So it is a little dark, not black; how the photograph was exposed is not known. Nothing was changed.
 - Snow lies on limbs and twigs as after one quiet night, not in loads.
 
 ## Measured against

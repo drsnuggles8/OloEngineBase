@@ -26,6 +26,54 @@ AssetSpec:
     - Mesh: LarchOldSnowMid.gltf
       Kind: Tree
       Size: [1.106, 1.04, 1.034]
+    - Mesh: LarchOldBGreen.gltf
+      Kind: Tree
+      Size: [0.674, 1.028, 0.676]
+    - Mesh: LarchOldBGreenMid.gltf
+      Kind: Tree
+      Size: [0.723, 1.03, 0.75]
+    - Mesh: LarchOldBGold.gltf
+      Kind: Tree
+      Size: [0.674, 1.028, 0.676]
+    - Mesh: LarchOldBGoldMid.gltf
+      Kind: Tree
+      Size: [0.723, 1.03, 0.75]
+    - Mesh: LarchOldBBare.gltf
+      Kind: Tree
+      Size: [0.674, 1.028, 0.676]
+    - Mesh: LarchOldBBareMid.gltf
+      Kind: Tree
+      Size: [0.723, 1.03, 0.75]
+    - Mesh: LarchOldBSnow.gltf
+      Kind: Tree
+      Size: [0.674, 1.028, 0.676]
+    - Mesh: LarchOldBSnowMid.gltf
+      Kind: Tree
+      Size: [0.723, 1.03, 0.75]
+    - Mesh: LarchStandGreen.gltf
+      Kind: Tree
+      Size: [0.262, 1.021, 0.254]
+    - Mesh: LarchStandGreenMid.gltf
+      Kind: Tree
+      Size: [0.279, 1.021, 0.277]
+    - Mesh: LarchStandGold.gltf
+      Kind: Tree
+      Size: [0.262, 1.021, 0.254]
+    - Mesh: LarchStandGoldMid.gltf
+      Kind: Tree
+      Size: [0.279, 1.021, 0.277]
+    - Mesh: LarchStandBare.gltf
+      Kind: Tree
+      Size: [0.262, 1.021, 0.254]
+    - Mesh: LarchStandBareMid.gltf
+      Kind: Tree
+      Size: [0.279, 1.021, 0.277]
+    - Mesh: LarchStandSnow.gltf
+      Kind: Tree
+      Size: [0.262, 1.021, 0.254]
+    - Mesh: LarchStandSnowMid.gltf
+      Kind: Tree
+      Size: [0.279, 1.021, 0.277]
     - Mesh: LarchYoungGreen.gltf
       Kind: Tree
       Size: [0.614, 1.03, 0.621]
@@ -50,3 +98,27 @@ AssetSpec:
     - Mesh: LarchYoungSnowMid.gltf
       Kind: Tree
       Size: [0.689, 1.03, 0.687]
+    - Mesh: LarchYoungBGreen.gltf
+      Kind: Tree
+      Size: [0.631, 1.033, 0.655]
+    - Mesh: LarchYoungBGreenMid.gltf
+      Kind: Tree
+      Size: [0.736, 1.049, 0.705]
+    - Mesh: LarchYoungBGold.gltf
+      Kind: Tree
+      Size: [0.631, 1.033, 0.655]
+    - Mesh: LarchYoungBGoldMid.gltf
+      Kind: Tree
+      Size: [0.736, 1.049, 0.705]
+    - Mesh: LarchYoungBBare.gltf
+      Kind: Tree
+      Size: [0.631, 1.033, 0.655]
+    - Mesh: LarchYoungBBareMid.gltf
+      Kind: Tree
+      Size: [0.736, 1.049, 0.705]
+    - Mesh: LarchYoungBSnow.gltf
+      Kind: Tree
+      Size: [0.631, 1.033, 0.655]
+    - Mesh: LarchYoungBSnowMid.gltf
+      Kind: Tree
+      Size: [0.736, 1.049, 0.705]

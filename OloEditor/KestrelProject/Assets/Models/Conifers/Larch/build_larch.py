@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from concurrent.futures import ProcessPoolExecutor
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import numpy as np
@@ -176,28 +177,53 @@ def paint(stage: Path, seasons) -> list[str]:
 
 # --- the trees ----------------------------------------------------------------------------------
 
-SHAPES = {
-    # A free-standing old tree on a pasture or at the tree line: a stout stem, few heavy crooked limbs, gaps between them, a second leader.
-    "LarchOld": (tree.TreeShape(height=15, dbh=0.74, crown_base=0.17, crown_radius=6.1, lean=(0.55, -0.25), seed=21), larch.Habit(spacing=0.262, longest=1.45, shortest=0.66, share=0.36)),
-    # A young one with room: a slender cone, full to the ground, that runs out into one long thin shoot.
-    "LarchYoung": (tree.TreeShape(height=9, dbh=0.17, crown_base=0.15, crown_radius=2.40, fullness=0.84, lean=(0.10, 0.06), seed=5), larch.Habit(spacing=0.064, longest=0.70, shortest=0.26, share=0.30, curtain=0.95, beside=0.50, around=0.90, size=0.62)),
+@dataclass(frozen=True)
+class Larch:
+    shape: tree.TreeShape
+    habit: larch.Habit
+    old: bool = False
+    twin: bool = False  # an old tree with a second leader
+    shoot: float = 0.8  # metres of bare shoot at the top
+    step: float = 1.0  # scale of the gaps between a slender tree's branches
+    foot: float = 0.74  # how long its lowest branches are, as a share of the longest
+    droop: float = 19.0
+    stubs: int = 0  # dead branches on the bare stem
+    lone: int = 0  # and thin living ones
+
+
+OLD = larch.Habit(spacing=0.262, longest=1.45, shortest=0.66, share=0.36)
+YOUNG = larch.Habit(spacing=0.064, longest=0.70, shortest=0.26, share=0.30, curtain=0.95, beside=0.50, around=0.90, size=0.62)
+TREES = {
+    # Free-standing old trees on a pasture or at the tree line: a stout stem, few heavy crooked limbs, gaps between them. The first has a second leader.
+    "LarchOld": Larch(tree.TreeShape(height=15, dbh=0.74, crown_base=0.17, crown_radius=6.1, lean=(0.55, -0.25), seed=21), OLD, old=True, twin=True),
+    "LarchOldB": Larch(tree.TreeShape(height=18, dbh=0.68, crown_base=0.22, crown_radius=5.6, lean=(-0.40, 0.50), seed=34), replace(OLD, spacing=0.285), old=True),
+    # Grown up in a stand: a long bare stem with a few dead stubs, a narrow crown high up.
+    "LarchStand": Larch(tree.TreeShape(height=24, dbh=0.36, crown_base=0.45, crown_radius=3.25, fullness=0.58, lean=(0.75, 0.45), seed=9), larch.Habit(spacing=0.112, longest=1.15, shortest=0.45, share=0.36, curtain=0.80, beside=0.62, around=0.85, size=0.95),
+                        shoot=1.0, step=1.75, foot=0.66, droop=24.0, stubs=26, lone=4),
+    # Young ones with room: a slender cone that runs out into one long thin shoot.
+    "LarchYoung": Larch(tree.TreeShape(height=9, dbh=0.17, crown_base=0.15, crown_radius=2.40, fullness=0.84, lean=(0.10, 0.06), seed=5), YOUNG, shoot=1.25),
+    "LarchYoungB": Larch(tree.TreeShape(height=6, dbh=0.11, crown_base=0.07, crown_radius=1.55, fullness=0.72, lean=(-0.14, 0.10), seed=17), replace(YOUNG, spacing=0.058, longest=0.60), shoot=0.75, foot=0.90),
 }
-SHOOT = 1.25  # metres of bare shoot at the young tree's top
 
 
-def build(name: str, shape: tree.TreeShape, habit: larch.Habit, level: int) -> tree.Mesh:
+def build(it: Larch, level: int) -> tree.Mesh:
+    shape, habit = it.shape, it.habit
     mesh, near, H, green = tree.Mesh(), level == 0, shape.height, "LarchFoliage"
     foot = -min(0.5, 0.03 * H)
     rings = [foot, 0.0, 0.14, 0.34, 0.75, 1.6] + [H * t for t in (0.16, 0.28, 0.40, 0.52, 0.64, 0.76, 0.88, 0.999)]
     if not near:
         rings = [foot, 0.0, 0.4] + [H * t for t in (0.25, 0.56, 0.999)]
     larch.add_stem(mesh, shape, STEM, SIZE, "Bark", 12 if near else 6, sorted(rings), BARK_METRES)
-    old = name == "LarchOld"
-    if old:
-        limbs, leader = larch.old_tree(shape)
-        larch.add_limb(mesh, leader[:: 1 if near else 3], 0.15, LIMB, SIZE, "Bark", 5 if near else 3, end=0.10)
+    if it.old:
+        limbs, leader = larch.old_tree(shape, it.twin)
+        if leader is not None:
+            larch.add_limb(mesh, leader[:: 1 if near else 3], 0.15, LIMB, SIZE, "Bark", 5 if near else 3, end=0.10)
     else:
-        limbs = larch.young_tree(shape, SHOOT)
+        limbs = larch.slender_tree(shape, it.shoot, it.step, it.foot, it.droop, it.lone)
+    if it.stubs:
+        for i, b in enumerate(tree.grow(replace(shape, dead=it.stubs * 2, dead_only=True, crown_radius=2.0))):
+            if b.height < shape.crown_base * H * 1.05 and (near or i % 3 == 0):
+                tree.add_bough(mesh, shape, b, P["dead"], SIZE, green, 1, wings=1)
     for limb in limbs:
         n = len(limb.path) - 1
         if near:
@@ -209,7 +235,7 @@ def build(name: str, shape: tree.TreeShape, habit: larch.Habit, level: int) -> t
         if len(keep):
             larch.add_limb(mesh, limb.path[list(keep)], limb.radius, LIMB, SIZE, "Bark", 4 if near and limb.radius > 0.068 else 3)
         larch.dress(mesh, shape, habit, limb, BESIDES, AROUNDS, SIZE, green, near)
-    larch.add_shoot(mesh, shape, P["tip"], SIZE, green, SHOOT if not old else 0.8, 3 if near else 2)
+    larch.add_shoot(mesh, shape, P["tip"], SIZE, green, it.shoot, 3 if near else 2)
     return mesh
 
 
@@ -225,12 +251,12 @@ def main() -> int:
             started = time.perf_counter()
             names += paint(stage, seasons)
             print(f"atlas: {time.perf_counter() - started:.1f} s")
-        for name, (shape, habit) in SHAPES.items():
+        for name, it in TREES.items():
             for level, suffix in ((0, ""), (1, "Mid")):
-                mesh = build(name, shape, habit, level)
+                mesh = build(it, level)
                 for season in larch.SEASONS:  # one mesh, four .gltf that differ in the picture they name
                     file, shared = stage / f"{name}{season}{suffix}.gltf", stage / f"{name}{suffix}.bin"
-                    tree.write_gltf(mesh, file, 1.0 / shape.height, MATERIALS, images(season))
+                    tree.write_gltf(mesh, file, 1.0 / it.shape.height, MATERIALS, images(season))
                     file.with_suffix(".bin").replace(shared)
                     file.write_text(file.read_text(encoding="utf-8").replace(f'"{file.stem}.bin"', f'"{shared.name}"'), encoding="utf-8", newline="\n")
                     names.append(file.name)
