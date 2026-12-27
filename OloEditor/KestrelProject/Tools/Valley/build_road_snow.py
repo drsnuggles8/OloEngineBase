@@ -7,7 +7,9 @@ Writes a colour and a relief map for each of three sheets into Assets/Materials/
   Lane    the track on to the village, one lane, the same length by 2 (2.1 + MARGIN)
   Circle  the turning circle from above, 2 REACH metres a side, +X to the right and +Z down
   Yard    where the village road ends, 2 YARD_REACH metres a side; the road comes in from above
-Towards its edge every sheet becomes the colour of the snow beside it. ValleyVisuals.cpp lays them on the
+Each of them twice: driven snow, and "...Bare" as it is without snow: gravel, worn by the same wheels, with grass where no
+wheel goes.
+Towards its edge every sheet becomes the colour of the snow or the grass beside it. ValleyVisuals.cpp lays them on the
 ground and has the same numbers. The same result on every run with the same numpy.
 """
 
@@ -31,10 +33,14 @@ YARD, YARD_REACH = 6.5, 10.0  # the small yard at the road's end
 LANE, WHEELS, TURN, GROUND = 1.5, 1.0, 11.0, 15.0  # as in ValleyVisuals.cpp
 
 # Reflectance, linear.
-SNOW = np.array([.56, .66, .77])  # as the terrain shows its snow, measured in a picture of both
+SNOW = np.array([.70, .755, .815])  # as the terrain shows its snow, measured in pictures of both under cloud and in the sun
 PACKED = np.array([.58, .61, .65])
 DRIVEN = np.array([.43, .415, .40])
 TYRES = np.array([.235, .225, .215])
+GRASS = np.array([.055, .070, .018])  # as the terrain shows its meadow in November, against the snow in the same picture
+STRAW = np.array([.092, .088, .034])
+GRAVEL = np.array([.190, .152, .103])  # browner and darker than Library/GravelYard, which is a dry yard
+WORN = np.array([.270, .222, .160])  # fine and light where the wheels go
 
 
 def smooth(a, b, x):
@@ -81,6 +87,28 @@ class Sheet:
         ridge = np.exp(-((np.abs(ragged) - width * 1.25) / .05) ** 2)
         self.height += strength * worn * (-.022 * inside + .007 * inside * tread + .010 * ridge)
 
+    def bare(self, name, edge, cover, green):
+        """The same place without snow. `green`: 1 where grass grows because nobody drives there. `edge`: metres to the
+        gravel's edge, negative beside it. There the sheet has tufts and ends raggedly, or its rim would be seen; on a bank
+        it has to reach the ground first."""
+        stones = noise(self.shape, self.metres, .09, self.seed + 80)
+        worn = np.clip((1 - self.free) * 1.25, 0, 1)
+        tufts = .5 * noise(self.shape, self.metres, .5, self.seed + 81) + .45 * noise(self.shape, self.metres, .16, self.seed + 82)
+        grown = lambda where: smooth(.36, .64, where + .30 * tufts * (4 * where * (1 - where)) ** .5)
+        color = GRAVEL * (1 + .20 * self.rough + .30 * stones)[..., None]
+        color = color + (WORN * (1 + .10 * self.rough + .12 * stones)[..., None] - color) * worn[..., None]
+        damp = smooth(.25, .95, self.patch - .3 * worn)  # hollows that stay dark
+        color = color * (1 - .38 * damp)[..., None]
+        blades = GRASS + (STRAW - GRASS) * np.clip(.30 + .30 * self.patch + .22 * stones, 0, .8)[..., None]
+        blades = blades * (1 + .22 * stones + .12 * self.fine)[..., None]
+        middle = grown(np.clip(green * (1 - worn), 0, 1))[..., None]
+        color = color + (blades - color) * middle
+        verge = 1 - grown(cover)
+        color = color + (blades - color) * verge[..., None]
+        height = (-.012 * worn + .007 * stones + .006 * self.rough) * (1 - .5 * middle[..., 0]) * grown(cover)
+        ragged = edge + .30 * tufts + .12 * noise(self.shape, self.metres, .07, self.seed + 83)
+        return self.maps(f"{name}Bare", np.clip(color, 0, 1), height, smooth(-1.0, -.85, ragged))
+
     def save(self, name, cover):
         """`cover`: 1 on the driven part, 0 in the snow beside it."""
         clean = smooth(.18, .85, self.patch + .35 * self.rough)  # packed snow with little grit on it
@@ -89,14 +117,18 @@ class Sheet:
         dark = (1 - self.free)[..., None]
         color = base + (TYRES - base) * dark
         color = SNOW + (color - SNOW) * cover[..., None]
-        color = np.clip(color, 0, 1)
-        encoded = np.where(color <= .0031308, 12.92 * color, 1.055 * np.maximum(color, 1e-6) ** (1 / 2.4) - .055)
         height = self.height * cover + .010 * self.rough * (1 - cover)
+        return self.maps(name, np.clip(color, 0, 1), height)
+
+    def maps(self, name, color, height, there=None):
+        encoded = np.where(color <= .0031308, 12.92 * color, 1.055 * np.maximum(color, 1e-6) ** (1 / 2.4) - .055)
         step = [m / n for m, n in zip(self.metres, self.shape)]
         down = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) / (2 * step[0])
         right = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) / (2 * step[1])
         normal = np.stack([-right, down, np.ones_like(height)], -1)
         normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
+        if there is not None:
+            encoded = np.concatenate([encoded, there[..., None]], -1)
         return {f"{name}Color.png": encoded, f"{name}Normal.png": .5 + .5 * normal}
 
 
@@ -117,7 +149,10 @@ def road(name, half, lanes, tracks, seed):
         for side in (-1, 1):
             sheet.wheel(y - middle - side * WHEELS, x, rng.uniform(.13, .21), strength, seed + 100 + 4 * i + side)
     edge = half - .30 - np.abs(y) + .30 * noise(shape, metres, 1.6, seed + 70) + .13 * noise(shape, metres, .35, seed + 71)
-    return sheet.save(name, smooth(-.40, .40, edge) * np.ones(shape))
+    cover = smooth(-.40, .40, edge) * np.ones(shape)
+    # Grass between the wheels of the one lane, and between the two of the road.
+    green = 1 - smooth(.26 if len(lanes) == 1 else .20, .62 if len(lanes) == 1 else .52, np.abs(y)) * np.ones(shape)
+    return {**sheet.save(name, cover), **sheet.bare(name, edge, cover, green)}
 
 
 def rounded(points, passes=4):
@@ -193,7 +228,8 @@ def circle():
         away, _ = to_line(x, z, line)
         edge = np.maximum(edge, half - .30 - np.abs(away) + .6 * wobble)
     edge = np.maximum(edge, 2.1 - driven + .6 * wobble)
-    return sheet.save("Circle", smooth(-.45, .45, edge))
+    cover = smooth(-.45, .45, edge)
+    return {**sheet.save("Circle", cover), **sheet.bare("Circle", edge, cover, .80 * (1 - smooth(5.6, 8.6, r)))}
 
 
 def yard():
@@ -213,7 +249,8 @@ def yard():
             sheet.wheel(away - wheel * .82, along, rng.uniform(.10, .16), rng.uniform(.22, .62) * ends, seed + 200 + 4 * i + wheel)
     wobble = .55 * noise((n, n), sheet.metres, 2.4, seed + 70) + .16 * noise((n, n), sheet.metres, .4, seed + 71)
     edge = np.maximum(YARD - np.hypot(x / 1.05, z * 1.1) + wobble, np.where(z < 0, 2.1 - .30 - np.abs(x), -9) + .6 * wobble)
-    return sheet.save("Yard", smooth(-.6, .6, edge))
+    cover = smooth(-.6, .6, edge)
+    return {**sheet.save("Yard", cover), **sheet.bare("Yard", edge, cover, .62 * smooth(3.2, 5.2, np.hypot(x, z)) * smooth(0, 1.5, z))}
 
 
 def main():
@@ -227,10 +264,10 @@ def main():
         pixels = np.clip(np.rint(data * 255), 0, 255).astype(np.uint8)
         if args.check:
             path = OUT / name
-            if not path.exists() or not np.array_equal(np.asarray(Image.open(path).convert("RGB")), pixels):
+            if not path.exists() or not np.array_equal(np.asarray(Image.open(path)), pixels):
                 wrong.append(name)
             continue
-        Image.fromarray(pixels, "RGB").save(OUT / name, optimize=True)
+        Image.fromarray(pixels).save(OUT / name, optimize=True)
         print(name, pixels.shape)
     if wrong:
         sys.exit("Out of date: " + ", ".join(wrong))
