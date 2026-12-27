@@ -21,7 +21,8 @@ approved yet, and nothing places them yet.** They have no snow variant; whether 
   dry-stone wall from near. Kind `StoneWall` in `ArtPipeline.yaml` allows 8,000.
 - **Always place a wall with its `...Far` version, and change at 30 m.** It has the same stones, each one a flat piece. Compared in the
   game at 1080p, in winter and in early summer: the change shows at 12 and 18 m, and not from 25 m on.
-- To do so give the entity a `MeshComponent` and an `LODGroupComponent` with two levels, errors 0 and 0.0051 (at 1440p the change
+- To do so give the entity a `MeshComponent` and an `LODGroupComponent` with two levels, errors 0 and 0.0051, for
+  `StoneWallEnd` 0 and 0.0105, as the error counts in lengths of the piece (at 1440p the change
   then comes at 39 m, at 2160p at 58 m). With the measured error of about 0.025 it would come only at 138 m.
 - Do not use the engine's own levels (`ShareLods`): they lose stones, and the dark core shows, at 35 m too.
 - Shadows pick their level from the same two errors, by the texel size of each cascade.
