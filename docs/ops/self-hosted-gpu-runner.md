@@ -649,6 +649,25 @@ Perf baselines follow the same pattern with `--olo-perf-rebase`. Because
 the box is dedicated rather than a shared hosted VM, these numbers are actually
 stable enough to be worth trending — unlike hosted-runner perf data.
 
+## The nightly runs in two shards
+
+A full run of `gpu-conformance-amd.yml` is three jobs (#2106). `Fill the compiler cache for
+both shards` builds first, so a cold build is paid once. Then two shards each build from that
+cache and run half of the suite, side by side when both `olo-ci` slots are free.
+`scripts/vulkan_scene_shards.py` gives each shard whole suites by the seconds in
+`OloEngine/tests/amd_suite_weights.json`, and each shard fails unless it lists exactly its own
+half. When one shard runs much longer than the other, measure the weights again from the
+`gpu_amd_results_1` and `_2` artifacts. Take them from a run whose disk kept up: when small tests
+that write a file (`AutomationPrefabCommandsTest`, `QuickSaveSlot`) take seconds instead of
+milliseconds, another test is writing gigabytes, and every time in that run is too long. A test
+that needs KESTREL's models or material library stages them with `StageFiles`
+(`OloEngine/tests/TestStagedFiles.h`), which links them, and does not copy the 0.4 GB per case. A dispatch with a `gtest_filter` or a benchmark, and
+the weekly showcase, are still one job.
+
+Every job of this workflow stops at its start when less than 25 GB are free (enough for both
+shards together), and at its end
+removes what git does not track in its own checkout. Nothing cleans the rest of the machine.
+
 ## Rebaking the AMD twins from a branch
 
 A branch that rebakes a golden under `assets/tests/{visual,golden}/` must rebake
@@ -664,10 +683,12 @@ fails the PR's pre-commit job until the twin changes too (#1516; #1667 left 28 s
        gh run list --workflow=gpu-conformance-amd.yml --limit 2
        gh workflow run gpu-conformance-amd.yml --ref <branch> -f golden_rebase=true
 
-   It runs the full nightly, about two hours.
-2. Download the `gpu_amd_rebaked_baselines` artifact. Every suite that reads a
-   vendor set rewrites each of its images under `--olo-golden-rebase`, failing or
-   not, so the artifact holds the whole `amd/` set. Commit only the twins of the
+   It runs the full nightly, two to three hours.
+2. Download both artifacts, `gpu_amd_rebaked_baselines_1` and `_2`: one per shard,
+   each with the images that shard's suites changed and a `rebake_record_<shard>.txt`. The
+   rebake is complete when both records are there and both say `suite step: success`; an
+   image count of 0 is then a real result. Do not commit the records. A dispatch with a filter is one
+   job and one artifact, without a number. Commit only the twins of the
    goldens your branch changed. Treat any other image that moved beyond its
    test's threshold as drift, and decide about it separately.
 3. Look at each new twin beside its new neutral image: it must move the way the
