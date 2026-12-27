@@ -1028,6 +1028,8 @@ namespace Kestrel
             // Whose slots F5 saves to, and what it did (#2163).
             ResortSaves::CurrentResort Resort;
             ResortSaves::Notice SaveNotice;
+            // When the next autosave is due (#2164).
+            ResortSaves::AutoSaveTimer AutoSaves;
             FrameRateCounter FrameRate;
             // --playtest-frame-trace and --playtest-speed-tour (#2281).
             std::optional<FrameTrace> Trace;
@@ -1209,6 +1211,14 @@ namespace Kestrel
             else
                 s_Session->Shell.LeftLauncher();
             s_Session->Menu.SceneStarted(*started, s_Session->OnShell, s_Session->OnGame);
+            if (s_Session->OnGame)
+            {
+                // A game starts with a full interval before its first autosave, and a continued one
+                // holds nothing that is not in its save yet.
+                s_Session->AutoSaves.Restart();
+                if (s_Session->OpeningSave)
+                    s_Session->Resort.Loaded(*started);
+            }
         }
 
         GameAppShellRequest NextRequest(Scene& running)
@@ -1227,10 +1237,25 @@ namespace Kestrel
                 session.Shell.SavesChanged();
             auto choice = std::exchange(session.LastChoice, Choice::None);
             // The benchmark's runs are not the player's, and neither is the time in the pause menu or
-            // with the mountain stopped for a picture.
-            const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
-            if (session.OnGame && !session.Shell.BenchmarkActive() && !stopped)
-                session.Resort.AddPlayed(std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame));
+            // with the mountain stopped for a picture. The autosave's minutes run in those stops too, as
+            // many build while paused, but only a world that changed since its last save is saved.
+            session.AutoSaves.SetMinutes(UserSettings::Get().Interface.AutosaveMinutes);
+            const bool benchmarking = session.Benchmark || session.Shell.BenchmarkActive();
+            session.Menu.SetAutosaveOnLeave(session.AutoSaves.Enabled() && !benchmarking);
+            if (session.OnGame && !benchmarking)
+            {
+                const f64 played = std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame);
+                const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
+                if (!stopped)
+                    session.Resort.AddPlayed(played);
+                // Never while a scene opens, nor in a scripted check, which counts its own saves.
+                if (session.AutoSaves.Due(played, session.Resort.ChangedSinceSave(running)) && !session.Opening && !session.Menu.IsScripted() &&
+                    !session.SaveNotice.Saving())
+                {
+                    session.AutoSaves.Restart();
+                    ResortSaves::AutoSave(running, session.Resort, session.SaveNotice);
+                }
+            }
             // An Esc pressed while a scene opens is dropped by MenuFlow::SceneStarted, so it never
             // pauses the scene that opens.
             if (session.Opening)
@@ -1659,6 +1684,8 @@ namespace Kestrel
             // One save at a time: the notice on screen says the last one is still being written.
             if (s_Session->SaveNotice.Saving())
                 return true;
+            // A quick save is as fresh as an autosave: the next one is due a full interval later.
+            s_Session->AutoSaves.Restart();
             ResortSaves::QuickSave(running, s_Session->Resort, s_Session->SaveNotice);
             return true;
         }
