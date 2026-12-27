@@ -273,6 +273,24 @@ ArtPipeline:
       Height: [0.8, 16]
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
+    # Whole rock faces that join end to end (#2166): a dozen in view, not thousands. The turf on top runs back into the slope.
+    - Kind: RockBand
+      MaxTriangles: 15000
+      MaxTextureSize: 4096
+      MaxTextureMiB: 24
+      MinLodLevels: 3
+      Height: [8, 15]
+      MaxBelowGround: 1.5
+      Pivot: BaseAnchor
+    # The same standing alone: a layer turns it off the slope, so its foot goes deeper.
+    - Kind: RockOutcrop
+      MaxTriangles: 15000
+      MaxTextureSize: 4096
+      MaxTextureMiB: 24
+      MinLodLevels: 3
+      Height: [8, 15]
+      MaxBelowGround: 5.1
+      Pivot: BaseAnchor
     # Scanned rock a foliage layer plants by the thousand (#2166). It leans with a 48 degree slope, so its lower edge
     # lies far below its origin. Past its mesh distance the layer draws an impostor.
     - Kind: RockFace

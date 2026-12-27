@@ -1,0 +1,8 @@
+Scans used here, by Poly Haven (https://polyhaven.com), dedicated to the public domain under
+CC0 1.0 Universal (https://creativecommons.org/publicdomain/zero/1.0/, https://polyhaven.com/license).
+Checked on 2026-12-27. No attribution is required; it is given with thanks.
+
+The surface of the rock: rock_face_01 (https://polyhaven.com/a/rock_face_01).
+The turf: the start valley's meadow, from withered_grass and leafy_grass (Assets/Terrain/Ground/NOTICE.txt).
+
+The form of the walls is KESTREL's own. Built by Tools/ArtPipeline/build_rock_bands.py. URLs and SHA-256: Tools/ArtPipeline/nature_pins.json.

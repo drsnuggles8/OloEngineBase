@@ -163,6 +163,26 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_cliff_02/namaqualand_cliff_02_nor_gl_4k.jpg",
   "sha256": "0daa71a79abc85c7b05e59127c964848cb984f4d5668d3bbfa58b6e472848a40"
  },
+ "rock_face_01/gltf/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/4k/rock_face_01/rock_face_01_4k.gltf",
+  "sha256": "8b25fe3bd2599c58ff3074d4614cb6771e5c5dd1653863c54516127dc3651034"
+ },
+ "rock_face_01/gltf:rock_face_01.bin/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/8k/rock_face_01/rock_face_01.bin",
+  "sha256": "873eac0319333e92bc96ddeedf8ebf69dc3c68ff1dfe32d8c14ddc165cdb20ac"
+ },
+ "rock_face_01/gltf:textures/rock_face_01_arm_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/rock_face_01/rock_face_01_arm_4k.jpg",
+  "sha256": "4cfd30766935492fca41beaf06b6c557e4ee73b9b840b0b2ffe9fe4da31c7a55"
+ },
+ "rock_face_01/gltf:textures/rock_face_01_diff_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/rock_face_01/rock_face_01_diff_4k.jpg",
+  "sha256": "09f198615a86a874095a6c1246df6aade8185f8ee007a6c61d0d99f5f01897fc"
+ },
+ "rock_face_01/gltf:textures/rock_face_01_nor_gl_4k.jpg/4k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/rock_face_01/rock_face_01_nor_gl_4k.jpg",
+  "sha256": "165fd367d94b7ae4b4603ae9fed5ef50fc2cc8af7cb2d140f9f3a11c532ed3df"
+ },
  "withered_grass/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
   "sha256": "0cf0fca68cbf4277199a2b9b7b3a8013357e4087247b1367f86d4a53b4fafa7e"

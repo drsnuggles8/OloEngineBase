@@ -526,6 +526,9 @@ Assets:
   - Path: Models/Rock/Faces/
     Licence: CC0-1.0
     Notice: Models/Rock/Faces/NOTICE.txt
+  - Path: Models/Rock/Bands/
+    Licence: CC0-1.0
+    Notice: Models/Rock/Bands/NOTICE.txt
   - Path: Models/Props/SkiRack/
     Licence: KESTREL-Proprietary
   # Bodies, heads and hands from MakeHuman's CC0 data: github.com/makehumancommunity/makehuman at commit

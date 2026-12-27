@@ -1,0 +1,19 @@
+# Whole rock faces that join end to end (#2166). The origin is at the foot; the height is what stands above it.
+AssetSpec:
+  Version: 1
+  Parts:
+    - Mesh: RockBandCalm.gltf
+      Kind: RockBand
+      Size: [26.000, 13.642, 9.760]
+    - Mesh: RockBandSteps.gltf
+      Kind: RockBand
+      Size: [26.000, 13.142, 10.187]
+    - Mesh: RockBandEndLeft.gltf
+      Kind: RockBand
+      Size: [13.000, 11.954, 9.434]
+    - Mesh: RockBandEndRight.gltf
+      Kind: RockBand
+      Size: [13.000, 11.683, 9.718]
+    - Mesh: RockOutcrop.gltf
+      Kind: RockOutcrop
+      Size: [26.000, 13.125, 9.891]
