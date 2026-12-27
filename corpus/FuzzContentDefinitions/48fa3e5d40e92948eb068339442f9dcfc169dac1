@@ -1,0 +1,4 @@
+Definitions:
+  - Type: Node
+    : 1
+    Next: !oot

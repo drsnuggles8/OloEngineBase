@@ -1,0 +1,7 @@
+Definitions:
+  - Type: Node
+    2sion: 1
+    Next: !fuzode.
+  - Type: Node
+    rsion: 1
+    Next: !fuzoooot3
