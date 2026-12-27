@@ -14,6 +14,3 @@ AssetSpec:
     - Mesh: RockBandEndRight.gltf
       Kind: RockBand
       Size: [13.000, 11.683, 9.718]
-    - Mesh: RockOutcrop.gltf
-      Kind: RockOutcrop
-      Size: [26.000, 13.125, 9.891]

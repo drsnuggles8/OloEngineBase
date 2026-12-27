@@ -98,13 +98,13 @@ reads as a flat, grainy sheet from eye height.
 
 ## Budgets
 
-The kinds `Tree`, `Rock`, `RockBand`, `RockOutcrop`, `RockFace` and `GroundCover` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
+The kinds `Tree`, `Rock`, `RockBand`, `RockFace` and `GroundCover` in [ArtPipeline.yaml](../../Tools/ArtPipeline/ArtPipeline.yaml):
 
 | Kind | Triangles | Largest map | Maps | Note |
 |---|---:|---:|---:|---|
 | Tree | 13,000 near, about 3,500 middle | 2048 | 12 MiB | all trees of a species share one atlas. The game asks for one more map of that size (light through needles, snow) |
 | Rock | 15,000 | 4096 | 48 MiB | all crags together, not each |
-| RockBand, RockOutcrop | 15,000 | 4096 | 24 MiB | whole faces, a dozen in view |
+| RockBand | 15,000 | 4096 | 24 MiB | whole faces, a dozen in view |
 | RockFace | 9,000 | 2048 | 12 MiB | scanned pieces, thousands in view; the two block pieces share their maps |
 | GroundCover | 450 | 256 | 1 MiB | per tuft; density and `CoverRadius` set what a view draws |
 

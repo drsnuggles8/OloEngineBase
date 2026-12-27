@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "RockBandEndLeft.bin",
-   "byteLength": 178696
+   "byteLength": 175968
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 50136,
+   "byteLength": 49284,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 50136,
-   "byteLength": 50136,
+   "byteOffset": 49284,
+   "byteLength": 49284,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 100272,
-   "byteLength": 33424,
+   "byteOffset": 98568,
+   "byteLength": 32856,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 133696,
-   "byteLength": 45000,
+   "byteOffset": 131424,
+   "byteLength": 44544,
    "target": 34963
   }
  ],
@@ -110,7 +110,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 4178,
+   "count": 4107,
    "type": "VEC3",
    "min": [
     0.0,
@@ -126,19 +126,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 4178,
+   "count": 4107,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 4178,
+   "count": 4107,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 22500,
+   "count": 22272,
    "type": "SCALAR"
   }
  ]

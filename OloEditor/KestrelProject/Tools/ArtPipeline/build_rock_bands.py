@@ -56,7 +56,7 @@ class Band:
     top: tuple[float, float]  # mean height of the edge, and how much it rises and falls
     broken: float  # how much of it lies in small pieces away from cracks, 0 to 1
     calm: tuple[float, float, float, float] | None = None  # one great plate: its middle (x, height), half its length and half its width
-    runs_out: int = 0  # 1 or -1: it goes only half as far and runs out into the slope to the right or left; 2: to both sides, its origin in the middle
+    runs_out: int = 0  # 1 or -1: it goes only half as far and runs out into the slope to the right or left
     under: float = 1.4  # how far it goes on below the ground
     triangles: int = 14000
 
@@ -64,8 +64,6 @@ class Band:
 BANDS = {
     "RockBandCalm": Band(11, 0.50, (11.0, 18.0), (9.0, 1.1), 0.35, (13.5, 4.9, 7.2, 2.7)),
     "RockBandSteps": Band(4, 1.25, (4.5, 11.0), (9.0, 1.45), 0.9),
-    # Stands alone, so a foliage layer can plant it. That turns it up to 20 degrees off the slope, and an end may hang free.
-    "RockOutcrop": Band(52, 0.9, (6.0, 12.0), (8.6, 0.8), 0.6, (12.0, 4.6, 5.0, 2.0), runs_out=2, under=5.0),
     "RockBandEndRight": Band(23, 0.7, (6.0, 12.0), (9.0, 0.9), 0.6, triangles=7500, runs_out=1),
     "RockBandEndLeft": Band(37, 0.7, (6.0, 12.0), (9.0, 0.9), 0.6, triangles=7500, runs_out=-1),
 }
@@ -314,7 +312,7 @@ def wall(band: Band, scan, end=None):
     relief = look(scan["form"], spot["u"], spot["v"], 4 * SCAN_STEP) * spot["scale"] * (1 - 0.65 * calm)
     top = band.top[0] + band.top[1] * (waves(x, 21) * (1 - inside(x)) + waves(x, band.seed + 40) * inside(x)) * 0.62
     if band.runs_out:
-        left = {1: x, -1: LENGTH - x, 2: np.maximum(np.abs(x - LENGTH / 2) * 1.12 - 1.5, 0)}[band.runs_out]  # metres from the end that joins
+        left = {1: x, -1: LENGTH - x}[band.runs_out]  # metres from the end that joins
         again = 1 - rocks.smoothstep(16, 24, left)  # the half that is cut off comes back to the common end
         top += (0.5 - band.under - top) * np.clip(rocks.smoothstep(1.0, 14.5, left) * 1.12 + 0.05 * waves(2 * x, band.seed) * rocks.smoothstep(2, 5, left), 0, 1.05) * again
         form += 1.6 * rocks.smoothstep(4, 13, left) * again
@@ -338,12 +336,11 @@ def wall(band: Band, scan, end=None):
     depth = np.where(turf, np.minimum(lawn, depth + 4 * np.maximum(over, 0)), depth)
     if end is None:
         end = depth[:, 0].copy()
-    if band.runs_out != 2:
-        fade = 1 - rocks.smoothstep(0, END, x)
-        depth += (end - depth[:, 0])[:, None] * fade + (end - depth[:, -1])[:, None] * fade[::-1]
+    fade = 1 - rocks.smoothstep(0, END, x)
+    depth += (end - depth[:, 0])[:, None] * fade + (end - depth[:, -1])[:, None] * fade[::-1]
     # The sheet follows the surface, so that nothing stretches on a ledge or on the turf.
     broad = gaussian_filter(depth, 0.05 / CELL, mode=("nearest", "wrap"))
-    weight = np.where((gs < -0.25) & (band.runs_out != 2), 0.3, np.where(over > 0.3, 0.13, 1.0))  # below the ground, and the turf behind the edge
+    weight = np.where(gs < -0.25, 0.3, np.where(over > 0.3, 0.13, 1.0))  # below the ground, and the turf behind the edge
     arc = np.cumsum(np.hypot(CELL, np.diff(broad, axis=0, prepend=broad[:1])) * weight, 0)
     arc = gaussian_filter(arc - arc[round(band.under / CELL)][None], (0, 0.08 / CELL), mode=("nearest", "wrap"))
     return {"x": x, "s": s, "depth": depth, "arc": arc, "top": top, "end": end, "over": over}
@@ -351,7 +348,7 @@ def wall(band: Band, scan, end=None):
 
 def extent(band: Band) -> tuple[float, float]:
     half = LENGTH / 2
-    return {0: (0.0, LENGTH), 1: (0.0, half), -1: (half, LENGTH), 2: (0.0, LENGTH)}[band.runs_out]
+    return {0: (0.0, LENGTH), 1: (0.0, half), -1: (half, LENGTH)}[band.runs_out]
 
 
 def geometry(band: Band, field):
@@ -362,7 +359,7 @@ def geometry(band: Band, field):
     normal[:, -1] = normal[:, 0] = (normal[:, 0] + normal[:, -1]) / 2
     normal /= np.linalg.norm(normal, axis=-1, keepdims=True)
     low, high = extent(band)
-    uv = np.stack([(gx - low) / (high - low), 1 - (arc - held(band)[0]) / (held(band)[1] - held(band)[0])], -1)
+    uv = np.stack([(gx - low) / (high - low), 1 - (arc - ARC[0]) / (ARC[1] - ARC[0])], -1)
     position = np.stack([gx, gs, -depth], -1)
     number = np.arange(gx.size).reshape(gx.shape)
     a, b, c, d = number[:-1, :-1], number[:-1, 1:], number[1:, 1:], number[1:, :-1]
@@ -380,15 +377,15 @@ def geometry(band: Band, field):
         np.array([0.25, 0.25, 0.25, 0.5, 0.5], np.float32), vertex_lock=lock, index_count=size(face.size),
         vertex_count=size(len(position)), vertex_positions_stride=size(12), vertex_attributes_stride=size(20),
         attribute_count=size(5), target_index_count=size(band.triangles * 3), target_error=ctypes.c_float(0.2))  # fmt: skip
-    used, index = np.unique(into[:count], return_inverse=True)
-    return position[used] - [LENGTH / 2 if band.runs_out == 2 else low, 0, 0], normal[used], uv[used], index.reshape(-1)
+    into = into[:count].reshape(-1, 3)
+    # Slivers in the plane of a cut: seen from no side, and without area on the sheet.
+    edge = uv[into[:, 1:]] - uv[into[:, :1]]
+    into = into[np.abs(edge[:, 0, 0] * edge[:, 1, 1] - edge[:, 0, 1] * edge[:, 1, 0]) > 1e-7]
+    used, index = np.unique(into, return_inverse=True)
+    return position[used] - [low, 0, 0], normal[used], uv[used], index.reshape(-1)
 
 
-ARC = (-0.75, 12.65)  # and for a piece that hangs free (-5.4, 11.6); metres of surface the sheet holds, from below the ground up over the brow; what is hardly seen counts for less
-
-
-def held(band: Band) -> tuple[float, float]:
-    return (-5.4, 11.6) if band.runs_out == 2 else ARC
+ARC = (-0.75, 12.65)  # metres of surface the sheet holds, from below the ground up over the brow; what is hardly seen counts for less
 
 
 def smooth_frame(position, normal, uv, index, size):
@@ -419,7 +416,7 @@ def sheets(band: Band, field, scan, low_poly):
     low, high = extent(band)
     wide, tall = round(SHEET[0] * (high - low) / LENGTH), SHEET[1]
     x = low + (np.arange(wide) + 0.5) / wide * (high - low)
-    bottom, upper = held(band)
+    bottom, upper = ARC
     arc = upper - (np.arange(tall) + 0.5) / tall * (upper - bottom)
     heights = np.stack([np.interp(arc, column, field["s"]) for column in field["arc"].T], 1).astype(np.float32)
     s = map_coordinates(heights, np.broadcast_arrays(np.arange(tall)[:, None], x / CELL), order=1, mode="nearest").astype(np.float64)

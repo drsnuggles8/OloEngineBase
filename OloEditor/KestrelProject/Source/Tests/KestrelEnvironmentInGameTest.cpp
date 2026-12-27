@@ -11,8 +11,7 @@
 // and OLO_KESTREL_ENVIRONMENT_HOUR=17 takes that hour in place of noon, for a low sun.
 // OLO_KESTREL_ENVIRONMENT_TILES=1 fails a view in which snow ends in straight lines at the borders of
 // the snowpack's 250 m tiles (#2240): DAY=235 with Backlit_1_340m, DAY=45 with Both_4_5km.
-// OLO_KESTREL_ENVIRONMENT_OUTCROPS=0.0025 plants RockOutcrop at that density where the scene has its large
-// RockBlocks, and adds the views Outcrop_*; =0 only adds the views, to compare the same places without it.
+// OLO_KESTREL_ENVIRONMENT_VIEW="Ridge -1300 1500 900 -3000 1050 3100" adds a view of your own: name, eye, target.
 
 #include "OloEnginePCH.h"
 
@@ -35,7 +34,6 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
-#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainForm.h"
 
@@ -50,6 +48,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -69,47 +68,6 @@ namespace Kestrel::Tests
         constexpr glm::vec2 kCragSite{ 498.0f, -1602.0f };
         // The edge of the start clearing.
         constexpr glm::vec2 kStand{ 322.0f, -1790.0f };
-
-        // Puts whole rock faces in place of the scene's large blocks and returns where they stand. With `density` 0 the
-        // scene stays as it is, and the places are those of a density of 0.0025.
-        TArray<FoliagePlacement::Placement> PlantOutcrops(Scene& scene, f32 density)
-        {
-            TArray<FoliagePlacement::Placement> places;
-            for (const auto entity : scene.GetAllEntitiesWith<FoliageComponent, TerrainComponent>())
-            {
-                Entity owner{ entity, &scene };
-                auto& layers = owner.GetComponent<FoliageComponent>().m_Layers;
-                const auto& terrain = owner.GetComponent<TerrainComponent>();
-                for (i32 i = 0; i < layers.Num(); ++i)
-                {
-                    const bool first = layers[i].Name == "RockBlocks";
-                    if (!first && layers[i].Name != "RockBlocksMirror")
-                        continue;
-                    FoliageLayer outcrop = layers[i];
-                    outcrop.Name = "RockOutcrop";
-                    outcrop.MeshPath = "Assets/Models/Rock/Bands/RockOutcrop.gltf";
-                    outcrop.NormalMapPath = "Assets/Models/Rock/Bands/RockOutcrop_Normal.jpg";
-                    outcrop.Density = first ? (density > 0.0f ? density : 0.0025f) : 0.0f;
-                    outcrop.MinSlopeAngle = 42.0f;
-                    outcrop.MinScale = 0.8f;
-                    outcrop.MaxScale = 1.5f;
-                    if (first)
-                    {
-                        EXPECT_TRUE(terrain.m_Material && terrain.m_Material->HasCPUSplatmaps()) << "without the ground's weights rock stands in meadows";
-                        FoliagePlacement::GenerateLayer(outcrop, static_cast<u32>(i), terrain.m_TerrainData->GetHeightData(), terrain.m_TerrainData->GetResolution(),
-                                                        FoliagePlacement::SnapshotMasks(terrain.m_Material.get(), terrain.m_TerrainData.get()), terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale, places);
-                        const glm::vec3 corner = scene.RebasedToAbsolute(owner.GetComponent<TransformComponent>().Translation);
-                        for (auto& place : places)
-                            place.m_Row.PositionScale += glm::vec4(corner, 0.0f);
-                    }
-                    if (density > 0.0f)
-                        layers[i] = outcrop;
-                }
-                if (density > 0.0f)
-                    owner.GetComponent<FoliageComponent>().m_NeedsRebuild = true;
-            }
-            return places;
-        }
 
         struct View
         {
@@ -431,6 +389,15 @@ namespace Kestrel::Tests
                 { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
 
+            if (const auto own = Env::Get("OLO_KESTREL_ENVIRONMENT_VIEW"))
+            {
+                std::istringstream text(*own);
+                View view;
+                while (text >> view.Name >> view.Eye.x >> view.Eye.y >> view.Eye.z >> view.Target.x >> view.Target.y >> view.Target.z)
+                    views.push_back(view);
+                ASSERT_TRUE(text.eof()) << "not `name eye target`: " << *own;
+            }
+
             scene->SetGridVisible(false);
             scene->SetWorldAxisHelperVisible(false);
             scene->SetLightGizmosVisible(false);
@@ -454,40 +421,6 @@ namespace Kestrel::Tests
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
             const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/environment";
-
-            if (const auto outcrops = Env::Get("OLO_KESTREL_ENVIRONMENT_OUTCROPS"))
-            {
-                // The rock's own places are known once the ground has been drawn.
-                for (int i = 0; i < kWarmupFrames; ++i)
-                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]() { scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); }));
-                const auto places = PlantOutcrops(*scene, std::stof(*outcrops));
-                std::cout << "[Environment] " << places.Num() << " outcrops\n";
-                // The one the sun shines on most squarely.
-                const FoliagePlacement::Placement* shown = nullptr;
-                f32 most = -1.0f;
-                for (const auto& place : places)
-                {
-                    const glm::vec3 at(place.m_Row.PositionScale);
-                    const f32 turn = place.m_Row.RotationHeight.x;
-                    const f32 facing = glm::dot(glm::vec3(-std::sin(turn), 0.0f, std::cos(turn)), shownSun);
-                    EXPECT_NEAR(groundAt({ at.x, at.z }).y, at.y, 3.0f) << "an outcrop is not where the ground is";
-                    if (facing > most && lit(at, shownSun))
-                    {
-                        most = facing;
-                        shown = &place;
-                    }
-                }
-                ASSERT_TRUE(shown) << "no outcrop in the sun";
-                const glm::vec3 at(shown->m_Row.PositionScale);
-                const f32 turn = shown->m_Row.RotationHeight.x;
-                const glm::vec3 away(-std::sin(turn), 0.0f, std::cos(turn));
-                const glm::vec3 beside(away.z, 0.0f, -away.x);
-                std::cout << "[Environment] outcrop at " << at.x << ", " << at.y << ", " << at.z << " scale " << shown->m_Row.PositionScale.w << '\n';
-                views.push_back({ "Outcrop_1_12m", at + away * 12.0f + beside * 5.0f + up * 3.0f, at + up * 4.0f });
-                views.push_back({ "Outcrop_2_50m", at + away * 48.0f + beside * 14.0f + up * 6.0f, at + up * 4.0f });
-                views.push_back({ "Outcrop_3_Valley", at + away * 620.0f - beside * 90.0f + up * 90.0f, at });
-                views.push_back({ "Outcrop_4_Above", at + away * 14.0f - beside * 12.0f + up * 19.0f, at + up * 5.0f });
-            }
 
             const std::string only = "," + Env::Get("OLO_KESTREL_ENVIRONMENT_SHOTS").value_or("") + ",";
             const bool timed = Env::Get("OLO_KESTREL_ENVIRONMENT_TIMES").value_or("") == "1";

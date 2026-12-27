@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "RockBandSteps.bin",
-   "byteLength": 330490
+   "byteLength": 324450
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 92436,
+   "byteLength": 90540,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 92436,
-   "byteLength": 92436,
+   "byteOffset": 90540,
+   "byteLength": 90540,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 184872,
-   "byteLength": 61624,
+   "byteOffset": 181080,
+   "byteLength": 60360,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 246496,
-   "byteLength": 83994,
+   "byteOffset": 241440,
+   "byteLength": 83010,
    "target": 34963
   }
  ],
@@ -110,7 +110,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 7703,
+   "count": 7545,
    "type": "VEC3",
    "min": [
     0.0,
@@ -126,19 +126,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 7703,
+   "count": 7545,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 7703,
+   "count": 7545,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 41997,
+   "count": 41505,
    "type": "SCALAR"
   }
  ]

@@ -77,32 +77,32 @@
  "buffers": [
   {
    "uri": "RockBandCalm.bin",
-   "byteLength": 331296
+   "byteLength": 325166
   }
  ],
  "bufferViews": [
   {
    "buffer": 0,
    "byteOffset": 0,
-   "byteLength": 92736,
+   "byteLength": 90804,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 92736,
-   "byteLength": 92736,
+   "byteOffset": 90804,
+   "byteLength": 90804,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 185472,
-   "byteLength": 61824,
+   "byteOffset": 181608,
+   "byteLength": 60536,
    "target": 34962
   },
   {
    "buffer": 0,
-   "byteOffset": 247296,
-   "byteLength": 84000,
+   "byteOffset": 242144,
+   "byteLength": 83022,
    "target": 34963
   }
  ],
@@ -110,7 +110,7 @@
   {
    "bufferView": 0,
    "componentType": 5126,
-   "count": 7728,
+   "count": 7567,
    "type": "VEC3",
    "min": [
     0.0,
@@ -126,19 +126,19 @@
   {
    "bufferView": 1,
    "componentType": 5126,
-   "count": 7728,
+   "count": 7567,
    "type": "VEC3"
   },
   {
    "bufferView": 2,
    "componentType": 5126,
-   "count": 7728,
+   "count": 7567,
    "type": "VEC2"
   },
   {
    "bufferView": 3,
    "componentType": 5123,
-   "count": 42000,
+   "count": 41511,
    "type": "SCALAR"
   }
  ]
