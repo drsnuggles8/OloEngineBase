@@ -21,7 +21,8 @@ namespace OloEngine
                              const SaveGameHeader& headerIn,
                              const SaveGameMetadata& metadata,
                              const std::vector<u8>& thumbnailPNG,
-                             const std::vector<u8>& payload)
+                             const std::vector<u8>& payload,
+                             std::function<bool(const std::filesystem::path&)> beforeReplace)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -95,7 +96,7 @@ namespace OloEngine
             }
             return true;
         };
-        return FileSystem::WriteFileAtomically(path, writeSave, { .Durable = true });
+        return FileSystem::WriteFileAtomically(path, writeSave, { .Durable = true, .BeforeReplace = std::move(beforeReplace) });
     }
 
     // ========================================================================

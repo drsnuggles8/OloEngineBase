@@ -938,15 +938,30 @@ namespace Kestrel::Tests
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'450.0, 0.0f, helper));
         EXPECT_NEAR(helper.Position.z, lies.z / 2.0f, 8.0f) << "half-way down to it";
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'499.99, 0.0f, helper));
-        EXPECT_LT(glm::distance(helper.Position, lies), 2.0f) << "to where it lies, not to where the simulation has it";
+        EXPECT_LT(glm::distance(helper.Position, lies), 3.0f) << "to where it lies, not to where the simulation has it";
 
         task.State = P::TaskState::Working;
         task.DoneAt = 1'500 + P::Tuning::kTreatSeconds + 200;
         ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, 1'600.0, 0.0f, helper));
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, 1'600.0, 0.0f, casualty, &task));
-        EXPECT_LT(glm::distance(helper.Position, casualty.Position), 2.0f) << "beside it";
+        EXPECT_LT(glm::distance(helper.Position, casualty.Position), 3.0f) << "beside it";
+        EXPECT_GT(glm::distance(helper.Position, casualty.Position), 2.4f) << "and not on its poles, 1.9 m to the side";
         EXPECT_LT(glm::distance(casualty.Position, lies), 1e-3f) << "which has not moved";
-        EXPECT_EQ(helper.Body, GuestCrowd::kPatrolBody);
+        EXPECT_EQ(helper.Body, GuestMotion::Active().Patroller);
+        // From beside to in front of the sled without skiing over it: 0.31 m to either side of its middle, 1.0 m ahead.
+        // Whoever brakes it takes up 0.6 m to either side and 0.9 m behind.
+        u32 changesOver = 0;
+        for (f64 at = 1'500.0; at < static_cast<f64>(task.DoneAt); at += 0.05)
+        {
+            ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, at, 0.0f, casualty, &task));
+            ASSERT_TRUE(GuestCrowd::MapRescuer(task, guest, world, at, 0.0f, helper));
+            const glm::vec3 off = helper.Position - casualty.Position;
+            const f32 ahead = off.x * std::sin(casualty.Yaw) + off.z * std::cos(casualty.Yaw), left = off.x * std::cos(casualty.Yaw) - off.z * std::sin(casualty.Yaw);
+            ASSERT_TRUE(left > 0.92f || ahead > 1.95f) << at << ": " << left << " m to the left, " << ahead << " m ahead";
+            EXPECT_EQ(helper.Pose == GuestCrowd::Clip::Sled, std::abs(left) < 1e-3f) << at << ": the handles are the sled's";
+            changesOver += left > 0.01f && ahead > 0.01f ? 1 : 0;
+        }
+        EXPECT_GT(changesOver, 10u) << "control: the way over was looked at";
         ASSERT_TRUE(GuestCrowd::MapGuest(guest, world, static_cast<f64>(task.DoneAt), 0.0f, casualty, &task));
         EXPECT_NEAR(casualty.Position.z, 1'000.0f, 8.0f) << "at the foot of the run";
         EXPECT_EQ(casualty.Pose, GuestCrowd::Clip::OnSled);

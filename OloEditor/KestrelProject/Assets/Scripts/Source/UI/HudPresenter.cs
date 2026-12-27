@@ -77,6 +77,29 @@ namespace Kestrel.UI
         public static string DayAndMonth(ResortDate date) =>
             $"{date.Day} {(date.Month >= 1 && date.Month <= 12 ? s_Months[date.Month - 1] : "?")}";
 
+        /// <summary>How many guests to expect tomorrow and on the next Saturday, a line each; one line when tomorrow is
+        /// a Saturday. <paramref name="today"/> is the date both count from.</summary>
+        internal static string GuestsToExpect(ResortDate today, (ulong Low, ulong High) tomorrow, (ulong Low, ulong High) saturday)
+        {
+            const int saturdayIndex = 5; // of s_Weekdays
+            long next = ResortDate.DayIndex(today.Year, today.Month, today.Day) + 1;
+            long wait = ((saturdayIndex - next % 7) % 7 + 7) % 7;
+            if (wait == 0)
+                return $"Tomorrow, Saturday: {GuestRange(tomorrow.Low, tomorrow.High)}";
+            ResortDate.FromDayIndex(next + wait, out int year, out int month, out int day);
+            return $"Tomorrow: {GuestRange(tomorrow.Low, tomorrow.High)}\nSaturday {DayAndMonth(new ResortDate(year, month, day, 0))}: {GuestRange(saturday.Low, saturday.High)}";
+        }
+
+        // The forecast is a rough range; 0 to 0 means that nobody can come.
+        private static string GuestRange(ulong low, ulong high)
+        {
+            if (high == 0)
+                return "nobody can come";
+            return low == 0 ? $"up to about {Number((long)high)} guests"
+                : low == high ? $"about {Number((long)high)} guests"
+                : $"about {Number((long)low)} to {Number((long)high)} guests";
+        }
+
         public static string WeatherName(WeatherKind kind) => kind switch
         {
             WeatherKind.Clear => "Clear",

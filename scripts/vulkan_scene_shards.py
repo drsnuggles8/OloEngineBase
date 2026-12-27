@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Split the lavapipe scene suite across parallel jobs by measured time (#1905).
+"""Split a test run across parallel jobs by measured time (#1905).
 
-One job ran past its 150-minute scene step on slow hosted runners. The scene suites now
-run in several jobs, and this script decides which suites each one runs:
+One job ran past its 150-minute scene step on slow hosted runners. The lavapipe scene
+suites now run in several jobs, and so does the AMD nightly (#2106,
+OloEngine/tests/amd_suite_weights.json). This script decides which suites each one runs:
 
     python scripts/vulkan_scene_shards.py --listing full_cases.txt \\
         --weights OloEngine/tests/vulkan_scene_weights.json --shards 2 --shard 1 \\
@@ -21,7 +22,9 @@ measures the light after the process has rendered Forward, Forward+ and Deferred
 (#1666), so it keeps the shadow-atlas suites whose Forward and clustered cases run just
 before it. Groups go to the least-loaded shard, heaviest first, by the
 measured seconds in the weights file. A suite with no weight fails the gate: a heavy
-suite counted at a default could push a shard past its time limit unnoticed. Every job computes the
+suite counted at a default could push a shard past its time limit unnoticed. The AMD nightly runs
+over 2,000 suites, most of them in milliseconds: a weights file with `defaultSeconds` lists only
+the heavy ones, and the rest count as that. Every job computes the
 same partition from the same listing and weights, so each suite lands in exactly one
 shard. A shard's filter is the full filter with the other shards' suites excluded, so
 a case the full filter excludes stays excluded.
@@ -124,7 +127,7 @@ def check_overhead(raw_overhead, shards):
     return parsed, problems
 
 
-def partition(suites, weights, shards, groups=(), overhead=None):
+def partition(suites, weights, shards, groups=(), overhead=None, default=DEFAULT_SECONDS):
     """[[suite, ...] per shard], heaviest group first into the lightest shard.
 
     A suite outside every group is a group of one. Optional `overhead` ({1-based shard: seconds})
@@ -137,7 +140,7 @@ def partition(suites, weights, shards, groups=(), overhead=None):
     units += [[suite] for suite in suites if suite not in grouped]
 
     def weight(unit):
-        return sum(weights.get(suite, DEFAULT_SECONDS) for suite in unit)
+        return sum(weights.get(suite, default) for suite in unit)
 
     loads = [0.0] * shards
     if overhead:
@@ -225,12 +228,17 @@ def main(argv=None):
     else:
         group_problems = check_groups(suites, groups)
     overhead, overhead_problems = check_overhead(table.get('shardOverheadSeconds'), args.shards)
-    problems = weight_problems + group_problems + overhead_problems
+    default = table.get('defaultSeconds')
+    default_problems = []
+    if default is not None and not _is_non_negative_finite_number(default):
+        default_problems = [f'defaultSeconds must be a non-negative finite number, got {default!r}']
+    problems = weight_problems + group_problems + overhead_problems + default_problems
     for problem in problems:
         print(f'::error::{problem}', file=sys.stderr)
     if problems:
         return 1
-    members, loads = partition(suites, weights, args.shards, groups, overhead)
+    members, loads = partition(suites, weights, args.shards, groups, overhead,
+                               DEFAULT_SECONDS if default is None else default)
     mine = members[args.shard - 1]
 
     for index, (names, load) in enumerate(zip(members, loads), start=1):
@@ -241,7 +249,8 @@ def main(argv=None):
                   if extra > 0 else f'~{load / 60:.1f} min')
         print(f'shard {index}/{args.shards}: {len(names)} suites, {cases} cases, {timing} at the '
               f'weights\' runner speed{"  <- this job" if index == args.shard else ""}', file=sys.stderr)
-    unweighted = sorted(suite for suite in suites if suite not in weights)
+    # With a `defaultSeconds` the file says that it lists only the heavy suites.
+    unweighted = sorted(suite for suite in suites if suite not in weights) if default is None else []
     if unweighted and args.check is None:
         # The run goes ahead with a default, so the suite still runs; the gate fails.
         print(f'::warning::no weight in {args.weights} for {", ".join(unweighted)}: counted as '
