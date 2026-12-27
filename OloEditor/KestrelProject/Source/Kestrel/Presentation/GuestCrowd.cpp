@@ -3041,7 +3041,6 @@ namespace Kestrel::GuestCrowd
         void StepAside(const ProxyWorld& world, const glm::vec3& origin, const Frame& previous, Frame& out)
         {
             constexpr f32 kCell = 3.0f;
-            constexpr f32 kRoom = 0.75f;      // metres between two people who pass
             constexpr f32 kAhead = 1.6f;      // it is seen to so far ahead
             constexpr f32 kStepsAside = 1.3f; // metres a second
             constexpr std::array<f32, 7> kWays{ 0.0f, 0.3f, -0.3f, 0.6f, -0.6f, 0.9f, -0.9f };
@@ -3131,13 +3130,13 @@ namespace Kestrel::GuestCrowd
                         const f32 along = glm::dot(offset, ahead);
                         f32 beside = glm::dot(offset, left);
                         const f32 beyond = along - std::clamp(along, 0.0f, kAhead);
-                        if (std::abs(beyond) >= kRoom || std::abs(beside) >= kRoom + kWays[5])
+                        if (std::abs(beyond) >= walker.Room || std::abs(beside) >= walker.Room + kWays[5])
                             continue;
                         // Two on one line: who meet both keep to their right, who go the same way part by their numbers.
                         if (std::abs(beside) < 0.12f)
                             beside = glm::dot(ahead, other.Ahead) < 0.0f || walker.Id < other.Id ? 0.12f : -0.12f;
                         for (sizet way = 0; way < kWays.size(); ++way)
-                            crowded[way] += std::max(kRoom - std::hypot(beyond, beside - kWays[way]), 0.0f);
+                            crowded[way] += std::max(walker.Room - std::hypot(beyond, beside - kWays[way]), 0.0f);
                     }
                 }
                 f32 best = 0.0f, least = std::numeric_limits<f32>::max();
@@ -3250,8 +3249,10 @@ namespace Kestrel::GuestCrowd
                 if (way > reach)
                     proxy.Position = glm::mix(there, proxy.Position, reach / way);
             }
+            // Skis on the shoulder or under the arm reach out in front and behind, and swing.
+            const bool carries = proxy.Pose == Clip::Walk || proxy.Pose == Clip::WalkUnderArm || proxy.Pose == Clip::WalkInHand;
             if (world.Watching && (proxy.Yields > 0.0f || aside))
-                out.Walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, proxy.Yaw, proxy.Ground });
+                out.Walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, carries ? 1.3f : 0.75f, proxy.Yaw, proxy.Ground });
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
             ++drawn;
             if (sled)

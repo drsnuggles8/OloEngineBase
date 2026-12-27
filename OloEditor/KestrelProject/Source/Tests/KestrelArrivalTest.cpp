@@ -1394,6 +1394,7 @@ namespace Kestrel::Tests
         };
         constexpr f32 kSkis = 0.2f; // a pair is 0.35 m wide: nearer than that they lie on each other
         std::map<std::string, u64> skis;
+        std::set<std::pair<u64, u64>> marks;
         const auto does = [](const Seen& person)
         {
             return person.Record ? std::format("act {} errand {} {}", static_cast<u32>(person.Record->Act), static_cast<u32>(person.Record->About), person.Speed > 3.0f ? "fast" : person.Speed > 0.2f ? "moving"
@@ -1491,6 +1492,15 @@ namespace Kestrel::Tests
                             {
                                 const glm::vec3 offset = one->second.At - line.Stations[0].Origin;
                                 const f32 z = offset.x * sine + offset.z * cosine;
+                                if (z > -1.0f && marks.emplace(one->first, other->first).second && marks.size() <= 14)
+                                {
+                                    const auto in = [&](const Seen& person)
+                                    {
+                                        const glm::vec3 from = person.At - line.Stations[0].Origin;
+                                        return std::format("{:.2f} {:.2f} at {:.1f} m/s", from.x * cosine - from.z * sine, from.x * sine + from.z * cosine, person.Speed);
+                                    };
+                                    std::cout << std::format("[Mark] {} {}: {} and {}: {}\n", now, one->first, in(one->second), other->first, in(other->second));
+                                }
                                 // Who came within half a minute walks into the queue or along it; the others move up with it.
                                 const auto joins = [&](const Seen& person)
                                 { return person.Speed > 0.2f && now - static_cast<f64>(person.Record->Since) < 30.0; };

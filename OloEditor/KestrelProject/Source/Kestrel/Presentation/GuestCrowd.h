@@ -316,6 +316,7 @@ namespace Kestrel::GuestCrowd
             u32 Body = 0;
             i32 Index = 0;
             f32 Yields = 0.0f; // 0: only back to where it belongs
+            f32 Room = 0.75f;  // metres to whom it passes
             f32 Yaw = 0.0f;
             glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
         };
