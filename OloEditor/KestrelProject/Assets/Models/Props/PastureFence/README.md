@@ -6,12 +6,12 @@ whether the engine lays it is decided with #2165.
 
 | Mesh | What it is | Triangles |
 |---|---|---:|
-| `PastureFence` | a level section | 440 |
-| `PastureFenceLeaning` | the same, its middle pushed over | 440 |
-| `PastureFenceBroken` | one rail snapped, one stake out of the ground | 456 |
-| `PastureFenceSlope15`, `PastureFenceSlope30` | for ground that rises 15 or 30 degrees towards +X; the stakes stay upright | 440 |
+| `PastureFence` | a level section | 490 |
+| `PastureFenceLeaning` | the same, its middle pushed over | 490 |
+| `PastureFenceBroken` | one rail snapped, one stake out of the ground | 496 |
+| `PastureFenceSlope15`, `PastureFenceSlope30` | for ground that rises 15 or 30 degrees towards +X; the stakes stay upright | 490 |
 | `PastureFenceStart` | the low end of a run: short rails close the gap | 548 |
-| `PastureFenceFinish` | the high end: the rails are cut off | 492 |
+| `PastureFenceFinish` | the high end: the rails are cut off | 542 |
 | `PastureGate` | a hung gate of split bars between two posts, 2.7 m wide | 346 |
 
 ## Joining sections

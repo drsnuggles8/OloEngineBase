@@ -61,9 +61,10 @@ WALLS = {
 
 
 class Heap:
-    """The triangles of all stones."""
+    """The triangles of all stones, and in `far` those of the version for the distance."""
 
-    def __init__(self):
+    def __init__(self, far=True):
+        self.far = Heap(False) if far else None
         self.p, self.n, self.t, self.f, self.count = [], [], [], [], 0
 
     def add(self, p, n, t, f):
@@ -127,6 +128,29 @@ def block(heap: Heap, rng, size, place, turn, whole: bool):
         f += [(at, at + k + 1, at + k) for k in range(1, m - 1)]
     P, N = np.concatenate(p), np.concatenate(n).astype(float)
     heap.add(P @ turn.T + place, N @ turn.T, np.concatenate(t), f)
+    boxed(heap.far, ring, bulge, tilt, d if whole else 0, front, turn, place)
+
+
+def boxed(far: Heap, ring, bulge, tilt, d, front, turn, place):
+    """The same stone for the distance: its front as one flat piece at the same place of the picture, a whole one with its other sides."""
+    low, high = ring.min(0), ring.max(0)
+    x, y = ring[:, 0], ring[:, 1]
+    area = 0.5 * abs(np.dot(x, np.roll(y, -1)) - np.dot(y, np.roll(x, -1)))
+    middle, half = (low + high) / 2, (high - low) / 2
+    half = half * np.sqrt(area / np.prod(high - low))  # as large as the stone it stands for
+    q = middle + half * np.array([[-1, -1], [1, -1], [1, 1], [-1, 1]])
+    a = np.column_stack([q, bulge(q) - 0.006])
+    sides = [(a, [*-tilt, 1.0], front(q))]
+    if d:
+        b = np.column_stack([q * 0.95, np.full(4, -d)])
+        for i, j, normal in ((3, 2, [0, 1, 0]), (1, 2, [1, 0, 0]), (0, 3, [-1, 0, 0])):
+            p = np.array([a[i], a[j], b[j], b[i]])
+            sides.append((p, normal, front(p[:, [0, 2]] if normal[1] else p[:, [2, 1]])))
+        sides.append((b[::-1], [0, 0, -1], front(q[::-1])))
+    for p, normal, uv in sides:
+        n = np.cross(p[1] - p[0], p[2] - p[0])
+        faces = [(0, 1, 2), (0, 2, 3)] if n @ np.asarray(normal, float) > 0 else [(0, 2, 1), (0, 3, 2)]
+        far.add(p @ turn.T + place, np.tile(np.asarray(normal, float), (4, 1)) @ turn.T, uv, faces)
 
 
 def about(yaw=0.0, pitch=0.0, roll=0.0):
@@ -208,11 +232,15 @@ def side(heap: Heap, wall: Wall, rng, turned: bool, finish=None):
     return stones
 
 
-def core(heap: Heap, wall: Wall, finish):
+def core(heap: Heap, wall: Wall, finish, crest, step=0.125, reach=0.12):
     """What one sees between the stones: nothing. A dark body inside, well below the edge."""
     half = wall.length / 2
-    x = np.arange(-half, (finish - 0.25 if finish is not None else half) + 1e-6, 0.125)
-    high = np.minimum.reduce([tall(wall, np.clip(x + d, -half, half)) for d in (-0.2, -0.1, 0, 0.1, 0.2)]) - 0.17
+    # It goes a little way into the next piece: two that are tilted against each other open like a hinge.
+    x = np.arange(-half, (finish - 0.25 if finish is not None else half) + 1e-6, step)
+    x[0] -= 0.09
+    x[-1] += 0.09 if finish is None else 0
+    # Just below the lower side's stones, so that no gap lets the light through.
+    high = np.array([min(crest(np.clip(q + d, 0.02 - half, half - 0.02), s) for d in np.linspace(-reach, reach, 5) for s in (1, -1)) for q in x]) - 0.05
     p, n, f = [], [], []
     for s in (1, -1):
         at = len(p) * len(x)
@@ -235,12 +263,14 @@ def build(name: str, wall: Wall, stage: Path) -> list[str]:
     half = wall.length / 2
     finish = half if wall.ends else None
     front, back = side(heap, wall, rng, False, finish), side(heap, wall, rng, True, finish)
-    core(heap, wall, finish)
 
-    def crest(x):
-        """The height of the stones under x, on both sides."""
-        tops = [BASE[r + k] for stones, s in ((front, 1), (back, -1)) for a, b, r, k in stones if a <= s * x <= b]
+    def crest(x, only=0):
+        """The height of the stones under x, on both sides or on one."""
+        tops = [BASE[r + k] for stones, s in ((front, 1), (back, -1)) if only in (0, s) for a, b, r, k in stones if a <= s * x <= b]
         return max(tops) if tops else 0.0
+
+    core(heap, wall, finish, crest)
+    core(heap.far, wall, finish, crest, 0.25, 0.22)
 
     # Coping: flat stones across the wall, not a closed row; on a breach they are what still lies there.
     x = -half + 0.12
@@ -262,18 +292,21 @@ def build(name: str, wall: Wall, stage: Path) -> list[str]:
             y = size[1] * 0.22 + max(0, 0.16 - 0.5 * (away - FOOT / 2 - 0.1)) * rng.random()
             turn = about(rng.uniform(0, 2 * np.pi), rng.normal(0, 0.30), rng.normal(0, 0.22))
             block(heap, rng, size, np.array([wall.fallen[0] + rng.normal(0, 0.62), y, away if front_side else -away]) + turn @ [0, 0, size[2] / 2], turn, True)
-    P, N, T = (np.concatenate(v) for v in (heap.p, heap.n, heap.t))
-    F = np.concatenate(heap.f).astype(np.uint32)
-    mesh = mesh_writer.Mesh(list(P), list(N), list(T / TILE), {name: F.reshape(-1)})
-    material = {
-        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 0.95},
-        "normalTexture": {"index": 1},
-    }
-    mesh_writer.write_gltf(mesh, stage / f"{name}.gltf", 1.0, {name: material}, ["StoneWall_Color.jpg", "StoneWall_Normal.jpg"])
-    (stage / f"{name}.gltf.oloimport").write_text(rocks.IMPORT_MESH, encoding="utf-8", newline="\n")
-    low, high = P.min(0), P.max(0)
-    print(f"{name}: {len(heap.p) - 1} stones, {len(F)} triangles, x[{low[0]:.2f}, {high[0]:.2f}] y[{low[1]:.2f}, {high[1]:.2f}] z[{low[2]:.2f}, {high[2]:.2f}]", flush=True)
-    return [f"{name}.gltf", f"{name}.bin", f"{name}.gltf.oloimport"]
+    names = []
+    for piece, stones in ((name, heap), (name + "Far", heap.far)):
+        P, N, T = (np.concatenate(v) for v in (stones.p, stones.n, stones.t))
+        F = np.concatenate(stones.f).astype(np.uint32)
+        mesh = mesh_writer.Mesh(list(P), list(N), list(T / TILE), {name: F.reshape(-1)})
+        material = {
+            "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 0.95},
+            "normalTexture": {"index": 1},
+        }
+        mesh_writer.write_gltf(mesh, stage / f"{piece}.gltf", 1.0, {name: material}, ["StoneWall_Color.jpg", "StoneWall_Normal.jpg"])
+        (stage / f"{piece}.gltf.oloimport").write_text(rocks.IMPORT_MESH, encoding="utf-8", newline="\n")
+        low, high = P.min(0), P.max(0)
+        print(f"{piece}: {len(F)} triangles, x[{low[0]:.2f}, {high[0]:.2f}] y[{low[1]:.2f}, {high[1]:.2f}] z[{low[2]:.2f}, {high[2]:.2f}]", flush=True)
+        names += [f"{piece}.gltf", f"{piece}.bin", f"{piece}.gltf.oloimport"]
+    return names
 
 
 def pictures(stage: Path, pin: bool) -> None:

@@ -274,12 +274,12 @@ ArtPipeline:
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
     # Dry-stone walls (#2166): 4 m built of 200 single stones, which close by is what tells one from a mortared wall. Rows of them run
-    # for hundreds of metres, so the levels for the distance must come down to a few hundred triangles. They share one pair of maps.
+    # are short and rare. Each has a far version of about 1,000 triangles: the engine's own levels lose stones and show the dark core.
     - Kind: StoneWall
       MaxTriangles: 8000
       MaxTextureSize: 2048
       MaxTextureMiB: 12
-      MinLodLevels: 4
+      MinLodLevels: 2
       Height: [0.8, 1.4]
       MaxBelowGround: 0.45
       Pivot: BaseAnchor

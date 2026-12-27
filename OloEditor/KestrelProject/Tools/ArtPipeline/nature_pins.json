@@ -175,22 +175,6 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/4k/namaqualand_cliff_02/namaqualand_cliff_02_nor_gl_4k.jpg",
   "sha256": "0daa71a79abc85c7b05e59127c964848cb984f4d5668d3bbfa58b6e472848a40"
  },
- "stone_wall/Diffuse/2k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_wall/stone_wall_diff_2k.jpg",
-  "sha256": "131494c5be0531bb230d4e47c21750d94d44555a66396d2b21da962ef635c0c2"
- },
- "stone_wall/Displacement/2k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/stone_wall/stone_wall_disp_2k.png",
-  "sha256": "d3349e1687d903b3b49679f67fe40192db07c591f0232c4a273f98c66e90d14b"
- },
- "stone_wall/arm/2k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/stone_wall/stone_wall_arm_2k.jpg",
-  "sha256": "33c4f53bad826d0087ddebf687770e81dcccb6b08e4117cb32908cf190bef94d"
- },
- "stone_wall/nor_gl/2k": {
-  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/stone_wall/stone_wall_nor_gl_2k.png",
-  "sha256": "60e18d40607138c181027f728f78d01e31959e837e778f05716a10076ebd46b1"
- },
  "withered_grass/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/withered_grass/withered_grass_diff_2k.jpg",
   "sha256": "0cf0fca68cbf4277199a2b9b7b3a8013357e4087247b1367f86d4a53b4fafa7e"
