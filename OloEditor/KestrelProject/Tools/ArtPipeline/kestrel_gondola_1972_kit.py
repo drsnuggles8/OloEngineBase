@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import math
 
+import bmesh
+
 import gondola_1972_numbers as q
 import kestrel_alpine_kit as kit
 import kestrel_gondola_1954_kit as small  # the grip that passes the wheels before the station
@@ -21,7 +23,8 @@ from kestrel_snow import wild
 
 LIBRARY["EggOrange"] = _m("EggOrange", "Gloss polyester of a moulded cabin, orange", color=(0.700, 0.165, 0.012), metallic=0.0, roughness=0.17)
 LIBRARY["EggLining"] = _m("EggLining", "Inside of a moulded cabin, warm white", color=(0.560, 0.530, 0.460), metallic=0.0, roughness=0.42)
-LIBRARY["SeatShell"] = _m("SeatShell", "Moulded seat, dark brown", color=(0.045, 0.026, 0.017), metallic=0.0, roughness=0.36)
+LIBRARY["SeatShell"] = _m("SeatShell", "Moulded seat, warm grey", color=(0.300, 0.270, 0.225), metallic=0.0, roughness=0.36)
+LIBRARY["WaitLine"] = _m("WaitLine", "Yellow line paint, worn", color=(0.560, 0.380, 0.030), metallic=0.0, roughness=0.75)
 LIBRARY["Frame72"] = _m("Frame72", "Window frames of the seventies, bronze", color=(0.060, 0.042, 0.028), metallic=0.0, roughness=0.38)
 SHELL, LINING, SEAT = "EggOrange", "EggLining", "SeatShell"
 ALU, GALV, RUBBER, ZINC, CAST = big.ALU, big.GALV, big.VINYL, lift.ZINC, big.CAST
@@ -80,7 +83,18 @@ def bubble(b: Builder, a, c, y0: float, y1: float, blown: float, round_: float =
     if len(ends) == 2:  # begin in the middle of an edge, not at a corner
         m = (a[0], (a[1] + c[1]) / 2)
         path = [(m, y0 + g), *path[1:], path[0], (m, y0 + g)]
-    b.pipe([place(BODY.at(p, y, out + 0.009)) for p, y in path], 0.0135, RUBBER, sides=4, bend=round_, steps=4, caps=False)
+    b.pipe([place(BODY.at(p, y, out + 0.004)) for p, y in path], 0.0125, RUBBER, sides=4, bend=round_, steps=3, caps=False)
+
+
+def moulded(b: Builder, rings, material: str):
+    """A closed smooth skin over rings of points, for a plain enamel: `lift._loft` lays a sheet's strip along it and needs one."""
+    verts = [[b.bm.verts.new(to_blender(b.world(p))) for p in ring] for ring in rings]
+    n = len(verts[0])
+    faces = [b.bm.faces.new([m[k], m[(k + 1) % n], o[(k + 1) % n], o[k]]) for m, o in zip(verts, verts[1:]) for k in range(n)]
+    b._paint(faces, material, True)
+    ends = [b.bm.faces.new(list(reversed(verts[0]))), b.bm.faces.new(verts[-1])]
+    b._paint(ends, material)
+    bmesh.ops.recalc_face_normals(b.bm, faces=faces + ends)
 
 
 def shell(b: Builder):
@@ -111,8 +125,10 @@ def shell(b: Builder):
         b.box((0, FOOT + 0.002, z), (0.62, 0.044, 0.055), RUBBER, bevel=0.010)
     x = BODY.at((DOOR, 0.0), 0.08)[0]
     b.box((x + 0.050, FOOT + 0.070, 0), (0.090, 0.050, 2 * q.LEAF), ALU, bevel=0.005)
-    x = BODY.at((DOOR, 0.0), 1.52)[0]
-    b.pipe([(x + 0.045, FOOT + 1.530, -0.62), (x - 0.012, FOOT + 1.530, -0.34), (x - 0.014, FOOT + 1.530, 0.34), (x + 0.045, FOOT + 1.530, 0.62)], 0.013, ALU, sides=8, bend=0.2, steps=4)  # the rail both halves hang on
+    # A cover of the shell's own colour follows the egg over the door; the rail and the rollers of both halves run behind it.
+    way = [((FRONT, "c", 0.45), 0.15), ((FRONT, "c", 0.55), 0.70), ((FRONT, "c", 0.66), 1.0), ((FRONT, "c", 0.83), 1.0), *[((DOOR, d), 1.0) for d in (-0.40, -0.22, 0.0, 0.22, 0.40)], ((DOOR, "c", 0.17), 1.0), ((DOOR, "c", 0.34), 1.0), ((DOOR, "c", 0.45), 0.70), ((DOOR, "c", 0.55), 0.15)]
+    section = [(-0.006, -0.032), (0.030, -0.034), (0.047, -0.022), (0.052, 0.0), (0.044, 0.020), (0.024, 0.034), (-0.006, 0.040)]
+    moulded(b, [[BODY.at(k, 1.536 + y * (0.35 + 0.65 * full), out * full if out > 0 else out) for out, y in section] for k, full in way], SHELL)
 
 
 def leaf(b: Builder, way: int, opened: float = 0.0):
@@ -122,30 +138,32 @@ def leaf(b: Builder, way: int, opened: float = 0.0):
     mid, post = (a + c) / 2, 0.048
     cols = [(DOOR, a), (DOOR, mid), (DOOR, c)]
     kw = dict(out=0.005, thick=0.028, move=move)
-    low = (0.105, 0.18, 0.32, 0.50, q.SILL)
+    low = (0.105, 0.18, 0.28, 0.41, 0.57, q.SILL)
     _slab(b, cols, low, **kw)
     for d0, d1 in ((a, a + post), (c - post, c)):
         _slab(b, [(DOOR, d0), (DOOR, d1)], HIGH, **kw)
     _slab(b, cols, (q.HEAD, 1.44, q.DOOR_HEAD + 0.012), **kw)
     bubble(b, (DOOR, a + post), (DOOR, c - post), q.SILL, q.HEAD, 0.010, round_=0.055, move=move, out=0.0)
+    fine = tuple(0.105 + (q.DOOR_HEAD + 0.012 - 0.105) * k / 16 for k in range(17))  # the eye follows these edges: no corner may show
     for d, way_in, broad in ((a, 1, 0.024 if way > 0 else 0.012), (c, -1, 0.012 if way > 0 else 0.024)):  # a thick lip where the halves meet, a thin one behind
         e0, e1 = sorted((d - way_in * 0.005, d + way_in * broad))
-        big.slab(b, [(DOOR, e0), (DOOR, e1)], (*low, *HIGH[1:], 1.44, q.DOOR_HEAD + 0.012), RUBBER, None, out=0.015, body=BODY, move=move)
-    y0, y1 = 0.24, 0.62  # the shallow panel pressed into each half
-    ring = [((DOOR, d), y) for d, y in ((mid, y0), (c - 0.055, y0), (c - 0.055, y1), (a + 0.055, y1), (a + 0.055, y0), (mid, y0))]
-    b.pipe([(x + move[0], y, z + move[1]) for x, y, z in (BODY.at(p, y, 0.006) for p, y in ring)], 0.0075, SHELL, sides=4, bend=0.05, steps=3, caps=False)
-    for d in (a + 0.09, c - 0.09):
-        x, y, z = BODY.at((DOOR, d), q.DOOR_HEAD + 0.020, 0.006)
-        b.box((x + move[0], y + 0.010, z + move[1]), (0.012, 0.048, 0.040), GALV, bevel=0.003)
+        big.slab(b, [(DOOR, e0), (DOOR, e1)], fine, RUBBER, None, out=0.015, body=BODY, move=move)
+    y0, y1, side = 0.20, 0.71, 0.046  # the panel pressed into each half: one bead all round, on the curve of the shell
+    up = [y0 + (y1 - y0) * k / 7 for k in range(1, 7)]
+    ring = [(mid, y0), (c - side, y0), *[(c - side, y) for y in up if y0 + 0.08 < y < y1 - 0.08], (c - side, y1), (a + side, y1), *[(a + side, y) for y in reversed(up) if y0 + 0.08 < y < y1 - 0.08], (a + side, y0), (mid, y0)]
+    b.pipe([(x + move[0], y, z + move[1]) for x, y, z in (BODY.at((DOOR, d), y, 0.005) for d, y in ring)], 0.0085, SHELL, sides=4, bend=0.070, steps=3, caps=False)
+    for d in (a + 0.09, c - 0.09):  # its hangers, in under the cover
+        x, y, z = BODY.at((DOOR, d), q.DOOR_HEAD + 0.012, 0.0)
+        b.box((x + move[0] - 0.008, y + 0.004, z + move[1]), (0.030, 0.012, 0.034), CAST)
     ski_box(b, way, move)
 
 
 def ski_box(b: Builder, way: int, move):
     """An aluminium box on each half, held by a bent tube that runs on as the rack the skis lean on."""
-    z = way * 0.265 + move[1]
-    x1 = -q.HX - 0.050 + move[0]
-    long, deep, y0, y1 = 0.330, 0.150, FOOT + 0.040, FOOT + 0.430
-    outer = [(x1, z - long / 2), (x1 - deep * 0.72, z - long / 2), (x1 - deep, z - long / 2 + 0.050), (x1 - deep, z + long / 2 - 0.050), (x1 - deep * 0.72, z + long / 2), (x1, z + long / 2)]
+    z = way * 0.255 + move[1]
+    x1 = -(q.HX - q.inset(0.43)) - 0.040 + move[0]
+    long, deep, y0, y1 = 0.390, 0.110, FOOT + 0.060, FOOT + 0.430
+    outer = [(x1, z - long / 2), (x1 - deep * 0.72, z - long / 2), (x1 - deep, z - long / 2 + 0.045), (x1 - deep, z + long / 2 - 0.045), (x1 - deep * 0.72, z + long / 2), (x1, z + long / 2)]
     cx, cz = x1 - deep / 2, z
     inner = [(cx + (x - cx) * 0.90, cz + (zz - cz) * 0.95) for x, zz in outer]
     n = len(outer)
@@ -161,8 +179,8 @@ def ski_box(b: Builder, way: int, move):
     b.pipe([(x, y1 - 0.004, zz) for x, zz in (*outer, outer[0])], 0.0085, RUBBER, sides=6, bend=0.02, steps=2, caps=False)
     for f in (-0.5, 0.5):  # its wells
         b.box((cx, y1 - 0.012, z + f * long / 2), (deep * 0.90, 0.022, 0.012), RUBBER)
-    for k in (-0.10, 0.0, 0.10):
-        b.box((x1 - deep - 0.002, (y0 + y1) / 2, z + k), (0.006, y1 - y0 - 0.06, 0.014), GALV)
+    for k in (-0.095, 0.0, 0.095):  # broad ribs pressed into its front
+        b.box((x1 - deep - 0.001, (y0 + y1) / 2 - 0.005, z + k), (0.012, y1 - y0 - 0.075, 0.050), ALU, bevel=0.005)
     near = lambda y, d: BODY.at((DOOR, d), y - FOOT, 0.006)  # noqa: E731
     d = way * 0.16
     px, _, pz = near(FOOT + 0.52, d)
@@ -190,9 +208,9 @@ def seat(b: Builder, x: float, s: int):
         return x + half * narrow * w, y + up + rim * (1 - back) - thin * (1 - back), s * (z - rim * back - 0.028 * back * w * w + thin * back)
 
     b.sheet(point, 6, 9, SEAT, facing=(0, 1, 0))
-    b.sheet(lambda u, v: point(u, v, 0.016), 6, 9, SEAT, facing=(0, -1, 0))
-    b.pipe([(x, y - 0.03, s * 0.46), (x, FOOT + q.FLOOR, s * 0.47)], 0.018, ALU, sides=6)
-    b.box((x, y - 0.026, s * 0.47), (0.20, 0.016, 0.16), ALU, bevel=0.003)
+    b.sheet(lambda u, v: point(u, v, 0.030), 6, 9, SEAT, facing=(0, -1, 0))
+    b.box((x, y - 0.052, s * 0.560), (0.26, 0.050, 0.200), LINING, bevel=0.012)  # on a console from the wall: the floor stays free for boots
+    b.box((x, y - 0.085, s * 0.660), (0.22, 0.110, 0.120), LINING, bevel=0.012)
 
 
 def numbers(b: Builder):
@@ -215,8 +233,8 @@ def hanger(b: Builder):
     pin = crown + 0.105
     b.lathe((0, pin, 0), (0, 0, 1), [(0.0, -0.085), (0.026, -0.085), (0.026, -0.060), (0.018, -0.058), (0.018, 0.058), (0.026, 0.060), (0.026, 0.085), (0.0, 0.085)], GALV, segments=12)
     b.lathe((0, pin, 0), (0, 0, 1), [(0.0, -0.040), (0.042, -0.040), (0.046, -0.030), (0.046, 0.030), (0.042, 0.040), (0.0, 0.040)], GALV, segments=18)
-    path = [(0.0, pin + 0.01, 0), *[(x, y, 0) for x, y in big._curve((-0.03, pin + 0.05), (-0.10, pin + 0.20), (q.OUT - 0.02, pin + 0.22), (q.OUT - 0.01, pin + 0.52), 6)], (q.OUT, -0.42, 0), (q.OUT, small.NECK - 0.006, 0), (-0.085, small.NECK - 0.006, 0)]
-    b.pipe(path, 0.0300, GALV, sides=9, bend=0.11, steps=3)
+    path = [(0.0, pin + 0.01, 0), *[(x, y, 0) for x, y in big._curve((-0.03, pin + 0.05), (-0.10, pin + 0.20), (q.OUT - 0.02, pin + 0.22), (q.OUT - 0.01, pin + 0.52), 9)], (q.OUT, -0.42, 0), (q.OUT, small.NECK - 0.006, 0), (-0.085, small.NECK - 0.006, 0)]
+    b.pipe(path, 0.0300, GALV, sides=8, bend=0.11, steps=5)
 
 
 def cap_snow(b: Builder, depth: float):
@@ -348,6 +366,10 @@ def hall(b: Builder, driven: bool):
             for x, way in ((-half, -1), (half, 1)):
                 big.turn_to(b, b.poly([(x, q.PLATFORM, 0.07), (x, 0.012, 1.40), (x, -0.5, 1.40), (x, -0.5, 0.07)], "Concrete"), (way, 0, 0))
     swept(b, line, [(0.0, q.GLASS_Y), (0.0, 3.48), (0.0, q.CEILING)], "Concrete", False)
+    long = big.length(line)
+    for k in range(1, round(long / 2.45)):  # the joints between the shuttering's panels
+        (x, z), (nx, nz) = big.along(line, long * k / round(long / 2.45))
+        b.box((x, (q.GLASS_Y + q.CEILING) / 2, z), (0.008, q.CEILING - q.GLASS_Y - 0.04, 0.016), "Frame72", yaw=math.degrees(math.atan2(-nz, nx)))
     swept(b, line, [(-t, q.CEILING), (-t, q.GLASS_Y)], "LimePlaster", False)
     swept(b, line, [(-t, q.GLASS_Y), (0.0, q.GLASS_Y)], "Frame72", False)
 
@@ -409,6 +431,42 @@ def roof(b: Builder, snow: float):
 ZINC_SHEET = "TrimModern:galvanised"
 
 
+def furnish(b: Builder, driven: bool):
+    """What people need: the attendant's desk with its stop button, a railing that leads the queue, the line where one waits, signs, and the chain that moves the cabins."""
+    y = q.PLATFORM
+    x, z = q.SIDE - THICK - 0.36, 1.2
+    b.box((x, y + 0.50, z), (0.48, 1.00, 1.10), LINING, bevel=0.050)
+    b.box((x - 0.02, y + 1.02, z), (0.58, 0.05, 1.22), "Frame72", bevel=0.018)
+    b.box((x + 0.02, y + 1.13, z + 0.26), (0.24, 0.17, 0.42), SHELL, bevel=0.030)
+    b.lathe((x - 0.095, y + 1.14, z + 0.16), (-1, 0, 0), [(0.0, 0.0), (0.034, 0.0), (0.034, 0.016), (0.024, 0.028), (0.0, 0.030)], "TrimLift:red", segments=16)
+    for k in (0.30, 0.38):
+        b.lathe((x - 0.095, y + 1.14, z + k), (-1, 0, 0), [(0.0, 0.0), (0.016, 0.0), (0.016, 0.012), (0.0, 0.014)], "TrimLift:brass", segments=12)
+    rail = [(q.EDGE + 0.95, -0.55), (q.EDGE + 0.95, 3.9), (q.SIDE - THICK - 0.45, 3.9)] if driven else [(q.EDGE + 0.95, 0.10), (q.EDGE + 0.95, 3.9)]
+    for high, thick in ((0.98, 0.024), (0.52, 0.018)):
+        first, last = rail[0], rail[-1]
+        ends = [(first[0], y + 0.02, first[1])] if high > 0.9 else []
+        tail = [(last[0], y + 0.02, last[1])] if high > 0.9 else []
+        b.pipe([*ends, *[(px, y + high, pz) for px, pz in rail], *tail], thick, SHELL if high > 0.9 else ALU, sides=10, bend=0.16, steps=4)
+    for pz in (1.0, 2.5):
+        b.tube((q.EDGE + 0.95, y, pz), (q.EDGE + 0.95, y + 0.98, pz), 0.022, ALU, sides=8)
+    for sx in (-1, 1):  # the line behind which one waits
+        b.box((sx * (q.EDGE + 0.42), y + 0.004, -1.0), (0.10, 0.012, 4.4), "WaitLine")
+    for sx, name in ((1, "einstieg"), (-1, "ausstieg")) if driven else ((1, "ausstieg"), (-1, "einstieg")):
+        with b.push((sx * (q.SIDE - THICK), 0, -2.1), -90 * sx):
+            b.picture(-0.60, 3.10, 1.20, 0.533, 0.050, 0.046, f"TrimRopeway:{name}", "Frame72", margin=0.020, chamfer=0.006)
+    # The chain in its housing over the grips, with a finger every 1.2 m, and its drive.
+    top = q.ROPE + 0.205
+    line = small.loop(small.RAIL_OUT - 0.010, q.FRONT - 0.5, m_=q)
+    swept(b, line, [(-0.050, top - 0.045), (0.050, top - 0.045), (0.050, top + 0.045), (-0.050, top + 0.045), (-0.050, top - 0.045)], "TrimLift:green", False)
+    total = big.length(line)
+    for k in range(int(total / 1.2)):
+        (px, pz), (nx, nz) = big.along(line, 0.6 + 1.2 * k)
+        b.box((px, top - 0.070, pz), (0.022, 0.056, 0.050), "TrimLift:rubber", yaw=math.degrees(math.atan2(-nz, nx)))
+    for z in (-1.0, 2.2):
+        for sx in (-1, 1):
+            b.box((sx * (q.HALF + small.RAIL_OUT + 0.02), top + 0.10, z), (0.05, 0.14, 0.08), "TrimLift:green")
+
+
 def station(b: Builder, driven: bool, snow: float = 0.0):
     """The whole station with its line towards +Z. Cabins come in on -X, open, go round behind the wheel and leave shut on +X."""
     hall(b, driven)
@@ -426,6 +484,7 @@ def station(b: Builder, driven: bool, snow: float = 0.0):
     for way, yaw in ((1, 90), (-1, 270)):
         with b.push((way * (q.SIDE + q.OVER), 0, -2.1), yaw):
             big.lettering(b, "GONDELBAHN", 0.0, q.CEILING + 0.12, 0.004, 0.42, "EggLining")
+    furnish(b, driven)
     for z in (-5.0, -1.0, 3.2):  # round lamps under the ceiling
         for x in (-3.7, 3.7):
             b.lathe((x, q.CEILING + 0.01, z), (0, -1, 0), [(0.0, 0.0), (0.17, 0.0), (0.17, 0.05), (0.14, 0.09), (0.0, 0.11)], ["TrimModern:galvanised", "TrimModern:galvanised", "EggLining", "EggLining"], segments=18)

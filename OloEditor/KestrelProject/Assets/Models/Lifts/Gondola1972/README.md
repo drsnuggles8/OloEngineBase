@@ -25,7 +25,7 @@ A cabin's way through a station, in the station's own frame (at the top z and x 
 | Speed | 3.5 m/s on the rope; walking pace on the rail |
 | Cabin at rest | hangs plumb under the grip, turns with the rail in the bend, door side (-X) always outside. Its lowest edge passes 0.20 m over the ground |
 | Door | two halves, `leaf(way, opened)`: each comes out by 0.075 m in the first quarter of its way, then slides 0.300 m along z |
-| Skis | an aluminium box on each half, 0.33 m along z and 0.15 m deep, about z = ±0.265 shut and ±0.565 open, x = -0.80 (0.075 further out when open), its floor at y = -3.01; they lean on the bent tube at y = -2.50 |
+| Skis | an aluminium box on each half, 0.39 m along z and 0.11 m deep, about z = ±0.255 shut and ±0.555 open, x = -0.70 (0.075 further out when open), its floor at y = -2.98; they lean on the bent tube at y = -2.50 |
 | Seats | y = -2.53; hips at z = ±0.60, looking at one another; x = -0.27 and 0.27 |
 | Cabin's floor | y = -2.95; in the station 0.30 m over the ground and 0.18 m over the platform |
 | Platform | 0.12 m over the ground, from 2.7 m beside the middle to the walls; ramps at the doorways in the long walls, z = -3.0 to -1.2 |
@@ -38,7 +38,7 @@ tower it is free hanging plumb and swung 5 degrees inwards.
 ## Own design and what is reasoned
 
 No maker's form, badge or name (D-009). From photographs: a shell without edges, windows that run round the ends, the door in two halves with a rubber lip, single seats, ski boxes on bent tubes, the fork on the roof.
-**Reasoned**, no photograph shows it: all sizes, the whole station inside and outside, the colour of its band.
+**Reasoned**, no photograph shows it: all sizes, the cover over the doors, the whole station inside and outside with desk, railing, yellow line and the chain that moves the cabins, the colour of its band.
 
 ## Rebuild
 
