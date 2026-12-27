@@ -1,7 +1,7 @@
-"""Builds the low bushes of the heath: alpenrose (green, in flower, autumn), bilberry (green, autumn)
-and tussock grass (issue #2166).
+"""Builds the low bushes of the heath: alpenrose (green, in flower, autumn), bilberry (green, autumn),
+tussock grass and green alder (green, autumn, bare) (issue #2166).
 
-    python build_low_shrubs.py            # writes Assets/Models/GroundCover/Alpenrose*, Bilberry* and Tussock*
+    python build_low_shrubs.py            # writes Assets/Models/GroundCover/Alpenrose*, Bilberry*, Tussock* and GreenAlder*
 
 The colours are made for the light of the start scene, so a layer needs no tint; Blender shows them too dark.
 All of it is our own work: leaves are painted here one by one, no photograph is used. Needs numpy, Pillow and scipy.
@@ -32,8 +32,8 @@ WIDE = 0.34  # a near card
 class Picture:
     """One square of the atlas, painted from the back to the front in units of -1 to 1."""
 
-    def __init__(self, rng):
-        n = CELL * FINE
+    def __init__(self, rng, cell=CELL):
+        self.cell, n = cell, cell * FINE
         self.rng, self.color, self.alpha = rng, np.zeros((n, n, 3)), np.zeros((n, n))
         grid = (np.arange(n) + 0.5) / n * 2 - 1
         self.x, self.y = np.meshgrid(grid, -grid)
@@ -71,9 +71,9 @@ class Picture:
 
     def small(self):
         """The picture at the atlas's size: linear colour under its coverage, bled out under the clear part."""
-        weight = self.alpha.reshape(CELL, FINE, CELL, FINE).mean((1, 3))
+        weight = self.alpha.reshape(self.cell, FINE, self.cell, FINE).mean((1, 3))
         linear = needles.to_linear(self.color / 255) * self.alpha[..., None]
-        color = linear.reshape(CELL, FINE, CELL, FINE, 3).mean((1, 3)) / np.maximum(weight, 1e-6)[..., None]
+        color = linear.reshape(self.cell, FINE, self.cell, FINE, 3).mean((1, 3)) / np.maximum(weight, 1e-6)[..., None]
         return needles.to_srgb(needles.bleed(color, weight)), weight
 
 
@@ -265,12 +265,95 @@ def tussock(uprights, skirt, stalks):
     return mesh
 
 
+def spray(rng, tones, share):
+    """The end of an alder's stem: a zigzag twig with side twigs, `share` of its leaves on it, last year's cones between them."""
+    p, bark, leaves = Picture(rng, 256), np.array([104, 94, 84]), []
+
+    def grow(at, angle, length, thick, depth):
+        at, side = np.asarray(at, float), rng.choice([-1, 1])
+        steps = max(int(length / 0.125), 2)
+        for k in range(steps):
+            end = at + length / steps * np.array([math.cos(angle), math.sin(angle)])
+            if abs(end[0]) > 0.84 or end[1] > 0.84:  # nothing may touch the picture's edge: it would be cut off straight
+                break
+            p.stem(at, end, thick * (1 - 0.6 * k / steps), bark * rng.uniform(0.85, 1.12))
+            at, side = end, -side
+            leaves.extend((at, angle + e * side * rng.uniform(0.4, 1.2)) for e in (1, -1))
+            if depth and k > 0:
+                grow(at, angle + side * rng.uniform(0.40, 0.80), length * (0.56 - 0.34 * k / steps), thick * 0.62, depth - 1)
+            angle += rng.normal(0, 0.10) + 0.10 * (math.pi / 2 - angle)
+        leaves.append((at, angle))
+
+    grow((0.0, -1.0), math.pi / 2 + rng.normal(0, 0.06), 1.74, 0.036, 2)
+    for k in rng.permutation(len(leaves))[: int(0.045 * len(leaves))]:
+        p.leaf(leaves[k][0], -math.pi / 2 + rng.normal(0, 0.4), 0.070, 0.046, (62, 44, 32), blunt=0.6)
+    order = rng.permutation(len(leaves))[: int(share * len(leaves))]
+    for k in order:
+        tone = np.array(tones[int(rng.integers(len(tones)))]) * rng.uniform(0.72, 1.18) * (0.62 + 0.42 * (leaves[k][0][1] + 1) / 2)
+        long = rng.uniform(0.090, 0.135)
+        p.leaf(leaves[k][0], leaves[k][1] + rng.normal(0, 0.25), long, 0.72 * long, tone, blunt=0.62)
+    return p
+
+
+def alder_bark(rng):
+    p = Picture(rng, 256)
+    spots = 1 + 0.10 * np.sin(p.y * 31 + 3 * np.sin(p.x * 4)) + 0.07 * rng.standard_normal(p.x.shape)
+    p.color[:], p.alpha[:] = np.array([112, 106, 98]) * spots[..., None], 1
+    for _ in range(60):  # the pale cross marks of alder bark
+        at = rng.uniform(-1, 1, 2)
+        p.leaf(at, rng.normal(0, 0.1), rng.uniform(0.10, 0.22), 0.022, (168, 160, 148))
+    return p
+
+
+def alder_pictures(season):
+    tones = {"green": [(84, 116, 42), (96, 128, 50), (70, 98, 36)], "autumn": [(112, 102, 40), (96, 82, 36), (130, 108, 42), (84, 94, 38)], "bare": [(96, 74, 44)]}[season]
+    pictures = {cell: spray(np.random.default_rng(50 + cell), tones, {"green": 0.52, "autumn": 0.34, "bare": 0.012}[season]) for cell in range(3)}
+    pictures[3] = alder_bark(np.random.default_rng(60))
+    return pictures
+
+
+def alder(stems, sides, joints, sprays):
+    """Stems that leave the root almost level and bend upwards, as snow has pressed them; sprays on their upper half."""
+    rng, mesh = np.random.default_rng(77), Bush("GreenAlderFoliage", 2)
+    for k in range(stems):
+        a, far = 2 * math.pi * (k + rng.uniform(-0.35, 0.35)) / stems, rng.uniform(0.22, 0.78)
+        out, high, twist = np.array([math.cos(a), 0, math.sin(a)]), rng.uniform(0.62, 0.86) * (1.08 - 0.25 * far), rng.normal(0, 0.16)
+        across = np.array([-math.sin(a), 0, math.cos(a)])
+
+        def on(t):
+            return out * (0.05 + far * t**0.72) + np.array([0, high * (0.30 * t + 0.70 * t**1.9), 0]) + across * twist * math.sin(2.6 * t)
+
+        rings = []
+        for j in range(joints + 1):
+            t = j / joints
+            along = on(min(t + 0.02, 1)) - on(max(t - 0.02, 0))
+            _, u, v = frame(along, 0.0)
+            thick = 0.021 * rng.uniform(0.95, 1.05) * (1 - 0.72 * t)
+            ring = []
+            for e in range(sides + 1):
+                w = 2 * math.pi * e / sides
+                way = math.cos(w) * u + math.sin(w) * v
+                ring.append(mesh.vertex(on(t) + thick * way, way + np.array([0, 0.25, 0]), mesh.at(3, -0.9 + 1.8 * (e / sides) * 0.35 + 0.25 * (k % 5), (-0.95, 0.95)[j % 2])))
+            rings.append(ring)
+        for low, up in zip(rings, rings[1:]):
+            for e in range(sides):
+                mesh.quad(mesh.material, low[e], low[e + 1], up[e + 1], up[e])
+        for j in range(sprays):
+            t = 0.40 + 0.60 * (j + rng.uniform(0.2, 0.8)) / sprays if j < sprays - 1 else 0.97
+            aim = (on(min(t + 0.05, 1.0)) - on(t - 0.05)) + 0.05 * out + rng.normal(0, 0.035, 3)
+            aim /= np.linalg.norm(aim)
+            size = rng.uniform(0.29, 0.42)
+            card(mesh, on(t) - 0.02 * aim, aim, size * 0.95, size, int(rng.integers(3)), rng.uniform(0, 7), out * 0.55 + np.array([0, 0.7, 0]))
+    return mesh
+
+
 def atlas(name, pictures, cells, fill):
-    sheet, cover = np.zeros((cells * CELL, cells * CELL, 3)), np.zeros((cells * CELL, cells * CELL))
+    side = pictures[fill].cell
+    sheet, cover = np.zeros((cells * side, cells * side, 3)), np.zeros((cells * side, cells * side))
     for cell in range(cells**2):
         y, x = divmod(cell, cells)
         color, alpha = pictures.get(cell, pictures[fill]).small()
-        spot = np.s_[y * CELL : (y + 1) * CELL, x * CELL : (x + 1) * CELL]
+        spot = np.s_[y * side : (y + 1) * side, x * side : (x + 1) * side]
         sheet[spot], cover[spot] = color, needles.solidify(alpha)
     Image.fromarray((np.dstack([sheet, cover]).clip(0, 1) * 255).round().astype(np.uint8)).save(OUT / f"{name}.png", optimize=True)
     (OUT / f"{name}.png.oloimport").write_text(IMPORT_COLOUR, encoding="utf-8", newline="\n")
@@ -411,5 +494,11 @@ if __name__ == "__main__":
     for suffix, season in (("", "summer"), ("Dry", "dry")):
         name = f"Tussock{suffix}"
         atlas(name, tussock_pictures(season), 2, 3)
+        write(near, name, name)
+        write(far, f"{name}Far", name)
+    near, far = alder(21, 3, 4, 14), alder(11, 3, 2, 7)
+    for suffix, season in (("", "green"), ("Autumn", "autumn"), ("Bare", "bare")):
+        name = f"GreenAlder{suffix}"
+        atlas(name, alder_pictures(season), 2, 3)
         write(near, name, name)
         write(far, f"{name}Far", name)

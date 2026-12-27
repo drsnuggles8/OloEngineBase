@@ -2,7 +2,7 @@
 
 What stands on the ground within 80 m of the camera (#2166): grass, bents, bilberry and a few flowers. All of it is our
 own work, built by `python Tools/ArtPipeline/build_ground_cover.py`, alpenrose,
-bilberry and tussock grass by `build_low_shrubs.py`.
+bilberry, tussock grass and green alder by `build_low_shrubs.py`.
 
 | Mesh | What it is | Triangles | Stands on |
 |---|---|---:|---|
@@ -17,9 +17,16 @@ bilberry and tussock grass by `build_low_shrubs.py`.
 | `Bilberry…Far` | the same with fewer, larger cards | 154 | not placed yet |
 | `Tussock`, `TussockDry` | a clump of mat-grass, green at heart or all straw, leaning one way | 400 | not placed yet |
 | `Tussock…Far` | the same with fewer sheaves | 116 | not placed yet |
+| `GreenAlder`, `GreenAlderAutumn`, `GreenAlderBare` | a bush of 21 stems that leave the root almost level and bend upwards | 1,092 | not placed yet |
+| `GreenAlder…Far` | the same with 11 stems | 286 | not placed yet |
 
-**Colour of the three new plants:** painted for the light of the start scene at 11:00, so their layers take `BaseColor: [1, 1, 1]`, unlike
-the trees. The alpenrose's greens were measured in a game picture against three photographs. Blender shows all three too dark.
+**Colour of the new plants:** painted for the light of the start scene at 11:00, so their layers take `BaseColor: [1, 1, 1]`, unlike
+the trees. The alpenrose's greens were measured in a game picture against three photographs; the green alder has not been seen in the game yet. Blender shows them too dark.
+
+**Green alder:** 1.5 to 3 m high, in dense thickets in gullies and on wet, shady slopes, where avalanches run. Snow presses its stems
+down, and they rise again. `GreenAlder` from June, `…Autumn` in October (its leaves turn brownish, never bright), `…Bare` from November to
+May. Drawn after [this photograph](https://commons.wikimedia.org/wiki/File:Alnus_viridis_in_Ukrainian_Carpathian_Mountains_path.JPG),
+which is not used in it. Alpha cutoff 0.5.
 
 **Tussock grass:** 0.3 to 0.46 m high; `TussockDry` from September until the snow has gone. Drawn after
 [this photograph](https://commons.wikimedia.org/wiki/File:Nardus_stricta_kz1.jpg), which is not used in it. Alpha cutoff 0.5.

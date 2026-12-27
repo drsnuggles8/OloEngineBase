@@ -59,3 +59,21 @@ AssetSpec:
     - Mesh: TussockDryFar.gltf
       Kind: GroundCover
       Size: [2.05, 1.017, 1.94]
+    - Mesh: GreenAlder.gltf
+      Kind: LowShrub
+      Size: [1.716, 1.019, 1.944]
+    - Mesh: GreenAlderFar.gltf
+      Kind: LowShrub
+      Size: [1.891, 1.019, 1.463]
+    - Mesh: GreenAlderAutumn.gltf
+      Kind: LowShrub
+      Size: [1.716, 1.019, 1.944]
+    - Mesh: GreenAlderAutumnFar.gltf
+      Kind: LowShrub
+      Size: [1.891, 1.019, 1.463]
+    - Mesh: GreenAlderBare.gltf
+      Kind: LowShrub
+      Size: [1.716, 1.019, 1.944]
+    - Mesh: GreenAlderBareFar.gltf
+      Kind: LowShrub
+      Size: [1.891, 1.019, 1.463]
