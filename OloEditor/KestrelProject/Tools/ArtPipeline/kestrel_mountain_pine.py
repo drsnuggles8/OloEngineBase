@@ -49,7 +49,7 @@ def _bud(strokes, tip, along, rng):
         strokes.add([tip + along * long * a + [0, 0, 0.02]], [tip + along * long * b + [0, 0, 0.02]], w, tone, (0.3, 0, 0.8), 0)
 
 
-def _cone(strokes, at, rng):
+def cone_(strokes, at, rng):
     tone, turn = np.array(CONE) * rng.uniform(0.8, 1.3), rng.uniform(-0.6, 0.6)
     _lump(strokes, at, 0.026, tone, (0, 0, 1), 1.45, turn)
     for _ in range(9):  # its scales catch the light
@@ -57,12 +57,12 @@ def _cone(strokes, at, rng):
         strokes.add([p], [p + [0.003, rng.uniform(-0.002, 0.002), 0]], 0.0035, tone * 2.1, (0.2, 0.3, 0.8), 0)
 
 
-def _brush(s, path, radius: float, rng, age: float, start: float):
+def brush(s, path, radius: float, rng, age: float, start: float, style=STYLE, tuft: int = 70):
     """A shoot: needles all round it that leave it steeply and bend forward, dark at their foot and light at their end; the last ones close over the bud."""
     seg = np.diff(path, axis=0)
-    s.add(path[:-1], path[1:], 2 * radius * np.linspace(1, 0.6, len(seg)), np.array(STYLE.wood) * rng.uniform(0.8, 1.15), (0, 0, 1), 0)
+    s.add(path[:-1], path[1:], 2 * radius * np.linspace(1, 0.6, len(seg)), np.array(style.wood) * rng.uniform(0.8, 1.15), (0, 0, 1), 0)
     long = np.linalg.norm(seg, axis=1).sum()
-    many, tuft = int(long * (1 - start) * STYLE.per_metre), 70
+    many = int(long * (1 - start) * style.per_metre)
     at = np.concatenate([rng.uniform(start, 1.0, many), np.full(tuft, 0.999)])
     i = np.minimum((at * len(seg)).astype(int), len(seg) - 1)
     foot, along = path[i] + seg[i] * (at * len(seg) - i)[:, None], needles._unit(seg[i])
@@ -70,30 +70,30 @@ def _brush(s, path, radius: float, rng, age: float, start: float):
     up = np.cross(side, along)
     phi = rng.uniform(0, math.tau, len(at))[:, None]
     round_ = side * np.cos(phi) + up * np.sin(phi)
-    lean = np.radians(STYLE.spread * rng.uniform(0.75, 1.15, len(at)))
+    lean = np.radians(style.spread * rng.uniform(0.75, 1.15, len(at)))
     lean[many:] = np.radians(rng.uniform(4, 58, tuft))
-    needle = STYLE.needle * rng.uniform(0.8, 1.15, len(at))
+    needle = style.needle * rng.uniform(0.8, 1.15, len(at))
     needle *= 1 - 0.45 * np.clip((at - 0.72) / 0.28, 0, 1) * rng.uniform(0.35, 1.3, len(at))  # the youngest are the shortest: a round tip, no shaving brush
     needle = needle[:, None]
     knee = foot + (along * np.cos(lean)[:, None] + round_ * np.sin(lean)[:, None]) * needle * 0.5
     lean = lean * 0.55
     tip = knee + (along * np.cos(lean)[:, None] + round_ * np.sin(lean)[:, None]) * needle * 0.5
     light = np.clip((1 - age) * (0.45 + 0.55 * at), 0, 1)[:, None]
-    tone = (np.array(STYLE.old) * (1 - light) + np.array(STYLE.young) * light) * rng.uniform(0.78, 1.22, (len(at), 1)) * (0.85 + 0.25 * np.clip(round_[:, 2:3], -0.8, 1))
+    tone = (np.array(style.old) * (1 - light) + np.array(style.young) * light) * rng.uniform(0.78, 1.22, (len(at), 1)) * (0.85 + 0.25 * np.clip(round_[:, 2:3], -0.8, 1))
     normal = needles._unit(round_ + [0, 0, 0.5])
-    s.add(foot, knee, STYLE.needle_width, tone * 0.62, normal, 1)
-    s.add(knee, tip, STYLE.needle_width, tone * 1.12, normal, 1)
+    s.add(foot, knee, style.needle_width, tone * 0.62, normal, 1)
+    s.add(knee, tip, style.needle_width, tone * 1.12, normal, 1)
 
 
 def candle(rng, length: float, width: float, cone: bool) -> needles.Strokes:
     """One shoot seen from beside, growing along x. One to a card: several on one run together into a leaf."""
     s = needles.Strokes()
     path = needles._curve((0, 0, 0), (1, rng.uniform(-0.08, 0.08), 0), length - 0.060, rng, steps=10, wobble=0.03)
-    _brush(s, path, 0.0040, rng, rng.uniform(0.0, 0.55), 0.13)
+    brush(s, path, 0.0040, rng, rng.uniform(0.0, 0.55), 0.13)
     if rng.random() < 0.6:
         _bud(s, path[-1], path[-1] - path[-2], rng)
     if cone:
-        _cone(s, path[4] + np.array([0, rng.choice((-1, 1)) * 0.020, 0.04]), rng)
+        cone_(s, path[4] + np.array([0, rng.choice((-1, 1)) * 0.020, 0.04]), rng)
     return s
 
 
@@ -283,7 +283,7 @@ def cover(mesh: Mesh, bush: Bush, patch: Patch, size: int, material: str, near: 
             y = height(x, z) * flat - 0.006 if i < rings else -0.040 * bush.height
             e = 0.06
             n = np.array([(height(x - e, z) - height(x + e, z)) * flat, 2 * e, (height(x, z - e) - height(x, z + e)) * flat])
-            row.append(mesh.vertex((x, y, z), n, _uv(patch, size, 0.02 + 0.96 * abs((k / sides * 4) % 2 - 1), 0.02 + 0.96 * i / rings)))
+            row.append(mesh.vertex((x, y, z), n, _uv(patch, size, 0.5 + 0.48 * i / rings * math.cos(k_ * math.tau / sides), 0.5 + 0.48 * i / rings * math.sin(k_ * math.tau / sides))))
         rows.append(row)
     for a, b in zip(rows, rows[1:]):
         for k in range(sides):
