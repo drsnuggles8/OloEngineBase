@@ -1,10 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    Sche: fuzzoóö—çoot2
-  - {Type: Node, Id: fuzz.nyde.root1, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    S:
-  - {Type: Node, Id: fuzz.node.root,  After: [fuzz.node.b]}
-nitions:{TLLemissi.rootn3
