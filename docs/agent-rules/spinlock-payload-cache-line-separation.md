@@ -34,10 +34,11 @@ The bar that separated it from the rest:
    A flag that's always read-then-immediately-locked (double-checked-locking
    idiom) doesn't get the "spinning reader avoids the lock" benefit from
    separation — the mutex's own cache-line traffic already dominates. This is
-   why `Core/Ref.cpp`'s `LiveReferencesData::isValid` was **not** padded
-   despite sitting next to `FMutex mutex` and being read unlocked at the top
-   of every `Ref<T>` add/release/lock: every one of those call sites goes on
-   to acquire the lock in the common (non-shutdown) path anyway. See
+   why the shutdown flag `Core/Ref.cpp`'s `LiveReferencesData` had then was
+   **not** padded despite sitting next to `FMutex mutex` and being read unlocked
+   at the top of every `Ref<T>` add/release/lock: every one of those call sites
+   went on to acquire the lock anyway. (The flag is gone: the registry is never
+   destroyed now, so nothing has to ask whether it still exists.) See
    [intrusive-refcount-weakref-races.md](intrusive-refcount-weakref-races.md) —
    that doc's own conclusion is the more important one here: the *global
    mutex itself* (one lock serializing
