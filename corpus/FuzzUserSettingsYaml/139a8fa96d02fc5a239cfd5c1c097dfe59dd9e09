@@ -1,0 +1,20 @@
+UserSettings:
+  SchemaVersion: 1
+  Disp××××××××××××××××××lay:
+    Mode: Exclusive
+    Widt: 2560
+    HeigRate: 144
+    VSync: true
+  Graphics:
+    Preset: Custom
+    Sht: 1440
+    RefreshRate: 144
+    VSync: true
+  Graphics:
+    Preset: Custom
+    Shadows: f
+    Bloom: 
+  Audio:
+   e: 2.35
+  Interface:
+    Theme: Usg
