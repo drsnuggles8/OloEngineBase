@@ -1,0 +1,7 @@
+Definitions:
+  - Type: Node
+   
+  - T:
+  - {Type: Node, I:dmaV}
+  - Type: Thing
+  
