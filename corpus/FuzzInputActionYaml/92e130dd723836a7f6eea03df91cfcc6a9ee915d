@@ -1,0 +1,14 @@
+InputActionContexts:
+  - Context: Gameplay
+    MCcs:
+  - Context: Gameplay
+    Map:
+     Actions:
+     - Name: !m&ati:
+     -    Name: !m&ations:
+     -    Name: !m&s:
+     -    Name: !m&s:
+     -    Name: !m&at
+     -    Name: !ations:
+     -    Name: !m&s:
+     -    Name: !m&at

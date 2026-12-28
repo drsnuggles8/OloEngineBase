@@ -1,0 +1,47 @@
+InputActionContexts:
+  - Contee: Te
+    Bindings:
+        -     TypeeyBoa:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+        -     Type
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     Typ  -  
+        - Name: e{d:sen g}
+          Bindings:
+        -     Tard       nputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     TypeeyBoard      Ty tions:
+        - Name: e{d:sen g}
+          Bindings:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     
+        - Name: e{d:sen g}
+          Bindings:
+        -    s:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{l:sen g}
+          Bindings:
+        -     Typee       66
