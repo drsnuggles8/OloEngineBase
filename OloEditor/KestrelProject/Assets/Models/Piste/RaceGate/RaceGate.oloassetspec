@@ -10,7 +10,7 @@ AssetSpec:
       Size: [3.9, 1.83, 0.08]
       Footprint: [-1.75, -0.05, 2.2, 0.05]
       CloseUps:
-        - [1.6, 1.6, 4.2, 0, 1.0, 0, 46]
+        - [2.55, 1.75, 1.0, 1.88, 1.58, 0, 40]
       Notes:
         Good: >-
           Bamboo and cloth, light enough to stand by the dozen.
@@ -21,7 +21,7 @@ AssetSpec:
       Size: [3.9, 1.83, 0.08]
       Footprint: [-1.75, -0.05, 2.2, 0.05]
       CloseUps:
-        - [1.6, 1.6, 4.2, 0, 1.0, 0, 46]
+        - [2.55, 1.75, 1.0, 1.88, 1.58, 0, 40]
       Notes:
         Good: >-
           The second colour, for every other gate.

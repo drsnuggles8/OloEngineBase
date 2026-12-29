@@ -48,11 +48,21 @@ namespace OloEngine::Tests
             SharedCopy copy;
             copy.File = known != s_Copies.end() ? known->second.File : TempRoot() / "_staged" / std::to_string(s_Copies.size());
             fs::create_directories(copy.File.parent_path());
-            fs::copy_file(source, copy.File);
-            // An hour old, so that any write changes it: one within the clock tick of this copy would not.
-            fs::last_write_time(copy.File, fs::last_write_time(copy.File) - std::chrono::hours(1));
-            copy.Time = fs::last_write_time(copy.File);
-            copy.Size = fs::file_size(copy.File);
+            try
+            {
+                fs::copy_file(source, copy.File);
+                // An hour old, so that any write changes it: one within the clock tick of this copy would not.
+                fs::last_write_time(copy.File, fs::last_write_time(copy.File) - std::chrono::hours(1));
+                copy.Time = fs::last_write_time(copy.File);
+                copy.Size = fs::file_size(copy.File);
+            }
+            catch (...)
+            {
+                // The next file takes the same name: what a full disk left of this one would stop it, and every one after it.
+                std::error_code ec;
+                fs::remove(copy.File, ec);
+                throw;
+            }
             return s_Copies.insert_or_assign(source, copy).first->second;
         }
     } // namespace

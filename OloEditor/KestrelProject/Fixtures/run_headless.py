@@ -6,6 +6,7 @@ from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
+import struct
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -179,7 +180,9 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     # More fixture commands at one instant than the queue's 1024-outcome history:
     # the runner keeps every verdict itself.
     many = json.loads((FIXTURES / "cp0-probes.json").read_text(encoding="utf-8"))
-    many["commands"] = [{"instant": 0, "command": "Kestrel.SetSimulationSpeed", "payload": "0100000000000000"}] * 1100
+    # SetSimulationSpeedCommand: Speed, StopMask, Borrowed.
+    speed = struct.pack("<3I", 1, 0, 0).hex()
+    many["commands"] = [{"instant": 0, "command": "Kestrel.SetSimulationSpeed", "payload": speed}] * 1100
     many_fixture = output / "cp0-many-commands-fixture.json"
     many_fixture.write_text(json.dumps(many), encoding="utf-8")
     many_config = json.loads(config.read_text(encoding="utf-8"))
