@@ -1,0 +1,5 @@
+Definitions:
+  - Type: Node
+    Next: #zz.node
+  - {Type: Node, Id: fuzz.node.root2, ±}
+  - Tpe:

@@ -1,0 +1,5 @@
+Definitions:
+  - zz.} R- zz.}
+  - {Type: Thing, Iount: 2000, Needs: [fuz.]}
+
+  - {Type: Thing,  Needs: [fuzz.]}

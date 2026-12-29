@@ -1,0 +1,18 @@
+Definitions:
+  - Tyfion: 1}
+  - Type: Thing
+    Id: !uzz.thing.lamp
+    SchemaVersionmaVersion: 1
+    Next: fuzz..t true
+    ize: [1, 2, 3]
+    Color: [0.5, 0.25,25, 0.125, 1]
+    Kind‚‚maVersion: 1}
+  - Type: Thing
+    Id: !uzz.thing.lamp
+  
+  - {Type: Node,ode, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: !uzz.thing.lamp
+    Sch: [0.5, 0.25,25, 0.125, 1]
+    Kind: B
+    t, fuzzDefinitions:

@@ -1,0 +1,175 @@
+Definitions:
+  - Type: Node
+    Id: vuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.nColoroot2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: Lamp
+    Count: 3
+    Weight≈chemaVersion: 1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thinw.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thinw.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersi:n: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    ersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Tyzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: Thi Thing
+    Idminitions:
+  - Type:uzz.node,de,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: Thi Thing
+    Idminitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: T Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Tyzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Sizeg
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion: 0}
+  - Type: Thi Thing
+    Idminitions:
+  - Type:uzz.node, fuzz.finitions.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.fs:
+  - Ty]e: Node
+    Id:
+  - {Type: Node,oot2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzz.node, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVesion: 0}
+  - Type: Thing
+    Iduzz.node.root, fuzz.finitions:
+  - Type: Node
+    Id:
+  - {Type: Node,aVersion:chemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: 0.125, 1]
+    Kind: B
+    Need[s: [fuzz.node.root, fuzz.node.root1]
