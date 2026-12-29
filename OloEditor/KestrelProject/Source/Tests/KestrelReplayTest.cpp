@@ -2240,6 +2240,12 @@ namespace Kestrel::Tests
         {
             u32 capturedEntities = 0;
             const auto state = SaveGameSerializer::CaptureSceneState(world, &capturedEntities);
+            const auto guestsIn = [](Scene& scene)
+            {
+                const auto* guests = Guests::Find(scene);
+                return guests ? static_cast<u32>(Guests::CensusOf(*guests).Present) : 0u;
+            };
+            const u32 present = guestsIn(world);
             u32 restoredGuests = 0;
             {
                 auto restored = Scene::Create();
@@ -2247,9 +2253,9 @@ namespace Kestrel::Tests
                 EXPECT_TRUE(SceneSerializer(restored).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
                 restored->PinGameContent();
                 EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, state));
-                if (const auto* guests = Guests::Find(*restored))
-                    restoredGuests = static_cast<u32>(Guests::CensusOf(*guests).Present);
+                restoredGuests = guestsIn(*restored);
             }
+            ASSERT_EQ(restoredGuests, present) << name << ": the captured state lost guests";
             // The part of a save the player's frame waits for starts with the capture on the game thread.
             std::vector<f64> captures;
             for (u32 i = 0; i < 12; ++i)
@@ -2269,63 +2275,103 @@ namespace Kestrel::Tests
             // Saved as the game saves: in the game's own project, with an asset manager running, as the
             // game always has one. Without it every save reads the content definition files from disk
             // again to compare the world's content with the project's. It is set only now, so the world
-            // above was built without loading a mesh. The project's Saves folder is git-ignored, and
-            // every file this writes is removed again, the folder too if it made it.
-            const Ref<AssetManagerBase> previousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
-            auto assets = Ref<EditorAssetManager>::Create();
-            assets->InitializeReadOnly();
-            Project::SetAssetManager(assets);
+            // above was built without loading a mesh.
+            struct GameAssets
+            {
+                Ref<AssetManagerBase> Previous = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+                Ref<EditorAssetManager> Running = Ref<EditorAssetManager>::Create();
+                GameAssets()
+                {
+                    Running->InitializeReadOnly();
+                    Project::SetAssetManager(Running);
+                }
+                ~GameAssets()
+                {
+                    Running->UnloadLoadedAssets();
+                    Running->Shutdown();
+                    Project::RestoreActive(Project::GetActive(), Previous);
+                }
+                GameAssets(const GameAssets&) = delete;
+                GameAssets& operator=(const GameAssets&) = delete;
+            } assets;
             (void)GameModuleHost::GetActiveContent();
-            const auto folder = SaveGameManager::GetSaveDirectory();
-            const bool folderExisted = std::filesystem::exists(folder);
-            std::filesystem::create_directories(folder);
-            std::set<std::filesystem::path> before;
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
-                before.insert(entry.path());
+            ResortSaves::Notice notice;
+            const auto pump = []
+            {
+                Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            };
+            // The project's Saves folder is git-ignored, and an editor may be saving to it meanwhile. So
+            // only the files of this test's own resort are removed, and a folder only if this made it
+            // and nothing else is in it.
+            struct OwnSaves
+            {
+                std::filesystem::path Folder = SaveGameManager::GetSaveDirectory();
+                std::filesystem::path Reserved = Folder / "Reserved";
+                bool FolderExisted = std::filesystem::exists(Folder);
+                bool ReservedExisted = std::filesystem::exists(Reserved);
+                // The resort's ID, once a save has succeeded: until then the number can be another game's.
+                std::string Id;
+                [[nodiscard]] std::vector<std::filesystem::path> Files() const
+                {
+                    std::vector<std::filesystem::path> files;
+                    if (Id.empty())
+                        return files;
+                    std::error_code ec;
+                    for (const char* slot : { "_0", "_1", "_2" })
+                        if (auto file = SaveGameManager::GetSaveFilePath("autosave_" + Id + slot); std::filesystem::exists(file, ec))
+                            files.push_back(std::move(file));
+                    if (auto marker = Reserved / Id; std::filesystem::exists(marker, ec))
+                        files.push_back(std::move(marker));
+                    return files;
+                }
+                ~OwnSaves()
+                {
+                    std::error_code ec;
+                    for (const auto& file : Files())
+                    {
+                        std::filesystem::remove(file, ec);
+                        EXPECT_FALSE(ec) << file << " stayed: " << ec.message();
+                    }
+                    // remove() leaves a folder that is not empty.
+                    if (!ReservedExisted)
+                        std::filesystem::remove(Reserved, ec);
+                    if (!FolderExisted)
+                        std::filesystem::remove(Folder, ec);
+                }
+            } own;
+            std::filesystem::create_directories(own.Folder);
             ResortSaves::CurrentResort resort;
             resort.StartNew();
-            ResortSaves::Notice notice;
             std::vector<f64> frames, whole;
             for (u32 i = 0; i < 12; ++i)
             {
                 const auto begin = std::chrono::steady_clock::now();
                 ResortSaves::AutoSave(world, resort, notice);
-                frames.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
-                const auto deadline = begin + std::chrono::seconds(60);
-                while (notice.Saving() && std::chrono::steady_clock::now() < deadline)
-                {
-                    Tasks::FNamedThreadManager::Get().GetQueue(Tasks::ENamedThread::GameThread).ProcessAll(true);
-                    std::this_thread::sleep_for(std::chrono::milliseconds(1));
-                }
-                EXPECT_FALSE(notice.Saving()) << name << ": the save did not end within a minute";
-                whole.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+                const f64 frame = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count();
+                // To its end, however long it takes: every save reports one, and its file must not
+                // appear after the cleanup.
+                while (notice.Saving())
+                    pump();
+                const auto took = std::chrono::steady_clock::now() - begin;
+                if (!notice.Failed())
+                    own.Id = resort.Id();
+                ASSERT_FALSE(notice.Failed()) << name << ": " << notice.Text();
+                ASSERT_LT(took, std::chrono::seconds(60)) << name << ": the save did not end within a minute";
+                frames.push_back(frame);
+                whole.push_back(std::chrono::duration<f64, std::milli>(took).count());
             }
-            std::vector<std::filesystem::path> written;
+            const auto written = own.Files();
+            ASSERT_EQ(written.size(), 4u) << name << ": three autosaves and the resort's marker";
             std::uintmax_t bytes = 0;
-            for (const auto& entry : std::filesystem::recursive_directory_iterator(folder))
-            {
-                if (!entry.is_regular_file() || before.contains(entry.path()))
-                    continue;
-                written.push_back(entry.path());
-                if (entry.path().extension() == ".olosave")
-                    bytes = std::max(bytes, entry.file_size());
-            }
-            std::error_code removed;
             for (const auto& file : written)
-                std::filesystem::remove(file, removed);
-            if (!folderExisted)
-                std::filesystem::remove_all(folder, removed);
-            assets->UnloadLoadedAssets();
-            assets->Shutdown();
-            Project::RestoreActive(Project::GetActive(), previousAssets);
+                bytes = std::max(bytes, std::filesystem::file_size(file));
             // The first save also warms the caches; the rest are what a player meets.
             const std::vector<f64> first{ frames.front() };
             frames.erase(frames.begin());
             whole.erase(whole.begin());
             std::ranges::sort(frames);
             std::ranges::sort(whole);
-            const auto* guests = Guests::Find(world);
-            const u32 present = guests ? static_cast<u32>(Guests::CensusOf(*guests).Present) : 0u;
             std::cout << std::format("[AutosaveCost] {}, {} guests, saved in the game's project: the call {:.2f} ms median, {:.2f} ms most (first save {:.2f} ms); "
                                      "until written {:.0f} ms median; {} files written, the largest save {:.0f} KiB\n",
                                      name, present, frames[frames.size() / 2], frames.back(), first.front(), whole[whole.size() / 2],
@@ -2338,7 +2384,7 @@ namespace Kestrel::Tests
         start->PinGameContent();
         start->PrepareNewGameWorld({});
         start->OnUpdateRuntime(Timestep{ 0.0f });
-        time("a new game in the start valley", *start);
+        ASSERT_NO_FATAL_FAILURE(time("a new game in the start valley", *start));
 
         // The busiest world a player autosaves: the tow and its piste open at noon with more day
         // visitors than it carries. (The stress mountain is a benchmark, which never autosaves, and
