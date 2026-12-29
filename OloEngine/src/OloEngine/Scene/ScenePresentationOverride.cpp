@@ -69,6 +69,8 @@ namespace OloEngine
 
     bool ScenePresentationOverride::IsUsable() const
     {
+        if (!OwnView)
+            return true;
         const auto finite = [](const f32 value)
         { return std::isfinite(value); };
         if (!Math::IsFinite(Position) || !finite(Orientation.x) || !finite(Orientation.y) || !finite(Orientation.z) ||
@@ -102,6 +104,7 @@ namespace OloEngine
             FogSettings SceneFog, Fog;
             PrecipitationSettings ScenePrecipitation, Precipitation;
             SnowAccumulationSettings SceneAccumulation, Accumulation;
+            f32 FogAirLeft = 1.0f;
         };
         std::optional<SkyBefore> Weather;
     };
@@ -110,10 +113,12 @@ namespace OloEngine
         : m_Scene(scene), m_Saved(std::make_unique<Saved>())
     {
         m_Saved->Post = Renderer3D::GetPostProcessSettings();
-        presentation.ApplyTo(Renderer3D::GetPostProcessSettings(), height);
         m_Saved->UIEnabled = scene.GetUIData().Enabled;
         if (presentation.HideUI)
             scene.GetUIData().Enabled = false;
+        if (!presentation.OwnView)
+            return;
+        presentation.ApplyTo(Renderer3D::GetPostProcessSettings(), height);
 
         const entt::entity sun = FirstEnabled<TimeOfDayComponent>(scene);
         // Saved whenever a clock drives the light, not only with an hour of our own: the light
@@ -144,6 +149,7 @@ namespace OloEngine
             Renderer3D::GetPrecipitationSettings(),
             scene.GetSnowAccumulationSettings(),
             Renderer3D::GetSnowAccumulationSettings(),
+            Renderer3D::GetFogAirLeft(),
         });
         const auto& sky = *presentation.Weather;
         WeatherPreset shown = WeatherSystem::PresetFor(weather, sky.State);
@@ -181,6 +187,7 @@ namespace OloEngine
             Renderer3D::GetFogSettings() = sky->Fog;
             Renderer3D::GetPrecipitationSettings() = sky->Precipitation;
             Renderer3D::GetSnowAccumulationSettings() = sky->Accumulation;
+            Renderer3D::SetFogAirLeft(sky->FogAirLeft);
         }
     }
 } // namespace OloEngine

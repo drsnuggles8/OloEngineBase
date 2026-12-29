@@ -2658,6 +2658,49 @@ namespace Kestrel::Economy
         ++economy.Revision;
     }
 
+    namespace
+    {
+        // A month's interest on a loan, with what is below a minor unit carried to the next
+        // month. Empty when it leaves the range of Money.
+        std::optional<Ledger::Money> ChargeInterest(LoanRecord& loan)
+        {
+            const Ledger::Money bps = static_cast<Ledger::Money>(loan.AnnualInterestBasisPoints);
+            if (bps <= 0)
+                return 0;
+            const Ledger::Money whole = (loan.Principal / kInterestDivisor) * bps;
+            const Ledger::Money partial = (loan.Principal % kInterestDivisor) * bps + loan.InterestRemainder;
+            const Ledger::Money extra = partial / kInterestDivisor;
+            if (whole > std::numeric_limits<Ledger::Money>::max() - extra)
+                return std::nullopt;
+            loan.InterestRemainder = partial % kInterestDivisor;
+            return whole + extra;
+        }
+    } // namespace
+
+    Ledger::Money LoanPaymentsUntil(const KestrelEconomyComponent& economy, const CalendarConfig& config, u64 now, u64 until)
+    {
+        constexpr Ledger::Money kMost = std::numeric_limits<Ledger::Money>::max();
+        TArray<LoanRecord> loans = economy.Loans;
+        const CalendarDate today = Calendar::DateOf(now, config);
+        Ledger::Money total = 0;
+        for (i32 closing = Ledger::LedgerMonth{ today.Year, today.Month }.ToIndex(); !loans.IsEmpty(); ++closing)
+        {
+            const auto next = Ledger::LedgerMonth::FromIndex(closing + 1);
+            const u64 boundary = Calendar::SecondsOf(next.Year, next.Month, 1, 0, config);
+            if (boundary > until || boundary <= now)
+                break;
+            for (LoanRecord& loan : loans)
+            {
+                if (loan.Principal <= 0 || closing < loan.OriginatedMonthIndex)
+                    continue;
+                total = Ledger::ClampedAdd(total, ChargeInterest(loan).value_or(kMost));
+                if (++loan.MonthsElapsed >= loan.TermMonths)
+                    total = Ledger::ClampedAdd(total, std::exchange(loan.Principal, 0));
+            }
+        }
+        return total;
+    }
+
     Ledger::PostingError SettleMonthClose(Scene& scene, Ledger::LedgerMonth closingMonth, bool* outSettled)
     {
         if (outSettled)
@@ -2696,22 +2739,14 @@ namespace Kestrel::Economy
         {
             if (loan.Principal <= 0 || closingMonth.ToIndex() < loan.OriginatedMonthIndex)
                 continue;
-            const Ledger::Money bps = static_cast<Ledger::Money>(loan.AnnualInterestBasisPoints);
-            if (bps > 0)
+            const auto interest = ChargeInterest(loan);
+            if (!interest)
+                return Ledger::PostingError::Overflow;
+            if (*interest > 0)
             {
-                const Ledger::Money whole = (loan.Principal / kInterestDivisor) * bps;
-                const Ledger::Money partial = (loan.Principal % kInterestDivisor) * bps + loan.InterestRemainder;
-                const Ledger::Money extra = partial / kInterestDivisor;
-                if (whole > std::numeric_limits<Ledger::Money>::max() - extra)
-                    return Ledger::PostingError::Overflow;
-                const Ledger::Money interest = whole + extra;
-                loan.InterestRemainder = partial % kInterestDivisor;
-                if (interest > 0)
-                {
-                    if (const auto error = Ledger::PayInterest(*ledger, kBook, closingMonth, interest);
-                        error != Ledger::PostingError::None)
-                        return error;
-                }
+                if (const auto error = Ledger::PayInterest(*ledger, kBook, closingMonth, *interest);
+                    error != Ledger::PostingError::None)
+                    return error;
             }
             ++loan.MonthsElapsed;
         }
@@ -2919,9 +2954,11 @@ namespace Kestrel::Economy
         hasher.WriteI64(economy->DayPassAskedSum);
         hasher.WriteU64(economy->DayOpeningStart);
         writeFlows(economy->DayOpening);
-        hasher.WriteU64(static_cast<u64>(economy->Days.Num()));
-        for (const BusinessDay& day : economy->Days)
+        const i32 digested = std::min(economy->Days.Num(), kDigestedBusinessDays);
+        hasher.WriteU64(static_cast<u64>(digested));
+        for (i32 i = economy->Days.Num() - digested; i < economy->Days.Num(); ++i)
         {
+            const BusinessDay& day = economy->Days[i];
             for (const u64 count : { day.DayStart, day.Candidates, day.Visitors, day.SeasonPassVisitors, day.DayPassesSold,
                                      day.SeasonPassesSold, day.Meals, day.TopComplaintGuests })
                 hasher.WriteU64(count);

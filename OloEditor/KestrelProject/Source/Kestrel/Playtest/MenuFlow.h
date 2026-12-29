@@ -57,6 +57,8 @@ namespace Kestrel
             Choice Choose = Choice::None;
             // Picture mode, over the paused game (#2183).
             bool OpenPictureMode = false;
+            // The game runs on and everything over it goes (#2347).
+            bool HideInterface = false;
         };
 
         void Start(const OloEngine::GameAppShellLaunch& launch);
@@ -132,6 +134,7 @@ namespace Kestrel
             Save,
             Settings,
             Picture,
+            HideInterface,
             MainMenu,
             Quit
         };
@@ -146,7 +149,8 @@ namespace Kestrel
             // The keys and what the mouse does.
             Keys
         };
-        void AutosaveBeforeLeaving(OloEngine::Scene& running);
+        // Whether an autosave was started.
+        bool AutosaveBeforeLeaving(OloEngine::Scene& running);
         void DrawSavePage(Menu::Ui& ui);
         void DrawReplacePage(Menu::Ui& ui);
         void DrawKeysPage(Menu::Ui& ui);
@@ -169,6 +173,8 @@ namespace Kestrel
         // A game autosaves on leaving once: a failed one is shown, and the next try to leave goes.
         bool m_LeaveAutosaveTried = false;
         bool m_ClosesAfterSave = false;
+        // The close that waits has started its autosave.
+        bool m_AutosavedToClose = false;
         Page m_Page = Page::Menu;
         std::string m_Name;
         bool m_NameSelected = false;

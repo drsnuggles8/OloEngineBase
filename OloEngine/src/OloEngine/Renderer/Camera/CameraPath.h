@@ -47,13 +47,25 @@ namespace OloEngine::CameraPath
 
     // The terrain's height at a place; nullopt where there is none.
     using GroundHeight = std::function<std::optional<f32>(f32 x, f32 z)>;
+    // Where a straight way over the terrain (x, z) crosses the lines between its cells: metres from
+    // `from`, in any order. Between two of them the height is bilinear, so what is said about the
+    // ground there is exact. Without it the ground is measured every half metre.
+    using GroundLines = std::function<void(glm::dvec2 from, glm::dvec2 to, TArray<f64>& metres)>;
+
+    // The most the ground is over the straight way, in metres (negative: it stays under it);
+    // nullopt when there is none anywhere on it.
+    [[nodiscard]] std::optional<f32> HighestOver(const glm::vec3& from, const glm::vec3& to, const GroundHeight& ground, const GroundLines& lines = {});
+    // The share of the way, 0 to 1, at which it first meets the ground; nullopt when it does not
+    // before its end or the ground's.
+    [[nodiscard]] std::optional<f32> FirstGroundOn(const glm::vec3& from, const glm::vec3& to, const GroundHeight& ground, const GroundLines& lines = {});
 
     // A flight through its points with no corner and no jump in speed.
     //
     // The path is a centripetal Catmull-Rom curve, which passes every point and neither loops nor
     // overshoots between close ones. It is measured, and travelled by distance: the speed is the
-    // same everywhere except a soft start and stop, however far apart the points are. Two points
-    // at one place (a pure turn) count as a step of kTurnMetres, so the camera turns there.
+    // same everywhere except a soft start and stop, however far apart the points are and however
+    // much it climbs over a ridge. The angles and the lens change without a jerk. Two points at one
+    // place (a pure turn) count as a step of kTurnMetres, so the camera turns there.
     class Flight
     {
       public:
@@ -66,7 +78,7 @@ namespace OloEngine::CameraPath
         // path is lifted to stay `clearance` metres above it, beginning well before a ridge, and
         // does not swing out over the edge of the ground: between two points that have ground
         // the curve is drawn in, to the straight line at most.
-        explicit Flight(std::span<const Point> points, const GroundHeight& ground = {}, f32 clearance = 0.0f);
+        explicit Flight(std::span<const Point> points, const GroundHeight& ground = {}, f32 clearance = 0.0f, const GroundLines& lines = {});
 
         [[nodiscard]] bool IsEmpty() const
         {
@@ -87,9 +99,12 @@ namespace OloEngine::CameraPath
             f32 Lift = 0.0f;
         };
         [[nodiscard]] glm::vec3 PositionAt(f32 parameter) const;
-        [[nodiscard]] f32 Smooth(f32 parameter, f32 (*value)(const Point&)) const;
+        [[nodiscard]] f32 Smooth(f32 distance, f32 (*value)(const Point&)) const;
         void StayOver(const GroundHeight& ground);
-        void LiftAbove(const GroundHeight& ground, f32 clearance);
+        // The samples' distances along the path, its lift included.
+        void Measure();
+        // Whether anything had to be lifted.
+        [[nodiscard]] bool LiftAbove(const GroundHeight& ground, f32 clearance, const GroundLines& lines);
 
         TArray<Point> m_Points; // yaw unwrapped, so the short way is a plain difference
         TArray<f32> m_Swing;    // per span: 1 the whole curve, 0 the straight line

@@ -115,8 +115,8 @@ pistes, and **-**, **+** and **As many as needed** set the crew of the whole res
 Patrollers stand by all day, six metres from the lift's top. The owner took one for a stuck guest (#2284), so the
 pointer over a patroller says who it is and what they do there (`PeopleAt`).
 
-On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller is the Garnet skier until the
-[patroller model](../content/asset-catalogue.md) exists. They stand at their posts, ski the run they sweep, come
+On the mountain (`GuestCrowd::MapPatroller`, `MapRescuer`) every patroller wears the
+[Patroller body](../../Assets/Models/People/README.md), which no guest does: ochre jacket with a navy yoke, a rucksack with a blanket and a rope. They stand at their posts, ski the run they sweep, come
 down to a casualty, stand beside it and lead it to the foot of the run. A patroller on its way over lifts and
 other runs is not drawn, because the state holds no route. In the start valley the casualty lies in the rescue
 sled, on the back, the skis and poles strapped to its sides (`OnSled`), and the patroller holds its front grips (`Sled`);

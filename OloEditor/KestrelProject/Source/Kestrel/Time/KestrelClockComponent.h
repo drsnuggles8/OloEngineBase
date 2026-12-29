@@ -44,7 +44,7 @@ namespace Kestrel
         bool Advancing = false;
         u32 AdvanceSpeed = 0; // the speed it runs at; 0 = as fast as the budgets allow
         u64 AdvanceTarget = AdvanceRequest::kUnlimited;
-        u32 AdvanceStopMask = 0;
+        u32 AdvanceStopMask = 0; // of the advance, or of the speed it runs at (Clock::kSpeedStops)
         ClockStopReport LastStop;
 
         [[nodiscard]] bool operator==(const KestrelClockPacing&) const = default;

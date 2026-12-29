@@ -135,7 +135,7 @@ void main()
         if (!oloDepthIsSky(depth) && !oloGBufferFlagsAreUnlit(flags))
         {
             OloGBufferSurface surface = OloLoadGBufferSurface(v_TexCoord, depth, texture(u_GBufferNormal, v_TexCoord),
-                                                              texture(u_GBufferAlbedo, v_TexCoord));
+                                                              texture(u_GBufferAlbedo, v_TexCoord), flags);
             if (surface.Valid && PTFinite3(surface.Position))
                 result = PTInitial(PTPrimary(surface, index), index, pathSampler);
         }
