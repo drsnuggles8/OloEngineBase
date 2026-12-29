@@ -74,9 +74,9 @@ namespace Kestrel.UI
             else if (operable)
             {
                 InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
-                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center, building.Id))
-                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center, building.Id) : (FoodStop?)null,
-                                               m_Resort.MealsToday, m_Resort.FoodIncomeToday);
+                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center))
+                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center) : (FoodStop?)null,
+                                               m_Resort.MealsToday, m_Resort.FoodIncomeToday, food ? Seating.Of(building.Id) : null);
             }
             // A lift or piste has it from RoutePanel.
             if (building != null && !route)
@@ -427,7 +427,7 @@ namespace Kestrel.UI
             const int queue = 1;
             UITextComponent value = m_LiftStatValue[queue], note = m_LiftStatNote[queue];
             m_Visibility.SetShown(m_LiftStatTitle[queue]?.Entity, false);
-            bool late = line is ILiftQueueView view && !string.IsNullOrEmpty(view.QueueRemedy);
+            bool late = line is ILiftQueueView view && view.QueueTooLong;
             if (note != null)
             {
                 SetText(note, late ? $"wait {line.WaitMinutes} min, too long" : $"wait {line.WaitMinutes} min");

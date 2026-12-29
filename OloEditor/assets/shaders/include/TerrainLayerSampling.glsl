@@ -311,6 +311,10 @@ void oloTerrainApplyFarDetail(OloTerrainLayerCoords c, vec3 worldNormal, float v
     normalMap = normalize(vec3(normalMap.xy + 0.9 * lean / used, max(normalMap.z, 0.2)));
 }
 
+// Texels a side of the generated canopy map of the terrain itself (ForestLand::MapSize). A tile
+// around it is as wide and has fewer, so this also says how coarse the bound map is.
+const float OLO_FOREST_MAP_SIZE = 4096.0;
+
 // The macro map, applied to the surface the layer blend or the virtual-texture
 // resolve produced. Does nothing — to the bit — when the terrain has none:
 // u_TerrainMacroParams.x is a UBO value, so the branch is uniform over the draw.
@@ -357,12 +361,20 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
         // terrain-UV gradient through the terrain normal matrix, and divide by
         // the normal matrix's Y column length so uniform terrain scaling keeps
         // the base normal and relief on the same scale.
-        if (blend > 0.01 && u_TerrainMacroParams.w < 0.5)
+        // On the horizon only where a pixel is about as wide as a texel, or the
+        // edge of a coarse map would lean over a strip as wide as its texels. A
+        // coarser map also takes a longer step below. Give it the lean of the
+        // step the terrain's own map would take, or its crowns look like scales.
+        // From the side they do even then, with no single trees before them: fade it out.
+        float footprintUV = max(length(c.TopDx), length(c.TopDy));
+        float lean = max(footprintUV, 1.0 / OLO_FOREST_MAP_SIZE) / max(footprintUV, 1.0 / max(mapSize, 1.0));
+        float resolved = mix(1.0, smoothstep(0.25, 0.8, cell) * lean * smoothstep(0.1, 0.5, facing), u_TerrainMacroParams.w);
+        if (blend > 0.01 && resolved > 0.0)
         {
             float stepUV = max(1.0 / max(mapSize, 1.0), max(length(c.TopDx), length(c.TopDy)));
             float covX = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(stepUV, 0.0), c.TopDx, c.TopDy).a;
             float covZ = textureGrad(u_TerrainMacroMap, c.P.Top + vec2(0.0, stepUV), c.TopDx, c.TopDy).a;
-            float reliefStrength = smoothstep(0.01, 0.25, blend) * fade;
+            float reliefStrength = smoothstep(0.01, 0.25, blend) * fade * resolved;
             vec3 localRelief = vec3(-(covX - forest.a), 0.0, -(covZ - forest.a)) * reliefStrength;
             float normalScale = length(normalMatrix[1]);
             if (normalScale > 1e-8)
@@ -385,7 +397,7 @@ float oloTerrainApplyMacroMap(OloTerrainLayerCoords c, float viewDistance, vec3 
 }
 
 // The shade a stand of trees keeps on the ground between them, from the canopy map read
-// about eight cells wide. Call after the snow, which lies in that shade too. Near by it
+// about eight cells of the terrain's own map wide. Call after the snow, which lies in that shade too. Near by it
 // takes only the light of the sky the crowns hide; further out, where single trees throw
 // no shadow of their own, the sun's as well: without it the gaps in a far forest are the
 // brightest thing on the mountain. `canopy` is what oloTerrainApplyMacroMap returned.
@@ -395,7 +407,9 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
         return;
     float mapSize = float(textureSize(u_TerrainMacroMap, 0).x);
     float cell = max(length(c.TopDx), length(c.TopDy)) * mapSize;
-    float stand = textureLod(u_TerrainMacroMap, c.P.Top, max(3.0, log2(max(cell, 1.0)))).a;
+    // The same width on the ground in every map, so the shade does not change at a tile's border.
+    float width = max(3.0 + log2(mapSize / OLO_FOREST_MAP_SIZE), 0.0);
+    float stand = textureLod(u_TerrainMacroMap, c.P.Top, max(width, log2(max(cell, 1.0)))).a;
     float shade = smoothstep(0.08, 0.60, stand) * (1.0 - canopy);
     float farther = max(u_TerrainMacroParams.w, smoothstep(250.0, 900.0, viewDistance));
     ao *= 1.0 - 0.45 * shade;

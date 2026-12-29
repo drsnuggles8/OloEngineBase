@@ -108,6 +108,24 @@ namespace OloEngine
 #endif
         }
 
+        // Rename `from` to `to` unless there is a `to`, in one step of the file system.
+        [[nodiscard]] std::error_code MoveToNewFile(const std::filesystem::path& from, const std::filesystem::path& to,
+                                                    [[maybe_unused]] bool durable)
+        {
+#ifdef OLO_PLATFORM_WINDOWS
+            if (!::MoveFileExW(from.c_str(), to.c_str(), durable ? MOVEFILE_WRITE_THROUGH : 0))
+                return { static_cast<int>(::GetLastError()), std::system_category() };
+            return {};
+#else
+            // rename(2) always replaces; a second name for the file is refused when it is taken.
+            if (::link(from.c_str(), to.c_str()) != 0)
+                return { errno, std::generic_category() };
+            // The file is in place. A leftover first name is only a stray temporary.
+            (void)::unlink(from.c_str());
+            return {};
+#endif
+        }
+
         // Make a completed rename durable. On POSIX a rename is atomic at once but
         // reaches the disk only with its directory entry, so the directory itself
         // is synced. Windows needs nothing more: MOVEFILE_WRITE_THROUGH already
@@ -254,8 +272,10 @@ namespace OloEngine
         if (options.BeforeReplace && !options.BeforeReplace(temporary.Path()))
             return false;
 
-        if (const std::error_code renameError = ReplaceFile(temporary.Path(), target, options.Durable))
-            return fail(std::format("cannot replace it with '{}': {}", temporary.Path().string(), renameError.message()));
+        const std::error_code renameError = options.KeepExisting ? MoveToNewFile(temporary.Path(), target, options.Durable)
+                                                                 : ReplaceFile(temporary.Path(), target, options.Durable);
+        if (renameError)
+            return fail(std::format("cannot {} it with '{}': {}", options.KeepExisting ? "create" : "replace", temporary.Path().string(), renameError.message()));
         temporary.Release();
 
         if (options.Durable)

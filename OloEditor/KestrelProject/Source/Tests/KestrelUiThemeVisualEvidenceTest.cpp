@@ -4,7 +4,8 @@
 // Run in its own process with OLO_KESTREL_THEME_VISUAL=gl or OLO_KESTREL_THEME_VISUAL=vulkan.
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
-// midwinter (a "_Snow" in the name); "play" takes the panels on a sunny day with snow and guests.
+// midwinter (a "_Snow" in the name); "play" takes the panels on a sunny day with snow and guests;
+// "hut" a hut's panel at lunch on such a day and the list of problems when it is full (#2318).
 // OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
 // "brief" those that show most, in two themes.
 // OLO_KESTREL_THEME_HIDDEN=1 takes only pictures before, while and after everything over the mountain is hidden (#2347),
@@ -191,16 +192,20 @@ namespace Kestrel::Tests
             scene->OnViewportResize(width, height);
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
-            // What the pictures of names show costs more than a new game has.
+            // What the pictures of names show costs more than a new game has, and so do the tow, the piste and the restaurant of
+            // the run without an option (#2293).
             const bool namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
-            if (namesOnly)
+            const bool anyOption = std::ranges::any_of(std::array{ "ARRIVAL", "GOALS", "GUEST_NUMBERS", "HIDDEN", "PROBLEMS" }, [](const char* option)
+                                                       { const auto set = Env::Get(std::string("OLO_KESTREL_THEME_") + option); return set && !set->empty(); });
+            if (namesOnly || !anyOption)
             {
                 for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
                     Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 100'000;
             }
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
-            const bool inPlay = arrival == "play", onSnow = arrival == "snow" || inPlay;
+            // "season": the same day with the page of the season's end alone (#2179).
+            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", inPlay = arrival == "play" || hutOnly || seasonOnly, onSnow = arrival == "snow" || inPlay;
             const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
             const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
@@ -253,7 +258,7 @@ namespace Kestrel::Tests
                 const char* Name;
             };
             // The pause menu is the app shell's (#1759): KestrelMenuVisualEvidenceTest captures it.
-            constexpr std::array<StageCase, 22> kStages = { {
+            constexpr std::array<StageCase, 23> kStages = { {
                 { 14, "Normal" },
                 { 15, "Events" },
                 { 16, "EventsAndTool" },
@@ -264,6 +269,7 @@ namespace Kestrel::Tests
                 { 1, "ResearchAndLegend" },
                 { 2, "Resort" },
                 { 3, "AdvanceDialog" },
+                { 27, "SeasonEnd" },
                 { 4, "PisteToday" },
                 { 26, "PisteFacts" },
                 { 30, "GoalsLift" },
@@ -408,6 +414,19 @@ namespace Kestrel::Tests
                 };
                 ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ liftId }));
+                // What the guest numbers say (#2293): everybody knows the resort, so its only lift holds everything up.
+                const bool guestNumbers = Env::Get("OLO_KESTREL_THEME_GUEST_NUMBERS") == "1";
+                if (guestNumbers)
+                    Economy::Ensure(*scene).KnownBasisPoints = 10'000;
+                u64 hut = 0;
+                if (hutOnly)
+                {
+                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut")));
+                    hut = Construction::Find(*scene)->Records.Last().Id;
+                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ hut }));
+                    ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
+                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ hut }));
+                }
                 // The first day at half past eleven with a clear sky and guests on the snow, after a week that filled the rating.
                 const auto skiers = [&]
                 {
@@ -420,10 +439,56 @@ namespace Kestrel::Tests
                     ASSERT_NO_FATAL_FAILURE(advanceTo(day * kSecondsPerDay + 11 * 3'600 + 1'800));
                     const auto weather = Weather::Sample(*scene, { 0.0f, 800.0f, 0.0f });
                     ASSERT_TRUE(weather);
-                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50;
+                    sunny = weather->CloudFraction < 0.25f && weather->PrecipitationMm < 0.01f && skiers() > 50 &&
+                            (!guestNumbers || Economy::Find(*scene)->Ahead.BottleneckLift != 0);
                 }
                 ASSERT_TRUE(sunny) << "no clear day with guests in the winter";
                 std::cout << "[KestrelUiTheme] in play on day " << Clock::Now(*scene) / kSecondsPerDay << " with " << skiers() << " guests\n";
+                if (guestNumbers)
+                {
+                    for (const ThemeCase& themeCase : kThemes)
+                        for (const StageCase& stage : { StageCase{ 2, "ResortForecast" }, StageCase{ 8, "LiftHoldsUp" }, StageCase{ 13, "ProblemsHoldsUp" } })
+                            (void)capture(themeCase, stage, liftId);
+                    // In the evening nobody waits, and the list still names it.
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(Clock::Now(*scene) / kSecondsPerDay * kSecondsPerDay + 20 * 3'600));
+                    for (int frame = 0; frame < 70; ++frame) // the HUD reads the list about once a second
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    for (const ThemeCase& themeCase : kThemes)
+                        (void)capture(themeCase, { 13, "ProblemsHoldsUpEvening" }, liftId);
+                    return;
+                }
+                if (hutOnly)
+                {
+                    ASSERT_NO_FATAL_FAILURE(advanceTo(Clock::Now(*scene) + 3'600));
+                    const auto seats = Guests::SeatingOf(*scene, hut);
+                    ASSERT_TRUE(seats);
+                    std::cout << "[KestrelUiTheme] the hut: " << seats->InsideTaken << " inside, " << seats->TerraceTaken << " outside, terrace " << static_cast<u32>(seats->Outdoors) << '\n';
+                    EXPECT_GT(seats->InsideTaken + seats->TerraceTaken, 0u) << "nobody has lunch";
+                    for (const ThemeCase& themeCase : kThemes)
+                        (void)capture(themeCase, { 8, "Hut" }, hut);
+                    // Staged: a day on which many found it full.
+                    auto& places = Guests::Ensure(*scene).FoodPlaces;
+                    const auto place = std::ranges::find(places, hut, &Guests::FoodPlace::Building);
+                    ASSERT_NE(place, places.end());
+                    place->Missed = 23;
+                    place->AtNoon = 20;
+                    for (int frame = 0; frame < 70; ++frame) // the HUD reads the list about once a second
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    for (const ThemeCase& themeCase : kThemes)
+                        for (const StageCase& stage : { StageCase{ 8, "HutFull" }, StageCase{ 13, "HutFullProblems" } })
+                            (void)capture(themeCase, stage, hut);
+                    return;
+                }
+                if (seasonOnly)
+                {
+                    for (const ThemeCase& themeCase : kThemes)
+                    {
+                        (void)capture(themeCase, { 27, "SeasonEnd" }, liftId);
+                        (void)capture(themeCase, { 28, "SeasonEndPoor" }, liftId);
+                        (void)capture(themeCase, { 28, "SeasonEndPoor" }, liftId, 2.0f);
+                    }
+                    return;
+                }
                 for (const ThemeCase& themeCase : kThemes)
                 {
                     // The camera of stage 20 stays: it looks at the lift from the opening distance.

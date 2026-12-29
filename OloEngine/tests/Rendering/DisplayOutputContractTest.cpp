@@ -300,6 +300,23 @@ TEST_F(DisplayOutputContract, TheMappingUsesTheDisplaysLuminanceUnlessOverridden
 
 // --- The settings lifecycle ---------------------------------------------------
 
+TEST_F(DisplayOutputContract, AViewThatIsReadBackComposesForSdrBesideAnHdrWindow)
+{
+    DisplayOutputSelection selection;
+    selection.Mode = DisplayOutputMode::HDR10;
+    DisplayOutput::PublishActive(selection, HdrDisplay(DisplayHdrState::On));
+    ASSERT_TRUE(DisplayOutput::GetViewMapping(false).IsHdr());
+    EXPECT_FALSE(DisplayOutput::GetViewMapping(true).IsHdr());
+    // Why it has to: two highlights the window tells apart are both past what eight bits hold.
+    const auto composed = [](const f32 scene)
+    {
+        const DisplayMapping window = DisplayOutput::GetViewMapping(false);
+        return NitsToComposition(ToneMapForHdrDisplay(glm::vec3(scene), window, false), window, 2.2f).r;
+    };
+    EXPECT_GT(composed(1.6f), 1.0f);
+    EXPECT_GT(composed(4.0f), composed(1.6f) + 0.1f);
+}
+
 TEST_F(DisplayOutputContract, SanitizeRepairsWhatAFileCanHold)
 {
     DisplayOutputSettings s;

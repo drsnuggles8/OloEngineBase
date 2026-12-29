@@ -228,6 +228,8 @@ namespace OloEngine
         }
         // The picture has its own resolution; nothing is reconstructed from a smaller one.
         post.Upscale = UpscaleMode::Off;
+        // The file has eight bits: on an HDR display too its highlights roll off as SDR's do.
+        post.ComposeForSdr = true;
 
         // First, because it is what can fail for want of memory: nothing is held yet.
         m_Stitcher.emplace(tiles);

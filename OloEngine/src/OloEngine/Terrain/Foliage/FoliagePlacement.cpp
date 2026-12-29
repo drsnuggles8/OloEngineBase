@@ -283,6 +283,7 @@ namespace OloEngine::FoliagePlacement
             SplatSource m_RuntimeExclusion; // what was built, on the exclusion's channel
             const ForestMask* m_Forest = nullptr;
             ForestGround m_Ground;
+            const ForestBroadField* m_Broad = nullptr;
             std::span<const ForestCorridor> m_Clearings;
             bool m_KeepCleared = false;
         };
@@ -477,7 +478,9 @@ namespace OloEngine::FoliagePlacement
         sources.m_Forest = masks.Forest && layer.FollowsForest ? &*masks.Forest : nullptr;
         sources.m_Ground = { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
                              .Resolution = masks.GroundResolution,
+                             .Origin = masks.Origin,
                              .Size = { worldSizeX, worldSizeZ, heightScale } };
+        sources.m_Broad = sources.m_Forest && sources.m_Forest->FollowsTerrain && !masks.Broad.IsEmpty() ? &masks.Broad : nullptr;
         sources.m_Clearings = { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) };
         sources.m_KeepCleared = keepCleared;
 
@@ -556,6 +559,16 @@ namespace OloEngine::FoliagePlacement
                 const f32 nx = worldX / worldSizeX;
                 const f32 nz = worldZ / worldSizeZ;
 
+                const glm::vec2 root = sources.m_Ground.Origin + glm::vec2(worldX, worldZ);
+                // Open ground is known before its slope is, and costs less.
+                ForestStand stand;
+                if (sources.m_Broad)
+                {
+                    stand = sources.m_Forest->At(root, *sources.m_Broad);
+                    if (!(stand.Share(1.0f) > 0.0f))
+                        return;
+                }
+
                 // Slope check — dot(normal, up)
                 const glm::vec3 normal = TerrainData::SampleNormal(heights, resolution, nx, nz,
                                                                    worldSizeX, worldSizeZ, heightScale);
@@ -582,12 +595,11 @@ namespace OloEngine::FoliagePlacement
                 if (suitability <= 0.0f)
                     return;
 
-                const glm::vec2 root{ worldX, worldZ };
                 // This mask takes the habitat in: it breaks the forest into groups
                 // where the habitat runs out.
                 if (followsTerrain)
                 {
-                    suitability = sources.m_Forest->At(root, sources.m_Ground).Share(suitability);
+                    suitability = (sources.m_Broad ? stand : sources.m_Forest->At(root, sources.m_Ground)).Share(suitability);
                     if (suitability <= 0.0f)
                         return;
                 }
@@ -616,7 +628,7 @@ namespace OloEngine::FoliagePlacement
                 f32 clump = 1.0f;
                 if (rules.m_ClumpStrength > 0.0f || rules.m_ClumpScaleInfluence > 0.0f)
                 {
-                    clump = std::pow(ClumpField(worldX, worldZ, rules.m_ClumpScale, rules.m_ClumpSeed),
+                    clump = std::pow(ClumpField(root.x, root.y, rules.m_ClumpScale, rules.m_ClumpSeed),
                                      rules.m_ClumpFalloff);
                     if (rules.m_ClumpStrength > 0.0f)
                     {

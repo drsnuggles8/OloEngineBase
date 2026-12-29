@@ -28,8 +28,6 @@ namespace Kestrel
     {
         constexpr f32 kPanelWidth = 540.0f;
         constexpr f32 kDegreesPerPixel = 0.12f;
-        // A frame longer than this (a window dragged, a view created) moves the camera no further.
-        constexpr f32 kLongestFrame = 0.1f;
         constexpr std::array<u32, 3> kScales{ 1, 2, 4 };
         // The focus slider runs from 1 m to 20 km, each step the same factor further.
         constexpr f32 kFocusDecades = 4.301f;
@@ -134,7 +132,7 @@ namespace Kestrel
         if (!IsActive())
             return;
         const auto now = Clock::now();
-        const f32 seconds = std::clamp(std::chrono::duration<f32>(now - m_LastFrame).count(), 0.0f, kLongestFrame);
+        const f32 seconds = std::max(std::chrono::duration<f32>(now - m_LastFrame).count(), 0.0f);
         m_LastFrame = now;
         const auto input = ReadInput();
         m_Mode.Update(input, seconds);

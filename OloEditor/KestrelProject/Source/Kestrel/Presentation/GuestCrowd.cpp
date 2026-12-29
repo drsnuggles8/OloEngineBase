@@ -1765,7 +1765,7 @@ namespace Kestrel::GuestCrowd
                 place = FindRider(world, guest.Id);
             if (place && place->OnLine)
             {
-                const f64 ride = std::max<f64>(line.RideSeconds, 1.0);
+                const f64 ride = std::max<f64>(line.RideSeconds * place->Slower, 1.0);
                 const f32 f = static_cast<f32>(std::clamp(1.0 - (static_cast<f64>(place->Arrival) - now) / ride, 0.0, 1.0));
                 if (f >= 1.0f)
                 {
@@ -1845,7 +1845,7 @@ namespace Kestrel::GuestCrowd
             {
                 return built ? LiftBoarding::WayToQueue(built->Bottom, InStation(*built, from), InStation(*built, to)) : LiftBoarding::Way{};
             };
-            // Who has just arrived, or comes out of a building, was not in the picture before. If it is
+            // Who comes from a lesson, was turned away by a lift or has just arrived was not on its way in the picture. If it is
             // too late for the way round the station it comes into the picture on the way every
             // passenger takes to the carrier, a little behind, and catches up.
             const bool unseen = world.Watching && passage.From == Came::Other;
@@ -2515,7 +2515,11 @@ namespace Kestrel::GuestCrowd
                         const auto& rider = lift.Line[static_cast<i32>(k)];
                         const f32 across = kSeatSpacing * (static_cast<f32>(k - i) - 0.5f * (seats - 1.0f));
                         if (rider.Id & Lifts::kGuestRiderBit)
-                            world.Riders.Add({ rider.Id, lift.Id, k - lift.LineHead, rider.Since, across, true });
+                        {
+                            RiderPlace place{ rider.Id, lift.Id, k - lift.LineHead, rider.Since, across, true };
+                            place.Slower = 100.0f / static_cast<f32>(std::max(lift.SpeedPercent, 1u));
+                            world.Riders.Add(place);
+                        }
                     }
                     i = end;
                 }
@@ -2721,14 +2725,12 @@ namespace Kestrel::GuestCrowd
                 if (!stand)
                     return false;
                 // Just off a lift, it goes over from where the way out ends (#2293).
-                if (const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
-                    ridden != world.Cableways.Records.end() && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)
+                const auto ridden = world.Cableways.Records.find(guest.Recent[0]);
+                const auto clear = ridden == world.Cableways.Records.end() ? std::nullopt : ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since);
+                if (clear && now - static_cast<f64>(guest.Since) < LiftBoarding::kSettleSeconds)
                 {
-                    if (const auto clear = ClearOf(world.Cableways, ridden->second, guest.Id, guest.Since))
-                    {
-                        Glide(SnowBy(world, guest.Where), *clear, *stand, static_cast<f32>((now - static_cast<f64>(guest.Since)) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
-                        return true;
-                    }
+                    Glide(SnowBy(world, guest.Where), *clear, *stand, static_cast<f32>((now - static_cast<f64>(guest.Since)) / LiftBoarding::kSettleSeconds), animation, guest.Id, out);
+                    return true;
                 }
                 f64 from = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
                 // Watched, a run ends and begins within reach of the node (WithinReach). Whoever stops for longer
@@ -2739,7 +2741,7 @@ namespace Kestrel::GuestCrowd
                     const Stand edge = WithinReach(world, guest.Where, *stand);
                     const f64 since = from;
                     const f64 takes = std::min(static_cast<f64>(glm::distance(edge.Position, stand->Position)) / kAsideSpeed, 0.4 * (until - since));
-                    const bool byRun = passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other && passage.From != LookAhead::Came::Walked;
+                    const bool byRun = !clear && passage.From != LookAhead::Came::Lift && passage.From != LookAhead::Came::Other && passage.From != LookAhead::Came::Walked;
                     if (takes > 0.0 && until - now < takes)
                     {
                         Glide(SnowBy(world, guest.Where), *stand, edge, static_cast<f32>(std::clamp(1.0 - (until - now) / takes, 0.0, 1.0)), animation, guest.Id, out);
@@ -2750,8 +2752,9 @@ namespace Kestrel::GuestCrowd
                         Glide(SnowBy(world, guest.Where), edge, *stand, static_cast<f32>(std::max(now - since, 0.0) / takes), animation, guest.Id, out);
                         return true;
                     }
-                    from += passage.From == LookAhead::Came::Lift ? static_cast<f64>(LiftBoarding::kSettleSeconds) : byRun ? takes
-                                                                                                                           : 0.0;
+                    // By whether it glided, not by where it is known to come from: a loaded save does not know that.
+                    from += clear ? static_cast<f64>(LiftBoarding::kSettleSeconds) : byRun ? takes
+                                                                                           : 0.0;
                     until -= takes;
                 }
                 Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
