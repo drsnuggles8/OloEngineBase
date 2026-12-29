@@ -1,0 +1,13 @@
+UserSettings:
+  SchemaVersion: 1
+  Disp×××××××××lay:
+    Mo    VSync: true
+  Graphics:
+    Preset: Custom
+    Sht: 1440
+    RefreshRate: 144
+    VSync:Bloom: 
+  Audio:
+   e: 4.35
+  Interface:
+    Theme: Usg
