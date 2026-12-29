@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Coa ont
+  - Context: Gameplay
+    Map:
+      e: Te
+      Actions:
+        - Name: e{dÿÿÿÿÿÿÿÿ:ÿËÿÿÿÿÿ}
+          Bindings:
+            -     in:
+            -      Type:  eplay
+    Map:
+     
+m
