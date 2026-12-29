@@ -22,7 +22,7 @@ they have a snow variant, should that take long.
 
 - Close by a wall has about 7,400 triangles per 4 m, far more than the 600 per 3 m first planned: only single stones look like a
   dry-stone wall from near. Kind `StoneWall` in `ArtPipeline.yaml` allows 8,000.
-- **Always place a wall with its `...Far` version, and change at 30 m.** It has the same stones, each one a flat piece. Compared in the
+- **Always place a wall with its `...Far` version, and change at 30 m (at 1080p).** It has the same stones, each one a flat piece. Compared in the
   game at 1080p, in winter and in early summer: the change shows at 12 and 18 m, and not from 25 m on.
 - To do so give the entity a `MeshComponent` and an `LODGroupComponent` with two levels, errors 0 and 0.0051, for
   `StoneWallEnd` 0 and 0.0105, as the error counts in lengths of the piece (at 1440p the change
@@ -43,7 +43,7 @@ they have a snow variant, should that take long.
 
 ## How they are built
 
-`python Tools/ArtPipeline/build_stone_walls.py` (numpy, scipy, Pillow).
+`python Tools/ArtPipeline/build_stone_walls.py` (numpy, scipy, Pillow, meshoptimizer).
 
 The wall is laid in rows: long flat stones level, a taller one here and there through two rows, each a little further out or in. A
 stone whose top or end shows is a whole block; the others have no back and run into the dark, with a dark core behind them. The

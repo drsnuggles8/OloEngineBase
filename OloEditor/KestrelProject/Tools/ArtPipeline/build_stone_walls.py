@@ -2,7 +2,7 @@
 
     python build_stone_walls.py [--stage DIR] [--pin] [<Piece> ...]
 
-Needs numpy, scipy and Pillow. A wall is laid as a man lays it: in rows, long flat stones level, a taller one here and there
+Needs numpy, scipy, Pillow and meshoptimizer (for build_rocks). A wall is laid as a man lays it: in rows, long flat stones level, a taller one here and there
 through two rows, every stone a little further out or in than the next. Between them is nothing: a dark core lies behind.
 Stones whose top or end shows are whole blocks. The surface of the stone comes from one CC0 scan of gneiss.
 
