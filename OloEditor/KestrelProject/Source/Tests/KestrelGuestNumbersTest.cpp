@@ -354,10 +354,16 @@ namespace Kestrel::Tests
         OpeningResort resort(OfferedWinters(1).at(0));
         resort.Business().KnownBasisPoints = 10'000;
         resort.AdvanceToFirstOpenDay();
-        resort.AdvanceToHour(13);
         const auto standing = [&](G::Halt why)
         { return std::ranges::count_if(resort.Visitors().Present, [&](const G::Guest& guest)
                                        { return guest.Act != G::Activity::Departed && guest.Day.Standing == why; }); };
+        // The first moment after eleven with guests in both kinds of break: which one that is moves with the balance.
+        for (u64 at = resort.Day * kSecondsPerDay + 11 * 3'600; at <= resort.Day * kSecondsPerDay + 15 * 3'600; at += 600)
+        {
+            resort.AdvanceTo(at);
+            if (standing(G::Halt::Looking) > 0 && standing(G::Halt::Queue) > 0)
+                break;
+        }
         EXPECT_GT(standing(G::Halt::Looking), 0);
         EXPECT_GT(standing(G::Halt::Queue), 0);
         const auto digest = StateDigest::Compute(*resort.Valley);
@@ -403,6 +409,9 @@ namespace Kestrel::Tests
                     resort.Apply(PisteNetwork::kBuildTrail, resort.Redrawn(run.Id, pieces));
                     resort.Apply(Construction::kOpen, run);
                 }
+                EXPECT_EQ(std::ranges::count_if(PisteNetwork::Find(*resort.Valley)->GetGraph().Segments, [&](const auto& entry)
+                                                { return entry.second.Kind == PisteNetwork::SegmentKind::Ski && entry.second.ConstructionObject == resort.Runs[0]; }),
+                          3 * pieces);
                 resort.AdvanceToFirstOpenDay();
                 resort.AdvanceToHour(20);
                 const auto& guests = *Guests::Find(*resort.Valley);

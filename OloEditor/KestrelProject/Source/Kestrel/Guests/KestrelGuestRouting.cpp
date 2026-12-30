@@ -421,10 +421,11 @@ namespace Kestrel::Guests
                 }
             }
 
-            // The length of each piste, and how much of it is above each of its segments: they are
-            // numbered from the top.
+            // The length of each piste, and the part of it each of its segments takes, side by side in
+            // the order of their IDs. That is from the top down unless a junction split the piste later;
+            // the parts only have to cover it without a gap.
             std::unordered_map<u64, u64> lengths;
-            std::unordered_map<u64, u64> above;
+            std::unordered_map<u64, u64> before;
             const auto isPart = [](const PisteNetwork::Segment& segment)
             { return segment.Kind == PisteNetwork::SegmentKind::Ski && segment.ConstructionObject != 0; };
             for (const auto& [id, segment] : network->GetGraph().Segments)
@@ -432,7 +433,7 @@ namespace Kestrel::Guests
                 if (!isPart(segment))
                     continue;
                 u64& length = lengths[segment.ConstructionObject];
-                above[id] = length;
+                before[id] = length;
                 length += std::max(1u, segment.TravelSeconds);
             }
 
@@ -465,7 +466,7 @@ namespace Kestrel::Guests
                     if (isPart(segment))
                     {
                         const u64 length = lengths.at(segment.ConstructionObject);
-                        const u64 from = above.at(id);
+                        const u64 from = before.at(id);
                         routed.Piste = segment.ConstructionObject;
                         routed.PartFrom = static_cast<u32>(from * kWholePiste / length);
                         routed.PartTo = static_cast<u32>((from + routed.Travel) * kWholePiste / length);

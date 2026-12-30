@@ -1445,8 +1445,8 @@ namespace Kestrel::Guests
             return found != segments.end() ? &found->second : nullptr;
         }
 
-        // Whether a piste ends with its segment `id`: a junction or another piste splits one into
-        // several. A segment that no construction owns is a piste of its own.
+        // Whether the piste that segment `id` is a part of goes no further than that segment. A segment
+        // that no construction owns is a piste of its own.
         bool EndsPiste(const Context& context, u64 id)
         {
             const auto* segment = SegmentOf(context, id);
