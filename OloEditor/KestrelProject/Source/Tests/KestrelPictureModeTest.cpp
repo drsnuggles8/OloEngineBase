@@ -696,7 +696,7 @@ namespace Kestrel::Tests
             for (std::sregex_iterator match(text.begin(), text.end(), box), end; match != end; ++match, ++found)
                 EXPECT_TRUE((*match)[1].matched && isHidden((*match)[2].str())) << file.path().filename().string() << ": " << match->str();
         }
-        EXPECT_GE(found, 4u) << "the control: the build tools' boxes were found at all";
+        EXPECT_GE(found, 2u) << "the control: the build tools' boxes were found at all";
         mode.Leave();
     }
 

@@ -17,6 +17,7 @@
 
 #include <glm/glm.hpp>
 
+#include <span>
 #include <string_view>
 
 namespace OloEngine
@@ -61,8 +62,26 @@ namespace Kestrel::BuildPreview
     bool ShowBuilding(OloEngine::Scene& scene, OloEngine::ContentRef definition,
                       const glm::vec3& absoluteBase, f32 heading, bool valid, bool loadModels = true);
 
+    // One support of a lift being placed: pivot on the ground, rope height above it,
+    // and heading up the line (matching LiftVisuals::SupportFrame).
+    struct LiftSupport
+    {
+        glm::vec3 Pivot{ 0.0f };
+        f32 Height = 0.0f;
+        f32 Heading = 0.0f;
+    };
+
     // Destroys the building preview entity in `scene`.
     void HideBuilding(OloEngine::Scene& scene);
+
+    // Shows or updates the lift preview (real station and fitted tower models in transparent
+    // grey/red, plus the rope as a line between support tops). Returns the number of supports
+    // staged (0 when hidden or invalid input).
+    i32 ShowLift(OloEngine::Scene& scene, OloEngine::ContentRef type,
+                 std::span<const LiftSupport> supports, bool valid, bool loadModels = true);
+
+    // Destroys all lift preview entities (stations, towers, rope) in `scene`.
+    void HideLift(OloEngine::Scene& scene);
 
     // Destroys all preview entities in `scene` and clears active preview state.
     void Hide(OloEngine::Scene& scene);

@@ -8,11 +8,11 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool BuildPreview_ShowBuilding(ulong definition, ref Vector3 absoluteBase, float heading, bool valid);
+        internal static extern bool BuildPreview_GetBuilding(ulong definition, ref Vector3 absoluteBase, float heading, bool valid);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern void BuildPreview_HideBuilding();
+        internal static extern void BuildPreview_GetHideBuilding();
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern void BuildPreview_Hide();
+        internal static extern void BuildPreview_GetHide();
     }
     /// <summary>One building the build mode can place: a Building content definition
     /// (Assets/Content/Buildings.olocontent), read through <see cref="BuildingCatalog"/>.</summary>

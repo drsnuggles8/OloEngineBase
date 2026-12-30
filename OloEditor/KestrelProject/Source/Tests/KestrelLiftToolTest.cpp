@@ -20,6 +20,7 @@
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/BuildPreview.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "OloEngine/Terrain/TerrainProfile.h"
@@ -4388,14 +4389,14 @@ namespace Kestrel::Tests
         // Model not loaded yet: no entity spawned (outline only), digest unchanged.
         const auto digestBefore = StateDigest::Compute(scene);
         EXPECT_FALSE(BuildPreview::ShowBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), base, 0.0f, true));
-        EXPECT_EQ(scene.FindEntityByName("Building preview"), Entity{});
+        EXPECT_EQ(scene.FindEntityByName("Placement preview"), Entity{});
 
         // Once the model is ready, the preview spawns a runtime-owned transparent grey entity,
         // casts no shadow, carries no physics collider, and reuses the same entity on updates.
         auto dummyMesh = Ref<MeshSource>::Create();
         BuildPreview::CacheModelForTest(plan.ModelHandle, dummyMesh);
         EXPECT_TRUE(BuildPreview::ShowBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), base, 0.25f, true));
-        Entity preview = scene.FindEntityByName("Building preview");
+        Entity preview = scene.FindEntityByName("Placement preview");
         ASSERT_TRUE(preview);
         EXPECT_TRUE(scene.IsRuntimeOwned(preview));
         EXPECT_FALSE(preview.HasComponent<BoxCollider3DComponent>());
@@ -4414,7 +4415,7 @@ namespace Kestrel::Tests
         // Moving and switching to invalid updates the same entity in place to transparent red.
         const glm::vec3 moved{ 92.0f, 51.5f, 84.0f };
         EXPECT_TRUE(BuildPreview::ShowBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), moved, 0.5f, false));
-        Entity updated = scene.FindEntityByName("Building preview");
+        Entity updated = scene.FindEntityByName("Placement preview");
         ASSERT_TRUE(updated);
         EXPECT_EQ(static_cast<u64>(updated.GetUUID()), firstId);
         EXPECT_NEAR(updated.GetComponent<TransformComponent>().Translation.x, scene.AbsoluteToRebased(moved).x, 1e-4f);
@@ -4426,7 +4427,93 @@ namespace Kestrel::Tests
 
         // Closing the tool removes the preview completely.
         BuildPreview::Hide(scene);
-        EXPECT_FALSE(scene.FindEntityByName("Building preview"));
+        EXPECT_FALSE(scene.FindEntityByName("Placement preview"));
+        BuildPreview::ClearCache();
+    }
+
+    TEST_F(KestrelLiftTool, LiftPreviewUsesSharedStationAndTowerModelsTransparentMaterialAndRope)
+    {
+        BuildPreview::ClearCache();
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto* ropeTow = content->Database->Find("kestrel.lift.rope_tow");
+        ASSERT_NE(ropeTow, nullptr);
+        const auto machine = Lifts::MachineOf(*ropeTow);
+        ASSERT_TRUE(machine.has_value());
+        const auto parts = LiftVisuals::SupportPartsFor(*machine);
+        EXPECT_NE(parts.StationAsset[0], 0u);
+        EXPECT_NE(parts.StationAsset[1], 0u);
+        EXPECT_NE(parts.TowerAsset, 0u);
+
+        const std::array<BuildPreview::LiftSupport, 3> supports{ {
+            { { 60.0f, 50.0f, 40.0f }, 1.0f, 0.0f },
+            { { 60.0f, 55.0f, 80.0f }, 2.0f, 0.0f },
+            { { 60.0f, 60.0f, 120.0f }, 1.0f, 0.0f },
+        } };
+        const auto digestBefore = StateDigest::Compute(scene);
+        const auto liftPreviewEntities = [&]()
+        {
+            std::vector<Entity> out;
+            for (const auto handle : scene.GetAllEntitiesWith<TagComponent, MeshComponent>())
+            {
+                Entity e{ handle, &scene };
+                if (e.GetComponent<TagComponent>().Tag == "Lift preview")
+                    out.push_back(e);
+            }
+            return out;
+        };
+
+        // Before models load, only the 2 rope segments exist (no station/tower meshes yet).
+        EXPECT_EQ(BuildPreview::ShowLift(scene, ContentRef::FromId("kestrel.lift.rope_tow"), supports, true), 3);
+        EXPECT_EQ(liftPreviewEntities().size(), 2u);
+
+        // Inject station and tower meshes; 3 supports + 2 rope segments appear in transparent grey.
+        auto bottomMesh = Ref<MeshSource>::Create();
+        auto topMesh = Ref<MeshSource>::Create();
+        auto towerMesh = Ref<MeshSource>::Create();
+        BuildPreview::CacheModelForTest(parts.StationAsset[0], bottomMesh);
+        BuildPreview::CacheModelForTest(parts.StationAsset[1], topMesh);
+        BuildPreview::CacheModelForTest(parts.TowerAsset, towerMesh);
+
+        EXPECT_EQ(BuildPreview::ShowLift(scene, ContentRef::FromId("kestrel.lift.rope_tow"), supports, true), 3);
+        const auto entities = liftPreviewEntities();
+        ASSERT_EQ(entities.size(), 5u);
+        Entity bottom;
+        for (Entity e : entities)
+        {
+            EXPECT_TRUE(scene.IsRuntimeOwned(e));
+            const auto& mat = e.GetComponent<MaterialComponent>().m_Material;
+            EXPECT_EQ(mat.GetAlphaMode(), AlphaMode::Blend);
+            EXPECT_TRUE(mat.GetFlag(MaterialFlag::Blend));
+            EXPECT_TRUE(mat.GetFlag(MaterialFlag::DisableShadowCasting));
+            EXPECT_NEAR(mat.GetBaseColorFactor().r, BuildPreview::kValidColor.r, 1e-4f);
+            if (e.GetComponent<MeshComponent>().m_MeshSource == bottomMesh)
+                bottom = e;
+        }
+        ASSERT_TRUE(bottom);
+        EXPECT_NEAR(bottom.GetComponent<TransformComponent>().Translation.y, scene.AbsoluteToRebased(supports[0].Pivot).y, 1e-4f);
+        const u64 bottomId = static_cast<u64>(bottom.GetUUID());
+
+        // Switching to invalid reuses the same entities and paints them transparent red.
+        EXPECT_EQ(BuildPreview::ShowLift(scene, ContentRef::FromId("kestrel.lift.rope_tow"), supports, false), 3);
+        const auto redEntities = liftPreviewEntities();
+        ASSERT_EQ(redEntities.size(), 5u);
+        bool foundBottom = false;
+        for (Entity e : redEntities)
+        {
+            EXPECT_NEAR(e.GetComponent<MaterialComponent>().m_Material.GetBaseColorFactor().r, BuildPreview::kInvalidColor.r, 1e-4f);
+            if (static_cast<u64>(e.GetUUID()) == bottomId)
+                foundBottom = true;
+        }
+        EXPECT_TRUE(foundBottom);
+        EXPECT_EQ(StateDigest::Compute(scene), digestBefore);
+
+        // Hiding removes stations, towers, and rope.
+        BuildPreview::HideLift(scene);
+        EXPECT_TRUE(liftPreviewEntities().empty());
         BuildPreview::ClearCache();
     }
 } // namespace Kestrel::Tests
