@@ -1585,7 +1585,7 @@ namespace Kestrel::Construction
             rest = rest.subspan(count);
         }
         if (!fits)
-            OLO_CORE_ERROR("[Kestrel.Construction] The parcel's terrain refused the levelled ground: the drawn and the built ground differ.");
+            OLO_ERROR("[Kestrel.Construction] The parcel's terrain refused the levelled ground: the drawn and the built ground differ.");
         projected.Field = fieldOf();
         projected.Stamp = site.EffectStamp;
         projected.Regions = std::move(present);
@@ -1728,14 +1728,14 @@ namespace Kestrel::Construction
                         corridors.RemoveAt(i);
                 }
                 if (added == 0 || corridors.Num() - first != added)
-                    OLO_CORE_ERROR("[Kestrel.Construction] Record {} has ground that cannot be cleared: trees stay on it.", record.Id);
+                    OLO_ERROR("[Kestrel.Construction] Record {} has ground that cannot be cleared: trees stay on it.", record.Id);
             }
             return Verdict::Accept(); });
         if (!read.Accepted)
             return; // The terrain is not readable yet: the next step asks again.
         if (!field->SetForestClearings({ corridors.GetData(), static_cast<sizet>(corridors.Num()) }))
         {
-            OLO_CORE_ERROR("[Kestrel.Construction] The terrain refused the cleared ground: its trees stay.");
+            OLO_ERROR("[Kestrel.Construction] The terrain refused the cleared ground: its trees stay.");
             return; // Not projected: the next step asks again.
         }
         site.ProjectedForest = projection;

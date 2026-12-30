@@ -1,5 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine.h"
+// A player starts the game again after a crash, and sends the log then: ten runs with this one.
+#define OLO_KEPT_LOGS 9
 #include "OloEngine/Core/EntryPoint.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -1612,6 +1614,11 @@ namespace OloEngine
 
     Application* CreateApplication(ApplicationCommandLineArgs const args)
     {
+        // Loading a game traces thousands of lines (four fifths of a playtest's log), which hide what
+        // happened in it. A crash report still ends with the last messages of every level.
+        if (!args.Contains("--log-trace"))
+            Log::Get().SetFileLevel(Log::Level::Info);
+
         // Hand the linked native game module (if this binary was configured with
         // one) to the engine before anything can open a project (issue #1731).
         LaunchTimeline::Mark("module_begin");
@@ -1671,6 +1678,7 @@ namespace OloEngine
                 if (manifest["Game"] && manifest["Game"]["Name"])
                 {
                     spec.Name = manifest["Game"]["Name"].as<std::string>();
+                    Log::Get().SetGameName(spec.Name);
                     const auto path = UserSettings::DefaultPath(spec.Name);
                     s_EarlyUserSettings = EarlyUserSettings{ spec.Name, path, LoadUserSettings(path, args) };
                 }

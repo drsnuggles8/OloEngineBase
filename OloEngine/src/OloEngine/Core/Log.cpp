@@ -1,6 +1,9 @@
 #include "OloEnginePCH.h"
 
+#include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <ctime>
 #include <filesystem>
 #include "OloEngine/Core/Log.h"
 
@@ -48,6 +51,11 @@ namespace OloEngine
     }
 #endif
 
+    namespace
+    {
+        constexpr const char* kDefaultLogFileName = "OloEngine.log";
+    } // namespace
+
     // Precedence: an explicit SetLogFile() call, then OLO_LOG_FILE from the
     // environment, then the historical default. Every process used to share
     // that default and open it truncating, so whichever started last erased the
@@ -79,7 +87,130 @@ namespace OloEngine
             return std::string(value);
         }
 #endif
-        return std::string("OloEngine.log");
+        return std::string(kDefaultLogFileName);
+    }
+
+    namespace
+    {
+        // "2026-12-29_17-38-18", local time.
+        std::string FileStamp(std::chrono::system_clock::time_point when)
+        {
+            const std::time_t time = std::chrono::system_clock::to_time_t(when);
+            std::tm local{};
+#ifdef OLO_PLATFORM_WINDOWS
+            if (localtime_s(&local, &time) != 0)
+                return {};
+#else
+            if (localtime_r(&time, &local) == nullptr)
+                return {};
+#endif
+            return fmt::format("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", local.tm_year + 1900, local.tm_mon + 1, local.tm_mday,
+                               local.tm_hour, local.tm_min, local.tm_sec);
+        }
+
+        // Whether `name` is `prefix`, a FileStamp and ".log", with or without a number ("-02") before that.
+        bool IsArchivedLog(std::string_view name, std::string_view prefix)
+        {
+            constexpr std::string_view shape = "0000-00-00_00-00-00";
+            if (!name.starts_with(prefix) || !name.ends_with(".log") || name.size() < prefix.size() + shape.size() + 4)
+                return false;
+            name.remove_prefix(prefix.size());
+            for (sizet i = 0; i < shape.size(); ++i)
+            {
+                const bool digit = name[i] >= '0' && name[i] <= '9';
+                if (shape[i] == '0' ? !digit : name[i] != shape[i])
+                    return false;
+            }
+            name.remove_prefix(shape.size());
+            name.remove_suffix(4);
+            return name.empty() || (name.size() > 1 && name[0] == '-' && name.find_first_not_of("0123456789", 1) == std::string_view::npos);
+        }
+    } // namespace
+
+    bool Log::ArchiveLogFile(const std::filesystem::path& log, u32 keep)
+    {
+        namespace fs = std::filesystem;
+        // Before any logger exists, so nothing here may throw or report: the log stays then.
+        try
+        {
+            std::error_code ec;
+            if (keep == 0 || !fs::is_regular_file(log, ec) || fs::file_size(log, ec) == 0 || ec)
+                return false;
+            const auto written = fs::last_write_time(log, ec);
+            if (ec)
+                return false;
+            // The file clock has no portable conversion to the calendar; its age has one.
+            const auto age = fs::file_time_type::clock::now() - written;
+            const std::string stamp =
+                FileStamp(std::chrono::system_clock::now() - std::chrono::duration_cast<std::chrono::system_clock::duration>(age));
+            if (stamp.empty())
+                return false;
+
+            const fs::path folder = log.parent_path() / "Logs";
+            fs::create_directories(folder, ec);
+            if (ec)
+                return false;
+            const std::string prefix = log.stem().string() + "-";
+            fs::path target = folder / (prefix + stamp + ".log");
+            for (u32 again = 2; fs::exists(target, ec) && again < 100; ++again)
+                target = folder / fmt::format("{}{}-{:02}.log", prefix, stamp, again);
+            // On Windows this fails while another process has the log open, which keeps it.
+            fs::rename(log, target, ec);
+            if (ec)
+                return false;
+
+            std::vector<fs::path> kept;
+            for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            {
+                if (IsArchivedLog(it->path().filename().string(), prefix))
+                    kept.push_back(it->path());
+            }
+            // The stems sort by time: "...-18", "...-18-02", "...-19".
+            std::ranges::sort(kept, std::ranges::greater{}, [](const fs::path& file)
+                              { return file.stem().string(); });
+            for (sizet i = keep; i < kept.size(); ++i)
+                fs::remove(kept[i], ec);
+            return true;
+        }
+        catch (const std::exception&)
+        {
+            return false;
+        }
+    }
+
+    void Log::SetGameName(const std::string& name)
+    {
+        // A name another logger has would be refused with an exception.
+        if (name.empty() || spdlog::get(name))
+            return;
+        auto renamed = m_ClientLogger->clone(name);
+        spdlog::drop(m_ClientLogger->name());
+        spdlog::register_logger(renamed);
+        m_ClientLogger = std::move(renamed);
+    }
+
+    void Log::SetFileLevel(Level level)
+    {
+        if (!m_FileSink)
+            return;
+        switch (level)
+        {
+            case Level::Trace:
+                m_FileSink->set_level(spdlog::level::trace);
+                break;
+            case Level::Info:
+                m_FileSink->set_level(spdlog::level::info);
+                break;
+            case Level::Warn:
+                m_FileSink->set_level(spdlog::level::warn);
+                break;
+            case Level::Error:
+                m_FileSink->set_level(spdlog::level::err);
+                break;
+            case Level::Fatal:
+                m_FileSink->set_level(spdlog::level::critical);
+                break;
+        }
     }
 
     Log& Log::Get()
@@ -106,6 +237,7 @@ namespace OloEngine
         // string (a cwd outside the active code page): a log that opens beats a
         // constructor that throws before any logger exists.
         m_ResolvedLogFileName = ResolveLogFileName();
+        const bool isDefaultName = m_ResolvedLogFileName == kDefaultLogFileName;
         bool keptRelative = true;
         try
         {
@@ -124,12 +256,15 @@ namespace OloEngine
         std::vector<spdlog::sink_ptr> logSinks;
         logSinks.emplace_back(std::make_shared<spdlog::sinks::stdout_color_sink_mt>());
         logSinks.emplace_back(m_RingbufferSink);
+        if (isDefaultName)
+            (void)ArchiveLogFile(m_ResolvedLogFileName, s_KeptLogs);
         // In a folder that cannot be written the sink throws, before main() has any error
         // handling: the process ended without a word (#2163).
         try
         {
             auto fileSink = std::make_shared<spdlog::sinks::basic_file_sink_mt>(m_ResolvedLogFileName, true);
             fileSink->set_pattern("[%T] [%l] %n: %v");
+            m_FileSink = fileSink;
             logSinks.emplace_back(std::move(fileSink));
         }
         catch (const std::exception& error)
@@ -160,6 +295,8 @@ namespace OloEngine
 
         SetDefaultTagSettings();
 
+        // The lines hold the time of day only.
+        m_CoreLogger->info("Log started {}", FileStamp(std::chrono::system_clock::now()));
         if (!m_LogFileError.empty())
             m_CoreLogger->error("The log file could not be opened, so nothing is kept of this run: {}", m_LogFileError);
         if (keptRelative)

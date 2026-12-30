@@ -8,7 +8,8 @@
 //     classes are getter-only, every script binding the module registers is a
 //     getter, the engine's script API has no generic way to add or remove a
 //     component, and a script cannot destroy, or spawn from a prefab, an entity
-//     carrying a module component (KestrelProbeScene.*ScriptCannot*).
+//     carrying a module component (KestrelProbeScene.*ScriptCannot*);
+//   * the module's log lines carry the game's name, not the engine's.
 //
 // These read the repository as text, like the engine's own codegen coverage tests:
 // neither side is reachable as a symbol from here.
@@ -165,5 +166,16 @@ namespace Kestrel::Tests
             EXPECT_FALSE(std::regex_search(text, structuralCall))
                 << file << " adds or removes components generically; game module components must be excluded from it";
         }
+    }
+
+    // The log says of each line whether the game or the engine wrote it. Both macros work here, and
+    // 120 of the game's lines were once the engine's.
+    TEST(KestrelBoundary, TheGameLogsUnderItsOwnName)
+    {
+        const auto files = FilesUnder(ProjectDirectory() / "Source/Kestrel", { ".cpp", ".h" });
+        ASSERT_FALSE(files.empty());
+        const std::regex engineLog(R"(\bOLO_CORE_(TRACE|INFO|WARN|ERROR|CRITICAL|FATAL)(_TAG)?\b)");
+        for (const fs::path& file : files)
+            EXPECT_FALSE(std::regex_search(ReadFile(file), engineLog)) << file << " logs as the engine; use OLO_INFO and its kin";
     }
 } // namespace Kestrel::Tests

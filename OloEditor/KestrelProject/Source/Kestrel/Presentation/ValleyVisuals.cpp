@@ -737,7 +737,7 @@ namespace Kestrel::ValleyVisuals
             {
                 auto map = asset.Handle && Project::HasAssetManager() ? AssetManager::GetAsset<Texture2D>(AssetHandle(asset.Handle)) : Ref<Texture2D>{};
                 if (!map && asset.Handle && Project::HasAssetManager())
-                    OLO_CORE_ERROR("[Kestrel] '{}' did not load; '{}' is drawn without it", asset.Path, name);
+                    OLO_ERROR("[Kestrel] '{}' did not load; '{}' is drawn without it", asset.Path, name);
                 return map;
             };
             material.SetBaseColorFactor(glm::vec4(finish.Tint, 1.0f));
@@ -1255,7 +1255,7 @@ namespace Kestrel::ValleyVisuals
                 const auto source = AssetManager::GetAsset<MeshSource>(AssetHandle(models[model].Asset));
                 if (!source)
                 {
-                    OLO_CORE_ERROR("[Kestrel] The village's '{}' did not load; it is not drawn", models[model].Path);
+                    OLO_ERROR("[Kestrel] The village's '{}' did not load; it is not drawn", models[model].Path);
                     return;
                 }
                 const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
@@ -1407,7 +1407,7 @@ namespace Kestrel::ValleyVisuals
                 const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset));
                 if (!model)
                 {
-                    OLO_CORE_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[part].Path);
+                    OLO_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[part].Path);
                     continue;
                 }
                 const auto& all = model->GetVertices();
@@ -1485,7 +1485,7 @@ namespace Kestrel::ValleyVisuals
                 Construction::ShareLods(scene, bench, source);
             }
             else if (Project::HasAssetManager())
-                OLO_CORE_ERROR("[Kestrel] The stop's '{}' did not load; it is not drawn", model.Path);
+                OLO_ERROR("[Kestrel] The stop's '{}' did not load; it is not drawn", model.Path);
         }
 
         void Clear(Scene& scene, World& world)

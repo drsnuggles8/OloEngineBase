@@ -75,7 +75,7 @@ namespace Kestrel
         m_StoppedFor = 0.0f;
         m_CameBack = false;
         UpdatePointer();
-        OLO_CORE_INFO("[Interface] Hidden");
+        OLO_INFO("[Interface] Hidden");
         return true;
     }
 
@@ -89,7 +89,7 @@ namespace Kestrel
         Input::DiscardPendingKeyPresses();
         SceneEnded();
         m_CameBack = true;
-        OLO_CORE_INFO("[Interface] Shown again");
+        OLO_INFO("[Interface] Shown again");
     }
 
     void HiddenInterface::SceneEnded()
@@ -126,7 +126,7 @@ namespace Kestrel
             m_StoppedFor = stopped && !m_StopIsKnown ? m_StoppedFor + passed : 0.0f;
             if (saveFailed || m_StoppedFor >= kStopSeconds)
             {
-                OLO_CORE_INFO("[Interface] {}", saveFailed ? "A save failed" : "The clock stopped by itself");
+                OLO_INFO("[Interface] {}", saveFailed ? "A save failed" : "The clock stopped by itself");
                 Show();
             }
         }

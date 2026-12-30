@@ -115,7 +115,7 @@ namespace Kestrel::Menu
                 {
                     // No silent fallback: the screen still draws, in the engine's default font, and
                     // the log says which theme font is missing.
-                    OLO_CORE_ERROR("[Menu] The {} theme's font {} could not be loaded; its screens use the default font", theme.DisplayName, path);
+                    OLO_ERROR("[Menu] The {} theme's font {} could not be loaded; its screens use the default font", theme.DisplayName, path);
                     font = OloEngine::Font::GetDefault();
                     all = false;
                 }

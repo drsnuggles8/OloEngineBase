@@ -64,7 +64,7 @@ namespace Kestrel::Signs
         {
             auto model = Project::HasAssetManager() ? AssetManager::GetAsset<MeshSource>(AssetHandle(part.Asset)) : Ref<MeshSource>{};
             if (!model)
-                OLO_CORE_ERROR("[Kestrel] Signs: '{}' could not be loaded; these signs are not drawn", part.Path);
+                OLO_ERROR("[Kestrel] Signs: '{}' could not be loaded; these signs are not drawn", part.Path);
             return model;
         }
 
@@ -102,7 +102,7 @@ namespace Kestrel::Signs
                 auto face = TakeField(VerticesOf(*model), IndicesOf(*model), field);
                 if (!face)
                 {
-                    OLO_CORE_ERROR("[Kestrel] Signs: '{}' has no evenly painted surface under one of its text fields; it stays without text", part.Path);
+                    OLO_ERROR("[Kestrel] Signs: '{}' has no evenly painted surface under one of its text fields; it stays without text", part.Path);
                     faces.clear();
                     break;
                 }
@@ -149,7 +149,7 @@ namespace Kestrel::Signs
             const auto& parts = model->GetSubmeshes();
             if (parts.Num() != 2)
             {
-                OLO_CORE_ERROR("[Kestrel] Signs: '{}' has {} materials, not 2; closed runs have no rope", kRopePart.Path, parts.Num());
+                OLO_ERROR("[Kestrel] Signs: '{}' has {} materials, not 2; closed runs have no rope", kRopePart.Path, parts.Num());
                 return;
             }
             // Its painted picture is two triangles, everything else is of the other material.
@@ -168,7 +168,7 @@ namespace Kestrel::Signs
             TArray64<u8> texels;
             if (!map || !map->GetData(texels))
             {
-                OLO_CORE_ERROR("[Kestrel] Signs: the boards' {} map cannot be read back", what);
+                OLO_ERROR("[Kestrel] Signs: the boards' {} map cannot be read back", what);
                 return false;
             }
             out.Width = map->GetWidth();
@@ -177,7 +177,7 @@ namespace Kestrel::Signs
             const i64 channels = count > 0 ? texels.Num() / count : 0;
             if (channels * count != texels.Num() || channels < 2 || channels > 4)
             {
-                OLO_CORE_ERROR("[Kestrel] Signs: the boards' {} map reads back as {} bytes for {} x {} texels", what, texels.Num(), out.Width, out.Height);
+                OLO_ERROR("[Kestrel] Signs: the boards' {} map reads back as {} bytes for {} x {} texels", what, texels.Num(), out.Width, out.Height);
                 return false;
             }
             if (channels == 4)
@@ -308,7 +308,7 @@ namespace Kestrel::Signs
                 painted += page.Count;
             }
             if (painted < requests.size())
-                OLO_CORE_ERROR("[Kestrel] Signs: {} of {} texts could not be painted: {}", requests.size() - painted, requests.size(), reason);
+                OLO_ERROR("[Kestrel] Signs: {} of {} texts could not be painted: {}", requests.size() - painted, requests.size(), reason);
             for (const Set& set : sets)
             {
                 Triangles mesh;

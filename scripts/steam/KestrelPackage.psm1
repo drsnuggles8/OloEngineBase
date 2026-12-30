@@ -202,8 +202,9 @@ The report names your processor, memory, graphics card, driver and Windows
 version. It is not uploaded.
 
 IF SOMETHING GOES WRONG
-Keep OloEngine.log and the CrashReports folder from the KESTREL folder, if there
-is one, and send them with the build line above.
+Keep OloEngine.log and the folders Logs and CrashReports from the KESTREL folder,
+if they are there, and send them with the build line above. Logs holds the
+logs of the runs before the last one.
 
 Credits and licence notices are available in the launcher and in Assets\Credits\Credits.yaml.
 Please keep this build and your feedback private.
@@ -285,7 +286,7 @@ ${PageGap}: the known limits, in plain words, and what nobody has checked.
 
 ## If something goes wrong
 
-Keep ``OloEngine.log`` and, if there is one, the folder ``CrashReports``, both in the ``KESTREL`` folder. F8 in the game opens a feedback form.
+Keep ``OloEngine.log`` and, if they are there, the folders ``Logs`` (the runs before the last one) and ``CrashReports``, all in the ``KESTREL`` folder. F8 in the game opens a feedback form.
 "@
 }
 

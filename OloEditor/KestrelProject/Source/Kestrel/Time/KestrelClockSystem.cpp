@@ -153,9 +153,9 @@ namespace Kestrel
                 // On entering saturation, then once every ten seconds while it lasts.
                 if (!wasSaturated || ++rate.SaturatedWindows % 10 == 0)
                 {
-                    OLO_CORE_WARN("[Kestrel] The simulation is saturated at speed {}: {:.0f} simulated seconds per real second achieved "
-                                  "of the {} asked. Simulated time runs slower; no event is skipped.",
-                                  EffectiveSpeed(clock.Pacing), AchievedRate(rate), targetRate);
+                    OLO_WARN("[Kestrel] The simulation is saturated at speed {}: {:.0f} simulated seconds per real second achieved "
+                             "of the {} asked. Simulated time runs slower; no event is skipped.",
+                             EffectiveSpeed(clock.Pacing), AchievedRate(rate), targetRate);
                 }
                 if (!wasSaturated)
                     rate.SaturatedWindows = 0;
@@ -163,8 +163,8 @@ namespace Kestrel
             else if (wasSaturated)
             {
                 rate.SaturatedWindows = 0;
-                OLO_CORE_INFO("[Kestrel] The simulation keeps up again: {:.0f} simulated seconds per real second of the {} asked.",
-                              AchievedRate(rate), targetRate);
+                OLO_INFO("[Kestrel] The simulation keeps up again: {:.0f} simulated seconds per real second of the {} asked.",
+                         AchievedRate(rate), targetRate);
             }
         }
 
@@ -182,11 +182,11 @@ namespace Kestrel
                 if (!clock.Rate.ConfigErrorReported)
                 {
                     clock.Rate.ConfigErrorReported = true;
-                    OLO_CORE_ERROR("[Kestrel] The simulation clock is stopped: {}",
-                                   usable ? std::format("simulated second {} is off the {} s tick grid (the tick was changed during play); "
-                                                        "restore TickSeconds or start the world again",
-                                                        clock.State.Now, config.TickSeconds)
-                                          : std::format("its calendar is not usable. {}", ValidateCalendarConfig(config)));
+                    OLO_ERROR("[Kestrel] The simulation clock is stopped: {}",
+                              usable ? std::format("simulated second {} is off the {} s tick grid (the tick was changed during play); "
+                                                   "restore TickSeconds or start the world again",
+                                                   clock.State.Now, config.TickSeconds)
+                                     : std::format("its calendar is not usable. {}", ValidateCalendarConfig(config)));
                 }
                 return;
             }
@@ -292,10 +292,10 @@ namespace Kestrel
                 RecordRate(clock, realMicros, simulated, false, rate, /*closeNow=*/true);
                 FinishAdvance(clock, byEvent ? ClockStopReason::Event : ClockStopReason::Target, byEvent ? &result.StopEvent : nullptr);
                 const CalendarDate date = Calendar::DateOf(clock.State.Now, config);
-                OLO_CORE_INFO("[Kestrel] The {} stopped at {:04}-{:02}-{:02} {:02}:{:02} (simulated second {}): {}", playing ? "clock" : "advance", date.Year, date.Month,
-                              date.Day, date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60, clock.State.Now,
-                              byEvent ? std::format("a {} event (code {})", ClockEventClassName(result.StopEvent.Class), result.StopEvent.Kind)
-                                      : std::string("it reached its target"));
+                OLO_INFO("[Kestrel] The {} stopped at {:04}-{:02}-{:02} {:02}:{:02} (simulated second {}): {}", playing ? "clock" : "advance", date.Year, date.Month,
+                         date.Day, date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60, clock.State.Now,
+                         byEvent ? std::format("a {} event (code {})", ClockEventClassName(result.StopEvent.Class), result.StopEvent.Kind)
+                                 : std::string("it reached its target"));
                 return;
             }
             // An advance as fast as possible always spends its budget; that is its
@@ -618,7 +618,7 @@ namespace Kestrel
 
         [[nodiscard]] bool Malformed(FArchive& ar, std::string_view why)
         {
-            OLO_CORE_ERROR("[Kestrel] The save's clock block is malformed: {}", why);
+            OLO_ERROR("[Kestrel] The save's clock block is malformed: {}", why);
             ar.SetError();
             return false;
         }
@@ -629,9 +629,9 @@ namespace Kestrel
             ar << version;
             if (ar.IsLoading() && version != kSaveGameVersion)
             {
-                OLO_CORE_ERROR("[Kestrel] The save's clock block is version {}; this build reads version {}. The save is from another "
-                               "build: load it with that build, or start a new game in this one.",
-                               version, kSaveGameVersion);
+                OLO_ERROR("[Kestrel] The save's clock block is version {}; this build reads version {}. The save is from another "
+                          "build: load it with that build, or start a new game in this one.",
+                          version, kSaveGameVersion);
                 ar.SetError();
                 return;
             }

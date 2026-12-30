@@ -78,9 +78,9 @@ namespace Kestrel
             if (count > 1 && !simulation.DuplicatesReported)
             {
                 simulation.DuplicatesReported = true;
-                OLO_CORE_ERROR("[Kestrel] The scene holds {} KestrelSimulationComponents; only the one on the entity with "
-                               "the lowest id is simulated. Remove the others.",
-                               count);
+                OLO_ERROR("[Kestrel] The scene holds {} KestrelSimulationComponents; only the one on the entity with "
+                          "the lowest id is simulated. Remove the others.",
+                          count);
             }
         }
 
@@ -119,7 +119,7 @@ namespace Kestrel
             }
             const u64 now = Clock::Now(scene);
             reseeds.push_back({ now, command.NewSeed, command.DomainMask, 0 });
-            OLO_CORE_INFO("[Kestrel] Reseeded future uncertainty at simulated second {}: {} from seed {:#018x}", now, names, command.NewSeed);
+            OLO_INFO("[Kestrel] Reseeded future uncertainty at simulated second {}: {} from seed {:#018x}", now, names, command.NewSeed);
         }
 
         // The save-game block. Version 2 (version 1 recorded the engine's simulation
@@ -138,9 +138,9 @@ namespace Kestrel
             ar << version;
             if (ar.IsLoading() && version != kSaveGameVersion)
             {
-                OLO_CORE_ERROR("[Kestrel] The save's simulation block is version {}; this build reads version {}. The save is from "
-                               "another build: load it with that build, or start a new game in this one.",
-                               version, kSaveGameVersion);
+                OLO_ERROR("[Kestrel] The save's simulation block is version {}; this build reads version {}. The save is from "
+                          "another build: load it with that build, or start a new game in this one.",
+                          version, kSaveGameVersion);
                 ar.SetError();
                 return;
             }
@@ -191,14 +191,14 @@ namespace Kestrel
                         continue;
                     if ((rng.Increment & 1u) == 0)
                     {
-                        OLO_CORE_ERROR("[Kestrel] The save's generator for {} has an even increment; the block is malformed",
-                                       RngDomainName(domain));
+                        OLO_ERROR("[Kestrel] The save's generator for {} has an even increment; the block is malformed",
+                                  RngDomainName(domain));
                         ar.SetError();
                         return;
                     }
                     if (loaded[i])
                     {
-                        OLO_CORE_ERROR("[Kestrel] The save lists the generator for {} twice; the block is malformed", RngDomainName(domain));
+                        OLO_ERROR("[Kestrel] The save lists the generator for {} twice; the block is malformed", RngDomainName(domain));
                         ar.SetError();
                         return;
                     }
@@ -209,7 +209,7 @@ namespace Kestrel
                 }
                 if (!matched)
                 {
-                    OLO_CORE_ERROR("[Kestrel] The save holds a random-number domain (stream {:#018x}) this build does not have", stream);
+                    OLO_ERROR("[Kestrel] The save holds a random-number domain (stream {:#018x}) this build does not have", stream);
                     ar.SetError();
                     return;
                 }

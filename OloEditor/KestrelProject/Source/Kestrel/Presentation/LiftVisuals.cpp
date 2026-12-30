@@ -198,9 +198,9 @@ namespace Kestrel::LiftVisuals
                 const bool valleyIsLevel = hung.Supports[0].Distance > layout.Supports[0].Distance;
                 const bool topIsLevel = hung.Supports.Last().Distance < layout.Supports.Last().Distance;
                 const bool valley = valleyIsLevel && (!topIsLevel || low->At < 0.5 * layout.Horizontal);
-                OLO_CORE_WARN("[Kestrel] The ground at a lift's {} station is too steep for its rope to run level to the guide wheels: it would pass {:.2f} m above "
-                              "it, {:.1f} m along the line, and needs {:.2f} m. It leaves the wheel as the line was engineered",
-                              valley ? "valley" : "top", clearance(*low), low->At, hangs);
+                OLO_WARN("[Kestrel] The ground at a lift's {} station is too steep for its rope to run level to the guide wheels: it would pass {:.2f} m above "
+                         "it, {:.1f} m along the line, and needs {:.2f} m. It leaves the wheel as the line was engineered",
+                         valley ? "valley" : "top", clearance(*low), low->At, hangs);
                 if (valley)
                     hung.Supports[0].Distance = layout.Supports[0].Distance;
                 else
@@ -406,7 +406,7 @@ namespace Kestrel::LiftVisuals
                 return {};
             auto result = AssetManager::GetAsset<MeshSource>(AssetHandle(handle));
             if (!result)
-                OLO_CORE_ERROR("[Kestrel] Lift part {} could not be loaded", handle);
+                OLO_ERROR("[Kestrel] Lift part {} could not be loaded", handle);
             return result;
         }
 
@@ -484,7 +484,7 @@ namespace Kestrel::LiftVisuals
             }
             if (indices.IsEmpty())
             {
-                OLO_CORE_ERROR("[Kestrel] Lift part {} has nothing between {} and {} m", asset, low, high);
+                OLO_ERROR("[Kestrel] Lift part {} has nothing between {} and {} m", asset, low, high);
                 return {};
             }
             Look look;
@@ -570,7 +570,7 @@ namespace Kestrel::LiftVisuals
                 }
             }
             if (pieces.Wheel.Meshes.IsEmpty())
-                OLO_CORE_ERROR("[Kestrel] Lift station {} has no wheel where the rope runs; it is drawn without one that turns", asset);
+                OLO_ERROR("[Kestrel] Lift station {} has no wheel where the rope runs; it is drawn without one that turns", asset);
             return pieces;
         }
 
@@ -1374,9 +1374,9 @@ namespace Kestrel::LiftVisuals
                 auto& station = line.Stations[end];
                 station.Origin = glm::vec3(SupportFrame(line, support)[3]);
                 if (std::abs(static_cast<f32>(support.Height) - parts.StationRope) > kStationRopeAgrees)
-                    OLO_CORE_ERROR("[Kestrel] A lift carries its rope {} m above the ground at a station whose model has its wheel at {} m: the rope misses the wheel. "
-                                   "StationRopeHeightMetres of its type must be the model's",
-                                   support.Height, parts.StationRope);
+                    OLO_ERROR("[Kestrel] A lift carries its rope {} m above the ground at a station whose model has its wheel at {} m: the rope misses the wheel. "
+                              "StationRopeHeightMetres of its type must be the model's",
+                              support.Height, parts.StationRope);
             }
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);

@@ -141,6 +141,43 @@ namespace Kestrel::Tests
             }
         }
 
+        // A run drawn again where it is, as its sketch sends it: every section between two of its
+        // points cut into `pieces`, and all of it `widerCm` wider. It must be closed.
+        [[nodiscard]] PisteNetwork::TrailCommand Redrawn(u64 run, u32 pieces, u32 widerCm = 0) const
+        {
+            const auto& record = *std::ranges::find(Construction::Find(*Valley)->Records, run, &Construction::Record::Id);
+            PisteNetwork::TrailCommand command;
+            command.Edit = run;
+            command.Work = OloEngine::ContentRef::FromId(record.Definition.ToView());
+            command.Advertised = OloEngine::ContentRef::FromId(record.Trail.Advertised.ToView());
+            command.From = record.Trail.From;
+            command.To = record.Trail.To;
+            command.Flags = Construction::IsSmoothTrail(record) ? PisteNetwork::kSmoothTrail : 0u;
+            const auto& points = record.Shape.Points;
+            const auto add = [&](glm::dvec2 metres, u32 width)
+            {
+                if (command.Count == command.Points.size())
+                    throw std::runtime_error("a run has no room for so many points");
+                const glm::dvec2 centimetres = glm::round(metres * 100.0);
+                command.Points[command.Count] = { static_cast<i32>(centimetres.x), static_cast<i32>(centimetres.y) };
+                command.WidthsCm[command.Count++] = width + widerCm;
+            };
+            for (i32 i = 0; i + 1 < points.Num(); ++i)
+            {
+                for (u32 piece = 0; piece < pieces; ++piece)
+                    add(glm::mix(glm::dvec2(points[i]), glm::dvec2(points[i + 1]), static_cast<f64>(piece) / pieces), record.Trail.WidthsCm[i]);
+            }
+            add(glm::dvec2(points.Last()), record.Trail.WidthsCm.Last());
+            std::ranges::copy(record.Trail.Name.ToView(), command.Name.begin());
+            const auto preview = Construction::GetTrailPreview(*Valley, command);
+            if (!preview.Verdict.Accepted)
+                throw std::runtime_error("the run cannot be drawn again: " + preview.Verdict.Reason);
+            command.QuotedCost = preview.Cost;
+            command.TerrainSource = preview.Required.TerrainSource;
+            command.ForestSource = preview.Required.ForestSource;
+            return command;
+        }
+
         // Beside the bottom station.
         void OpenRestaurant(std::string_view building = "kestrel.building.restaurant")
         {

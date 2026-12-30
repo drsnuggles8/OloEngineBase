@@ -81,7 +81,7 @@ namespace Kestrel::ResortSaves
             std::error_code ec;
             std::filesystem::remove(marker, ec);
             if (ec)
-                OLO_CORE_WARN("[Playtest] {} could not be removed: {}", marker.string(), ec.message());
+                OLO_WARN("[Playtest] {} could not be removed: {}", marker.string(), ec.message());
         }
 
         enum class Reservation : u8
@@ -116,7 +116,7 @@ namespace Kestrel::ResortSaves
             {
                 if (error == ERROR_FILE_EXISTS || error == ERROR_ALREADY_EXISTS)
                     return Reservation::Taken;
-                OLO_CORE_WARN("[Playtest] {} could not be reserved in {} (error {})", name, marker.parent_path().string(), error);
+                OLO_WARN("[Playtest] {} could not be reserved in {} (error {})", name, marker.parent_path().string(), error);
                 return Reservation::Failed;
             }
             CloseHandle(file);
@@ -492,10 +492,10 @@ namespace Kestrel::ResortSaves
             m_IdMarker = MarkerPath(ResortMarker(number));
             m_Id = std::format("{}{}", kResort, number);
             *m_Held = true;
-            OLO_CORE_INFO("[Playtest] This game's saves are {}", m_Id);
+            OLO_INFO("[Playtest] This game's saves are {}", m_Id);
             return true;
         }
-        OLO_CORE_ERROR("[Playtest] No free number for a new resort");
+        OLO_ERROR("[Playtest] No free number for a new resort");
         m_Id.clear(); // The next try looks at the folder again.
         return false;
     }
@@ -600,7 +600,7 @@ namespace Kestrel::ResortSaves
             m_SlotMarker = MarkerPath(slot);
             return slot;
         }
-        OLO_CORE_ERROR("[Playtest] No free slot for a named save of {}", Id());
+        OLO_ERROR("[Playtest] No free slot for a named save of {}", Id());
         return {};
     }
 
@@ -633,7 +633,7 @@ namespace Kestrel::ResortSaves
             const auto queued = automatic ? SaveGameManager::AutoSave(scene, {}, std::move(ended), *options)
                                           : SaveGameManager::QuickSave(scene, {}, std::move(ended), *options);
             if (queued != SaveLoadResult::Pending)
-                OLO_CORE_WARN("[Playtest] Could not queue {} ({})", automatic ? "autosave" : "quick save", ToString(queued));
+                OLO_WARN("[Playtest] Could not queue {} ({})", automatic ? "autosave" : "quick save", ToString(queued));
         }
     } // namespace
 
@@ -690,9 +690,9 @@ namespace Kestrel::ResortSaves
             ++state->Finished;
             state->Until = Clock::now() + (failed ? kFailureShown : kSuccessShown);
             if (failed)
-                OLO_CORE_WARN("[Playtest] Saving to {} failed ({})", slot, ToString(result));
+                OLO_WARN("[Playtest] Saving to {} failed ({})", slot, ToString(result));
             else
-                OLO_CORE_INFO("[Playtest] Saved to {}", slot);
+                OLO_INFO("[Playtest] Saved to {}", slot);
             if (state->Ended)
                 state->Ended();
         };

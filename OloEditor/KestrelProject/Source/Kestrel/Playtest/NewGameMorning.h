@@ -53,8 +53,8 @@ namespace Kestrel
                 m_Stage = Stage::None;
                 clock.StepBudgetMicroseconds = m_StepBudget;
                 const auto run = commands.Submit(running, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ clock.StartSpeed, Clock::kSpeedStops });
-                OLO_CORE_INFO("[Playtest] The new game starts at second {} at speed {} ({})", clock.State.Now, clock.StartSpeed,
-                              run.Accepted ? "running" : run.Reason);
+                OLO_INFO("[Playtest] The new game starts at second {} at speed {} ({})", clock.State.Now, clock.StartSpeed,
+                         run.Accepted ? "running" : run.Reason);
             }
             return true;
         }

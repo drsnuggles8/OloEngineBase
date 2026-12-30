@@ -124,7 +124,7 @@ namespace Kestrel
         m_Status.clear();
         m_StatusIsError = false;
         m_Open = true;
-        OLO_CORE_INFO("[Menu] Settings opened ({} video modes, desktop {}x{})", m_Modes.Num(), m_Desktop.Width, m_Desktop.Height);
+        OLO_INFO("[Menu] Settings opened ({} video modes, desktop {}x{})", m_Modes.Num(), m_Desktop.Width, m_Desktop.Height);
     }
 
     void SettingsScreen::Close()
@@ -157,11 +157,11 @@ namespace Kestrel
                                          UserSettings::GetPath().string());
             m_StatusIsError = true;
         }
-        OLO_CORE_INFO("[Menu] Settings applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}, theme {}, saved {}", ToString(m_Edit.Display.Mode),
-                      m_Edit.Display.Width, m_Edit.Display.Height, m_Edit.Display.VSync, QualityPresetToString(m_Edit.Graphics.Preset),
-                      m_Edit.Audio.MasterVolume, Menu::ThemeFor(m_Edit.Interface.Theme).Key, saved);
-        OLO_CORE_INFO("[Menu] Camera controls: turning speed {:.2f}, sideways {}, up and down {}", m_Edit.Controls.CameraTurnSpeed,
-                      m_Edit.Controls.InvertCameraTurn ? "inverted" : "normal", m_Edit.Controls.InvertCameraTilt ? "inverted" : "normal");
+        OLO_INFO("[Menu] Settings applied: {} {}x{}, vsync {}, graphics {}, master volume {:.2f}, theme {}, saved {}", ToString(m_Edit.Display.Mode),
+                 m_Edit.Display.Width, m_Edit.Display.Height, m_Edit.Display.VSync, QualityPresetToString(m_Edit.Graphics.Preset),
+                 m_Edit.Audio.MasterVolume, Menu::ThemeFor(m_Edit.Interface.Theme).Key, saved);
+        OLO_INFO("[Menu] Camera controls: turning speed {:.2f}, sideways {}, up and down {}", m_Edit.Controls.CameraTurnSpeed,
+                 m_Edit.Controls.InvertCameraTurn ? "inverted" : "normal", m_Edit.Controls.InvertCameraTilt ? "inverted" : "normal");
         return saved;
     }
 

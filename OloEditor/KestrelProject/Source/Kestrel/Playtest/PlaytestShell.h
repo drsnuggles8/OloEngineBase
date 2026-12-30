@@ -14,6 +14,7 @@
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <filesystem>
 #include <optional>
 #include <span>
@@ -160,9 +161,12 @@ namespace Kestrel
 
         void Start(std::string buildId, std::string commit, const std::filesystem::path& creditsFile);
         void OnFrame(const OloEngine::Scene& scene);
-        // The same frame of a running game, not of the menu: are these seconds slow?
+        // The same frame as one that was played, not a menu, a load or the benchmark: the report's
+        // `play`, and are these seconds slow?
         void WatchFrame(OloEngine::Scene& scene)
         {
+            if (m_FrameMs > 0.0f && std::isfinite(m_FrameMs))
+                m_PlaySamples.Add(m_FrameMs);
             m_SlowFrames.Add(scene, m_FrameMs);
         }
         // The wall-clock time from the frame before last to the last one; 0 before there were two.
@@ -321,6 +325,7 @@ namespace Kestrel
         bool m_SaveRunning = false;
         SettingsScreen m_Settings;
         OloEngine::TArray<f32> m_SessionSamples;
+        OloEngine::TArray<f32> m_PlaySamples; // those of them that were played (WatchFrame)
         Clock::time_point m_Start{};
         Clock::time_point m_LastFrame{};
         u32 m_Width = 0;

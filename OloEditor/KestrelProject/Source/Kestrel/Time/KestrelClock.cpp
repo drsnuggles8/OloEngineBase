@@ -171,18 +171,18 @@ namespace Kestrel
         {
             if (eventClass != ClockEventClass::Scheduled && eventClass != ClockEventClass::Alert)
             {
-                OLO_CORE_ERROR("[Kestrel] Refused to queue a {} event: calendar events come from the calendar, only Scheduled and "
-                               "Alert events are queued",
-                               ClockEventClassName(eventClass));
+                OLO_ERROR("[Kestrel] Refused to queue a {} event: calendar events come from the calendar, only Scheduled and "
+                          "Alert events are queued",
+                          ClockEventClassName(eventClass));
                 return 0;
             }
             // A due second already past would be delivered after events due later
             // that went before it: held to now, and said, since it is a caller's bug.
             if (due < state.Now)
             {
-                OLO_CORE_ERROR("[Kestrel] A {} event (kind {}) was queued for simulated second {}, already past (the clock is at {}); "
-                               "it is delivered now",
-                               ClockEventClassName(eventClass), kind, due, state.Now);
+                OLO_ERROR("[Kestrel] A {} event (kind {}) was queued for simulated second {}, already past (the clock is at {}); "
+                          "it is delivered now",
+                          ClockEventClassName(eventClass), kind, due, state.Now);
                 due = state.Now;
             }
             ClockEvent event;
@@ -307,9 +307,9 @@ namespace Kestrel
                 {
                     if (++State.DeliveredAtNow == Cap)
                     {
-                        OLO_CORE_ERROR("[Kestrel] {} events were delivered at simulated second {}: a handler keeps scheduling events "
-                                       "for the current instant. The rest wait for the next instant.",
-                                       Cap, State.Now);
+                        OLO_ERROR("[Kestrel] {} events were delivered at simulated second {}: a handler keeps scheduling events "
+                                  "for the current instant. The rest wait for the next instant.",
+                                  Cap, State.Now);
                     }
                     ++State.Delivered[static_cast<sizet>(event.Class)];
                     ++Result.EventsDelivered;

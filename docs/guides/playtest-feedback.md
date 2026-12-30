@@ -12,7 +12,7 @@ Turning that choice off clears those previews and selections.
 | Attachment | What the preview shows |
 |---|---|
 | Screenshot | The image of the foreground game window while the reporter briefly hides, reduced to at most 800 pixels wide. |
-| Recent game log | The actual text of up to 24 KiB of the current log. |
+| Recent game log | The actual text of up to 24 KiB of the current log. It says what was done in the game, with the names the player gave. |
 | Local save | The most recent local save's filename, display name, scene, entity count and format. The complete file includes resort state and player-entered names. |
 | Command trace | The latest JSON file in `%LOCALAPPDATA%/KESTREL/PlaytestTraces`, with its starting state kind, command sample and final checkpoint. Copy a compatible file from the [recording tools](command-traces.md#recording-and-replaying) into that folder. The complete trace can contain a starting save and recorded commands. |
 | Performance report | The complete most recent session or benchmark report in `%LOCALAPPDATA%/KESTREL/PlaytestReports`, including hardware and frame-time details. |

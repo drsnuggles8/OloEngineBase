@@ -17,7 +17,7 @@ namespace Kestrel::WinterNumber
             if (isGood(number))
                 return { number, true };
         }
-        OLO_CORE_WARN("[Kestrel] No good first winter among {} random numbers; winter {} is offered as it is", kMostRolls, number);
+        OLO_WARN("[Kestrel] No good first winter among {} random numbers; winter {} is offered as it is", kMostRolls, number);
         return { number, false };
     }
 

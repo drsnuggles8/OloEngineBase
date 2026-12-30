@@ -430,7 +430,7 @@ if ($Backend -ne 'Headless') {
                 throw 'Unexpected benchmark view fields.'
             }
         } else {
-            $fields += $measurements + 'slowStretches'
+            $fields += $measurements + 'slowStretches' + 'play' + 'graphics'
         }
         if (Compare-Object $fields @($report.PSObject.Properties.Name)) {
             throw "Unexpected fields in the $mode report."

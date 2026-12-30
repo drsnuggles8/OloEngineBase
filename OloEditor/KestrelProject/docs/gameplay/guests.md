@@ -163,7 +163,14 @@ visitor never stays the night.
 experts 0.7. A run adds up to 6 mood points, less one per fit point: a run easier than the guest wants
 adds at least 0 (dull, not miserable), a harder one at least -12. The first runs of a day count most: with the
 [surface](#crashes-and-satisfaction) added, the points are multiplied by 8 / (8 + runs so far today), so a day on poor snow costs a guest
-about as much as its first ten runs would, however many it skis (#2293). A queue costs
+about as much as its first ten runs would, however many it skis (#2293).
+
+**One run is one judgement.** Every point clicked while drawing splits a piste into another segment. Each time down, a
+guest judges a piste once, at a place drawn over its whole length by visitor ID, rides so far and piste: there its mood
+changes, the rating counts the run, and it may crash. So it makes no difference how many points a piste was drawn with,
+and a guest who joins halfway is as likely to judge it as the part it skis. The way down takes each segment's own time.
+
+A queue costs
 one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue costs 30.
 
 ## Needs and breaks
@@ -233,7 +240,7 @@ resort without a staffed ski school has none of this.
 
 ## Crashes and satisfaction
 
-At the start of a run a local PCG uses the Guests domain state XOR visitor ID as seed and departure
+Where a guest judges a run ([one place a run](#the-choice)) a local PCG uses the Guests domain state XOR visitor ID as seed and departure
 second XOR segment ID as stream. It consumes no arrival or routing draws. Risk rises with the shortfall against the
 harder of assessed and posted difficulty, surface risk and actual speed relative to the run's usual
 travel time. Ice has six times the risk of packed snow. At entry the skier samples the
@@ -300,6 +307,9 @@ rider is at the bottom station and makes its own next choice there.
 ## State view
 
 `OnTheWay` counts those of `Present` who are in a coach, on foot, waiting or on a sled (#2209).
+
+`RunsToday` counts a piste once, when a guest skis its last section; who joins it halfway counts too, who leaves it at a junction
+does not.
 
 `Kestrel.Guests`, one row, published also when the world has no guests (0, so the HUD reads "Guests 0").
 `PeakToday` is taken in time order, each admission counted at its own arrival second within a tick:

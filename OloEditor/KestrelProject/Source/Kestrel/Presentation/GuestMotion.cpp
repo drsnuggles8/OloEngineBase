@@ -264,7 +264,7 @@ namespace Kestrel::GuestMotion
         std::string reason;
         auto library = Load(assets, reason);
         if (!library)
-            OLO_CORE_ERROR("[Kestrel] Guests on screen: the movement sets cannot be read, so no guest is drawn. {}", reason);
+            OLO_ERROR("[Kestrel] Guests on screen: the movement sets cannot be read, so no guest is drawn. {}", reason);
         return s_Libraries.emplace(assets, library ? std::move(*library) : Library{}).first->second;
     }
 } // namespace Kestrel::GuestMotion

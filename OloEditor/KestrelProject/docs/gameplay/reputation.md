@@ -35,7 +35,7 @@ by then has happened, so a guest who gets home at that second is home, and befor
 
 | category (weight) | cause | share of | points at 100 % |
 |---|---|---|---|
-| Snow (25 %) | bare ground, ice, cut-up snow, slush and wet snow under a run as it is begun | runs | 1000, 800, 250, 400 |
+| Snow (25 %) | bare ground, ice, cut-up snow, slush and wet snow under a run where the guest judges it | runs | 1000, 800, 250, 400 |
 | Pistes (20 %) | runs harder than the guest wanted | runs | 1500 |
 | | runs past their comfortable number | runs | 1000 |
 | | left because nothing open suited them | guests | 1000 |

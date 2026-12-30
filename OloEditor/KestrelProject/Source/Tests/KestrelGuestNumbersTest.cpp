@@ -11,6 +11,8 @@
 #include "KestrelSceneSession.h"
 
 #include "Kestrel/Presentation/Problems.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
+#include "Kestrel/Reputation/KestrelReputationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -352,10 +354,16 @@ namespace Kestrel::Tests
         OpeningResort resort(OfferedWinters(1).at(0));
         resort.Business().KnownBasisPoints = 10'000;
         resort.AdvanceToFirstOpenDay();
-        resort.AdvanceToHour(13);
         const auto standing = [&](G::Halt why)
         { return std::ranges::count_if(resort.Visitors().Present, [&](const G::Guest& guest)
                                        { return guest.Act != G::Activity::Departed && guest.Day.Standing == why; }); };
+        // The first moment after eleven with guests in both kinds of break: which one that is moves with the balance.
+        for (u64 at = resort.Day * kSecondsPerDay + 11 * 3'600; at <= resort.Day * kSecondsPerDay + 15 * 3'600; at += 600)
+        {
+            resort.AdvanceTo(at);
+            if (standing(G::Halt::Looking) > 0 && standing(G::Halt::Queue) > 0)
+                break;
+        }
         EXPECT_GT(standing(G::Halt::Looking), 0);
         EXPECT_GT(standing(G::Halt::Queue), 0);
         const auto digest = StateDigest::Compute(*resort.Valley);
@@ -373,5 +381,62 @@ namespace Kestrel::Tests
         for (u32 i = 0; i < 10'000 && Clock::Now(*loaded) < evening; ++i)
             loaded->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
         EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*resort.Valley));
+    }
+
+    // Every point clicked while drawing splits a piste into another segment, and each of them once
+    // counted as a run: guests got more out of a piste with more points, and fell on it more often.
+    TEST(KestrelGuestNumbers, APisteDrawnWithMorePointsIsTheSamePiste)
+    {
+        struct Outcome
+        {
+            u64 Rides = 0;
+            u64 Runs = 0;
+            u64 Judged = 0;
+            u64 Crashes = 0;
+            u32 Satisfaction = 0;
+        };
+        const auto play = [](u32 pieces)
+        {
+            Outcome sum;
+            const auto winters = OfferedWinters(3);
+            for (const u64 winter : winters)
+            {
+                OpeningResort resort(winter);
+                if (pieces > 1)
+                {
+                    const Construction::ObjectCommand run{ resort.Runs[0] };
+                    resort.Apply(Construction::kClose, run);
+                    resort.Apply(PisteNetwork::kBuildTrail, resort.Redrawn(run.Id, pieces));
+                    resort.Apply(Construction::kOpen, run);
+                }
+                EXPECT_EQ(std::ranges::count_if(PisteNetwork::Find(*resort.Valley)->GetGraph().Segments, [&](const auto& entry)
+                                                { return entry.second.Kind == PisteNetwork::SegmentKind::Ski && entry.second.ConstructionObject == resort.Runs[0]; }),
+                          3 * pieces);
+                resort.AdvanceToFirstOpenDay();
+                resort.AdvanceToHour(20);
+                const auto& guests = *Guests::Find(*resort.Valley);
+                EXPECT_GT(guests.RidesToday, 500u);
+                sum.Rides += guests.RidesToday;
+                sum.Runs += guests.RunsToday;
+                sum.Judged += Reputation::Find(*resort.Valley)->Today.Runs;
+                sum.Crashes += guests.Day.Crashes;
+                sum.Satisfaction += Guests::Satisfaction(guests) / static_cast<u32>(winters.size());
+            }
+            std::cout << "[Guest numbers] a run of " << 3 * pieces << " sections: " << sum.Rides << " rides, " << sum.Runs << " runs, " << sum.Judged
+                      << " judged, " << sum.Crashes << " falls, satisfaction " << sum.Satisfaction << "\n";
+            return sum;
+        };
+        const auto plain = play(1);
+        const auto many = play(5);
+        for (const Outcome& outcome : { plain, many })
+        {
+            EXPECT_NEAR(static_cast<f64>(outcome.Runs), static_cast<f64>(outcome.Rides), 0.02 * static_cast<f64>(outcome.Rides));
+            EXPECT_NEAR(static_cast<f64>(outcome.Judged), static_cast<f64>(outcome.Runs), 0.02 * static_cast<f64>(outcome.Runs));
+        }
+        EXPECT_NEAR(static_cast<f64>(many.Satisfaction), static_cast<f64>(plain.Satisfaction), 40.0);
+        const f64 fallsPlain = static_cast<f64>(plain.Crashes) / static_cast<f64>(plain.Runs);
+        const f64 fallsMany = static_cast<f64>(many.Crashes) / static_cast<f64>(many.Runs);
+        EXPECT_LT(fallsMany, 1.6 * fallsPlain);
+        EXPECT_GT(fallsMany, fallsPlain / 1.6);
     }
 } // namespace Kestrel::Tests

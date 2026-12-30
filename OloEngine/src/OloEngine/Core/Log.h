@@ -8,6 +8,7 @@
 #include <string_view>
 #include <atomic>
 #include <cstddef>
+#include <filesystem>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -108,6 +109,30 @@ namespace OloEngine
                 s_LogFileName = std::string(path);
             }
         }
+
+        // Keep the logs of the last `count` runs beside the new one, in Logs/. Without it a run
+        // that crashed loses its log as soon as the program is started again. Before
+        // Initialize()/Get(), like SetLogFile; for the default file name only.
+        static void KeepPreviousLogs(u32 count)
+        {
+            if (!s_Initialized.load(std::memory_order_acquire))
+            {
+                s_KeptLogs = count;
+            }
+        }
+
+        // Moves `log` to Logs/<name>-<when it was last written>.log beside it, and deletes the
+        // oldest there beyond `keep`. False when it stays where it is: there is none, or (Windows)
+        // another process has it open.
+        static bool ArchiveLogFile(const std::filesystem::path& log, u32 keep);
+
+        // What the lines of the game (OLO_INFO and its kin) are called in the log instead of "APP".
+        // At startup only, before another thread logs. The editor's console panel knows "APP".
+        void SetGameName(const std::string& name);
+
+        // The least important messages the file takes. The console and the last messages a crash
+        // report holds are not affected.
+        void SetFileLevel(Level level);
 
         // Why the log file could not be opened; empty when it was. The other sinks
         // work without it, so the reason can be shown and the app may go on.
@@ -230,6 +255,7 @@ namespace OloEngine
         // Read once by the constructor. Not atomic: SetLogFile() is documented
         // as pre-Initialize(), which is single-threaded startup.
         static inline std::string s_LogFileName{};
+        static inline u32 s_KeptLogs = 0;
 
         // lock-free tag map: readers take a snapshot shared_ptr, writers copy-and-swap
         using TagMap = std::unordered_map<std::string, TagDetails>;
@@ -242,6 +268,7 @@ namespace OloEngine
         std::shared_ptr<spdlog::logger> m_ClientLogger;
         std::shared_ptr<spdlog::logger> m_EditorConsoleLogger;
         std::shared_ptr<spdlog::sinks::ringbuffer_sink<std::mutex>> m_RingbufferSink;
+        std::shared_ptr<spdlog::sinks::sink> m_FileSink; // null when the file could not be opened
         // A spdlog::sinks::dist_sink_mt holding the sinks attached at run time.
         std::shared_ptr<spdlog::sinks::sink> m_AttachedSinks;
 
