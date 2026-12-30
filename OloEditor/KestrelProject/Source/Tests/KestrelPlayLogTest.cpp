@@ -331,6 +331,66 @@ namespace Kestrel::Tests
                                                     << lines.All();
     }
 
+    TEST(KestrelPlayLog, LogsDaysWithoutGuestsInSeasonWithTheirReason)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0));
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*resort.Valley, "a new game");
+
+        // Off-season days (Nov 1..Dec 14) must not log "had no guests".
+        resort.AdvanceToFirstOpenDay();
+        EXPECT_EQ(lines.Count("had no guests"), 0u) << "off-season days should not log no guests:\n"
+                                                    << lines.All();
+
+        const auto config = Clock::ConfigOf(*Clock::Find(*resort.Valley));
+        const auto dayText = [&](u64 day)
+        {
+            const auto date = Calendar::DateOf(day * kSecondsPerDay, config);
+            return std::format("{:04}-{:02}-{:02}", date.Year, date.Month, date.Day);
+        };
+
+        // 1. No open lift (close before the day starts at midnight).
+        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Tows[0] });
+        ++resort.Day;
+        resort.AdvanceToHour(8);
+        const u64 noLiftDay = resort.Day;
+        ++resort.Day;
+        resort.AdvanceToHour(8);
+        EXPECT_EQ(lines.Count(std::format("The day {} had no guests: no open lift", dayText(noLiftDay))), 1u) << lines.All();
+
+        // 2. Lift open, return piste closed.
+        resort.Apply(Construction::kTest, Construction::ObjectCommand{ resort.Tows[0] });
+        resort.AdvanceTo(Clock::Now(*resort.Valley) + Construction::Find(*resort.Valley)->TestDurationSeconds);
+        resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Tows[0] });
+        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Runs[0] });
+        const u64 closedPisteDay = resort.Day;
+        ++resort.Day;
+        resort.AdvanceToHour(8);
+        EXPECT_EQ(lines.Count(std::format("The day {} had no guests:", dayText(closedPisteDay))), 1u) << lines.All();
+
+        // 3. Open piste, pass price far too dear.
+        resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Runs[0] });
+        resort.Apply(Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 50'000 });
+        const u64 dearDay = resort.Day;
+        ++resort.Day;
+        resort.AdvanceToHour(8);
+        EXPECT_EQ(lines.Count(std::format("The day {} had no guests:", dayText(dearDay))), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("day pass costs"), 1u) << lines.All();
+
+        // 4. Normal price, no snow on the run (clear snow before midnight so the next day opens dry).
+        resort.Apply(Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 500 });
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*resort.Valley, 0));
+        ++resort.Day;
+        resort.AdvanceToHour(8);
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*resort.Valley, 0));
+        const u64 dryDay = resort.Day;
+        ++resort.Day;
+        resort.AdvanceToHour(8);
+        EXPECT_EQ(lines.Count(std::format("The day {} had no guests:", dayText(dryDay))), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("lacks snow"), 1u) << lines.All();
+    }
+
     TEST(KestrelPlayLog, CashRiseOverFiveDaysReconcilesWithBusinessDays)
     {
         OpeningResort resort(OfferedWinters(1).at(0), 1, 5'000'000);

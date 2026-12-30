@@ -3,6 +3,7 @@
 #include "Kestrel/Playtest/PlayLog.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Goals/KestrelGoals.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -12,6 +13,7 @@
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Playtest/FrameTrace.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
@@ -28,6 +30,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <utility>
@@ -122,6 +125,153 @@ namespace Kestrel
                     break;
             }
             return {};
+        }
+
+        const Problems::Problem* FindCause(const TArray<Problems::Problem>& problems, Problems::Cause cause)
+        {
+            const auto found = std::ranges::find(problems, cause, &Problems::Problem::Cause);
+            return found != problems.end() ? &*found : nullptr;
+        }
+
+        std::string FormatProblem(const Problems::Problem& problem)
+        {
+            if (problem.Why.IsEmpty())
+                return std::string(problem.What.ToView());
+            return std::format("{} ({})", problem.What.ToView(), problem.Why.ToView());
+        }
+
+        // Why nobody came on a ski-season day, using the module's own reasons (Problems.cpp and
+        // Economy/demand, mirroring NobodyComes in ResortNeeds.cs).
+        std::string WhyNoGuests(const Scene& scene, u64 dayStart)
+        {
+            using Problems::Cause;
+            using Problems::Level;
+            using Problems::Problem;
+
+            const auto* site = Construction::Find(scene);
+            const Construction::Record* bestLift = nullptr;
+            std::optional<Problem> lacks;
+            std::optional<Problem> stands;
+            std::optional<Problem> dry;
+            std::optional<Problem> held;
+            i32 bestRank = std::numeric_limits<i32>::max();
+            bool free = false;
+            bool parted = false;
+            bool idle = false;
+
+            if (site)
+            {
+                for (const auto& record : site->Records)
+                {
+                    if (!record.Present || record.Status != Construction::Lifecycle::Green ||
+                        (record.Closures & ~static_cast<u32>(Construction::Daily)) != 0)
+                        continue;
+
+                    if (record.Kind == Construction::Kind::Trail)
+                    {
+                        const auto run = Problems::About(scene, record.Id);
+                        const bool cutOff = FindCause(run, Cause::NoAccess) || FindCause(run, Cause::NoReturn) ||
+                                            FindCause(run, Cause::ReturnClosed) || FindCause(run, Cause::LiftStopped);
+                        if (cutOff)
+                        {
+                            parted |= FindCause(run, Cause::LiftStopped) != nullptr;
+                            continue;
+                        }
+                        const auto* snow = FindCause(run, Cause::NoSnow);
+                        const auto* sweep = FindCause(run, Cause::SweepPending);
+                        if (snow && snow->Level > Level::Expected && (!dry || snow->Weight < dry->Weight))
+                            dry = *snow;
+                        if (!held && sweep)
+                            held = *sweep;
+                        free |= !snow && !sweep && !FindCause(run, Cause::WayHeld);
+                    }
+                    else if (record.Kind == Construction::Kind::Lift)
+                    {
+                        const auto about = Problems::About(scene, record.Id);
+                        const auto* way = FindCause(about, Cause::ReturnClosed);
+                        if (!way)
+                            way = FindCause(about, Cause::NoReturn);
+                        if (!way)
+                            way = FindCause(about, Cause::NoAccess);
+
+                        const Problem* still = nullptr;
+                        for (const auto& problem : about)
+                        {
+                            if (problem.Cause == Cause::NoLine || problem.Cause == Cause::UnknownType ||
+                                problem.Cause == Cause::NoOperator || problem.Cause == Cause::WindStop ||
+                                problem.Cause == Cause::ClosedForNow)
+                            {
+                                still = &problem;
+                                break;
+                            }
+                        }
+                        idle |= still != nullptr;
+
+                        const i32 wayRank = !way ? 0 : way->Cause == Cause::ReturnClosed ? 1
+                                                   : way->Cause == Cause::NoReturn       ? 2
+                                                                                         : 3;
+                        const i32 rank = 2 * wayRank + (still ? 1 : 0);
+                        if (rank < bestRank)
+                        {
+                            bestRank = rank;
+                            bestLift = &record;
+                            lacks = way ? std::optional<Problem>(*way) : std::nullopt;
+                            stands = still ? std::optional<Problem>(*still) : std::nullopt;
+                        }
+                    }
+                }
+            }
+
+            if (!bestLift)
+                return "no open lift";
+
+            const bool closed = lacks && lacks->Cause == Cause::ReturnClosed;
+            if (lacks && !closed)
+                return FormatProblem(*lacks);
+            if (closed && lacks->Level == Level::Expected && dry)
+                return FormatProblem(*dry);
+            if (closed)
+                return FormatProblem(*lacks);
+            if (!free && held)
+                return FormatProblem(*held);
+            const bool stopped = stands.has_value() || (!free && parted && idle);
+            if (!free && dry)
+                return FormatProblem(*dry);
+            if (stopped && stands)
+                return FormatProblem(*stands);
+
+            const auto* economy = Economy::Find(scene);
+            const auto* guests = Guests::Find(scene);
+            const Economy::BusinessDay* closedDay = nullptr;
+            if (economy && !economy->Days.IsEmpty() && economy->Days.Last().DayStart == dayStart)
+                closedDay = &economy->Days.Last();
+
+            Ledger::Money dayPrice = closedDay ? closedDay->DayPassPrice : Economy::PrimaryDayPassPrice(scene).value_or(guests ? guests->DayPassPrice : 0);
+            Ledger::Money usualPrice = 0;
+            if (const auto content = Content::ForScene(scene))
+            {
+                for (const ContentDefinition* def : content->GetDefinitions(Content::kPassProduct))
+                {
+                    if (def && def->GetString("Kind").value_or("") == "Day")
+                    {
+                        const Ledger::Money defaultPrice = def->GetInteger("DefaultPrice").value_or(0);
+                        usualPrice = def->GetInteger("ReferencePrice").value_or(defaultPrice);
+                        break;
+                    }
+                }
+            }
+            if ((guests && guests->DeclinedToday > 0) || (usualPrice > 0 && dayPrice > usualPrice))
+            {
+                std::string reason = usualPrice > 0
+                                         ? std::format("day pass costs {} (usual {})", Money(dayPrice), Money(usualPrice))
+                                         : std::format("day pass costs {}", Money(dayPrice));
+                if (guests && guests->DeclinedToday > 0)
+                    reason += std::format("; {} found the pass too dear", guests->DeclinedToday);
+                return reason;
+            }
+            if (closedDay && closedDay->Candidates == 0)
+                return "no demand";
+            return "no way up and down was open this morning";
         }
 
         std::mutex s_ActiveMutex;
@@ -476,6 +626,10 @@ namespace Kestrel
             day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
             day.Complaints = guests->Day.Complaints;
             WriteDay(day, true);
+        }
+        else if (Calendar::IsSkiSeasonDay(ended.Month, ended.Day, config))
+        {
+            OLO_INFO("[Play] The day {} had no guests: {}", date, WhyNoGuests(scene, dayStart));
         }
         m_Day = {};
         m_Day.Number = midnight / kSecondsPerDay;
