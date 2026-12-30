@@ -129,6 +129,10 @@ namespace Kestrel::Tests
             // The watch speed shows more: who comes from where, and who steps aside for whom (#2377).
             GC::ProxyWorld watched;
             watched.Watching = true;
+            // As GuestCrowd::Present does: what is ahead, and the queues as far ahead as the longest walk to one.
+            LookAhead::Refresh(*scene, watched.Ahead);
+            watched.Cableways.Joining = &watched.Ahead.Joining;
+            watched.Cableways.ForecastSeconds = 65.0;
             LiftVisuals::Present(*scene, watched.Cableways, now, false); // the stations as drawn, which it walks round
             GC::Refresh(*scene, watched);
             GC::Frame before, after;

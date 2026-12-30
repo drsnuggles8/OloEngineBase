@@ -36,12 +36,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -965,6 +967,41 @@ namespace Kestrel::Tests
         EXPECT_EQ(in.back(), Look::PutOnSkis);
         EXPECT_TRUE(std::ranges::find(in, Look::Stand) == in.end() && std::ranges::find(in, Look::Walk) != in.end()) << "carries them all the way";
 
+        // Where the way is left for the own place, the walk goes on: no hop, though the way bends in its last metre and
+        // a half, and whoever it is walks beside it.
+        {
+            auto& way = world.Valley.Ways.at({ arrives.Where, arrives.Destination });
+            const glm::vec3 end = way.Points.Last();
+            const auto laid = way;
+            way = {};
+            for (const glm::vec2 back : { glm::vec2(40.0f, 1.5f), glm::vec2(0.0f, 1.5f), glm::vec2(0.0f, 0.0f) })
+                way.Add(end - glm::vec3(back.x, 0.0f, back.y));
+            const ValleyVisuals::Spot beyond{ { end.x, end.y, end.z + 8.0f }, 0.0f };
+            for (u64 id = 0; id < 20; ++id)
+            {
+                G::Guest who = arrives;
+                who.Id += id;
+                std::optional<ValleyVisuals::Figure> last;
+                f32 hop = 0.0f;
+                for (f64 now = static_cast<f64>(who.Since); now < static_cast<f64>(who.WakeAt); now += 0.01)
+                {
+                    const auto figure = ValleyVisuals::Person(world.Valley, who, now, { .From = static_cast<f64>(who.Since), .AtOnce = true, .Calendar = config, .Station = beyond });
+                    ASSERT_TRUE(figure);
+                    if (figure->Pose != Look::Walk)
+                    {
+                        last.reset();
+                        continue;
+                    }
+                    if (last && figure->Left < 12.0f)
+                        hop = std::max(hop, glm::distance(last->At.Position, figure->At.Position));
+                    last = figure;
+                }
+                EXPECT_GT(hop, 0.0f);
+                EXPECT_LT(hop, 0.1f) << "guest " << id << ", in a hundredth of a second";
+            }
+            way = laid;
+        }
+
         std::swap(arrives.Where, arrives.Destination);
         arrives.About = G::Errand::Home;
         ValleyVisuals::LayWay(scene, world.Valley, arrives);
@@ -1262,6 +1299,78 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GE(longest, 30u * 60) << "control: one of them is the evening's";
+    }
+
+    // Where a guest stands is looked for once and kept until something is built (ProxyWorld::Standing): the crowd must be
+    // the same, to the last bit, as when it is worked out for every guest in every frame.
+    TEST(KestrelArrival, RememberedPlacesDrawTheSameCrowd)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(/*withPatrol=*/true));
+        auto& scene = *resort.World;
+        const auto same = [](const GC::Frame& a, const GC::Frame& b)
+        {
+            for (sizet body = 0; body < a.Members.size(); ++body)
+            {
+                if (a.Members[body].Num() != b.Members[body].Num())
+                    return false;
+                for (i32 i = 0; i < a.Members[body].Num(); ++i)
+                {
+                    const auto &one = a.Members[body][i], &other = b.Members[body][i];
+                    if (one.StableID != other.StableID || std::memcmp(&one.Transform, &other.Transform, sizeof(one.Transform)) != 0)
+                        return false;
+                }
+            }
+            return true;
+        };
+        for (const bool watching : { true, false })
+        {
+            SCOPED_TRACE(watching ? "watch speed" : "other speeds");
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, watching ? At(10) : At(12)));
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            GC::ProxyWorld world;
+            world.Watching = watching;
+            world.Cableways.Joining = &world.Ahead.Joining;
+            world.Cableways.ForecastSeconds = 20.0;
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+            for (auto& body : clips)
+                body.Duration.fill(1.0f);
+            GC::Frame previous, frame, workedOut;
+            for (u32 i = 0; i < 600; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.2f });
+                const f64 now = GC::PresentationSeconds(scene);
+                if (watching)
+                    LookAhead::Refresh(scene, world.Ahead);
+                LiftVisuals::Present(scene, world.Cableways, now, false);
+                GC::Refresh(scene, world);
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                const auto kept = std::exchange(world.Standing, {});
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
+                world.Standing = kept;
+                ASSERT_TRUE(same(frame, workedOut)) << "at " << now;
+                std::swap(previous, frame);
+            }
+            EXPECT_GT(std::ranges::count_if(world.Standing, [](const GC::Settled& settled)
+                                            { return settled.Stop.has_value(); }),
+                      20)
+                << "control: guests stopped by a station";
+
+            // Kept wrong on purpose: the crowd shows it, and it is gone as soon as the stations are read again.
+            for (auto& settled : world.Standing)
+                settled.Beside.Offset += glm::vec2(5.0f, 0.0f);
+            const f64 now = GC::PresentationSeconds(scene);
+            const auto kept = std::exchange(world.Standing, {});
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
+            world.Standing = kept;
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+            EXPECT_FALSE(same(frame, workedOut)) << "control: the kept places are used";
+            world.NetworkRevision = ~0ull;
+            GC::Refresh(scene, world);
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+            EXPECT_TRUE(same(frame, workedOut)) << "kept after the network changed";
+        }
     }
 
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the
