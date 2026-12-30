@@ -1911,13 +1911,14 @@ namespace Kestrel::ValleyVisuals
         if (way == world.Ways.end() || way->second.Points.Num() < 2)
             return std::nullopt;
         const Track& track = way->second;
-        // By a lift the way ends where everybody can go straight to their own place: that stretch comes on top.
+        const bool brought = guest.Act == Activity::Brought;
+        // By a lift the way ends where everybody can go straight to their own place: that stretch comes on top. Not on
+        // the sled, whose way leads past the station to the coach stop.
         const auto besides = [&](u64 place, const glm::vec3& end)
-        { return seen.Station && StationAt(world, place) ? glm::distance(glm::vec2(seen.Station->Position.x, seen.Station->Position.z), glm::vec2(end.x, end.z)) : 0.0f; };
+        { return !brought && seen.Station && StationAt(world, place) ? glm::distance(glm::vec2(seen.Station->Position.x, seen.Station->Position.z), glm::vec2(end.x, end.z)) : 0.0f; };
         const f32 before = besides(guest.Where, track.Points[0]), after = besides(guest.Destination, track.Points.Last());
         const f32 length = before + track.Length() + after;
         // At the lift the skis are put on before the way is over, and taken off before it begins.
-        const bool brought = guest.Act == Activity::Brought;
         const f64 dresses = brought || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
         const bool putsOn = guest.About == Errand::Station && dresses > 0.0, takesOff = guest.About == Errand::Home && dresses > 0.0;
         if (putsOn && now >= until - dresses)

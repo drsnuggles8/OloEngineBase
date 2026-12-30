@@ -129,6 +129,7 @@ namespace Kestrel::Tests
             // The watch speed shows more: who comes from where, and who steps aside for whom (#2377).
             GC::ProxyWorld watched;
             watched.Watching = true;
+            LiftVisuals::Present(*scene, watched.Cableways, now, false); // the stations as drawn, which it walks round
             GC::Refresh(*scene, watched);
             GC::Frame before, after;
             f64 shown = now;

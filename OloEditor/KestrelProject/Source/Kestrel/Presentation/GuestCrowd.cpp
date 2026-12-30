@@ -546,10 +546,10 @@ namespace Kestrel::GuestCrowd
             out.Yaw = MixAngle(MixAngle(from.Yaw, YawOf(way), Ease(w / 0.2f)), to.Yaw, Ease((w - 0.8f) / 0.2f));
         }
 
-        // A place by a lift's valley station in that station's frame.
-        [[nodiscard]] glm::vec2 InStation(const LiftVisuals::Line& line, const glm::vec3& at)
+        // A place by one of a lift's stations, 0 the valley's and 1 the top one, in that station's frame.
+        [[nodiscard]] glm::vec2 InStation(const LiftVisuals::Line& line, const glm::vec3& at, u32 end = 0)
         {
-            const glm::vec3 offset = at - line.Stations[0].Origin;
+            const glm::vec3 offset = at - line.Stations[end].Origin;
             const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
             return { offset.x * c - offset.z * s, offset.x * s + offset.z * c };
         }
@@ -3132,9 +3132,12 @@ namespace Kestrel::GuestCrowd
                 const glm::vec3 place = at + origin;
                 const auto inStation = [&](const auto& line)
                 {
-                    const auto& box = line.second.Bottom.Footprint;
-                    const glm::vec2 here = InStation(line.second, place);
-                    return here.x > box.x - 0.25f && here.y > box.y - 0.25f && here.x < box.z + 0.25f && here.y < box.w + 0.25f;
+                    const auto in = [&](const glm::vec4& box, u32 end)
+                    {
+                        const glm::vec2 here = InStation(line.second, place, end);
+                        return here.x > box.x - 0.25f && here.y > box.y - 0.25f && here.x < box.z + 0.25f && here.y < box.w + 0.25f;
+                    };
+                    return in(line.second.Bottom.Footprint, 0) || in(line.second.Top.Footprint, 1);
                 };
                 const auto inCoach = [&](const ValleyVisuals::Coach& coach)
                 {
