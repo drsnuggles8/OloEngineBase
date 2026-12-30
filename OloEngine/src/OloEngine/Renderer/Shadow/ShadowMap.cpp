@@ -349,8 +349,6 @@ namespace OloEngine
             CascadeShadowCache::IsEnabled(cacheSettings)
                 ? kAllCascades & ~((1u << std::min(cacheSettings.FirstCachedCascade, MAX_CSM_CASCADES)) - 1u)
                 : 0u;
-        const glm::vec3 cachedLightDir =
-            m_CachedCascadeMask != 0u ? m_CachedSunLatch.Update(lightDir, cacheSettings.SunAngleThresholdDegrees) : lightDir;
 
         // Place the light eye FAR away along the light direction so every
         // potential shadow caster — including tall columns that extend high
@@ -410,6 +408,14 @@ namespace OloEngine
             if ((m_CachedCascadeMask & (1u << cascade)) != 0u)
             {
                 m_CachedCoverRadius[cascade] = CascadeShadowCache::CoverRadiusWithHysteresis(m_CachedCoverRadius[cascade], radius);
+                const u32 res = std::max(m_Settings.Resolution, 16u);
+                const u32 snap = std::clamp(cacheSettings.SnapTexels, 1u, res / 4u);
+                const f32 stableTexel =
+                    2.0f * std::max(m_CachedCoverRadius[cascade], 1.0e-3f) /
+                    (static_cast<f32>(res) - 2.0f * CascadeShadowCache::kCellReach * static_cast<f32>(snap));
+                const f32 sunThreshold =
+                    CascadeShadowCache::SunThresholdForCascade(cacheSettings.SunAngleThresholdDegrees, stableTexel);
+                const glm::vec3 cachedLightDir = m_CachedSunLatches[cascade].Update(lightDir, sunThreshold);
                 const CascadeShadowCache::StableCascade stable = CascadeShadowCache::BuildStableCascade(
                     cachedLightDir, cameraWorldPos, m_CachedCells[cascade], m_CachedCoverRadius[cascade],
                     m_Settings.Resolution, cacheSettings.SnapTexels, zPadding);

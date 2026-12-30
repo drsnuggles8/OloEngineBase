@@ -411,7 +411,8 @@ namespace OloEngine
         // the cameras that came before it.
         void ResetCachedCascadeState()
         {
-            m_CachedSunLatch.Reset();
+            for (auto& latch : m_CachedSunLatches)
+                latch.Reset();
             m_CachedCells = {};
             m_CachedCoverRadius = {};
             m_FirstCascadeStep = 0;
@@ -615,9 +616,9 @@ namespace OloEngine
         glm::vec3 m_DirectionalLightDirection{ 0.0f, -1.0f, 0.0f };
         glm::vec3 m_CameraWorldPosition{ 0.0f };
 
-        // The cached cascades' matrix inputs across frames (#2091): the latched
-        // sun, each cascade's light-space cell and cover radius.
-        CascadeShadowCache::SunDirectionLatch m_CachedSunLatch;
+        // The cached cascades' matrix inputs across frames (#2091): each
+        // cascade's latched sun, light-space cell and cover radius.
+        std::array<CascadeShadowCache::SunDirectionLatch, MAX_CSM_CASCADES> m_CachedSunLatches{};
         std::array<CascadeShadowCache::CellState, MAX_CSM_CASCADES> m_CachedCells{};
         std::array<f32, MAX_CSM_CASCADES> m_CachedCoverRadius{};
         // The first cascade's size step across frames (CascadeLayout::NextStep).

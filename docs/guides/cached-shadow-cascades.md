@@ -18,7 +18,7 @@ Code: `Renderer/Shadow/CascadeShadowCache.h` (settings, the stable matrix, the b
 |---|---|---|
 | `Enabled` | true | off is the pre-#2091 path, matrices included |
 | `FirstCachedCascade` | 1 | cascades `[first, 4)` are cached; cascade 0, the near and most dynamic one, is redrawn as before |
-| `SunAngleThresholdDegrees` | 0.1 | how far the sun moves before the cached cascades follow it |
+| `SunAngleThresholdDegrees` | 0.1 | minimum angle the sun moves before a cached cascade follows it; coarser cascades scale up to 0.5 texel on a 30 m caster (at most 0.5 degrees) |
 | `SnapTexels` | 16 | the light-space grid the cached cascades' centre is quantised to |
 | `StaticAfterFrames` | 100 | a mesh caster unchanged this many frames running joins the static layer |
 | `RefreshPeriodFrames` | 0 | redraw one cached cascade every N frames even without an invalidation (0: off) |
@@ -37,8 +37,10 @@ An uncached cascade's matrix changes every frame the camera moves or turns: its 
 the rotated frustum corners and its centre is re-snapped one texel at a time. A cached cascade is
 built from inputs that change only on purpose:
 
-- a **latched** sun direction, re-latched when the live sun leaves a `SunAngleThresholdDegrees` cone
-  around it (0.1 degrees moves a 30 m caster's shadow by 5 cm);
+- a **latched** sun direction per cached cascade, re-latched when the live sun leaves a cone around
+  it of at least `SunAngleThresholdDegrees`, scaled to 0.5 texel of shadow movement on a 30 m
+  caster (capped at 0.5 degrees, unless `SunAngleThresholdDegrees` is larger or 0). Coarser
+  cascades therefore rebuild less often and desynchronise from finer ones;
 - the camera position **quantised** in light space, on all three axes, to `SnapTexels` texels. The
   cell is kept until the camera is 0.75 cells from its centre, so a camera resting on a boundary
   does not flip between two cells;

@@ -97,6 +97,18 @@ namespace OloEngine::CascadeShadowCache
         return m_Latched;
     }
 
+    f32 SunThresholdForCascade(const f32 baseThresholdDegrees, const f32 texelWorldSize)
+    {
+        if (!std::isfinite(baseThresholdDegrees) || baseThresholdDegrees <= 0.0f)
+            return 0.0f;
+        if (!std::isfinite(texelWorldSize) || texelWorldSize <= 0.0f)
+            return baseThresholdDegrees;
+        const f32 texelDegrees =
+            glm::degrees((kSunThresholdHalfTexels * texelWorldSize) / kSunThresholdReferenceHeight);
+        const f32 upper = std::max(baseThresholdDegrees, kMaxScaledSunThresholdDegrees);
+        return std::clamp(texelDegrees, baseThresholdDegrees, upper);
+    }
+
     bool StaticCasterTracker::Observe(const u64 identity, const BoundingBox& bounds, const u32 staticAfterFrames,
                                       bool& entered)
     {
