@@ -51,7 +51,7 @@ namespace Kestrel
         private ulong m_RequestSubject;
         private StrategyCamera m_Camera;
 
-        private Entity m_Terrain, m_Ghost;
+        private Entity m_Terrain;
         private readonly PadOutline m_Pad = new PadOutline();
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
@@ -792,9 +792,14 @@ namespace Kestrel
             ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(definition, absoluteHit);
             string refusal = quote.Refusal;
             m_ClickRefused = refusal != null;
-            float centerY = refusal == null ? quote.CenterY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
-            ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            m_Pad.Show(worldOrigin, refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
+            float baseY = refusal == null ? quote.CenterY - definition.Size.Y * 0.5f : absoluteHit.Y;
+            var absoluteBase = new Vector3(absoluteHit.X, baseY, absoluteHit.Z);
+            bool shown = InternalCalls.BuildPreview_ShowBuilding(definition.Reference, ref absoluteBase, 0.0f, refusal == null);
+            Vector4 outlineColor = refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid;
+            m_Pad.Show(worldOrigin, outlineColor);
+            if (!shown && m_Pad.Boxes == 0)
+                m_Pad.ShowBox(new Vector3(absoluteBase.X - worldOrigin.X, absoluteBase.Y - worldOrigin.Y, absoluteBase.Z - worldOrigin.Z),
+                              new Vector2(definition.Size.X, definition.Size.Z), 0.0f, outlineColor);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
             string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
@@ -868,33 +873,9 @@ namespace Kestrel
             return m_ArrivalServed;
         }
 
-        private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)
-        {
-            // A rejected footprint is raised so an existing building cannot
-            // hide the feedback at the exact same site.
-            var position = center;
-            var size = buildingSize;
-            if (!valid)
-            {
-                position.Y += 9.0f - buildingSize.Y * 0.5f;
-                size.Y = 0.7f;
-            }
-            var color = valid ? KestrelStyle.Preview : KestrelStyle.Invalid;
-            if (m_Ghost == null)
-            {
-                m_Ghost = Scene.CreateBuildBox("Placement preview", position, size, color, runtimeOwned: true);
-                return;
-            }
-
-            m_Ghost.Translation = position;
-            m_Ghost.GetComponent<TransformComponent>().Scale = size;
-            m_Ghost.GetComponent<MaterialComponent>().AlbedoColor = color;
-        }
-
         private void HideGhost()
         {
-            Entity.Destroy(m_Ghost);
-            m_Ghost = null;
+            InternalCalls.BuildPreview_HideBuilding();
             m_Pad.Hide();
         }
 

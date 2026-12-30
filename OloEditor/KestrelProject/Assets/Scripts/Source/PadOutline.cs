@@ -29,25 +29,35 @@ namespace Kestrel
         {
             m_Specs.Clear();
             for (int i = 0; InternalCalls.Construction_GetPreviewPad(i, out Vector3 center, out Vector2 size, out float heading); ++i)
-            {
-                var middle = new Vector3(center.X - worldOrigin.X, center.Y - worldOrigin.Y, center.Z - worldOrigin.Z);
-                float cos = (float)Math.Cos(heading), sin = (float)Math.Sin(heading);
-                var across = new Vector3(cos, 0, -sin) * (size.X * 0.5f);
-                var along = new Vector3(sin, 0, cos) * (size.Y * 0.5f);
-                var rotation = new Vector3(0, heading, 0);
-                for (int side = -1; side <= 1; side += 2)
-                {
-                    m_Specs.Add(new Spec { Center = middle + along * side, Size = new Vector3(size.X, StringWidth, StringWidth), Rotation = rotation });
-                    m_Specs.Add(new Spec { Center = middle + across * side, Size = new Vector3(StringWidth, StringWidth, size.Y), Rotation = rotation });
-                    for (int end = -1; end <= 1; end += 2)
-                        m_Specs.Add(new Spec
-                        {
-                            Center = middle + across * side + along * end + new Vector3(0, (StakeAbove - StakeBelow) * 0.5f, 0),
-                            Size = new Vector3(StakeWidth, StakeAbove + StakeBelow, StakeWidth), Rotation = rotation
-                        });
-                }
-            }
+                AddPadSpecs(new Vector3(center.X - worldOrigin.X, center.Y - worldOrigin.Y, center.Z - worldOrigin.Z), size, heading);
             Apply(color);
+        }
+
+        /// <summary>Draws one outline box directly (e.g. while a preview model is still loading).</summary>
+        public void ShowBox(Vector3 localCenter, Vector2 size, float heading, Vector4 color)
+        {
+            m_Specs.Clear();
+            AddPadSpecs(localCenter, size, heading);
+            Apply(color);
+        }
+
+        private void AddPadSpecs(Vector3 middle, Vector2 size, float heading)
+        {
+            float cos = (float)Math.Cos(heading), sin = (float)Math.Sin(heading);
+            var across = new Vector3(cos, 0, -sin) * (size.X * 0.5f);
+            var along = new Vector3(sin, 0, cos) * (size.Y * 0.5f);
+            var rotation = new Vector3(0, heading, 0);
+            for (int side = -1; side <= 1; side += 2)
+            {
+                m_Specs.Add(new Spec { Center = middle + along * side, Size = new Vector3(size.X, StringWidth, StringWidth), Rotation = rotation });
+                m_Specs.Add(new Spec { Center = middle + across * side, Size = new Vector3(StringWidth, StringWidth, size.Y), Rotation = rotation });
+                for (int end = -1; end <= 1; end += 2)
+                    m_Specs.Add(new Spec
+                    {
+                        Center = middle + across * side + along * end + new Vector3(0, (StakeAbove - StakeBelow) * 0.5f, 0),
+                        Size = new Vector3(StakeWidth, StakeAbove + StakeBelow, StakeWidth), Rotation = rotation
+                    });
+            }
         }
 
         // Queues the missing boxes, which exist from the next frame, and drops the extra ones.

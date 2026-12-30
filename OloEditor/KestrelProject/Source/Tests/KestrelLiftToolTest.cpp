@@ -18,6 +18,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/BuildPreview.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -4357,5 +4358,75 @@ namespace Kestrel::Tests
         // From the other end of the row the far station's symbol is back.
         aimCamera({ 36.0f, 16.0f, 0.0f }, { 40.0f, 11.0f, 130.0f });
         ASSERT_NO_FATAL_FAILURE(check(1920, 1080, records[0]));
+    }
+
+    TEST_F(KestrelLiftTool, BuildingPreviewUsesRealModelTransparentMaterialAndExactPlacement)
+    {
+        BuildPreview::ClearCache();
+        auto& scene = *m_Scene;
+        StartSite(scene, false);
+
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto* office = content->Database->Find("kestrel.building.ticket_office");
+        ASSERT_NE(office, nullptr);
+        const u64 bareHandle = BuildPreview::ParseMeshHandle(*office, "Mesh");
+        const u64 snowHandle = BuildPreview::ParseMeshHandle(*office, "SnowMesh");
+        EXPECT_NE(bareHandle, 0u);
+        EXPECT_NE(snowHandle, 0u);
+        EXPECT_NE(bareHandle, snowHandle);
+
+        const glm::vec3 base{ 80.0f, 50.0f, 80.0f };
+        const auto plan = BuildPreview::PlanBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), base, 0.25f);
+        EXPECT_EQ(plan.ModelHandle, plan.RoofSnow ? snowHandle : bareHandle);
+        EXPECT_NEAR(plan.Translation.x, scene.AbsoluteToRebased(base).x, 1e-4f);
+        EXPECT_NEAR(plan.Translation.y, scene.AbsoluteToRebased(base).y, 1e-4f);
+        EXPECT_NEAR(plan.Translation.z, scene.AbsoluteToRebased(base).z, 1e-4f);
+        EXPECT_NEAR(plan.Heading, 0.25f, 1e-4f);
+        EXPECT_NEAR(plan.Scale.x, 1.0f, 1e-4f);
+
+        // Model not loaded yet: no entity spawned (outline only), digest unchanged.
+        const auto digestBefore = StateDigest::Compute(scene);
+        EXPECT_FALSE(BuildPreview::ShowBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), base, 0.0f, true));
+        EXPECT_EQ(scene.FindEntityByName("Building preview"), Entity{});
+
+        // Once the model is ready, the preview spawns a runtime-owned transparent grey entity,
+        // casts no shadow, carries no physics collider, and reuses the same entity on updates.
+        auto dummyMesh = Ref<MeshSource>::Create();
+        BuildPreview::CacheModelForTest(plan.ModelHandle, dummyMesh);
+        EXPECT_TRUE(BuildPreview::ShowBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), base, 0.25f, true));
+        Entity preview = scene.FindEntityByName("Building preview");
+        ASSERT_TRUE(preview);
+        EXPECT_TRUE(scene.IsRuntimeOwned(preview));
+        EXPECT_FALSE(preview.HasComponent<BoxCollider3DComponent>());
+        EXPECT_FALSE(preview.HasComponent<MeshCollider3DComponent>());
+        ASSERT_TRUE(preview.HasComponent<MeshComponent>());
+        EXPECT_EQ(preview.GetComponent<MeshComponent>().m_MeshSource, dummyMesh);
+        ASSERT_TRUE(preview.HasComponent<MaterialComponent>());
+        const auto& mat = preview.GetComponent<MaterialComponent>().m_Material;
+        EXPECT_EQ(mat.GetAlphaMode(), AlphaMode::Blend);
+        EXPECT_TRUE(mat.GetFlag(MaterialFlag::Blend));
+        EXPECT_TRUE(mat.GetFlag(MaterialFlag::DisableShadowCasting));
+        EXPECT_NEAR(mat.GetBaseColorFactor().r, BuildPreview::kValidColor.r, 1e-4f);
+        EXPECT_NEAR(mat.GetBaseColorFactor().a, BuildPreview::kValidColor.a, 1e-4f);
+        const u64 firstId = static_cast<u64>(preview.GetUUID());
+
+        // Moving and switching to invalid updates the same entity in place to transparent red.
+        const glm::vec3 moved{ 92.0f, 51.5f, 84.0f };
+        EXPECT_TRUE(BuildPreview::ShowBuilding(scene, ContentRef::FromId("kestrel.building.ticket_office"), moved, 0.5f, false));
+        Entity updated = scene.FindEntityByName("Building preview");
+        ASSERT_TRUE(updated);
+        EXPECT_EQ(static_cast<u64>(updated.GetUUID()), firstId);
+        EXPECT_NEAR(updated.GetComponent<TransformComponent>().Translation.x, scene.AbsoluteToRebased(moved).x, 1e-4f);
+        EXPECT_NEAR(updated.GetComponent<TransformComponent>().Translation.y, scene.AbsoluteToRebased(moved).y, 1e-4f);
+        EXPECT_NEAR(updated.GetComponent<MaterialComponent>().m_Material.GetBaseColorFactor().r, BuildPreview::kInvalidColor.r, 1e-4f);
+
+        // Authoritative digest is untouched by presentation preview.
+        EXPECT_EQ(StateDigest::Compute(scene), digestBefore);
+
+        // Closing the tool removes the preview completely.
+        BuildPreview::Hide(scene);
+        EXPECT_FALSE(scene.FindEntityByName("Building preview"));
+        BuildPreview::ClearCache();
     }
 } // namespace Kestrel::Tests

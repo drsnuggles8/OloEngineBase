@@ -1,0 +1,81 @@
+#pragma once
+
+// Placement preview for buildings and lifts (issue #2287 item 3): shows the real
+// model of what will be built, in transparent grey when valid and transparent red
+// when refused, at the exact place, height and heading it will stand at.
+//
+// Presentation only: every entity is runtime-owned (never saved, never digested),
+// casts no shadow, carries no physics collider (blocks no pointer picking), and is
+// destroyed when the tool closes. Models load asynchronously without freezing; while
+// a model is not ready, no mesh is spawned (the pad outline remains visible) and
+// the wait is logged once per asset handle.
+
+#include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Material.h"
+
+#include <glm/glm.hpp>
+
+#include <string_view>
+
+namespace OloEngine
+{
+    class GameModuleRegistry;
+    class MeshSource;
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::BuildPreview
+{
+    // Transparent grey when the placement is valid, transparent red when refused.
+    inline constexpr glm::vec4 kValidColor{ 0.62f, 0.64f, 0.68f, 0.45f };
+    inline constexpr glm::vec4 kInvalidColor{ 0.92f, 0.16f, 0.08f, 0.48f };
+
+    // Pure placement plan for a building, matching KestrelConstruction::PlanVisual:
+    // base down at the footprint (absoluteBase), scaled from authored Size, with
+    // SnowMesh when snow lies on the roof and Mesh otherwise.
+    struct BuildingPlan
+    {
+        u64 ModelHandle = 0;
+        glm::vec3 Translation{ 0.0f }; // rebased scene coordinates, base down
+        glm::vec3 Scale{ 1.0f };
+        f32 Heading = 0.0f;
+        bool RoofSnow = false;
+    };
+
+    // Configures `material` for a see-through placement preview on Forward, Forward+
+    // and Deferred (OpenGL and Vulkan): alpha-blended, depth-tested, no shadow casting.
+    void ConfigureMaterial(OloEngine::Material& material, bool valid);
+
+    // Parses a Mesh / SnowMesh handle field from a Building definition; 0 for "0" or absent.
+    [[nodiscard]] u64 ParseMeshHandle(const OloEngine::ContentDefinition& definition, std::string_view field);
+
+    // Computes the exact model handle and rebased transform a finished building would get.
+    [[nodiscard]] BuildingPlan PlanBuilding(const OloEngine::Scene& scene, OloEngine::ContentRef definition,
+                                            const glm::vec3& absoluteBase, f32 heading = 0.0f);
+
+    // Shows or updates the building preview at `absoluteBase` (floor position) and `heading`.
+    // Returns true when the real model is ready and displayed; false while waiting for
+    // async loading or when no model is available (caller keeps only the outline).
+    bool ShowBuilding(OloEngine::Scene& scene, OloEngine::ContentRef definition,
+                      const glm::vec3& absoluteBase, f32 heading, bool valid, bool loadModels = true);
+
+    // Destroys the building preview entity in `scene`.
+    void HideBuilding(OloEngine::Scene& scene);
+
+    // Destroys all preview entities in `scene` and clears active preview state.
+    void Hide(OloEngine::Scene& scene);
+
+    // Shifts live preview entities when the scene rebases its world origin.
+    void OnWorldRebase(OloEngine::Scene& scene, const glm::vec3& shift);
+
+    // Injects an in-memory mesh into the preview cache (for headless tests without an AssetManager).
+    void CacheModelForTest(u64 handle, const OloEngine::Ref<OloEngine::MeshSource>& model);
+
+    // Clears cached models and pending log tracking (for tests or shutdown).
+    void ClearCache();
+
+    // Registers script internal calls for the C# build tools.
+    void Register(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel::BuildPreview

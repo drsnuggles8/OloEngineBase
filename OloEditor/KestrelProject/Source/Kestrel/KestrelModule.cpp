@@ -16,6 +16,7 @@
 #include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Presentation/BuildPreview.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
@@ -84,6 +85,7 @@ namespace OloEngine
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
+        Kestrel::BuildPreview::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::ResortSound::Register(registry);
         // Whether the player hid the interface (#2347), for the HUD's scripts.
@@ -102,6 +104,7 @@ namespace OloEngine
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);
+                                    Kestrel::BuildPreview::OnWorldRebase(scene, shift);
                                     Kestrel::Weather::RefreshCloudDeck(scene); });
 
         // The digest of everything above that is authoritative state, and the
