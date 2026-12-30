@@ -196,4 +196,55 @@ namespace Kestrel::Tests
         for (const auto& [state, times] : shown)
             EXPECT_EQ(times, 2u);
     }
+
+    TEST(KestrelFrameTrace, ShadowCacheSummaryShowsRebuildsAndReasonsWithoutCommas)
+    {
+        OloEngine::CascadeShadowCache::Stats stats;
+        EXPECT_EQ(FormatShadowCache(stats), "off");
+
+        stats.CachedCascades = 3;
+        stats.Rebuilt = 2;
+        stats.Restored = 1;
+        stats.Reused = 0;
+        stats.Held = 0;
+        stats.TexelsRestored = 16'777'216;
+        stats.RebuiltMask = (1u << 1) | (1u << 3);
+        stats.RebuildReason[1] = "cascade moved (sun, camera cell or settings)";
+        stats.RebuildReason[3] = "static foliage changed";
+
+        const std::string line = FormatShadowCache(stats);
+        EXPECT_EQ(line.find(','), std::string::npos) << "CSV column must contain no comma: " << line;
+        EXPECT_NE(line.find("2/3 rest=1 reuse=0 hold=0 tx_rest=16777216"), std::string::npos) << line;
+        EXPECT_NE(line.find("why=c1:cascade moved (sun  camera cell or settings)|c3:static foliage changed"), std::string::npos)
+            << line;
+    }
+
+    TEST(KestrelFrameTrace, SlowStretchSummarisesShadowCacheRebuildsAndReasons)
+    {
+        SlowFrames slow;
+        OloEngine::CascadeShadowCache::Stats steady;
+        steady.CachedCascades = 3;
+        steady.Restored = 3;
+
+        OloEngine::CascadeShadowCache::Stats rebuilt;
+        rebuilt.CachedCascades = 3;
+        rebuilt.Rebuilt = 2;
+        rebuilt.Restored = 1;
+        rebuilt.RebuiltMask = (1u << 1) | (1u << 2);
+        rebuilt.RebuildReason[1] = "cascade moved (sun, camera cell or settings)";
+        rebuilt.RebuildReason[2] = "static foliage changed";
+
+        for (u32 i = 1; i <= 20; ++i)
+        {
+            slow.Saw(50.0f, "10 a second", "none");
+            slow.SawShadowCache(i % 2 == 0 ? rebuilt : steady);
+            EXPECT_EQ(slow.Ended(50.0f), i == 20);
+        }
+        slow.Close();
+        ASSERT_EQ(slow.Count(), 1u);
+        const std::string text = slow.Longest()[0].Text();
+        EXPECT_NE(text.find("shadow cache: 1.0/3 rebuilt a frame ("), std::string::npos) << text;
+        EXPECT_NE(text.find("cascade moved (sun, camera cell or settings) 10"), std::string::npos) << text;
+        EXPECT_NE(text.find("static foliage changed 10"), std::string::npos) << text;
+    }
 } // namespace Kestrel::Tests
