@@ -344,7 +344,7 @@ namespace Kestrel::ResortSound
             auto definitions = input ? Audio::ParseAmbientBeds(text, problem) : std::nullopt;
             if (!definitions)
             {
-                OLO_CORE_ERROR("[Kestrel] The resort is silent: {}: {}", path.string(), problem);
+                OLO_ERROR("[Kestrel] The resort is silent: {}: {}", path.string(), problem);
                 return &state;
             }
             // Open reports each clip that does not load.
@@ -353,7 +353,7 @@ namespace Kestrel::ResortSound
             {
                 state.Index[bed] = state.Player.Find(kNames[bed]);
                 if (state.Index[bed] < 0)
-                    OLO_CORE_ERROR("[Kestrel] {} has no bed named {}: that sound is missing", path.string(), kNames[bed]);
+                    OLO_ERROR("[Kestrel] {} has no bed named {}: that sound is missing", path.string(), kNames[bed]);
             }
             return &state;
         }

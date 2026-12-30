@@ -105,6 +105,8 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/FrameRateCounter.h
         Kestrel/Playtest/FrameTrace.cpp
         Kestrel/Playtest/FrameTrace.h
+        Kestrel/Playtest/PlayLog.cpp
+        Kestrel/Playtest/PlayLog.h
         Kestrel/Patrol/KestrelPatrol.cpp
         Kestrel/Patrol/KestrelPatrol.h
         Kestrel/Patrol/KestrelPatrolComponent.h
@@ -243,6 +245,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelNamedSaveTest.cpp
         Tests/KestrelResortSavesTest.cpp
         Tests/KestrelPlayerTextTest.cpp
+        Tests/KestrelPlayLogTest.cpp
         Tests/KestrelMenuBackdropTest.cpp
         Tests/GuestCrowdCostTest.cpp
         Tests/GuestCrowdTest.cpp

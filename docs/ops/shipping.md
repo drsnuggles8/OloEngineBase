@@ -503,9 +503,13 @@ sections. Each has 12 warm-up frames, 300 measured frames, its own frame-time
 percentiles and a separate VRAM peak. Only the busiest view runs the stress fixture.
 The scripted benchmark writes just that file. Frame times are wall-clock render-frame intervals.
 The report names the build and the computer (`machine`: processor, logical processors, physical
-RAM and Windows version). `slowStretches` holds one line for every stretch of a second or more under 30
-frames a second: how long, the speed state, the steps, the camera, the weather, the open tool and panels, and where the
-processor time went. The log has the same lines (`[Playtest] Slow:`). It records the last observed framebuffer resolution, preset and `vsync`, the
+RAM and Windows version). `play` has the frame times of the frames that were played, without
+menus, loading, the pause menu and a benchmark, and how many seconds and stretches of them were under
+30 frames a second; the frame times beside it count every frame since the start. `graphics` holds
+the options the player can turn individually, as the preset can be `Custom`. `slowStretches` holds one line for each of
+the 40 longest stretches of a second or more under 30 frames a second: how long, the speed states, the
+steps, the camera, the weather, the open tools and panels, and where the processor time went. The log has
+all of them (`[Playtest] Slow:`). The report records the last observed framebuffer resolution, preset and `vsync`, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
 Unavailable readings are
@@ -513,3 +517,21 @@ JSON `null`. `contentFingerprint` is the running world's content fingerprint and
 `simulationSpeed` the clock's speed. For the tour, `population` is the minimum
 active census over 300 frames after 12 warm-up frames. Session reports keep
 population unavailable. Reports stay on the PC.
+
+### What the log says about a playtest
+
+`OloEngine.log` in the game's folder is the log of the newest run. Those of the nine runs before it
+are in `Logs/` beside it, named after the time they ended. The first line has the date. A line is
+`KESTREL:` when the game wrote it and `OloEngine:` when the engine did.
+
+Lines that start with `[Play]` tell the game that was played, each with the game's own date:
+
+- what the player did, by name: built, opened, closed, renamed, demolished, priced, borrowed,
+  researched, and the speed; and a command that was refused when its turn came;
+- the first guest and the first ride;
+- once a minute of play: speed, cash, lifts, runs, buildings, guests and frame rate;
+- once a day with guests: how many came, rode and paid, why they went home and what they complained
+  about.
+
+`PlayLog.cpp` writes them. A new command appears under its own name until it gets words there. The
+file leaves out trace messages; start the game with `--log-trace` to have them.

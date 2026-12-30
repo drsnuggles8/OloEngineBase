@@ -47,7 +47,7 @@ namespace Kestrel
     {
         if (!m_Mode.Enter(running, std::move(folders)))
         {
-            OLO_CORE_WARN("[Picture] Picture mode needs a scene with a camera and a mountain");
+            OLO_WARN("[Picture] Picture mode needs a scene with a camera and a mountain");
             return false;
         }
         m_Hidden = false;

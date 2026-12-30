@@ -149,7 +149,7 @@ namespace Kestrel
             ar << version;
             if (version != kSaveVersion || ar.IsError())
             {
-                OLO_CORE_ERROR("[Kestrel.Probe] Unsupported save format {} (expected {}).", version, kSaveVersion);
+                OLO_ERROR("[Kestrel.Probe] Unsupported save format {} (expected {}).", version, kSaveVersion);
                 ar.SetError();
                 return;
             }
@@ -157,7 +157,7 @@ namespace Kestrel
             if (!std::isfinite(probe.Rate) || probe.Rate < Probe::kMinRate || probe.Rate > Probe::kMaxRate ||
                 !std::isfinite(probe.Accumulated) || !std::isfinite(probe.AccumulatedAtRateSince))
             {
-                OLO_CORE_ERROR("[Kestrel.Probe] The save block has an invalid rate or accumulated value.");
+                OLO_ERROR("[Kestrel.Probe] The save block has an invalid rate or accumulated value.");
                 ar.SetError();
             }
         }

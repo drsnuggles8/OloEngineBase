@@ -1576,8 +1576,8 @@ namespace Kestrel::Construction
             // A named model that does not load is a broken package, not a style choice: say so, and
             // draw what is left, so the building is still there to see.
             if (!model)
-                OLO_CORE_ERROR("[Kestrel] Building {}: {} '{}' is not a loadable MeshSource; drawing {}", definition.GetString("Name").value_or("?"), field, mesh,
-                               field == "Mesh" ? "its build box" : "the building without snow");
+                OLO_ERROR("[Kestrel] Building {}: {} '{}' is not a loadable MeshSource; drawing {}", definition.GetString("Name").value_or("?"), field, mesh,
+                          field == "Mesh" ? "its build box" : "the building without snow");
             return model;
         }
 

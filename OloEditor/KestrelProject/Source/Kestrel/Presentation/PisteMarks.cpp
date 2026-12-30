@@ -475,7 +475,7 @@ namespace Kestrel::PisteMarks
             marks.Images[next.Detail] =
                 texture && SetGroundMark(scene, marks.Ids[next.Detail], texture, placement, kMarkName) ? World::Image::Drawn : World::Image::Failed;
             if (marks.Images[next.Detail] == World::Image::Failed)
-                OLO_CORE_ERROR("[Kestrel] The piste stretch {} is not marked on the snow: {}", band.Segment, reason);
+                OLO_ERROR("[Kestrel] The piste stretch {} is not marked on the snow: {}", band.Segment, reason);
         }
     }
 } // namespace Kestrel::PisteMarks

@@ -78,7 +78,7 @@ namespace Kestrel::Weather
                 if (const auto database = Content::ForScene(scene, &reason))
                     weather.Normals = ReadSliceNormals(*database);
                 if (!weather.Normals)
-                    OLO_CORE_ERROR("[Kestrel] Slice Valley weather needs two stations with twelve valid monthly normals each. {}", reason);
+                    OLO_ERROR("[Kestrel] Slice Valley weather needs two stations with twelve valid monthly normals each. {}", reason);
                 if (weather.Normals)
                 {
                     GeoReference::PinAuthoredOrigin(scene);
@@ -292,7 +292,7 @@ namespace Kestrel::Weather
             ar << version;
             if (ar.IsLoading() && version != kVersion)
             {
-                OLO_CORE_ERROR("[Kestrel] Unsupported weather save block version {} (expected {}).", version, kVersion);
+                OLO_ERROR("[Kestrel] Unsupported weather save block version {} (expected {}).", version, kVersion);
                 ar.SetError();
                 return;
             }
@@ -308,7 +308,7 @@ namespace Kestrel::Weather
                 if (ar.IsError() || climateMarker > static_cast<u8>(ClimateMarker::Unavailable) ||
                     (loadedMarker != ClimateMarker::Loaded && weather.DayStart != kNoWeatherDay))
                 {
-                    OLO_CORE_ERROR("[Kestrel] The weather save block has an invalid climate marker.");
+                    OLO_ERROR("[Kestrel] The weather save block has an invalid climate marker.");
                     ar.SetError();
                     return;
                 }
@@ -337,7 +337,7 @@ namespace Kestrel::Weather
                 }
                 if (ar.IsLoading() && !Climate::AreValid(*weather.Normals))
                 {
-                    OLO_CORE_ERROR("[Kestrel] The weather save block has invalid station normals.");
+                    OLO_ERROR("[Kestrel] The weather save block has invalid station normals.");
                     ar.SetError();
                     return;
                 }
@@ -362,7 +362,7 @@ namespace Kestrel::Weather
                   (weather.DayStart % kSecondsPerDay != 0 || weather.DayStart > Clock::LastInstant({ 1, 1, 1 }) ||
                    !Climate::IsValid(weather.Today)))))
             {
-                OLO_CORE_ERROR("[Kestrel] The weather save block contains invalid weather data.");
+                OLO_ERROR("[Kestrel] The weather save block contains invalid weather data.");
                 ar.SetError();
             }
         }

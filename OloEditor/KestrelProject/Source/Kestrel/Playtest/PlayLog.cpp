@@ -1,0 +1,410 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Playtest/PlayLog.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Goals/KestrelGoals.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Names/KestrelNames.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Playtest/FrameTrace.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Core/FrameTimeTail.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <format>
+#include <optional>
+#include <utility>
+
+namespace Kestrel
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        // The numbers are the enums' own; a new entry must get its word here.
+        constexpr std::array<std::string_view, Guests::kDepartureCount> kLeft{ "", "tired", "unhappy", "at closing", "nothing to ride",
+                                                                               "stranded", "injured", "queue too long" };
+        constexpr std::array<std::string_view, Guests::kReasons> kComplaints{ "queue", "run", "crowding", "crash", "price",
+                                                                              "weather", "hunger", "cold", "tired" };
+
+        template<typename T>
+        std::optional<T> Read(const GameCommandRecord& record)
+        {
+            if (record.Payload.size() != sizeof(T))
+                return std::nullopt;
+            T value;
+            std::memcpy(&value, record.Payload.data(), sizeof(T));
+            return value;
+        }
+
+        std::string Money(i64 minor)
+        {
+            return std::format("{:.2f}", static_cast<f64>(minor) / static_cast<f64>(Ledger::kMinorUnitsPerWhole));
+        }
+
+        std::string DateText(u64 second, const CalendarConfig& config)
+        {
+            const auto date = Calendar::DateOf(second, config);
+            return std::format("{:04}-{:02}-{:02} {:02}:{:02}", date.Year, date.Month, date.Day, date.SecondOfDay / 3'600, date.SecondOfDay / 60 % 60);
+        }
+
+        std::string ContentName(const Scene& scene, ContentRef ref)
+        {
+            const auto content = GameModuleHost::GetSceneContent(scene);
+            const auto* definition = content && content->Database ? content->Database->Find(ref) : nullptr;
+            return definition ? std::string(definition->Id.ToView()) : std::string("unknown content");
+        }
+
+        std::string_view KindWord(Construction::Kind kind)
+        {
+            switch (kind)
+            {
+                case Construction::Kind::Building:
+                    return "building";
+                case Construction::Kind::Lift:
+                    return "lift";
+                case Construction::Kind::Trail:
+                    return "run";
+                case Construction::Kind::Grade:
+                    return "levelled ground";
+                case Construction::Kind::Clear:
+                    return "clearing";
+            }
+            return "construction";
+        }
+
+        // "3 queue, 1 cold", without those that are 0; empty when all are.
+        template<sizet N>
+        std::string Counts(const std::array<u64, N>& counts, const std::array<std::string_view, N>& words)
+        {
+            std::string text;
+            for (sizet i = 0; i < N; ++i)
+            {
+                if (counts[i] != 0 && !words[i].empty())
+                    text += std::format("{}{} {}", text.empty() ? "" : ", ", counts[i], words[i]);
+            }
+            return text;
+        }
+    } // namespace
+
+    std::string PlayDate(const Scene& scene)
+    {
+        const auto* clock = Clock::Find(scene);
+        return clock ? DateText(clock->State.Now, Clock::ConfigOf(*clock)) : std::string("no clock");
+    }
+
+    void PlayLog::Start(const Scene& scene, std::string_view how)
+    {
+        *this = {};
+        m_Running = true;
+        RememberNames(scene);
+        // A loaded game has had its first guest.
+        if (const auto* guests = Guests::Find(scene))
+        {
+            m_HadGuests = guests->NextSerial > 1;
+            m_HadRides = m_HadGuests;
+        }
+        OLO_INFO("[Play] {}: {}", PlayDate(scene), how);
+        WriteStatus(scene);
+    }
+
+    void PlayLog::Stop()
+    {
+        if (!m_Running)
+            return;
+        WriteDay(false);
+        OLO_INFO("[Play] The game is left after {:.0f} minutes of play", m_Played / 60.0);
+        m_Running = false;
+    }
+
+    void PlayLog::RememberNames(const Scene& scene)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site)
+            return;
+        const u64 given = Names::Revision(scene);
+        if (site->Revision == m_NamesRevision && given == m_NamesGiven)
+            return;
+        m_NamesRevision = site->Revision;
+        m_NamesGiven = given;
+        for (const auto& record : site->Records)
+        {
+            if (record.Present)
+                m_Names[record.Id] = std::format("{} '{}'", KindWord(record.Kind), Names::Of(scene, record));
+        }
+    }
+
+    std::string PlayLog::NameOf(const Scene& scene, u64 record)
+    {
+        const auto* site = Construction::Find(scene);
+        if (site)
+        {
+            for (const auto& row : site->Records)
+            {
+                if (row.Id == record && row.Present)
+                    return std::format("{} '{}'", KindWord(row.Kind), Names::Of(scene, row));
+            }
+        }
+        const auto known = m_Names.find(record);
+        return known != m_Names.end() ? known->second : std::format("object {}", record);
+    }
+
+    void PlayLog::Command(const Scene& scene, const GameCommandRecord& record)
+    {
+        // Folding the goals away is no event of the game.
+        if (!m_Running || record.Name == Goals::kFoldCommand)
+            return;
+        std::string_view name = record.Name;
+        if (name.starts_with("Kestrel."))
+            name.remove_prefix(std::string_view("Kestrel.").size());
+        if (record.Status != GameCommandStatus::Applied)
+        {
+            OLO_INFO("[Play] {}: {} did not happen: {}", PlayDate(scene), name, record.Reason);
+            return;
+        }
+
+        const auto trail = record.Name == PisteNetwork::kBuildTrail ? Read<PisteNetwork::TrailCommand>(record) : std::nullopt;
+        // Any command without words of its own is reported by its name.
+        std::string text(name);
+        const auto* clock = Clock::Find(scene);
+        const auto* site = Construction::Find(scene);
+        const auto object = [&](std::string_view verb)
+        {
+            if (const auto command = Read<Construction::ObjectCommand>(record))
+                text = std::format("{} {}", verb, NameOf(scene, command->Id));
+        };
+        if (trail && trail->Edit != 0)
+            text = std::format("redrew {} for {}", NameOf(scene, trail->Edit), Money(trail->QuotedCost));
+        else if (record.Name == Construction::kPlace || record.Name == LiftTool::kBuildCommand || record.Name == PisteNetwork::kBuildTrail)
+        {
+            // The new record is the one with the highest ID.
+            if (site && !site->Records.IsEmpty())
+            {
+                const auto& built = site->Records[site->Records.Num() - 1];
+                text = std::format("built {} ({}) for {}", NameOf(scene, built.Id), std::string_view(built.Definition.ToView()), Money(built.Paid));
+            }
+        }
+        else if (record.Name == Construction::kModify)
+        {
+            if (const auto command = Read<Construction::PlacementCommand>(record))
+                text = std::format("changed {} for {}", NameOf(scene, command->Object), Money(command->QuotedCost));
+        }
+        else if (record.Name == Construction::kUndo || record.Name == Construction::kRedo)
+        {
+            const bool undo = record.Name == Construction::kUndo;
+            const auto command = Read<Construction::ObjectCommand>(record);
+            // An undo without an ID took the newest step back: it is on top of the other stack now.
+            u64 id = command ? command->Id : 0;
+            if (id == 0 && site)
+            {
+                const auto& moved = undo ? site->Redo : site->Undo;
+                id = moved.IsEmpty() ? 0 : moved[moved.Num() - 1];
+            }
+            text = std::format("{} {}", undo ? "took back" : "built again", id ? NameOf(scene, id) : std::string("something"));
+        }
+        else if (record.Name == Construction::kTest)
+            object("tests");
+        else if (record.Name == Construction::kOpen)
+            object("opened");
+        else if (record.Name == Construction::kClose)
+            object("closed");
+        else if (record.Name == Construction::kDemolish)
+            object("demolished");
+        else if (record.Name == Construction::kSetClosures)
+        {
+            if (const auto command = Read<Construction::ClosuresCommand>(record))
+                text = std::format("{} {}", command->Mask ? "closed for now:" : "ended the closure of", NameOf(scene, command->Id));
+        }
+        else if (record.Name == Clock::kSetSpeedCommand)
+            text = clock ? std::format("speed: {}", SpeedState(*clock)) : text;
+        else if (record.Name == Clock::kAdvanceToCommand)
+        {
+            if (const auto command = Read<AdvanceToCommand>(record); command && clock)
+                text = command->Target ? std::format("advances to {}", DateText(command->Target, Clock::ConfigOf(*clock))) : std::string("advances to the next event");
+        }
+        else if (record.Name == Names::kRenameCommand)
+        {
+            // The old name is the one remembered: the new one is not in the list yet.
+            if (const auto command = Read<Names::RenameCommand>(record))
+            {
+                const auto old = m_Names.find(command->Record);
+                text = std::format("renamed {} to '{}'", old != m_Names.end() ? old->second : std::format("object {}", command->Record),
+                                   Names::Of(scene, command->Record));
+            }
+        }
+        else if (record.Name == Guests::kSetDayPassPriceCommand)
+        {
+            if (const auto command = Read<Guests::SetDayPassPriceCommand>(record))
+                text = std::format("day pass costs {}", Money(command->Price));
+        }
+        else if (record.Name == Economy::kSetPassPriceCommand)
+        {
+            if (const auto command = Read<Economy::SetPassPriceCommand>(record))
+                text = std::format("{} costs {}", ContentName(scene, command->Product), Money(command->Price));
+        }
+        else if (record.Name == SkiSchool::kSetLessonPriceCommand)
+        {
+            if (const auto command = Read<SkiSchool::SetLessonPriceCommand>(record))
+                text = std::format("a lesson costs {}", Money(command->Price));
+        }
+        else if (record.Name == Economy::kDrawLoanCommand)
+        {
+            if (const auto command = Read<Economy::DrawLoanCommand>(record))
+                text = std::format("borrowed {} ({})", Money(command->Principal), ContentName(scene, command->Product));
+        }
+        else if (record.Name == Economy::kRepayLoanCommand)
+        {
+            if (const auto command = Read<Economy::RepayLoanCommand>(record))
+                text = std::format("paid back {}", Money(command->Amount));
+        }
+        else if (record.Name == Research::kResearchCommand)
+        {
+            if (const auto command = Read<Research::ResearchCommand>(record))
+                text = std::format("researched {} for {}", ContentName(scene, command->Node), Money(command->QuotedCost));
+        }
+        OLO_INFO("[Play] {}: {}", PlayDate(scene), text);
+        RememberNames(scene);
+    }
+
+    void PlayLog::WriteStatus(const Scene& scene)
+    {
+        std::string text = std::format("minute {:.0f}", m_Played / 60.0);
+        if (const auto* clock = Clock::Find(scene))
+            text += ", " + SpeedState(*clock);
+        if (const auto* ledger = Ledger::Find(scene))
+        {
+            if (const auto* book = Ledger::FindBook(*ledger, Construction::kBook))
+                text += std::format("; cash {}", Money(Ledger::GetBalanceSheet(*book).Cash));
+        }
+        if (const auto* lifts = Lifts::Find(scene))
+        {
+            u32 running = 0;
+            u32 queued = 0;
+            for (const auto& lift : lifts->Operated)
+            {
+                running += Lifts::ServesQueue(Lifts::StatusOf(scene, lift).State) ? 1u : 0u;
+                queued += lift.QueueLength();
+            }
+            text += std::format("; {} of {} lifts running, {} in queues", running, lifts->Operated.Num(), queued);
+        }
+        if (const auto* site = Construction::Find(scene))
+        {
+            std::array<u32, 2> runs{};
+            std::array<u32, 2> buildings{};
+            for (const auto& record : site->Records)
+            {
+                if (!record.Present || (record.Kind != Construction::Kind::Trail && record.Kind != Construction::Kind::Building))
+                    continue;
+                auto& count = record.Kind == Construction::Kind::Trail ? runs : buildings;
+                ++count[1];
+                count[0] += record.Status == Construction::Lifecycle::Green && record.Closures == 0 ? 1u : 0u;
+            }
+            text += std::format("; {} of {} runs and {} of {} buildings open", runs[0], runs[1], buildings[0], buildings[1]);
+        }
+        if (const auto* guests = Guests::Find(scene))
+        {
+            const auto census = Guests::CensusOf(*guests);
+            text += std::format("; {} guests: {} skiing, {} at lifts, {} resting, {} on the way, satisfaction {}", census.Present, census.Skiing,
+                                census.WithLifts, census.Resting, census.OnTheWay, Guests::Satisfaction(*guests));
+        }
+        if (!m_Frames.empty())
+        {
+            f64 sum = 0.0;
+            for (const f32 ms : m_Frames)
+                sum += ms;
+            const auto count = static_cast<f64>(m_Frames.size());
+            std::ranges::sort(m_Frames);
+            text += std::format("; {:.0f} frames a second, 95 % within {:.0f} ms, longest {:.0f} ms", 1000.0 * count / sum,
+                                NearestRankPercentile(m_Frames, 0.95f), m_Frames.back());
+            m_Frames.clear();
+        }
+        m_SinceStatus = 0.0;
+        OLO_INFO("[Play] {}: {}", PlayDate(scene), text);
+    }
+
+    void PlayLog::WriteDay(bool over) const
+    {
+        if (m_Day.Arrived == 0)
+            return;
+        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}, food {}, satisfaction {}", m_Day.Arrived, m_Day.Peak,
+                                       m_Day.Rides, m_Day.Runs, Money(m_Day.Revenue), Money(m_Day.Food), m_Day.Satisfaction);
+        // While the clock advances, one frame can hold hours.
+        if (over && m_Day.Second < 22 * 3'600)
+            text += std::format("; last seen at {:02}:{:02}", m_Day.Second / 3'600, m_Day.Second / 60 % 60);
+        if (m_Day.Declined)
+            text += std::format("; {} found the pass too dear", m_Day.Declined);
+        if (const auto left = Counts(m_Day.Left, kLeft); !left.empty())
+            text += "; went home: " + left;
+        if (const auto complaints = Counts(m_Day.Complaints, kComplaints); !complaints.empty())
+            text += "; complaints: " + complaints;
+        OLO_INFO("[Play] The day {} had {}{}", m_Day.Date, over ? "" : "so far ", text);
+    }
+
+    void PlayLog::Frame(const Scene& scene, f32 frameMs, bool played)
+    {
+        static_assert(std::tuple_size_v<decltype(Day::Left)> == Guests::kDepartureCount);
+        static_assert(std::tuple_size_v<decltype(Day::Complaints)> == Guests::kReasons);
+        if (!m_Running)
+            return;
+        const auto* clock = Clock::Find(scene);
+        if (const auto* guests = Guests::Find(scene); guests && clock)
+        {
+            const u64 day = clock->State.Now / kSecondsPerDay;
+            if (day != m_Day.Number || m_Day.Date.empty())
+            {
+                // Those still out at midnight are brought home in the step that starts the new day.
+                if (day == m_Day.Number + 1)
+                    m_Day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
+                WriteDay(true);
+                m_Day = {};
+                m_Day.Number = day;
+                m_Day.Date = PlayDate(scene).substr(0, 10);
+            }
+            m_Day.Second = clock->State.Now % kSecondsPerDay;
+            m_Day.Arrived = guests->ArrivedToday;
+            m_Day.Declined = guests->DeclinedToday;
+            m_Day.Rides = guests->RidesToday;
+            m_Day.Runs = guests->RunsToday;
+            m_Day.Peak = guests->PeakToday;
+            m_Day.Satisfaction = Guests::Satisfaction(*guests);
+            m_Day.Revenue = guests->RevenueToday;
+            m_Day.Food = guests->Day.FoodRevenue;
+            m_Day.Left = guests->LeftToday;
+            m_Day.Complaints = guests->Day.Complaints;
+            if (!m_HadGuests && guests->ArrivedToday > 0)
+            {
+                m_HadGuests = true;
+                OLO_INFO("[Play] {}: the first guest is here, after {:.0f} minutes of play", PlayDate(scene), m_Played / 60.0);
+            }
+            if (!m_HadRides && guests->RidesToday > 0)
+            {
+                m_HadRides = true;
+                OLO_INFO("[Play] {}: the first ride is over", PlayDate(scene));
+            }
+        }
+        if (!played || !std::isfinite(frameMs) || frameMs <= 0.0f)
+            return;
+        m_Frames.push_back(frameMs);
+        // A minimized game or a computer that slept was not played.
+        const f64 seconds = std::min(static_cast<f64>(frameMs) / 1000.0, 1.0);
+        m_Played += seconds;
+        m_SinceStatus += seconds;
+        if (m_SinceStatus >= kStatusSeconds)
+            WriteStatus(scene);
+    }
+} // namespace Kestrel

@@ -2070,7 +2070,7 @@ namespace Kestrel::GuestCrowd
                 if (!model || model->GetMeshes().empty() || model->GetAnimations().empty())
                 {
                     // Guests without a body are a broken package, not a style choice.
-                    OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' did not load; guests of this body are not drawn", path);
+                    OLO_ERROR("[Kestrel] Guests on screen: the skier '{}' did not load; guests of this body are not drawn", path);
                     continue;
                 }
                 (void)ModelImporter::PopulateAnimatedEntity(owner, model, path, /*resetPlaybackState=*/false);
@@ -2080,7 +2080,7 @@ namespace Kestrel::GuestCrowd
                     owner.RemoveComponent<MaterialComponent>();
                 if (!owner.HasComponent<AnimationStateComponent>())
                 {
-                    OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no skeleton or clips; guests of this body are not drawn", path);
+                    OLO_ERROR("[Kestrel] Guests on screen: the skier '{}' has no skeleton or clips; guests of this body are not drawn", path);
                     continue;
                 }
                 auto& animation = owner.GetComponent<AnimationStateComponent>();
@@ -2097,7 +2097,7 @@ namespace Kestrel::GuestCrowd
                         }
                     }
                     if (clips.Index[clip] < 0)
-                        OLO_CORE_ERROR("[Kestrel] Guests on screen: the skier '{}' has no clip '{}'; those guests stand in its resting clip", path, names[clip]);
+                        OLO_ERROR("[Kestrel] Guests on screen: the skier '{}' has no clip '{}'; those guests stand in its resting clip", path, names[clip]);
                 }
                 // The owner's clock stands still: every member's phase is its own
                 // (InstanceData::Custom), so a paused world freezes its skiers and

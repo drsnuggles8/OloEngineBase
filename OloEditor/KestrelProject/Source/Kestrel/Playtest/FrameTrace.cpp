@@ -55,6 +55,24 @@ namespace Kestrel
             const auto found = scopes.find(name);
             return found != scopes.end() ? found->second : PerFrameData{};
         }
+
+        // "watch 41 s, paused from watch 12 s": those with the most seconds. One alone needs no number.
+        std::string Shares(const std::map<std::string, f64>& seconds)
+        {
+            constexpr sizet kMost = 4;
+            const auto name = [](const std::string& text)
+            { return text.empty() ? std::string("unknown") : text; };
+            if (seconds.size() < 2)
+                return seconds.empty() ? "unknown" : name(seconds.begin()->first);
+            std::vector<std::pair<f64, std::string>> most;
+            for (const auto& [text, spent] : seconds)
+                most.emplace_back(spent, name(text));
+            std::ranges::sort(most, std::ranges::greater{});
+            std::string all;
+            for (sizet i = 0; i < std::min(most.size(), kMost); ++i)
+                all += std::format("{}{} {:.0f} s", i ? ", " : "", most[i].second, most[i].first);
+            return most.size() > kMost ? all + ", others" : all;
+        }
     } // namespace
 
     std::string SpeedState(const KestrelClockComponent& clock)
@@ -74,13 +92,13 @@ namespace Kestrel
         m_File.open(file, std::ios::trunc);
         if (!m_File)
         {
-            OLO_CORE_ERROR("[Playtest] The frame trace cannot be written to {}", file.string());
+            OLO_ERROR("[Playtest] The frame trace cannot be written to {}", file.string());
             return false;
         }
         // gpu_* describe the frame gpu_age frames before this one: the card's times arrive late.
         m_File << "frame,seconds,state,frame_ms,steps,steps_ms,look_aheads,look_ahead_ms,present_ms,render_ms,swap_ms,gpu_ms,gpu_age,"
                   "now,commands,guests,guest_revision,lift_revision,camera_distance,precipitation,fog_density,cpu,gpu\n";
-        OLO_CORE_INFO("[Playtest] Tracing every frame to {}", file.string());
+        OLO_INFO("[Playtest] Tracing every frame to {}", file.string());
         return true;
     }
 
@@ -185,8 +203,8 @@ namespace Kestrel
         std::ranges::sort(most, std::ranges::greater{});
         std::string text = std::format("{:.1f} s at {:.0f} frames a second, {:.0f} s into the game: {}, {:.1f} steps a frame of {:.1f} ms, graphics {:.1f} ms, "
                                        "camera {:.0f} m away, snowfall {:.2f}, fog {:.5f}, {} guests; open: {}; processor, ms a frame:",
-                                       Seconds, static_cast<f64>(Frames) / std::max(Seconds, 1e-3), At, State, Steps / frames, StepsMs / std::max(Steps, 1.0f),
-                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Doing.empty() ? "unknown" : Doing);
+                                       Seconds, static_cast<f64>(Frames) / std::max(Seconds, 1e-3), At, Shares(States), Steps / frames, StepsMs / std::max(Steps, 1.0f),
+                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Shares(Doings));
         for (sizet i = 0; i < std::min<sizet>(most.size(), 12); ++i)
             text += std::format(" {}={:.1f}", most[i].second, most[i].first);
         return text;
@@ -240,13 +258,13 @@ namespace Kestrel
         all.GpuFrames += second.GpuFrames;
         for (const auto& [name, ms] : second.Scopes)
             all.Scopes[name] += ms;
+        all.States[SpeedState(*clock)] += second.Seconds;
+        all.Doings[WhatIsOpen()] += second.Seconds;
         // As it was in the last slow second.
         const auto* guests = Guests::Find(scene);
         const auto* driver = StrategyCameraDriver::Find(scene);
         const auto& falling = scene.GetPrecipitationSettings();
         const auto& fog = scene.GetFogSettings();
-        all.State = SpeedState(*clock);
-        all.Doing = WhatIsOpen();
         all.CameraDistance = driver ? driver->GetRig().GetDistance() : 0.0f;
         all.Snowfall = falling.Enabled ? falling.Intensity : 0.0f;
         all.FogDensity = fog.Enabled ? fog.Density : 0.0f;
@@ -257,12 +275,18 @@ namespace Kestrel
     {
         if (!m_Slow)
             return;
-        if (m_Found.size() < kMost)
-        {
-            OLO_CORE_WARN("[Playtest] Slow: {}", m_Slow->Text());
-            m_Found.push_back(std::move(*m_Slow));
-        }
+        Keep(std::move(*m_Slow));
         m_Slow.reset();
+    }
+
+    void SlowFrames::Keep(SlowStretch stretch)
+    {
+        OLO_WARN("[Playtest] Slow: {}", stretch.Text());
+        ++m_Count;
+        m_SlowSeconds += stretch.Seconds;
+        m_Longest.push_back(std::move(stretch));
+        if (m_Longest.size() > kMost)
+            m_Longest.erase(std::ranges::min_element(m_Longest, {}, &SlowStretch::Seconds));
     }
 
     std::vector<SpeedTour::Leg> SpeedTour::Plan(const KestrelClockComponent& clock)
@@ -301,7 +325,7 @@ namespace Kestrel
 
     bool SpeedTour::Fail(const char* why)
     {
-        OLO_CORE_ERROR("[Playtest] The speed tour stops at leg {} of {}: {}", m_Leg + 1, m_Plan.size(), why);
+        OLO_ERROR("[Playtest] The speed tour stops at leg {} of {}: {}", m_Leg + 1, m_Plan.size(), why);
         return true;
     }
 
@@ -326,8 +350,8 @@ namespace Kestrel
         }
         if (!scene.GetGameState().Commands.Submit(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ leg.Speed, 0 }).Accepted)
             return false;
-        OLO_CORE_INFO("[Playtest] Speed tour, leg {} of {}: speed {}, {}, {}", m_Leg + 1, m_Plan.size(), leg.Speed, leg.Far ? "far" : "near",
-                      leg.Snowfall ? "snowfall" : "as found");
+        OLO_INFO("[Playtest] Speed tour, leg {} of {}: speed {}, {}, {}", m_Leg + 1, m_Plan.size(), leg.Speed, leg.Far ? "far" : "near",
+                 leg.Snowfall ? "snowfall" : "as found");
         m_InLeg = 0.0f;
         m_Started = true;
         return true;
@@ -348,7 +372,7 @@ namespace Kestrel
             m_Started = false;
             if (++m_Leg == m_Plan.size())
             {
-                OLO_CORE_INFO("[Playtest] The speed tour is complete");
+                OLO_INFO("[Playtest] The speed tour is complete");
                 return true;
             }
         }

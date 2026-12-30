@@ -72,9 +72,11 @@ namespace Kestrel
         f64 At = 0.0; // seconds of play before it
         f64 Seconds = 0.0;
         u32 Frames = 0;
-        std::string State; // SpeedState
-        std::string Doing; // the open tool, panels and overlay, as the HUD names them
-        f32 Steps = 0.0f;  // simulation steps, and what they took, over all of it
+        // Slow seconds at each SpeedState, and with each tool, panel and overlay open (WhatIsOpen):
+        // a long stretch goes through several.
+        std::map<std::string, f64> States;
+        std::map<std::string, f64> Doings;
+        f32 Steps = 0.0f; // simulation steps, and what they took, over all of it
         f32 StepsMs = 0.0f;
         f32 GpuMs = 0.0f; // of all frames that have it
         u32 GpuFrames = 0;
@@ -91,26 +93,42 @@ namespace Kestrel
     // Asked for, never told: scripts have getters only (KestrelBoundaryTest).
     [[nodiscard]] std::string WhatIsOpen();
 
-    // Finds them while the game runs: each is one line in the log and one entry in the session report.
+    // Finds them while the game runs: each is one line in the log and one entry in the session report, which has room for the longest.
     class SlowFrames
     {
       public:
-        static constexpr sizet kMost = 64;
+        // The feedback service takes a report of at most 64 KiB, and a stretch can need 1 KiB. The
+        // log has every stretch.
+        static constexpr sizet kMost = 40;
 
         // Between two frames, like FrameTrace::Write.
         void Add(OloEngine::Scene& scene, f32 frameMs);
         // Ends a stretch that is still going on.
         void Close();
-        [[nodiscard]] std::span<const SlowStretch> Found() const
+        // A finished stretch: into the log, and among the longest if it is one.
+        void Keep(SlowStretch stretch);
+        // The longest kMost, in the order they came.
+        [[nodiscard]] std::span<const SlowStretch> Longest() const
         {
-            return m_Found;
+            return m_Longest;
+        }
+        // All of them.
+        [[nodiscard]] u32 Count() const
+        {
+            return m_Count;
+        }
+        [[nodiscard]] f64 Seconds() const
+        {
+            return m_SlowSeconds;
         }
 
       private:
         SlowSeconds m_Seconds;
         SlowStretch m_Second;              // the second that goes on
         std::optional<SlowStretch> m_Slow; // the stretch that goes on
-        std::vector<SlowStretch> m_Found;
+        std::vector<SlowStretch> m_Longest;
+        u32 m_Count = 0;
+        f64 m_SlowSeconds = 0.0;
         f64 m_Played = 0.0;
     };
 

@@ -339,8 +339,8 @@ namespace Kestrel::Snow
             --before.StartYear;
         if (!IsCalendarConfigUsable(before))
         {
-            OLO_CORE_ERROR("[Kestrel] No weather is simulated before the start date: the calendar has no month {} before {:04}-{:02}-{:02}.",
-                           weather->SnowFromMonth, config.StartYear, config.StartMonth, config.StartDay);
+            OLO_ERROR("[Kestrel] No weather is simulated before the start date: the calendar has no month {} before {:04}-{:02}-{:02}.",
+                      weather->SnowFromMonth, config.StartYear, config.StartMonth, config.StartDay);
             return 0;
         }
         const u64 start = Calendar::SecondsOf(config.StartYear, config.StartMonth, config.StartDay, 0, before);
@@ -369,9 +369,9 @@ namespace Kestrel::Snow
         weather->DayStart = 0;
 
         const auto days = static_cast<u32>(start / kSecondsPerDay);
-        OLO_CORE_INFO("[Kestrel] Simulated {} days of weather and snow before {:04}-{:02}-{:02} in {:.1f} ms", days, config.StartYear,
-                      config.StartMonth, config.StartDay,
-                      std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
+        OLO_INFO("[Kestrel] Simulated {} days of weather and snow before {:04}-{:02}-{:02} in {:.1f} ms", days, config.StartYear,
+                 config.StartMonth, config.StartDay,
+                 std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count());
         return days;
     }
 

@@ -11,6 +11,7 @@
 #include "Kestrel/Playtest/MenuGamepad.h"
 #include "Kestrel/Playtest/NewGameMorning.h"
 #include "Kestrel/Playtest/PictureScreen.h"
+#include "Kestrel/Playtest/PlayLog.h"
 #include "Kestrel/Playtest/StyledMenu.h"
 #include "Kestrel/Presentation/PointerShapes.h"
 
@@ -141,12 +142,12 @@ namespace Kestrel
                     throw std::runtime_error("A credit requires a Notice");
                 m_Credits.push_back(std::move(credit));
             }
-            OLO_CORE_INFO("[Playtest] Loaded {} credit entries", m_Credits.size());
+            OLO_INFO("[Playtest] Loaded {} credit entries", m_Credits.size());
         }
         catch (const std::exception& error)
         {
             m_Credits.clear();
-            OLO_CORE_ERROR("[Playtest] Credits could not be read: {}", error.what());
+            OLO_ERROR("[Playtest] Credits could not be read: {}", error.what());
         }
 
         m_Start = Clock::now();
@@ -165,7 +166,7 @@ namespace Kestrel
         {
             m_Fingerprint = content && content->Database ? content->Database->GetFingerprint().ToString() : std::string{};
             m_SceneContent = std::move(content);
-            OLO_CORE_INFO("[Playtest] Content fingerprint: {}", m_Fingerprint.empty() ? "unavailable" : m_Fingerprint);
+            OLO_INFO("[Playtest] Content fingerprint: {}", m_Fingerprint.empty() ? "unavailable" : m_Fingerprint);
         }
         const auto now = Clock::now();
         const auto& window = Application::Get().GetWindow();
@@ -224,7 +225,7 @@ namespace Kestrel
             {
                 pass.Speed = m_SimulationSpeed;
                 m_BenchmarkResult = BenchmarkResult::BusiestView;
-                OLO_CORE_INFO("[Playtest] Start view complete, opening KestrelStress");
+                OLO_INFO("[Playtest] Start view complete, opening KestrelStress");
                 return;
             }
             pass.Speed = 1;
@@ -293,7 +294,7 @@ namespace Kestrel
 #else
         m_Capability = "Unavailable in this build";
 #endif
-        OLO_CORE_INFO("[Playtest] Capability check complete, opening KestrelStart");
+        OLO_INFO("[Playtest] Capability check complete, opening KestrelStart");
     }
 
     namespace
@@ -381,8 +382,15 @@ namespace Kestrel
                                            RendererMemoryTracker::GetInstance().BuildReport().Gpu.PeakBytes, m_SimulationSpeed));
                 m_SlowFrames.Close();
                 auto& slow = report["slowStretches"] = nlohmann::json::array();
-                for (const SlowStretch& stretch : m_SlowFrames.Found())
+                for (const SlowStretch& stretch : m_SlowFrames.Longest())
                     slow.push_back(stretch.Text());
+                // The figures above hold every frame since the start, the menus' and a benchmark's too.
+                const std::span<f32> played{ m_PlaySamples.GetData(), static_cast<sizet>(m_PlaySamples.Num()) };
+                const auto summary = FrameSummary(played, std::accumulate(played.begin(), played.end(), 0.0) / 1000.0, 0, std::nullopt);
+                report["play"] = { { "elapsedSeconds", summary["elapsedSeconds"] }, { "frameCount", summary["frameCount"] }, { "frameTimeMs", summary["frameTimeMs"] }, { "slowSeconds", m_SlowFrames.Seconds() }, { "slowStretchCount", m_SlowFrames.Count() } };
+                // What "Custom" stands for.
+                const auto& graphics = UserSettings::Get().Graphics;
+                report["graphics"] = { { "shadows", graphics.Shadows }, { "softShadows", graphics.SoftShadows }, { "ambientOcclusion", graphics.AmbientOcclusion }, { "bloom", graphics.Bloom }, { "antialiasing", graphics.Antialiasing }, { "globalIllumination", graphics.GlobalIllumination } };
             }
             const auto json = report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
             AtomicWriteOptions options;
@@ -391,7 +399,7 @@ namespace Kestrel
                 return false;
             const auto utf8 = destination.u8string();
             const std::string path(utf8.begin(), utf8.end());
-            OLO_CORE_INFO("[Playtest] Wrote {}", path);
+            OLO_INFO("[Playtest] Wrote {}", path);
             if (benchmark)
             {
                 m_ReportPath = destination;
@@ -401,7 +409,7 @@ namespace Kestrel
         }
         catch (const std::exception& error)
         {
-            OLO_CORE_WARN("[Playtest] Could not write {} report: {}", mode, error.what());
+            OLO_WARN("[Playtest] Could not write {} report: {}", mode, error.what());
             return false;
         }
     }
@@ -441,7 +449,7 @@ namespace Kestrel
                 if (auto picture = Texture2D::CreateFromEncodedImage(png, /*srgb=*/false, /*generateMips=*/true, slot); picture && picture->IsLoaded())
                     return picture;
             }
-            OLO_CORE_WARN("[Playtest] The picture in {} could not be read", slot);
+            OLO_WARN("[Playtest] The picture in {} could not be read", slot);
             return {};
         }
     } // namespace
@@ -500,7 +508,7 @@ namespace Kestrel
         ui.EndWindow();
         // The scroll range comes from the previous frame's layout, so report on the second frame.
         if (++m_CreditsFrames == 2)
-            OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(), ui.LastScrollOverflowed() ? "scrolling" : "all visible");
+            OLO_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(), ui.LastScrollOverflowed() ? "scrolling" : "all visible");
     }
 
     void PlaytestShell::DrawLoadMessages(Menu::Ui& ui) const
@@ -713,7 +721,7 @@ namespace Kestrel
         const auto* database = content ? content->Database.get() : nullptr;
         const auto normals = database ? Weather::ReadSliceNormals(*database) : std::nullopt;
         if (!normals)
-            OLO_CORE_ERROR("[Playtest] The climate content is not loaded: the offered winter is any winter, not a good one");
+            OLO_ERROR("[Playtest] The climate content is not loaded: the offered winter is any winter, not a good one");
         const auto need = Snow::NeedOf(database, "kestrel.piste_rule.eu_blue");
         const auto offered = WinterNumber::Offer([&device]() -> u32
                                                  { return device(); },
@@ -898,8 +906,8 @@ namespace Kestrel
         tiering = GetPresetSettings(Preset);
         SceneTransition::ApplyQualityTier(tiering);
         window.SetVSync(false);
-        OLO_CORE_INFO("[Playtest] The benchmark uses the {} preset with vsync off (settings: {}, vsync {})", QualityPresetToString(Preset),
-                      QualityPresetToString(m_Tiering.Preset), m_VSync ? "on" : "off");
+        OLO_INFO("[Playtest] The benchmark uses the {} preset with vsync off (settings: {}, vsync {})", QualityPresetToString(Preset),
+                 QualityPresetToString(m_Tiering.Preset), m_VSync ? "on" : "off");
     }
 
     void BenchmarkSettings::Restore() const
@@ -1000,7 +1008,7 @@ namespace Kestrel
         if (std::find(monitors, monitors + count, m_Monitor) != monitors + count)
             glfwSetWindowMonitor(window, m_Monitor, 0, 0, m_ModeWidth, m_ModeHeight, m_ModeRefresh);
         else
-            OLO_CORE_WARN("[Playtest] The benchmark's full-screen monitor is gone; the window stays windowed");
+            OLO_WARN("[Playtest] The benchmark's full-screen monitor is gone; the window stays windowed");
     }
 
     // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
@@ -1034,6 +1042,10 @@ namespace Kestrel
             // When the next autosave is due (#2164).
             ResortSaves::AutoSaveTimer AutoSaves;
             FrameRateCounter FrameRate;
+            // What happens in the game, for the log.
+            PlayLog Play;
+            // The frame that ends next also holds the load before it.
+            bool FirstFrame = false;
             // --playtest-frame-trace and --playtest-speed-tour (#2281).
             std::optional<FrameTrace> Trace;
             std::optional<SpeedTour> Tour;
@@ -1165,7 +1177,7 @@ namespace Kestrel
                 else if (page.starts_with("settings-") && SettingsScreen::TabNamed(page.substr(9)))
                     session.Shell.Settings().Open(SettingsScreen::TabNamed(page.substr(9)));
                 else if (page != "pause" && page != "main")
-                    OLO_CORE_WARN("[Menu] Unknown --playtest-page {}", page);
+                    OLO_WARN("[Menu] Unknown --playtest-page {}", page);
             }
             return GameAppShellStart::Active;
         }
@@ -1225,14 +1237,32 @@ namespace Kestrel
                 if (s_Session->OpeningSave)
                     s_Session->Resort.Loaded(*started);
             }
+            s_Session->FirstFrame = true;
+            s_Session->Play.Stop();
+            if (s_Session->OnGame && !s_Session->Benchmark && !s_Session->Shell.BenchmarkActive())
+            {
+                s_Session->Play.Start(*started, std::format("{} '{}'", s_Session->OpeningSave ? "continues" : "a new game,", s_Session->Resort.Name()));
+                // The scene's own, so it goes with the scene.
+                (void)started->GetGameState().Commands.AddObserver([](const Scene& scene, const GameCommandRecord& record)
+                                                                   {
+                    if (s_Session)
+                        s_Session->Play.Command(scene, record); });
+            }
         }
 
         GameAppShellRequest NextRequest(Scene& running)
         {
             auto& session = *s_Session;
             session.Shell.OnFrame(running);
-            if (session.OnGame && !session.Opening && !session.Shell.BenchmarkActive())
-                session.Shell.WatchFrame(running);
+            const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
+            const bool first = std::exchange(session.FirstFrame, false);
+            if (session.OnGame && !session.Opening && !session.Benchmark && !session.Shell.BenchmarkActive())
+            {
+                const bool played = !stopped && !first;
+                if (played)
+                    session.Shell.WatchFrame(running);
+                session.Play.Frame(running, session.Shell.FrameMs(), played);
+            }
             if (session.Trace && session.OnGame && !session.Opening)
                 session.Trace->Write(running, session.Shell.FrameMs());
             using Choice = PlaytestShell::Choice;
@@ -1251,7 +1281,6 @@ namespace Kestrel
             if (session.OnGame && !benchmarking)
             {
                 const f64 played = std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame);
-                const bool stopped = session.Menu.IsPaused() || (session.Pictures.IsActive() && !session.Pictures.Mode().IsRunning());
                 if (!stopped)
                     session.Resort.AddPlayed(played);
                 // Never while a scene opens, nor in a scripted check, which counts its own saves.
@@ -1287,7 +1316,7 @@ namespace Kestrel
                 }
                 catch (const std::exception& e)
                 {
-                    OLO_CORE_ERROR("[Playtest] Benchmark failed: {}", e.what());
+                    OLO_ERROR("[Playtest] Benchmark failed: {}", e.what());
                     session.Shell.BenchmarkFailed();
                 }
                 if (start && session.Shell.GetBenchmarkResult() == Result::BusiestView)
@@ -1381,7 +1410,7 @@ namespace Kestrel
                     site->TerrainFingerprint && site->Records.IsEmpty() && lifts && lifts->Staffing == Lifts::StaffingPolicy::FixtureSatisfied &&
                     clock && clock->StartMonth == 1 && clock->State.Now == FirstDescent::kMorning && Snow::Find(running))
                 {
-                    OLO_CORE_INFO("[Playtest] First Descent rendered and exiting");
+                    OLO_INFO("[Playtest] First Descent rendered and exiting");
                     return GameAppShellRequest::Quit();
                 }
             }
@@ -1509,7 +1538,7 @@ namespace Kestrel
                 session.LastChoice = session.Shell.SelectNewestSave() ? PlaytestShell::Choice::Continue : PlaytestShell::Choice::NewGame;
             else if (session.LauncherFrames == SmokeTestTickCount && session.Smoke)
             {
-                OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
+                OLO_INFO("[Playtest] Launcher rendered and exiting");
                 session.LastChoice = PlaytestShell::Choice::Quit;
             }
         }
@@ -1726,6 +1755,7 @@ namespace Kestrel
             s_Session->ScreenCapture.reset();
             s_Session->Pictures.SceneEnded();
             s_Session->Hidden.SceneEnded();
+            s_Session->Play.Stop();
             Pointers::Clear();
             if (!s_Session->Benchmark)
                 s_Session->Shell.Finish();

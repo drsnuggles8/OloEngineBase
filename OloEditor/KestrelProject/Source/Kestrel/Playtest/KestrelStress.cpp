@@ -242,7 +242,7 @@ namespace Kestrel::Stress
         catch (const std::exception& e)
         {
             state.Failed = true;
-            OLO_CORE_ERROR("[KestrelStress] Preview stopped: {}", e.what());
+            OLO_ERROR("[KestrelStress] Preview stopped: {}", e.what());
         }
         return true;
     }

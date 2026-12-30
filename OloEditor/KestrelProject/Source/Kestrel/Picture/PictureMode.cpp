@@ -236,7 +236,7 @@ namespace Kestrel::Picture
         (void)ReadPlacesFile(m_Places, skipped);
         if (skipped > 0)
         {
-            OLO_CORE_WARN("[Picture] {} saved places could not be used and were left out", skipped);
+            OLO_WARN("[Picture] {} saved places could not be used and were left out", skipped);
             Say(std::format("{} of your saved places could not be used.", skipped), true);
         }
         // Saved in an earlier visit, and kept as promised until KESTREL closes.
@@ -245,7 +245,7 @@ namespace Kestrel::Picture
         s_Active = this;
         scene.SetPaused(true);
         Show();
-        OLO_CORE_INFO("[Picture] Picture mode on");
+        OLO_INFO("[Picture] Picture mode on");
         return true;
     }
 
@@ -260,7 +260,7 @@ namespace Kestrel::Picture
         (void)m_Scene->SetPresentationOverride(std::nullopt);
         m_Scene->SetPaused(m_WasPaused);
         LetSceneGo();
-        OLO_CORE_INFO("[Picture] Picture mode off");
+        OLO_INFO("[Picture] Picture mode off");
     }
 
     void Mode::SceneEnded()
@@ -319,7 +319,7 @@ namespace Kestrel::Picture
     {
         if (m_Scene->SetPresentationOverride(Look()))
             return true;
-        OLO_CORE_ERROR("[Picture] The view could not be shown; the last one stays");
+        OLO_ERROR("[Picture] The view could not be shown; the last one stays");
         return false;
     }
 
@@ -447,7 +447,7 @@ namespace Kestrel::Picture
         m_Taking = m_Capture.Begin(*m_Scene, { .Width = size.x, .Height = size.y }, reason);
         if (!m_Taking)
         {
-            OLO_CORE_ERROR("[Picture] No picture was taken: {}", reason);
+            OLO_ERROR("[Picture] No picture was taken: {}", reason);
             Say(std::format("No picture was taken: {}.", reason), true);
         }
     }
@@ -469,7 +469,7 @@ namespace Kestrel::Picture
                 // Read again only once Done says so.
                 state->Name = FString(file.filename().string());
                 if (!written)
-                    OLO_CORE_ERROR("[Picture] {} could not be saved: {}", state->Name.ToView(), reason);
+                    OLO_ERROR("[Picture] {} could not be saved: {}", state->Name.ToView(), reason);
                 state->Failed = !written;
                 state->Done = true; },
             Tasks::ETaskPriority::BackgroundNormal);
@@ -487,7 +487,7 @@ namespace Kestrel::Picture
         else
         {
             Say(std::format("Saved {}", written->Name.ToView()));
-            OLO_CORE_INFO("[Picture] Saved {}", written->Name.ToView());
+            OLO_INFO("[Picture] Saved {}", written->Name.ToView());
         }
     }
 
@@ -559,7 +559,7 @@ namespace Kestrel::Picture
                                                                                         { return heights({ x, z }); }, PictureCamera::kClearanceMetres, cells); });
         if (!read.Accepted)
         {
-            OLO_CORE_ERROR("[Picture] No flight: the mountain cannot be read: {}", read.Reason);
+            OLO_ERROR("[Picture] No flight: the mountain cannot be read: {}", read.Reason);
             Say("The flight cannot start: the mountain's ground could not be read. OloEngine.log says more.", true);
             return false;
         }
@@ -724,7 +724,7 @@ namespace Kestrel::Picture
         for (u32 copy = 2; std::filesystem::exists(aside, error); ++copy)
             aside = m_Folders.Places.parent_path() / std::format("{}.unreadable-{}.json", m_Folders.Places.stem().string(), copy);
         std::filesystem::rename(m_Folders.Places, aside, error);
-        OLO_CORE_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
+        OLO_ERROR("[Picture] The saved places could not be read; the file was {}", error ? "left as it is" : "set aside as *.unreadable.json");
         if (error)
             m_Folders.Places.clear(); // and nothing is written over it
         Say("Your saved places could not be read. OloEngine.log says more.", true);
@@ -801,7 +801,7 @@ namespace Kestrel::Picture
             m_SpeedChanged = true;
             // The pace of life (#2182): people and lifts move as they would.
             if (!BorrowSpeed(Clock::kWatchSpeed))
-                OLO_CORE_ERROR("[Picture] The watch speed was refused; the mountain runs at speed {}", m_SpeedBefore);
+                OLO_ERROR("[Picture] The watch speed was refused; the mountain runs at speed {}", m_SpeedBefore);
         }
         m_Running = run;
         m_Scene->SetPaused(!run);
@@ -818,6 +818,6 @@ namespace Kestrel::Picture
         if (const auto* clock = Clock::Find(*m_Scene); clock && clock->Pacing.Speed == 0 && clock->Pacing.LastStop.Reason != ClockStopReason::None && !(clock->Pacing.LastStop == m_StopBefore))
             return;
         if (!BorrowSpeed(m_SpeedBefore))
-            OLO_CORE_ERROR("[Picture] The player's speed {} was refused; the mountain stays at the watch speed", m_SpeedBefore);
+            OLO_ERROR("[Picture] The player's speed {} was refused; the mountain stays at the watch speed", m_SpeedBefore);
     }
 } // namespace Kestrel::Picture

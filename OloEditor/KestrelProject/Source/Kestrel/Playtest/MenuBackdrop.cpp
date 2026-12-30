@@ -130,7 +130,7 @@ namespace Kestrel::Menu
             auto picture = file.empty() ? Ref<Texture2D>{} : Texture2D::Create(file.string());
             if (picture && picture->IsLoaded())
                 return picture;
-            OLO_CORE_ERROR("[Menu] The main menu's picture Assets/Menu/{} could not be loaded", name);
+            OLO_ERROR("[Menu] The main menu's picture Assets/Menu/{} could not be loaded", name);
             return {};
         };
         m_Evening = read("Evening.jpg");

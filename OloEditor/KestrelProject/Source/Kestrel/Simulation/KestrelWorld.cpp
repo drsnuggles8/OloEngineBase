@@ -99,7 +99,7 @@ namespace Kestrel::World
                 return;
             const Ledger::LedgerMonth month{ clock.StartYear, clock.StartMonth };
             if (const auto error = Ledger::OpenBook(Ledger::Ensure(scene), Construction::kBook, month, *capital); error != Ledger::PostingError::None)
-                OLO_CORE_ERROR("[Kestrel] The new world's opening book could not be opened: {}", Ledger::Describe(error));
+                OLO_ERROR("[Kestrel] The new world's opening book could not be opened: {}", Ledger::Describe(error));
         }
 
         void SetDrive(Scene& scene, const GameReplayDrive& drive)
@@ -125,8 +125,8 @@ namespace Kestrel::World
                     break;
             }
             if (drive.Pace == GameReplayPace::Level && (drive.Level == 0 || drive.Level > Clock::kWatchSpeed))
-                OLO_CORE_ERROR("[Kestrel] A drive at speed {} is outside speeds 1 to {}; the clock runs at speed {}.", drive.Level, Clock::kWatchSpeed,
-                               std::clamp(drive.Level, 1u, Clock::kWatchSpeed));
+                OLO_ERROR("[Kestrel] A drive at speed {} is outside speeds 1 to {}; the clock runs at speed {}.", drive.Level, Clock::kWatchSpeed,
+                          std::clamp(drive.Level, 1u, Clock::kWatchSpeed));
             clock->Rate.DriveLevel = std::clamp(drive.Level, 1u, Clock::kWatchSpeed);
         }
 

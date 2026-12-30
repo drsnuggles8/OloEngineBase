@@ -62,16 +62,55 @@ namespace Kestrel::Tests
         SlowStretch stretch;
         stretch.Seconds = 2.0;
         stretch.Frames = 30;
-        stretch.State = "paused from watch";
-        stretch.Doing = "tool=piste overlay=Slope";
+        stretch.States = { { "paused from watch", 2.0 } };
+        stretch.Doings = { { "tool=piste overlay=Slope", 2.0 } };
         stretch.Steps = 120.0f;
         stretch.StepsMs = 1'440.0f;
         stretch.Scopes = { { "Scene::UpdateScripts", 1'350.0f }, { "Small", 3.0f } };
         const std::string text = stretch.Text();
         for (const char* part : { "15 frames a second", "paused from watch", "4.0 steps a frame of 12.0 ms", "tool=piste overlay=Slope", "Scene::UpdateScripts=45.0" })
             EXPECT_NE(text.find(part), std::string::npos) << part << " in: " << text;
-        stretch.Doing.clear();
+        stretch.Doings.clear();
         EXPECT_NE(stretch.Text().find("open: unknown"), std::string::npos);
+    }
+
+    TEST(KestrelFrameTrace, ALongStretchSaysHowLongEachStateLasted)
+    {
+        SlowStretch stretch;
+        stretch.Seconds = 58.0;
+        stretch.Frames = 1'000;
+        stretch.States = { { "10 a second", 41.0 }, { "paused from 10 a second", 17.0 } };
+        stretch.Doings = { { "a", 1.0 }, { "b", 2.0 }, { "c", 3.0 }, { "d", 4.0 }, { "e", 48.0 } };
+        const std::string text = stretch.Text();
+        EXPECT_NE(text.find("10 a second 41 s, paused from 10 a second 17 s"), std::string::npos) << text;
+        EXPECT_NE(text.find("open: e 48 s, d 4 s, c 3 s, b 2 s, others;"), std::string::npos) << text;
+    }
+
+    TEST(KestrelFrameTrace, TheReportKeepsTheLongestStretchesAndCountsAll)
+    {
+        SlowFrames slow;
+        f64 total = 0.0;
+        constexpr u32 count = static_cast<u32>(SlowFrames::kMost) + 10;
+        for (u32 i = 0; i < count; ++i)
+        {
+            SlowStretch stretch;
+            // The shortest are neither the first nor the last to come.
+            stretch.Seconds = 1.0 + static_cast<f64>((i + 5) % count);
+            stretch.At = static_cast<f64>(i);
+            total += stretch.Seconds;
+            slow.Keep(stretch);
+        }
+        EXPECT_EQ(slow.Count(), count);
+        EXPECT_DOUBLE_EQ(slow.Seconds(), total);
+        ASSERT_EQ(slow.Longest().size(), SlowFrames::kMost);
+        for (sizet i = 0; i < slow.Longest().size(); ++i)
+        {
+            EXPECT_GT(slow.Longest()[i].Seconds, 10.0);
+            if (i > 0)
+            {
+                EXPECT_GT(slow.Longest()[i].At, slow.Longest()[i - 1].At) << "in the order they came";
+            }
+        }
     }
 
     TEST(KestrelFrameTrace, TheTourShowsEveryStateTwiceInEveryPicture)

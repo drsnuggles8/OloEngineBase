@@ -115,7 +115,7 @@ namespace Kestrel
         if (m_SaveLoadCheck && onGame)
         {
             // Restored before OnRuntimeStart and before any step: the saved state itself.
-            OLO_CORE_INFO("[Menu] Continued at second {}: state {}", SimulatedSecond(started).value_or(0), StateDigest::Compute(started).ToString());
+            OLO_INFO("[Menu] Continued at second {}: state {}", SimulatedSecond(started).value_or(0), StateDigest::Compute(started).ToString());
         }
         if (!m_RoundTrip)
             return;
@@ -130,7 +130,7 @@ namespace Kestrel
             m_StartDigests.push_back(digest);
             m_StartEntities.push_back(EntityCount(started));
             m_ResortsOpened += World::IsOpenResort(started) ? 1u : 0u;
-            OLO_CORE_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
+            OLO_INFO("[Menu] Round trip {}: the game started with {} entities, state {}", m_Entry + 1, m_StartEntities.back(), digest);
         }
         else if (onShell)
         {
@@ -211,13 +211,13 @@ namespace Kestrel
                 settings.Close();
                 // The world is captured now, on this frame; the file is written after the game is gone.
                 (void)AutosaveBeforeLeaving(running);
-                OLO_CORE_INFO("[Menu] Returning to the main menu");
+                OLO_INFO("[Menu] Returning to the main menu");
                 m_Returning = true;
                 m_ReturnError.clear();
                 step.Request = GameAppShellRequest::Open(PlaytestShell::ShellScene);
                 break;
             case PauseAction::Quit:
-                OLO_CORE_INFO("[Menu] Quit from the pause menu");
+                OLO_INFO("[Menu] Quit from the pause menu");
                 step.Request = GameAppShellRequest::Quit();
                 break;
         }
@@ -232,7 +232,7 @@ namespace Kestrel
         m_Page = Page::Menu;
         m_PausedFrames = 0;
         m_PausedAt = SimulatedSecond(running).value_or(0);
-        OLO_CORE_INFO("[Menu] Paused at simulated second {}", m_PausedAt);
+        OLO_INFO("[Menu] Paused at simulated second {}", m_PausedAt);
     }
 
     bool MenuFlow::ReturnRefused()
@@ -242,7 +242,7 @@ namespace Kestrel
         // The runtime refuses before it stops the running scene, so the game is still there,
         // paused behind this menu: the player can resume it or quick-save.
         m_ReturnError = "The main menu could not be opened (see OloEngine.log). Your game is still running.";
-        OLO_CORE_ERROR("[Menu] The main menu could not be opened; the paused game stays");
+        OLO_ERROR("[Menu] The main menu could not be opened; the paused game stays");
         return true;
     }
 
@@ -263,7 +263,7 @@ namespace Kestrel
         InputActionManager::EndScriptTick();
         GamepadManager::EndScriptTick();
         Input::DiscardPendingKeyPresses();
-        OLO_CORE_INFO("[Menu] Resumed");
+        OLO_INFO("[Menu] Resumed");
     }
 
     bool MenuFlow::Draw(Menu::Ui& ui, const bool onGame, SettingsScreen& settings)
@@ -428,7 +428,7 @@ namespace Kestrel
         }
         const auto queued = SaveGameManager::Save(running, slot, m_Resort->NamedSaveText(running, m_Name), {}, std::move(ended), m_Resort->PlayedSeconds());
         if (queued != SaveLoadResult::Pending)
-            OLO_CORE_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
+            OLO_WARN("[Menu] Could not queue the save to {} ({})", slot, ToString(queued));
     }
 
     MenuFlow::CloseAnswer MenuFlow::AskToClose(Menu::Ui& ui, const bool onGame, SettingsScreen& settings,
@@ -482,7 +482,7 @@ namespace Kestrel
         if (!m_Resort->ChangedSinceSave(running))
             return false;
         m_LeaveAutosaveTried = true;
-        OLO_CORE_INFO("[Menu] Autosaving before leaving the game");
+        OLO_INFO("[Menu] Autosaving before leaving the game");
         ResortSaves::AutoSave(running, *m_Resort, *m_Notice);
         return true;
     }
@@ -540,9 +540,9 @@ namespace Kestrel
                                 m_StartDigests.size(), sameStart ? "no" : "some", m_ResortsOpened, sameShell ? "equal" : "differ"))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "
-                          "the main menu had {} entities each time; the state held while paused and changed while running",
-                          kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
+            OLO_INFO("[Menu] Round trip passed: {} new games, each started at {} with {} entities; "
+                     "the main menu had {} entities each time; the state held while paused and changed while running",
+                     kRoundTripEntries, m_StartDigests.front(), m_StartEntities.front(), m_ShellEntities.front());
             step.Request = GameAppShellRequest::Quit();
             return step;
         }
@@ -601,8 +601,8 @@ namespace Kestrel
                     "[Menu] The game ran while paused: second {} became {}, state {} became {}", m_PausedAt, now, m_PausedDigest, digest))));
                 return step;
             }
-            OLO_CORE_INFO("[Menu] Round trip {}: the game kept second {} and state {} for {} paused frames over {} s; returning to the main menu",
-                          m_Entry + 1, now, digest, m_PausedFrames, std::chrono::duration<f64>(WallClock::now() - m_Sampled).count());
+            OLO_INFO("[Menu] Round trip {}: the game kept second {} and state {} for {} paused frames over {} s; returning to the main menu",
+                     m_Entry + 1, now, digest, m_PausedFrames, std::chrono::duration<f64>(WallClock::now() - m_Sampled).count());
             ++m_Entry;
             m_Requested = PauseAction::MainMenu;
         }
@@ -654,7 +654,7 @@ namespace Kestrel
             if (queued != SaveLoadResult::Pending)
                 step.Request = GameAppShellRequest::Fail(FString(std::string_view(std::format("[Menu] Quick save was not queued ({})", static_cast<int>(queued)))));
             else
-                OLO_CORE_INFO("[Menu] Saving at second {}: state {}", SimulatedSecond(running).value_or(0), StateDigest::Compute(running).ToString());
+                OLO_INFO("[Menu] Saving at second {}: state {}", SimulatedSecond(running).value_or(0), StateDigest::Compute(running).ToString());
         }
         else if (m_SaveOutcome && m_SaveOutcome->Done)
         {
@@ -663,8 +663,8 @@ namespace Kestrel
                     FString(std::string_view(std::format("[Menu] Quick save failed ({})", static_cast<int>(m_SaveOutcome->Result)))));
             else
             {
-                OLO_CORE_INFO("[Menu] Saved {} at second {}: state {}", m_SaveOutcome->Slot, SimulatedSecond(running).value_or(0),
-                              StateDigest::Compute(running).ToString());
+                OLO_INFO("[Menu] Saved {} at second {}: state {}", m_SaveOutcome->Slot, SimulatedSecond(running).value_or(0),
+                         StateDigest::Compute(running).ToString());
                 step.Request = GameAppShellRequest::Quit();
             }
             m_SaveOutcome.reset();
@@ -705,8 +705,8 @@ namespace Kestrel
                         "[Menu] Settings did not apply: the window is {} {}x{}", ToString(window.GetWindowMode()), window.GetWidth(), window.GetHeight()))));
                 else
                 {
-                    OLO_CORE_INFO("[Menu] Settings changed, applied and saved to {}: {} {}x{}", UserSettings::GetPath().string(),
-                                  ToString(window.GetWindowMode()), window.GetWidth(), window.GetHeight());
+                    OLO_INFO("[Menu] Settings changed, applied and saved to {}: {} {}x{}", UserSettings::GetPath().string(),
+                             ToString(window.GetWindowMode()), window.GetWidth(), window.GetHeight());
                     step.Request = GameAppShellRequest::Quit();
                 }
             }
@@ -729,8 +729,8 @@ namespace Kestrel
                 window.GetWidth(), window.GetHeight(), window.IsVSync()))));
             return step;
         }
-        OLO_CORE_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}, camera turning speed {:.2f}, tilt inverted",
-                      UserSettings::GetPath().string(), window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume, s.Controls.CameraTurnSpeed);
+        OLO_INFO("[Menu] Settings read back from {}: Windowed {}x{}, vsync on, Medium, master volume {:.2f}, camera turning speed {:.2f}, tilt inverted",
+                 UserSettings::GetPath().string(), window.GetWidth(), window.GetHeight(), s.Audio.MasterVolume, s.Controls.CameraTurnSpeed);
         step.Request = GameAppShellRequest::Quit();
         return step;
     }
