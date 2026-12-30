@@ -103,6 +103,49 @@ namespace Kestrel
             sketch.Place(new Vector3(90, 0, 3), 12, false);
             sketch.Place(new Vector3(200, 0, 3), 0, false);
             Require(sketch.Payload(1, 2).Count == 2 && sketch.Payload(1, 2).To == 12, "a click beyond the station the piste ends at adds nothing");
+
+            CheckTrailBuildSign();
+        }
+
+        // #2287 item 1: floating Build/Cancel buttons stay inside the safe room, never overlap panels,
+        // carry a non-colour reason beside the disabled button, and use "Change" when editing.
+        private static void CheckTrailBuildSign()
+        {
+            Require(TrailBuildSign.ActionWord(false) == "Build" && TrailBuildSign.ActionWord(true) == "Change",
+                    "new piste says Build, edit piste says Change");
+            var safe = new Vector4(120, 64, 960, 640);
+            var buttons = new Vector2(160, 34);
+            var reason = new Vector2(190, 36);
+            const float gap = 6;
+
+            // Off-screen / panel edges: buttons always stay strictly inside safeRoom.
+            foreach (Vector2 anchor in new[] { new Vector2(-50, -20), new Vector2(1400, 800), new Vector2(130, 70), new Vector2(950, 635), new Vector2(500, 300) })
+            {
+                var (pos, _, _) = TrailBuildSign.Place(anchor, buttons, Vector2.Zero, safe, gap);
+                Require(pos.X >= safe.X - 0.01f && pos.Y >= safe.Y - 0.01f &&
+                        pos.X + buttons.X <= safe.Z + 0.01f && pos.Y + buttons.Y <= safe.W + 0.01f,
+                        $"buttons must stay inside safe room for anchor ({anchor.X}, {anchor.Y})");
+            }
+
+            // Reason stands beside the buttons without overlapping them or leaving safeRoom.
+            var (bRight, rRight, onLeftRight) = TrailBuildSign.Place(new Vector2(500, 300), buttons, reason, safe, gap);
+            Require(!onLeftRight && rRight.X >= bRight.X + buttons.X + gap - 0.01f &&
+                    rRight.X + reason.X <= safe.Z + 0.01f && rRight.Y >= safe.Y - 0.01f && rRight.Y + reason.Y <= safe.W + 0.01f,
+                    "reason stands to the right of Build/Cancel when there is room");
+
+            // Near the right panel edge: reason flips to the left of Build/Cancel instead of overlapping the right panel.
+            var (bEdge, rEdge, onLeftEdge) = TrailBuildSign.Place(new Vector2(955, 300), buttons, reason, safe, gap);
+            Require(onLeftEdge && rEdge.X >= safe.X - 0.01f && rEdge.X + reason.X + gap <= bEdge.X + 0.01f &&
+                    bEdge.X + buttons.X <= safe.Z + 0.01f,
+                    "reason flips to the left near the right panel edge");
+
+            // Narrow room between two open panels: reason stacks cleanly below buttons without overlapping.
+            var narrow = new Vector4(360, 64, 620, 640);
+            var (bNarrow, rNarrow, _) = TrailBuildSign.Place(new Vector2(480, 300), buttons, reason, narrow, gap);
+            Require(bNarrow.X >= narrow.X - 0.01f && bNarrow.X + buttons.X <= narrow.Z + 0.01f &&
+                    rNarrow.X >= narrow.X - 0.01f && rNarrow.X + reason.X <= narrow.Z + 0.01f &&
+                    rNarrow.Y >= bNarrow.Y + buttons.Y + gap - 0.01f && rNarrow.Y + reason.Y <= narrow.W + 0.01f,
+                    "in a narrow gap between panels the reason stacks below the buttons inside safeRoom");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
@@ -456,6 +499,8 @@ namespace Kestrel
             sketch.RefreshQuote();
             Require(sketch.BadSection > 0 && sketch.Refusal != null && sketch.Card.StartsWith(sketch.Refusal) && sketch.CardPlace.HasValue,
                     "what is wrong is said at the place where it is wrong");
+            Require(!sketch.CanBuild && sketch.BuildBlockedReason == sketch.Refusal,
+                    "Build is disabled with the refusal reason beside it when the piste cannot be built");
         }
 
         private static TrailTool s_NamingSketch;
@@ -617,6 +662,29 @@ namespace Kestrel
                     "the selected piste has its facts from the network");
             Require(resort.FindBuilding(id)?.Name == "New piste" && resort.FindBuilding(id).BuildCost == 30_000 && PisteSurface.Read(id) != null && PisteShape.Read(id + 1000) == null,
                     "and its price and name from its record");
+
+            // #2287 item 1: double-click on the last point builds, and the status line no longer says "Enter builds it".
+            var dc = new TrailTool();
+            dc.Start();
+            var dcReq = new BuildRequest(r => CommandStatus.Queued, r => null);
+            dc.Update(new Vector3(30, 0, 160), true, true, dcReq, 0.016f);
+            Require(!dc.CanBuild && dc.BuildBlockedReason != null && !dcReq.IsPending, "one point cannot be built and says why");
+            dc.Update(new Vector3(30, 0, 160), false, true, dcReq, 0.016f);
+            dc.Update(new Vector3(30, 0, 160), true, true, dcReq, 0.05f);
+            Require(!dcReq.IsPending, "double-clicking a single point does not build");
+            dc.Update(new Vector3(30, 0, 160), false, true, dcReq, 0.016f);
+            string twoPt = dc.Update(new Vector3(130, 0, 160), true, true, dcReq, 0.5f);
+            Require(dc.CanBuild && !twoPt.Contains("Enter builds it") && !dcReq.IsPending,
+                    $"placing the second point enables Build and replaces 'Enter builds it': {twoPt}");
+            dc.Update(new Vector3(130, 0, 160), false, true, dcReq, 0.016f);
+            // Slow second click (> DoubleClickSeconds) only selects the last point.
+            dc.Update(new Vector3(130, 0, 160), true, true, dcReq, TrailTool.DoubleClickSeconds + 0.1f);
+            Require(!dcReq.IsPending, "a slow click on the last point does not build");
+            dc.Update(new Vector3(130, 0, 160), false, true, dcReq, 0.016f);
+            // Fast second click (<= DoubleClickSeconds) on the last point builds.
+            dc.Update(new Vector3(130, 0, 160), true, true, dcReq, 0.1f);
+            Require(dcReq.IsPending, "double-clicking the last point submits BuildTrail");
+            dc.Cancel();
         }
 
         public static void SubmitHut()
