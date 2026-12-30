@@ -105,6 +105,41 @@ namespace Kestrel
             Require(sketch.Payload(1, 2).Count == 2 && sketch.Payload(1, 2).To == 12, "a click beyond the station the piste ends at adds nothing");
 
             CheckTrailBuildSign();
+            CheckTrailRightClick();
+        }
+
+        // #2287 item 2: right-click without drag deletes the pointed-at point or the last point.
+        private static void CheckTrailRightClick()
+        {
+            bool wasDown = false, started = false, dragged = false;
+            Vector2 press = Vector2.Zero;
+            // Clean click over world fires on release.
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(100, 100)), "press does not fire");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(102, 102)), "tiny jitter is not a drag");
+            Require(TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(102, 102)), "release within slop fires right-click");
+
+            // Right-drag (turning the camera) must not fire.
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(100, 100)), "drag press");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(120, 100)), "drag move");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(100, 100)), "drag release does not delete even if cursor returns");
+
+            // Press or release off the world must not fire.
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, false, new Vector2(10, 10)), "press on panel");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(10, 10)), "release after panel press does not fire");
+
+            // DeleteAt removes the pointed-at point, else the last point.
+            var sketch = new TrailTool();
+            sketch.Place(new Vector3(30, 0, 100), 0, false);
+            sketch.Place(new Vector3(80, 0, 100), 0, false);
+            sketch.Place(new Vector3(130, 0, 100), 0, false);
+            Require(sketch.DeleteAt(new Vector3(80, 0, 100)) && sketch.Count == 2 &&
+                    sketch.Payload(1, 2).Points[0] == 3000 && sketch.Payload(1, 2).Points[2] == 13000,
+                    "right-clicking a point deletes that point");
+            Require(sketch.DeleteAt(new Vector3(500, 0, 500)) && sketch.Count == 1 &&
+                    sketch.Payload(1, 2).Points[0] == 3000,
+                    "right-clicking away from any point deletes the last point");
+            Require(sketch.DeleteAt(null) && sketch.Count == 0 && !sketch.DeleteAt(null),
+                    "right-clicking deletes the final point and is a no-op on an empty sketch");
         }
 
         // #2287 item 1: floating Build/Cancel buttons stay inside the safe room, never overlap panels,

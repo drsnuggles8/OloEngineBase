@@ -343,6 +343,56 @@ namespace Kestrel
             m_LastPointClickAge = float.MaxValue;
         }
 
+        /// <summary>Deletes the pointed-at point, or the last point when the pointer is elsewhere (#2287).</summary>
+        internal bool DeleteAt(Vector3? pointer)
+        {
+            if (Naming || m_Waiting || m_Line.Count == 0)
+                return false;
+            int target = m_Line.Count - 1;
+            if (pointer is Vector3 at)
+            {
+                int handle = HandleAt(at, out bool side);
+                if (handle >= 0 && !side)
+                    target = handle;
+            }
+            m_Selected = target;
+            m_Drag = Drag.None;
+            m_Grip = null;
+            Delete();
+            return true;
+        }
+
+        /// <summary>Returns true on the release of a right-click over the world that did not drag the camera.</summary>
+        internal static bool PollRightClick(ref bool wasDown, ref bool startedOverWorld, ref bool dragged, ref Vector2 pressPos,
+                                            bool down, bool overWorld, Vector2 cursor, float slop = 5.0f)
+        {
+            if (down && !wasDown)
+            {
+                startedOverWorld = overWorld;
+                dragged = false;
+                pressPos = cursor;
+            }
+            else if (down && wasDown)
+            {
+                if (startedOverWorld && !dragged)
+                {
+                    float dx = cursor.X - pressPos.X, dy = cursor.Y - pressPos.Y;
+                    if (dx * dx + dy * dy > slop * slop)
+                        dragged = true;
+                }
+            }
+            else if (!down && wasDown)
+            {
+                bool fire = startedOverWorld && !dragged && overWorld;
+                startedOverWorld = false;
+                dragged = false;
+                wasDown = false;
+                return fire;
+            }
+            wasDown = down;
+            return false;
+        }
+
         // From any point straight to the bottom station: the module's choice of it, with the curve into it.
         internal void Finish()
         {

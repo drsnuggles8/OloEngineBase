@@ -64,6 +64,8 @@ namespace Kestrel
         private float? m_StopHeight;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
+        private bool m_RightWasDown, m_RightPressOverWorld, m_RightDragged;
+        private Vector2 m_RightPressCursor;
         // The tool would do nothing at the pointer; the pointer says so.
         private bool m_ClickRefused;
         // The active tool's line (what to do next), and what else it knows, for the line's tooltip.
@@ -520,6 +522,8 @@ namespace Kestrel
             bool confirm = overWorld && left && !m_LeftWasDown &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
             m_LeftWasDown = left;
+            bool rightClick = TrailTool.PollRightClick(ref m_RightWasDown, ref m_RightPressOverWorld, ref m_RightDragged, ref m_RightPressCursor,
+                                                       Input.IsMouseButtonDown(1), overWorld, cursor);
             bool naming = m_NameInputAtStart;
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.
@@ -548,6 +552,8 @@ namespace Kestrel
                     }
                     // A sketch may be impossible as it is and still take the next point.
                     m_ClickRefused = !hitPoint.HasValue;
+                    if (rightClick && !left && !Input.IsMouseButtonDown(2) && !m_Trail.Naming)
+                        m_Trail.DeleteAt(hitPoint);
                     detail = m_Trail.Update(hitPoint, confirm, toolKeys, m_Request, dt);
                     if (buildClicked && !m_Request.IsPending)
                         m_Trail.TryBuild(m_Request);
@@ -610,6 +616,9 @@ namespace Kestrel
             // Whatever is held down when the interface is back was pressed before and means nothing.
             m_NameInputAtStart = false;
             m_LeftWasDown = true;
+            m_RightWasDown = true;
+            m_RightPressOverWorld = false;
+            m_RightDragged = false;
             m_PreviousControls = -1;
             m_TrailSign.Hide();
             m_Trail.LetGo();
