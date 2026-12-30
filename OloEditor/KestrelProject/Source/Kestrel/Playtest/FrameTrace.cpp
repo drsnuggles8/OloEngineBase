@@ -273,6 +273,8 @@ namespace Kestrel
 
     void SlowFrames::Close()
     {
+        m_Second = {};
+        m_Seconds = {};
         if (!m_Slow)
             return;
         Keep(std::move(*m_Slow));

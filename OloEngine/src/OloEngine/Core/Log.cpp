@@ -108,7 +108,7 @@ namespace OloEngine
                                local.tm_hour, local.tm_min, local.tm_sec);
         }
 
-        // Whether `name` is `prefix`, a FileStamp and ".log", with or without a number ("-2") before that.
+        // Whether `name` is `prefix`, a FileStamp and ".log", with or without a number ("-02") before that.
         bool IsArchivedLog(std::string_view name, std::string_view prefix)
         {
             constexpr std::string_view shape = "0000-00-00_00-00-00";
@@ -153,7 +153,7 @@ namespace OloEngine
             const std::string prefix = log.stem().string() + "-";
             fs::path target = folder / (prefix + stamp + ".log");
             for (u32 again = 2; fs::exists(target, ec) && again < 100; ++again)
-                target = folder / fmt::format("{}{}-{}.log", prefix, stamp, again);
+                target = folder / fmt::format("{}{}-{:02}.log", prefix, stamp, again);
             // On Windows this fails while another process has the log open, which keeps it.
             fs::rename(log, target, ec);
             if (ec)
@@ -165,8 +165,9 @@ namespace OloEngine
                 if (IsArchivedLog(it->path().filename().string(), prefix))
                     kept.push_back(it->path());
             }
-            // The names sort by time.
-            std::ranges::sort(kept, std::ranges::greater{});
+            // The stems sort by time: "...-18", "...-18-02", "...-19".
+            std::ranges::sort(kept, std::ranges::greater{}, [](const fs::path& file)
+                              { return file.stem().string(); });
             for (sizet i = keep; i < kept.size(); ++i)
                 fs::remove(kept[i], ec);
             return true;

@@ -155,6 +155,8 @@ namespace Kestrel
 
     void PlaytestShell::SceneStarted(Scene* started, bool game)
     {
+        // The new scene's slow seconds are not the last one's.
+        m_SlowFrames.Close();
         const Choice opened = std::exchange(m_Opened, Choice::None);
         if (started && game && opened == Choice::NewGame)
             World::OpenResort(*started);

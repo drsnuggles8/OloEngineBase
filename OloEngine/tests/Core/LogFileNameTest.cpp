@@ -85,6 +85,21 @@ namespace OloEngine::Tests
         }
         EXPECT_EQ(kept(), (std::vector<std::string>{ "run 3", "run 2", "run 1" }));
 
+        // Starts that crash at once end in the same second: the newest are kept of those too.
+        // In the middle of one, so none of them slips into the next.
+        const auto now = std::chrono::system_clock::now();
+        const auto crash = fs::file_time_type::clock::now() - std::chrono::minutes(30) -
+                           std::chrono::duration_cast<std::chrono::microseconds>(now - std::chrono::floor<std::chrono::seconds>(now)) + std::chrono::milliseconds(500);
+        for (int i = 1; i <= 12; ++i)
+        {
+            std::ofstream(log, std::ios::binary) << "crash " << i;
+            fs::last_write_time(log, crash);
+            EXPECT_TRUE(Log::ArchiveLogFile(log, 20));
+        }
+        run("after", std::chrono::hours(0));
+        EXPECT_TRUE(Log::ArchiveLogFile(log, 3));
+        EXPECT_EQ(kept(), (std::vector<std::string>{ "crash 11", "crash 12", "after" }));
+
         // A file of someone else's in there is not a log of ours, not even a renamed copy of one.
         std::ofstream(folder / "Logs" / "OloEngine-2020-01-01_00-00-00-crash.log") << "copy";
         std::ofstream(folder / "Logs" / "OloEngine-notes.log") << "mine";

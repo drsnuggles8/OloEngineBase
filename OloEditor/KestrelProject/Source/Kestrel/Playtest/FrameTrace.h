@@ -103,7 +103,7 @@ namespace Kestrel
 
         // Between two frames, like FrameTrace::Write.
         void Add(OloEngine::Scene& scene, f32 frameMs);
-        // Ends a stretch that is still going on.
+        // Ends a stretch that is still going on, and forgets the second that is: the next frame is another game's.
         void Close();
         // A finished stretch: into the log, and among the longest if it is one.
         void Keep(SlowStretch stretch);
