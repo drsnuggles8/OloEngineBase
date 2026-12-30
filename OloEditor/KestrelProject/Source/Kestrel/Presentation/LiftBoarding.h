@@ -80,6 +80,10 @@ namespace Kestrel::LiftBoarding
         f32 CarrierForward = 0.0f; // a rider ahead of the grip, metres
         f32 TakeSeconds = 1.0f;    // from standing still to the rope's speed
         f32 HeadSpread = 0.0f;     // half the distance between two people at the head
+        // Seconds before its carrier passes the wheel: beside the mark by then, off that place, and on the mark.
+        f32 BesideBefore = 4.6f;
+        f32 StepInFrom = 3.8f;
+        f32 StepInTo = 1.4f;
         glm::vec3 Attendant{ 0.0f };
         f32 AttendantFloor = 0.0f;
         f32 AttendantYaw = 0.0f;
@@ -303,26 +307,41 @@ namespace Kestrel::LiftBoarding
         glm::vec4 Bounds{ 0.0f }; // x0, z0, x1, z1
 
         [[nodiscard]] bool Contains(glm::vec2 world) const;
+        // Whether the straight line between two points leads through it; `room` metres wider on every side.
+        [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 room = 0.0f) const;
     };
 
     // The queue, the tracks and the buildings of a lift, for people who wait by it.
     void AddAreas(const Valley& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
     void AddAreas(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
 
+    // What nobody on foot goes through at a valley station (#2377): what is built, its ramp, the line going up and the
+    // first kQueueSolid metres of its queue, whoever stands there now.
+    inline constexpr f32 kQueueSolid = 45.0f;
+    void AddSolids(const Valley& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
+
+    // The shortest way from one place to another round all of them, appended to `way` without its two ends. An area
+    // that holds one of the ends does not count. False when there is none: then nothing is appended.
+    bool RoundAreas(std::span<const Area> areas, glm::vec2 from, glm::vec2 to, OloEngine::TArray<glm::vec2>& way);
+
+    // Where people who come from `towards` (a direction in the world) stop beside a station: as near to `node` as is
+    // clear of `areas`, with nothing between there and where they come from. `look` in [0, 1)^2 spreads them.
+    [[nodiscard]] glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look);
+
     // The way over the snow from a place by a valley station to one in its queue (x, z in the
     // station's frame), round what is built there and its snow ramp: behind it, where the queue is, rather than
     // in front, under the ropes. A queue's head can lie beside the wheel, within the station:
-    // there the way goes along the queue.
+    // there the way goes along the queue. The people who stand before that place in the queue are gone round too (#2377).
     [[nodiscard]] Way WayToQueue(const Valley& plan, glm::vec2 from, glm::vec2 to);
 
     // A guest's own place by a node: the same whenever it is asked for, and
-    // clear of `areas`. Yaw is a world heading.
+    // clear of `areas`. Yaw is a world heading. Nothing lies between it and any of the points in `from`, which people come from.
     struct Place
     {
         glm::vec2 Offset{ 0.0f };
         f32 Yaw = 0.0f;
     };
-    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas);
+    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {});
 
     // ── Small helpers the mapping shares ────────────────────────────────────
 

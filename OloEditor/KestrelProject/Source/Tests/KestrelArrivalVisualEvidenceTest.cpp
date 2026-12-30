@@ -7,6 +7,7 @@
 // Writes PNGs into git-ignored OloEditor/assets/tests/visual/arrival/.
 // OLO_KESTREL_ARRIVAL_FILM=morning or afternoon writes numbered frames of one coach at the stop
 // instead, 15 a second: "far" four times as fast as the watch speed, about 70 s, "near" its doors twice as fast; "gathering" only the people at the stop, 17 s;
+// "queue" the full queue at the tow in the morning, 55 s;
 // "evening" the way home in four scenes, about 37 s. With OLO_KESTREL_ARRIVAL=dry it is played without a card and without
 // pictures: who is in view, and that nobody jumps.
 
@@ -83,9 +84,9 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl" || *mode == "dry") << *mode;
         const bool vulkan = *mode == "vulkan", dry = *mode == "dry";
         const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
-        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening") << film;
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening" || film == "queue") << film;
 
-        ASSERT_TRUE(!dry || film == "evening");
+        ASSERT_TRUE(!dry || film == "evening" || film == "queue");
         // A new game as it begins, on 1 November, and the same views once snow lies.
         const bool autumn = Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "autumn";
 
@@ -221,7 +222,7 @@ namespace Kestrel::Tests
         { return View{ std::move(name), focus + distance * glm::vec3(0.0f, std::sin(0.7f), std::cos(0.7f)), focus }; };
 
         const glm::vec3 stop = onGround(Metres(A::Places::kStop));
-        if (film == "evening")
+        if (film == "evening" || film == "queue")
         {
             // Skis off at the lift, home to a house of the village, into the coach, and the coaches leave. When and where
             // somebody does it is asked of the game, a minute or two ahead.
@@ -275,6 +276,41 @@ namespace Kestrel::Tests
                 EXPECT_LT(longest, GuestCrowd::kWatchMetresPerSecond * kStep) << "somebody jumps in " << view.Name;
                 EXPECT_GT(number, first + 60) << view.Name;
             };
+            // The morning's full queue at the tow, from above and lower down: who joins it, and who comes down to it (#2377).
+            if (film == "queue")
+            {
+                // The first time so many wait there.
+                constexpr u32 kFull = 30;
+                u64 begins = today + kDay + 9 * 3'600;
+                u32 waiting = 0;
+                for (; waiting < kFull && begins < today + kDay + 15 * 3'600; begins += 120)
+                {
+                    ASSERT_NO_FATAL_FAILURE(watch(begins));
+                    waiting = 0;
+                    for (const auto& lift : Lifts::Find(*scene)->Operated)
+                        waiting = std::max(waiting, lift.QueueLength());
+                    if (begins % 1'200 == 0)
+                        std::cout << "[Arrival] " << (begins % kDay) / 60 << " minutes: " << waiting << " wait\n";
+                }
+                begins = Clock::Now(*scene);
+                ASSERT_GE(waiting, kFull) << "no full queue that day";
+                std::cout << "[Arrival] " << waiting << " wait at minute " << (begins % kDay) / 60 << "\n";
+                unseen([&]
+                       { frame(strategy("Queue", stop, 40.0f), kStep); });
+                const auto* lifts = GuestCrowd::LiftFrame(*scene);
+                ASSERT_TRUE(lifts && !lifts->Lines.empty());
+                const auto& line = lifts->Lines.begin()->second;
+                const glm::vec3 foot = line.Stations[0].Origin, up(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw)), side(up.z, 0.0f, -up.x);
+                const auto above = [&](std::string name, const glm::vec3& eye, f32 over, const glm::vec3& target)
+                { return View{ std::move(name), glm::vec3(eye.x, onGround({ eye.x, eye.z }).y + over, eye.z), onGround({ target.x, target.z }) + glm::vec3(0.0f, 1.0f, 0.0f) }; };
+                const auto first = above("QueueAbove", foot + 26.0f * side - 8.0f * up, 17.0f, foot + 4.0f * side - 6.0f * up);
+                const auto second = above("QueueNear", foot + 17.0f * side - 17.0f * up, 4.0f, foot + 3.0f * side - 4.0f * up);
+                ASSERT_NO_FATAL_FAILURE(take(first, static_cast<f64>(begins) + 4.0, static_cast<f64>(begins) + 34.0));
+                ASSERT_NO_FATAL_FAILURE(take(second, static_cast<f64>(begins) + 38.0, static_cast<f64>(begins) + 63.0));
+                const auto third = above("QueueBoarding", foot + 8.0f * side + 5.0f * up, 2.6f, foot + 1.6f * side + 1.0f * up);
+                ASSERT_NO_FATAL_FAILURE(take(third, static_cast<f64>(begins) + 67.0, static_cast<f64>(begins) + 82.0));
+                return;
+            }
             struct Moment
             {
                 f64 At = 0.0;

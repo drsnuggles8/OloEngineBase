@@ -39,6 +39,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace OloEngine
 {
@@ -73,8 +74,9 @@ namespace Kestrel::GuestCrowd
         f32 Roll = 0.0f;
         glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
         f32 Upright = 0.0f;
-        f32 Along = 0.0f; // skiing: metres down its run, for whoever comes to it there
-        f32 Snow = 0.0f;  // 1 on the ground itself, 0 on something built, in a chair or on a lift's track
+        f32 Along = 0.0f;  // skiing: metres down its run, for whoever comes to it there
+        f32 Snow = 0.0f;   // 1 on the ground itself, 0 on something built, in a chair or on a lift's track
+        f32 Yields = 0.0f; // how much it steps aside for others: 1 on its way somewhere on foot, 0 where it belongs
     };
 
     // Which way the body of that member stands up: hands and hips are along it.
@@ -118,6 +120,7 @@ namespace Kestrel::GuestCrowd
     struct Surroundings
     {
         OloEngine::TArray<LiftBoarding::Area> Areas; // ground kept free: stations, queues, tracks
+        std::optional<glm::vec2> Stop;               // where people who ski there stop before it (#2377)
         u64 Record = 0;                              // a built line whose station's snow they stand on, or 0
         i32 End = 0;                                 // that station: 0 the valley's, 1 the top one
         // Everybody who sets off from here came up that one lift, so a guest who
@@ -163,6 +166,7 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, glm::vec3> Nodes;              // node positions, metres, with their heights
         std::unordered_map<u64, LiftVisuals::GroundGrid> Snow; // the ground round each node, from it; none without a terrain
         std::unordered_map<u64, glm::vec2> Ways;               // which way (x, z) people come to a node on skis, or else leave it (FindWays)
+        std::unordered_map<u64, glm::vec2> Aside;              // from a node towards where people ski in from, or else out to (FindWays)
         std::unordered_map<u64, Surroundings> Places;          // of the nodes that are stations
         std::unordered_map<u64, Shelter> Shelters;             // by construction record
         ValleyVisuals::World Valley;                           // the way in and out (#2209)
@@ -190,7 +194,7 @@ namespace Kestrel::GuestCrowd
     // the world's lifts, runs and drawn lines.
     void RecallSeats(const KestrelGuestsComponent& guests, u64 now, ProxyWorld& world);
 
-    // ProxyWorld::Ways of the world's runs.
+    // ProxyWorld::Ways and Aside of the world's runs.
     void FindWays(ProxyWorld& world);
 
     // Rebuilds what changed. Reads only.
@@ -297,6 +301,36 @@ namespace Kestrel::GuestCrowd
         // What some of them ride in or lie on.
         OloEngine::TArray<ValleyVisuals::Coach> Coaches;
         OloEngine::TArray<ValleyVisuals::Sled> Sleds;
+        // At the watch speed: who has stepped aside for others (#2377) and how far, metres along world X and Z, by StableID.
+        struct Sidestep
+        {
+            u64 Id = 0;
+            glm::vec2 By{ 0.0f };
+        };
+        std::vector<Sidestep> Aside;
+        [[nodiscard]] glm::vec2 AsideOf(u64 id) const;
+        f64 At = 0.0; // the instant shown
+        // Scratch of that, kept for its memory.
+        struct Walker
+        {
+            u64 Id = 0;
+            u32 Body = 0;
+            i32 Index = 0;
+            f32 Yields = 0.0f; // 0: only back to where it belongs
+            f32 Room = 0.75f;  // metres to whom it passes
+            f32 Yaw = 0.0f;
+            glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
+        };
+        struct Neighbour
+        {
+            u64 Cell = 0;
+            u64 Id = 0;
+            glm::vec3 At{ 0.0f };
+            glm::vec2 Ahead{ 0.0f }; // where it looks
+        };
+        std::vector<Walker> Walkers;
+        std::vector<u64> Cells;
+        std::vector<Neighbour> Around;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;
     // negative: anywhere. 0: whoever was there stays exactly as they were.

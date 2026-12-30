@@ -202,7 +202,7 @@ namespace Kestrel::Tests
                     const auto way = LB::WayToQueue(valley, from, to);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(0.0f).At.x, way.At(0.0f).At.z), from), 0.0f, 1e-3f);
                     ASSERT_NEAR(glm::distance(glm::vec2(way.At(way.Length()).At.x, way.At(way.Length()).At.z), to), 0.0f, 1e-3f);
-                    EXPECT_LT(way.Length(), glm::distance(from, to) + 24.0f) << "angle " << angle << ", " << ahead << " ahead";
+                    EXPECT_LT(way.Length(), glm::distance(from, to) + 28.0f) << "angle " << angle << ", " << ahead << " ahead";
                     round += way.Length() > glm::distance(from, to) + 0.1f;
                     for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
                     {
@@ -228,6 +228,42 @@ namespace Kestrel::Tests
                 for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
                     ASSERT_FALSE(Inside(way.At(at).At, built)) << "to the ramp, angle " << angle << ", " << at << " m along";
             }
+        }
+    }
+
+    // Not through the people who stand before that place either, wherever somebody comes from (#2377).
+    TEST(LiftBoarding, TheWayToTheQueueGoesRoundThePeopleInIt)
+    {
+        for (const auto& [name, valley, summit] : Stations())
+        {
+            SCOPED_TRACE(name);
+            TArray<LB::Area> areas;
+            LB::AddAreas(valley, glm::vec2(0.0f), glm::vec2(0.0f, 1.0f), areas);
+            u32 round = 0;
+            for (const u32 ahead : { 6u, 20u, 60u })
+            {
+                const auto place = LB::QueuePlace(valley, ahead, static_cast<f32>(ahead), glm::vec2(0.5f)).At;
+                for (i32 angle = 0; angle < 360; angle += 10)
+                {
+                    const f32 radians = glm::radians(static_cast<f32>(angle));
+                    const glm::vec2 from = LB::StopBefore({ areas.GetData(), static_cast<sizet>(areas.Num()) }, glm::vec2(0.0f), { std::sin(radians), std::cos(radians) }, glm::vec2(0.5f));
+                    EXPECT_FALSE(std::ranges::any_of(areas, [&](const LB::Area& area)
+                                                     { return area.Contains(from); }))
+                        << "stops in the way, from " << angle;
+                    const auto way = LB::WayToQueue(valley, from, { place.x, place.z });
+                    round += way.Count > 2;
+                    for (f32 at = 0.0f; at < way.Length(); at += 0.1f)
+                    {
+                        const auto here = way.At(at).At;
+                        for (u32 other = 0; other < ahead; ++other)
+                        {
+                            const auto stands = LB::QueuePlace(valley, other, static_cast<f32>(other), glm::vec2(0.5f)).At;
+                            ASSERT_GT(Flat(here, stands), 0.35f) << "angle " << angle << ", place " << ahead << ", through " << other << ", " << at << " m along";
+                        }
+                    }
+                }
+            }
+            EXPECT_GT(round, 20u) << "control";
         }
     }
 
