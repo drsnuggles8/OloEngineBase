@@ -43,6 +43,7 @@
 
 #include "Functional/FunctionalTest.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
 
@@ -227,6 +228,36 @@ TEST_F(RenderInterpolationSmoothsMotionTest, InterpolationNeverLeaksIntoSimulati
             EXPECT_LT(renderedX, expected + 1e-4f);
         }
     }
+}
+
+// A blend of a pose with itself rounds. The renderer compares a terrain's matrix bit for bit and
+// rebuilds the mountains around it when it differs, so a rounded one is a stutter.
+TEST_F(RenderInterpolationSmoothsMotionTest, WhatStandsStillIsDrawnExactlyWhereItStands)
+{
+    constexpr f32 kFixedDt = 1.0f / 60.0f;
+    Entity still = GetScene().CreateEntity("Terrain");
+    auto& pose = still.GetComponent<TransformComponent>();
+    pose.Translation = { -5000.0f, 1002.8f, -3303.3f };
+    pose.Scale = { 1.0f, 0.7f, 1.3f };
+    pose.SetRotation(glm::normalize(glm::quat(0.9f, 0.1f, -0.3f, 0.2f)));
+
+    for (u32 i = 0; i < 3; ++i)
+        GetScene().OnUpdateRuntimeFixed(kFixedDt, kFixedDt);
+    const glm::mat4 expected = glm::translate(glm::mat4(1.0f), pose.Translation) * glm::mat4_cast(pose.GetRotation()) *
+                               glm::scale(glm::mat4(1.0f), pose.Scale);
+
+    u32 blended = 0;
+    u32 roundedAway = 0;
+    for (u32 i = 0; i < 1'000; ++i)
+    {
+        GetScene().OnUpdateRuntimeFixed(0.0113f + 0.00001f * static_cast<f32>(i % 97), kFixedDt);
+        const f32 alpha = GetScene().GetRenderInterpolationAlpha();
+        blended += alpha > 0.0f ? 1u : 0u;
+        roundedAway += Math::BitwiseEqual(glm::mix(-5000.0f, -5000.0f, alpha), -5000.0f) ? 0u : 1u;
+        ASSERT_TRUE(Math::BitwiseEqual(GetScene().GetInterpolatedLocalTransform(still), expected)) << "frame " << i << ", alpha " << alpha;
+    }
+    EXPECT_GT(blended, 900u);
+    EXPECT_GT(roundedAway, 0u) << "no blend factor here rounds, so this test shows nothing";
 }
 
 TEST_F(RenderInterpolationSmoothsMotionTest, AnOriginRebaseMovesTheBlendedPose)

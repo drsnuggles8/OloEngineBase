@@ -4732,11 +4732,24 @@ namespace OloEngine
         const InterpTransform& curr = currIt->second;
         const f32 a = m_RenderInterpAlpha;
 
-        out.Translation = glm::mix(prev.Translation, curr.Translation, a);
-        out.Scale = glm::mix(prev.Scale, curr.Scale, a);
+        // What stood still is drawn exactly where it stands: x * (1 - a) + x * a rounds to a
+        // neighbour of x for some a, and a terrain that "moved" by that rebuilt its horizon,
+        // foliage and mountain shade: in KESTREL two frames of 140 ms, every 50th frame.
+        const auto blend = [a](const glm::vec3& from, const glm::vec3& to)
+        {
+            glm::vec3 between = glm::mix(from, to, a);
+            for (glm::length_t axis = 0; axis < 3; ++axis)
+            {
+                if (Math::BitwiseEqual(from[axis], to[axis]))
+                    between[axis] = to[axis];
+            }
+            return between;
+        };
+        out.Translation = blend(prev.Translation, curr.Translation);
+        out.Scale = blend(prev.Scale, curr.Scale);
         // Shortest-arc quaternion blend so a near-180° tick doesn't spin the
         // long way. glm::slerp normalizes and picks the shorter hemisphere.
-        out.Rotation = glm::slerp(prev.Rotation, curr.Rotation, a);
+        out.Rotation = Math::BitwiseEqual(prev.Rotation, curr.Rotation) ? curr.Rotation : glm::slerp(prev.Rotation, curr.Rotation, a);
         return true;
     }
 
