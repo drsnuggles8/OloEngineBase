@@ -348,6 +348,22 @@ namespace Kestrel::Guests
             return at % kSecondsPerDay >= open ? Patrol::Find(scene) : nullptr;
         }
 
+        // A ski segment's length on the map in tenths of a millimetre, at least 1. Its samples lie on
+        // whole centimetres and a square root is rounded exactly, so every machine gets the same.
+        u64 LengthOf(const PisteNetwork::Corridor& corridor)
+        {
+            u64 length = 0;
+            for (i32 i = 1; i < corridor.Samples.Num(); ++i)
+            {
+                const auto& a = corridor.Samples[i - 1].Position;
+                const auto& b = corridor.Samples[i].Position;
+                const f64 x = static_cast<f64>(b.X) - a.X;
+                const f64 z = static_cast<f64>(b.Z) - a.Z;
+                length += static_cast<u64>(std::sqrt(x * x + z * z) * 100.0);
+            }
+            return std::max<u64>(1, length);
+        }
+
         void Build(const Scene& scene, RoutingCache& cache, u64 at, const KestrelPatrolComponent* patrol)
         {
             cache.NodeIds.Reset();
@@ -423,9 +439,10 @@ namespace Kestrel::Guests
 
             // The length of each piste, and the part of it each of its segments takes, side by side in
             // the order of their IDs. That is from the top down unless a junction split the piste later;
-            // the parts only have to cover it without a gap.
+            // the parts only have to cover it without a gap. Not by travel time: that is whole seconds for
+            // each segment, so many short ones would take more than their share.
             std::unordered_map<u64, u64> lengths;
-            std::unordered_map<u64, u64> before;
+            std::unordered_map<u64, std::pair<u64, u64>> parts;
             const auto isPart = [](const PisteNetwork::Segment& segment)
             { return segment.Kind == PisteNetwork::SegmentKind::Ski && segment.ConstructionObject != 0; };
             for (const auto& [id, segment] : network->GetGraph().Segments)
@@ -433,8 +450,9 @@ namespace Kestrel::Guests
                 if (!isPart(segment))
                     continue;
                 u64& length = lengths[segment.ConstructionObject];
-                before[id] = length;
-                length += std::max(1u, segment.TravelSeconds);
+                const u64 from = length;
+                length += LengthOf(network->GetCorridors().at(id));
+                parts[id] = { from, length };
             }
 
             for (const auto& [id, segment] : network->GetGraph().Segments)
@@ -466,10 +484,10 @@ namespace Kestrel::Guests
                     if (isPart(segment))
                     {
                         const u64 length = lengths.at(segment.ConstructionObject);
-                        const u64 from = before.at(id);
+                        const auto [from, to] = parts.at(id);
                         routed.Piste = segment.ConstructionObject;
                         routed.PartFrom = static_cast<u32>(from * kWholePiste / length);
-                        routed.PartTo = static_cast<u32>((from + routed.Travel) * kWholePiste / length);
+                        routed.PartTo = static_cast<u32>(to * kWholePiste / length);
                     }
                     const auto rank = ranks.find(id);
                     routed.Rank = rank != ranks.end() ? rank->second : Tuning::kUnratedRank;

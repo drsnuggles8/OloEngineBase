@@ -439,4 +439,69 @@ namespace Kestrel::Tests
         EXPECT_LT(fallsMany, 1.6 * fallsPlain);
         EXPECT_GT(fallsMany, fallsPlain / 1.6);
     }
+
+    // Where on a piste guests judge it goes by length. A segment's travel time is rounded up to whole
+    // seconds, so by that a section of many short segments took more than its share.
+    TEST(KestrelGuestNumbers, ASectionCutIntoShortPiecesIsJudgedAsOftenAsBefore)
+    {
+        struct Section
+        {
+            f64 Share = 0.0;  // of the judgments
+            f64 Length = 0.0; // of the piste's length
+            u32 Segments = 0;
+        };
+        OpeningResort resort(OfferedWinters(1).at(0));
+        const Construction::ObjectCommand run{ resort.Runs[0] };
+        const auto points = std::ranges::find(Construction::Find(*resort.Valley)->Records, run.Id, &Construction::Record::Id)->Shape.Points;
+        ASSERT_EQ(points.Num(), 4);
+        resort.AdvanceToFirstOpenDay(); // closed runs, for want of snow too, are on no route
+        // The middle section: what starts on the line from its first point to its last, but not at the last.
+        const auto starts = [head = glm::dvec2(points[1]), foot = glm::dvec2(points[2])](glm::dvec2 at)
+        { return glm::distance(at, head) + glm::distance(at, foot) < glm::distance(head, foot) + 0.1 && glm::distance(at, foot) > 1.0; };
+        const auto middle = [&]()
+        {
+            G::RoutingCache routes;
+            G::RefreshRouting(*resort.Valley, routes, Clock::Now(*resort.Valley), true);
+            Section section;
+            f64 all = 0.0;
+            u64 covered = 0;
+            const auto& network = *PisteNetwork::Find(*resort.Valley);
+            for (const G::RoutingSegment& segment : routes.Segments)
+            {
+                if (segment.Piste != run.Id)
+                    continue;
+                f64 length = 0.0;
+                const auto& samples = network.GetCorridors().at(segment.Id).Samples;
+                const auto metres = [&](i32 i)
+                { return glm::dvec2(samples[i].Position.X, samples[i].Position.Z) / 100.0; };
+                for (i32 i = 1; i < samples.Num(); ++i)
+                    length += glm::distance(metres(i - 1), metres(i));
+                all += length;
+                covered += segment.PartTo - segment.PartFrom;
+                if (!starts(metres(0)))
+                    continue;
+                section.Share += static_cast<f64>(segment.PartTo - segment.PartFrom) / G::kWholePiste;
+                section.Length += length;
+                ++section.Segments;
+            }
+            EXPECT_EQ(covered, G::kWholePiste) << "no gap and no overlap";
+            section.Length /= all;
+            return section;
+        };
+        const Section whole = middle();
+        ASSERT_EQ(whole.Segments, 1u);
+        EXPECT_NEAR(whole.Share, whole.Length, 0.001);
+        std::cout << "[Guest numbers] the middle section: " << whole.Length << " of the piste, judged " << whole.Share;
+
+        constexpr u32 pieces = 12;
+        resort.Apply(Construction::kClose, run);
+        resort.Apply(PisteNetwork::kBuildTrail, resort.Redrawn(run.Id, pieces, 0, 1));
+        resort.Apply(Construction::kOpen, run);
+        const Section cut = middle();
+        std::cout << "; cut into " << cut.Segments << ": " << cut.Length << ", judged " << cut.Share << "\n";
+        ASSERT_EQ(cut.Segments, pieces);
+        EXPECT_NEAR(cut.Share, cut.Length, 0.001);
+        // A smooth run bends a little differently through more points.
+        EXPECT_NEAR(cut.Share, whole.Share, 0.005);
+    }
 } // namespace Kestrel::Tests
