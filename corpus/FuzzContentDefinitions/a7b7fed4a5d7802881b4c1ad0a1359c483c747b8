@@ -1,15 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaV  - Typeÿÿÿ SchemaVersion: 5
-    Next: fuz_z.node.root2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: NodeThing
-    Idõzz)	ersion: 0
-    Next: fuz_z.node.rot2
-  - {Type: Node, Id: fuzz.node.root2, Schem!Version:X1}
-  -     Iduzz)		otDefinitions:
-  - {Type: Node, Id: fuzz.node.root, SchemaVersioÿÿÿ, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id: fuzz.node.b, Sch444, Needs: [fuzz.node.missing, fScheÿÿÿÿéng.xing]
-}

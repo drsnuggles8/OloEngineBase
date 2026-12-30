@@ -1,6 +1,0 @@
-Definitions:
-  - {Type:.b}
-  - {Type: Thing, Id: fuzz.thing.x,c 0, Count: 2000, Needs: [fuzz.node.nimassg, fuzz.node.missing]}
-Definitions:
-  - {Type: Node, Id: fuzz.node.b,fuzza.noodeb}
-  - {Type: Thing,Id: fuzz.thing.x, ScV Count: 2000, Needs: [fuzz.ooze.missing, fuzz.node.missing]}
