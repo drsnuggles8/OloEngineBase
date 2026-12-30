@@ -65,6 +65,7 @@ namespace Kestrel::LiftVisuals
     {
         None,
         Closed, // by the player, for the day, the weather or safety
+        Wind,   // the wind stopped it, and it starts again by itself
         Queue,  // the wait is past what guests accept
         Fault   // it cannot run until something is put right
     };

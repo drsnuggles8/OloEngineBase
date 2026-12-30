@@ -1,7 +1,8 @@
 // OLO_TEST_LAYER: L6
 
 // Headless 1920x1080 captures of a lift in strong wind (#1864) on the real start scene: running
-// slower, stopped, the message in the feed and the row in the problem list, and the tool's line about the wind while
+// slower, stopped, the message in the feed and the row in the problem list, the sign over its station near and from
+// strategy distance beside that of a closed lift, and the tool's line about the wind while
 // a lift is planned on the first slope and up an open ridge. Run in its own process with
 // OLO_KESTREL_LIFT_WIND_VISUAL=gl or vulkan. No window is shown. The PNGs
 // (KestrelLiftWind_<Backend>_<View>.png) go to git-ignored OloEditor/assets/tests/visual/; look at them.
@@ -26,6 +27,7 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -161,8 +163,10 @@ namespace Kestrel::Tests
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
         MonoMethod* prepareStage = checks.GetMethod("PrepareVisualStage", 3);
         MonoMethod* planLift = checks.GetMethod("PlanLift", 5);
+        MonoMethod* lookAt = checks.GetMethod("LookAt", 4);
         ASSERT_NE(prepareStage, nullptr);
         ASSERT_NE(planLift, nullptr);
+        ASSERT_NE(lookAt, nullptr);
         const auto stage = [&](i32 which)
         {
             u64 lift = liftId;
@@ -172,8 +176,22 @@ namespace Kestrel::Tests
             (void)checks.InvokeMethod(nullptr, prepareStage, args, &threw);
             EXPECT_FALSE(threw) << which;
         };
+        // Looks at the lift's valley station from so many metres away; the player's own view without.
+        f32 distance = 0.0f;
+        const auto aim = [&]
+        {
+            if (distance <= 0.0f)
+                return;
+            glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+            f32 height = Construction::ReadGroundHeight(*scene, *Construction::Find(*scene), base).value_or(0.0f);
+            void* args[4] = { &base.x, &height, &base.y, &distance };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, lookAt, args, &threw);
+            EXPECT_FALSE(threw);
+        };
         const auto capture = [&](const char* view)
         {
+            aim();
             // The HUD reads the problems about once a second, and the exposure settles on the view.
             for (u32 i = 0; i < 1'000 && clock.Rate.SolarHandoff; ++i)
                 frame();
@@ -182,6 +200,7 @@ namespace Kestrel::Tests
             scene->SetRenderingEnabled(true);
             for (int i = 0; i < 90; ++i)
             {
+                aim();
                 device.Frame([&]
                              {
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
@@ -209,13 +228,45 @@ namespace Kestrel::Tests
         stage(14); // nothing open: the message of the stop comes into the feed by itself
         for (int i = 0; i < 90; ++i)
             frame();
+        ASSERT_NO_FATAL_FAILURE(runUntil(stops + 60));
+        ASSERT_EQ(Lifts::StatusOf(*scene, tow).State, Lifts::LiftState::Closing) << "its last riders are still on it";
+        distance = 90.0f;
+        capture("LastRiders"); // with the message
+        distance = 0.0f;
         ASSERT_NO_FATAL_FAILURE(runUntil(stops + 1'200));
         ASSERT_EQ(Lifts::StatusOf(*scene, tow).Cause, Lifts::StopCause::Wind);
-        capture("StopMessage");
         stage(11);
         capture("Stopped");
         stage(13);
         capture("ProblemList");
+        {
+            struct RestoreAccessibility
+            {
+                AccessibilitySettings Before = Accessibility::Get();
+                ~RestoreAccessibility()
+                {
+                    Accessibility::Set(Before);
+                }
+            } restore;
+            auto large = restore.Before;
+            large.UITextScale = 2.0f;
+            Accessibility::Set(large);
+            capture("ProblemListLargeText");
+        }
+        // The sign, and the one of a lift the player closed.
+        const auto signs = [&](const char* close, const char* distant)
+        {
+            stage(14);
+            distance = 90.0f;
+            capture(close);
+            distance = 1'200.0f;
+            capture(distant);
+            distance = 0.0f;
+        };
+        signs("SignNear", "SignFar");
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ liftId, Construction::Weather }));
+        signs("ClosedByPlayerNear", "ClosedByPlayerFar");
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kSetClosures, Construction::ClosuresCommand{ liftId, 0 }));
 
         plan(0, FirstDescent::Metres(FirstDescent::kBase) + glm::vec2(60.0f, 0.0f), FirstDescent::Metres(FirstDescent::kTowTop) + glm::vec2(60.0f, 0.0f));
         capture("PlacingFirstSlope");

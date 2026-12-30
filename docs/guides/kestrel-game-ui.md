@@ -28,7 +28,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 Choose a named run on **Built** to see its Piste panel. It shows the lifecycle, construction date, cost and commands. The first opening ends the refund period.
 
 A lift has no text over it. A symbol stands over its valley station only when it needs the player: a barred
-disc when it is closed, people when the wait is past what guests accept, a warning triangle when it cannot
+disc when it is closed, gusts when the wind stopped it, people when the wait is past what guests accept, a warning triangle when it cannot
 run until something is put right. Out of its hours, out of season and in a test run it has none
 (`LiftVisuals::AttentionOf`). The symbol can be pointed at and clicked like the station; where two would
 overlap, the more pressing one stays, then the nearer.

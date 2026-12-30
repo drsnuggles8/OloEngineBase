@@ -58,4 +58,5 @@
   <path id="pencil" transform="translate(144 144)" d="M4 20 L5 15 L16 4 L20 8 L9 19 L4 20 M14 6 L18 10"/>
   <path id="eye" transform="translate(168 144)" d="M2 12 L6 7 L12 5 L18 7 L22 12 L18 17 L12 19 L6 17 L2 12 M12 9 L14 10 L15 12 L14 14 L12 15 L10 14 L9 12 L10 10 L12 9"/>
   <path id="advance" transform="translate(0 168)" d="M4 5 L12 12 L4 19 L4 5 M12 5 L20 12 L12 19 L12 5"/>
+  <path id="wind" transform="translate(24 168)" d="M3 8 L13 8 L16 6 L15 3 L12 3 L11 5 M3 12 L19 12 L22 10 L21 7 L18 7 M3 16 L13 16 L16 18 L15 21 L12 21 L11 19"/>
 </svg>

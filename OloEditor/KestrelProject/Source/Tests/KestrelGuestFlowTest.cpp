@@ -411,10 +411,13 @@ namespace Kestrel::Tests
         line.WaitSeconds = 0;
         line.Status = { Lifts::LiftState::TestRun, Lifts::StopCause::TestRun };
         EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::None) << "the player is testing it";
-        const std::array<std::pair<Lifts::StopCause, Attention>, 7> causes{ { { Lifts::StopCause::AfterHours, Attention::None },
+        line.Status = { Lifts::LiftState::Closing, Lifts::StopCause::Wind };
+        EXPECT_EQ(LiftVisuals::AttentionOf(line), Attention::Wind) << "its last riders go up, and nobody follows them";
+        const std::array<std::pair<Lifts::StopCause, Attention>, 8> causes{ { { Lifts::StopCause::AfterHours, Attention::None },
                                                                               { Lifts::StopCause::OutOfSeason, Attention::None },
                                                                               { Lifts::StopCause::UnderConstruction, Attention::Closed },
                                                                               { Lifts::StopCause::TemporaryClosure, Attention::Closed },
+                                                                              { Lifts::StopCause::Wind, Attention::Wind },
                                                                               { Lifts::StopCause::NoOperators, Attention::Fault },
                                                                               { Lifts::StopCause::NotInNetwork, Attention::Fault },
                                                                               { Lifts::StopCause::LineRebound, Attention::Fault } } };
