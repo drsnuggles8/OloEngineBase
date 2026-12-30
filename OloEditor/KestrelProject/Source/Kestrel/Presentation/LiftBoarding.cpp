@@ -1105,12 +1105,15 @@ namespace Kestrel::LiftBoarding
         for (u32 i = 0; i + 1 < plan.Queue.Count; ++i)
         {
             const glm::vec2 a(plan.Queue.Points[i].At.x, plan.Queue.Points[i].At.z), b(plan.Queue.Points[i + 1].At.x, plan.Queue.Points[i + 1].At.z);
-            const f32 f = std::clamp(glm::dot(place - a, b - a) / std::max(glm::dot(b - a, b - a), 1e-6f), 0.0f, 1.0f);
+            const f32 length = glm::distance(a, b);
+            if (length < 1e-3f)
+                continue; // no direction
+            const f32 f = std::clamp(glm::dot(place - a, b - a) / (length * length), 0.0f, 1.0f);
             if (const f32 away = glm::distance(place, glm::mix(a, b, f)); away < nearest)
             {
                 nearest = away;
                 behind = glm::mix(plan.Queue.Along[i], plan.Queue.Along[i + 1], f);
-                back = glm::normalize(b - a);
+                back = (b - a) / length;
             }
         }
         // Into it from behind, along its own file: beside it and right before it others stand. It turns with a ski's

@@ -58,6 +58,7 @@ namespace Kestrel::GuestCrowd
         std::array<BodyClips, kMaxBodies> Clips{};
         std::array<OloEngine::UUID, kMaxBodies> Owners{}; // as many as there are bodies
         Frame Scratch;
+        std::vector<Frame::Sidestep> SpareAside; // Scratch's of the frame before last
         f64 Animation = 0.0;
         // The displayed instant: the clock's instant at the last simulation step
         // (its second and owed microseconds), plus simulated seconds carried on
@@ -3566,6 +3567,7 @@ namespace Kestrel::GuestCrowd
         Frame previous;
         previous.Sleds = std::move(state.Scratch.Sleds);
         previous.Aside = std::move(state.Scratch.Aside);
+        state.Scratch.Aside = std::move(state.SpareAside); // the two take turns, for their memory
         previous.At = state.Scratch.At;
         for (u32 body = 0; body < kMaxBodies; ++body)
         {
@@ -3578,6 +3580,7 @@ namespace Kestrel::GuestCrowd
         }
         (void)BuildMembers(scene, state.World, displayed, static_cast<f32>(std::fmod(state.Animation, 86'400.0)),
                            state.Clips, previous, state.Scratch, reach);
+        state.SpareAside = std::move(previous.Aside);
         drawValley();
         for (u32 body = 0; body < kMaxBodies; ++body)
         {
