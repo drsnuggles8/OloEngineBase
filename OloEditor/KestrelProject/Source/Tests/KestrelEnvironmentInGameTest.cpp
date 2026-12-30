@@ -393,9 +393,12 @@ namespace Kestrel::Tests
             {
                 std::istringstream text(*own);
                 View view;
-                while (text >> view.Name >> view.Eye.x >> view.Eye.y >> view.Eye.z >> view.Target.x >> view.Target.y >> view.Target.z)
+                while (text >> view.Name)
+                {
+                    text >> view.Eye.x >> view.Eye.y >> view.Eye.z >> view.Target.x >> view.Target.y >> view.Target.z;
+                    ASSERT_FALSE(text.fail()) << "not `name eye target`: " << *own;
                     views.push_back(view);
-                ASSERT_TRUE(text.eof()) << "not `name eye target`: " << *own;
+                }
             }
 
             scene->SetGridVisible(false);
