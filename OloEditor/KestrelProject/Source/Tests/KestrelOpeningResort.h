@@ -142,8 +142,9 @@ namespace Kestrel::Tests
         }
 
         // A run drawn again where it is, as its sketch sends it: every section between two of its
-        // points cut into `pieces`, and all of it `widerCm` wider. It must be closed.
-        [[nodiscard]] PisteNetwork::TrailCommand Redrawn(u64 run, u32 pieces, u32 widerCm = 0) const
+        // points cut into `pieces`, or only the one that starts at point `only`, and all of it `widerCm`
+        // wider. It must be closed.
+        [[nodiscard]] PisteNetwork::TrailCommand Redrawn(u64 run, u32 pieces, u32 widerCm = 0, std::optional<i32> only = {}) const
         {
             const auto& record = *std::ranges::find(Construction::Find(*Valley)->Records, run, &Construction::Record::Id);
             PisteNetwork::TrailCommand command;
@@ -164,8 +165,9 @@ namespace Kestrel::Tests
             };
             for (i32 i = 0; i + 1 < points.Num(); ++i)
             {
-                for (u32 piece = 0; piece < pieces; ++piece)
-                    add(glm::mix(glm::dvec2(points[i]), glm::dvec2(points[i + 1]), static_cast<f64>(piece) / pieces), record.Trail.WidthsCm[i]);
+                const u32 cuts = !only || *only == i ? pieces : 1;
+                for (u32 piece = 0; piece < cuts; ++piece)
+                    add(glm::mix(glm::dvec2(points[i]), glm::dvec2(points[i + 1]), static_cast<f64>(piece) / cuts), record.Trail.WidthsCm[i]);
             }
             add(glm::dvec2(points.Last()), record.Trail.WidthsCm.Last());
             std::ranges::copy(record.Trail.Name.ToView(), command.Name.begin());
