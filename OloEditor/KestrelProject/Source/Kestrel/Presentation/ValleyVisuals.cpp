@@ -1951,11 +1951,19 @@ namespace Kestrel::ValleyVisuals
         const auto from = endOf(guest.Where), to = endOf(guest.Destination);
         const f32 join = std::min(kJoin, 0.45f * length);
         const f32 aside = 2.0f * kAbreast * (Unit(guest.Id, 47) - 0.5f);
+        // Beside the way as it runs over a few metres: its pieces each have their own direction, and whoever walks
+        // two metres beside it would hop from one to the next.
+        const auto leftAt = [&](f32 walked)
+        {
+            const glm::vec3 runs = track.At(std::min(walked + 2.5f, track.Length())).Position - track.At(std::max(walked - 2.5f, 0.0f)).Position;
+            const glm::vec3 level(runs.x, 0.0f, runs.z);
+            return LeftOf(glm::length(level) > 1e-3f ? glm::normalize(level) : track.At(walked).Forward);
+        };
         const auto place = [&](f32 along)
         {
             // Side by side there too, not all over one point.
             const auto atEnd = [&](f32 end)
-            { return track.At(end).Position + LeftOf(track.At(end).Forward) * (0.6f * aside); };
+            { return track.At(end).Position + leftAt(end) * (0.6f * aside); };
             if (from && along < before)
                 return glm::mix(from->Position, atEnd(0.0f), along / before);
             if (to && along > length - after)
@@ -1966,13 +1974,8 @@ namespace Kestrel::ValleyVisuals
             const f32 strays = 0.45f * std::sin(along / (5.0f + 4.0f * Unit(guest.Id, 48)) + 6.28f * Unit(guest.Id, 49));
             // But through a door everybody goes in the middle.
             const f32 door = std::min(fromHouse ? Ease((along - kBehindDoor - 3.0f) / 6.0f) : 1.0f, toHouse ? Ease((length - along - kBehindDoor - 3.0f) / 6.0f) : 1.0f);
-            // Beside the way as it runs over a few metres: its pieces each have their own direction, and whoever walks
-            // two metres beside it would hop from one to the next.
-            const glm::vec3 runs = track.At(std::min(walked + 2.5f, whole)).Position - track.At(std::max(walked - 2.5f, 0.0f)).Position;
-            const glm::vec3 level(runs.x, 0.0f, runs.z);
-            const glm::vec3 left = LeftOf(glm::length(level) > 1e-3f ? glm::normalize(level) : at.Forward);
             const f32 straight = std::min(before > 0.0f ? Ease(walked / 5.0f) : 1.0f, after > 0.0f ? Ease((whole - walked) / 5.0f) : 1.0f);
-            glm::vec3 point = at.Position + left * (glm::mix(0.6f * aside, aside + strays, straight) * door);
+            glm::vec3 point = at.Position + leftAt(walked) * (glm::mix(0.6f * aside, aside + strays, straight) * door);
             if (from && before <= 0.0f)
                 point = glm::mix(from->Position, point, Ease(along / join));
             if (to && after <= 0.0f)

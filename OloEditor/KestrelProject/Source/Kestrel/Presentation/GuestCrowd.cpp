@@ -162,6 +162,8 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kTurnThroughMetres = 6.0f;
         constexpr f32 kBendMetres = 12.0f; // and rounds the corner over this much of either
         constexpr f32 kPassMetres = 1.5f;
+        // The room a walker with skis takes: the widest.
+        constexpr f32 kWalkerRoom = 1.3f;
         // Watched, a run starts and ends no further than this from its own end: a place
         // further away (the back of a long queue) is walked to. Added to the last metres
         // of a short run, 40 m aside would be faster than anybody skis.
@@ -3071,10 +3073,11 @@ namespace Kestrel::GuestCrowd
         // no faster than a step to the side (#2377). `out` holds everybody where they would be without that.
         void StepAside(const ProxyWorld& world, const glm::vec3& origin, const Frame& previous, Frame& out)
         {
-            constexpr f32 kCell = 3.0f;
+            constexpr f32 kCell = 3.2f;       // no less than anybody in a walker's way can be from it
             constexpr f32 kAhead = 1.6f;      // it is seen to so far ahead
             constexpr f32 kStepsAside = 1.3f; // metres a second
             constexpr std::array<f32, 7> kWays{ 0.0f, 0.3f, -0.3f, 0.6f, -0.6f, 0.9f, -0.9f };
+            static_assert((kCell - kWalkerRoom) * (kCell - kWalkerRoom) > kAhead * kAhead + kWays[5] * kWays[5]);
             out.Aside.clear();
             const auto& walkers = out.Walkers;
             if (walkers.empty())
@@ -3299,7 +3302,7 @@ namespace Kestrel::GuestCrowd
             // Skis on the shoulder or under the arm reach out in front and behind, and swing.
             const bool carries = proxy.Pose == Clip::Walk || proxy.Pose == Clip::WalkUnderArm || proxy.Pose == Clip::WalkInHand;
             if (world.Watching && (proxy.Yields > 0.0f || aside))
-                out.Walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, carries ? 1.3f : 0.75f, proxy.Yaw, proxy.Ground });
+                out.Walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, carries ? kWalkerRoom : 0.75f, proxy.Yaw, proxy.Ground });
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
             if (world.Watching)
                 spotted(body, out.Members[body].Num() - 1);

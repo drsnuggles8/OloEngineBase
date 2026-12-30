@@ -967,6 +967,41 @@ namespace Kestrel::Tests
         EXPECT_EQ(in.back(), Look::PutOnSkis);
         EXPECT_TRUE(std::ranges::find(in, Look::Stand) == in.end() && std::ranges::find(in, Look::Walk) != in.end()) << "carries them all the way";
 
+        // Where the way is left for the own place, the walk goes on: no hop, though the way bends in its last metre and
+        // a half, and whoever it is walks beside it.
+        {
+            auto& way = world.Valley.Ways.at({ arrives.Where, arrives.Destination });
+            const glm::vec3 end = way.Points.Last();
+            const auto laid = way;
+            way = {};
+            for (const glm::vec2 back : { glm::vec2(40.0f, 1.5f), glm::vec2(0.0f, 1.5f), glm::vec2(0.0f, 0.0f) })
+                way.Add(end - glm::vec3(back.x, 0.0f, back.y));
+            const ValleyVisuals::Spot beyond{ { end.x, end.y, end.z + 8.0f }, 0.0f };
+            for (u64 id = 0; id < 20; ++id)
+            {
+                G::Guest who = arrives;
+                who.Id += id;
+                std::optional<ValleyVisuals::Figure> last;
+                f32 hop = 0.0f;
+                for (f64 now = static_cast<f64>(who.Since); now < static_cast<f64>(who.WakeAt); now += 0.01)
+                {
+                    const auto figure = ValleyVisuals::Person(world.Valley, who, now, { .From = static_cast<f64>(who.Since), .AtOnce = true, .Calendar = config, .Station = beyond });
+                    ASSERT_TRUE(figure);
+                    if (figure->Pose != Look::Walk)
+                    {
+                        last.reset();
+                        continue;
+                    }
+                    if (last && figure->Left < 12.0f)
+                        hop = std::max(hop, glm::distance(last->At.Position, figure->At.Position));
+                    last = figure;
+                }
+                EXPECT_GT(hop, 0.0f);
+                EXPECT_LT(hop, 0.1f) << "guest " << id << ", in a hundredth of a second";
+            }
+            way = laid;
+        }
+
         std::swap(arrives.Where, arrives.Destination);
         arrives.About = G::Errand::Home;
         ValleyVisuals::LayWay(scene, world.Valley, arrives);
