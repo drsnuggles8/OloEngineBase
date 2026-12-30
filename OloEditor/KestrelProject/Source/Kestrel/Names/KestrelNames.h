@@ -34,7 +34,9 @@ namespace Kestrel::Names
     inline constexpr std::string_view kUndoCommand = "Kestrel.UndoRename";
     inline constexpr std::string_view kRedoCommand = "Kestrel.RedoRename";
 
-    // As long as a piste's in the network. The panel's field stops at 32 characters.
+    // What signs and lists have room for. The panel's field takes no more.
+    inline constexpr u32 kMaxLetters = 32;
+    // As long as a piste's in the network: room for that many letters of any language.
     inline constexpr sizet kNameStorage = 128;
 
     struct RenameCommand

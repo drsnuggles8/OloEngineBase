@@ -79,7 +79,7 @@ namespace Kestrel.UI
         private readonly UIImageComponent m_Pencil;
         private readonly ButtonClick m_Click;
         private string m_Input = "", m_Sent;
-        private bool m_Untouched, m_HeldUnseen;
+        private bool m_Untouched, m_HeldUnseen, m_WasHidden;
         private ulong m_Subject;
         private int m_SentFrames;
         private (bool, string, string) m_Seen;
@@ -150,7 +150,9 @@ namespace Kestrel.UI
                 return null;
             // Nobody sees what they would type (#2347): the field waits as it is, and a mouse button that is still
             // down when it is seen again is no click beside it.
-            m_HeldUnseen = Input.IsMouseButtonDown(0) && (m_HeldUnseen || InterfaceState.Hidden);
+            // Nor is one that went down since the last look at the hidden field.
+            m_HeldUnseen = Input.IsMouseButtonDown(0) && (m_HeldUnseen || m_WasHidden || InterfaceState.Hidden);
+            m_WasHidden = InterfaceState.Hidden;
             if (InterfaceState.Hidden)
                 return null;
             m_Input = Apply(m_Input, current, Input.GetTypedText(), ref m_Untouched, out char finish);

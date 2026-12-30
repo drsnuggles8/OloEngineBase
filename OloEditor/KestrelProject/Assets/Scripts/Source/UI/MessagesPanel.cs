@@ -68,15 +68,16 @@ namespace Kestrel.UI
         }
 
         /// <summary>The first sentence, without its full stop: the line that is always shown.</summary>
-        public static string Head(string text)
+        /// <param name="names">Of the things it is about: a full stop inside one ends no sentence.</param>
+        public static string Head(string text, IReadOnlyList<string> names = null)
         {
-            int end = SentenceEnd(text);
+            int end = SentenceEnd(text, names);
             return end < 0 ? text.TrimEnd('.') : text.Substring(0, end);
         }
 
         // Where the first full stop with something behind it stands, or -1. The one in "St. Anton" or "Dr. Huber"
         // is part of a name (#2286).
-        private static int SentenceEnd(string text)
+        private static int SentenceEnd(string text, IReadOnlyList<string> names)
         {
             for (int end = text.IndexOf(". ", StringComparison.Ordinal); end >= 0; end = text.IndexOf(". ", end + 1, StringComparison.Ordinal))
             {
@@ -84,10 +85,24 @@ namespace Kestrel.UI
                 while (start > 0 && char.IsLetter(text[start - 1]))
                     --start;
                 bool shortened = end - start >= 2 && end - start <= 3 && char.IsUpper(text[start]) && char.IsLower(text[end - 1]);
-                if (!shortened)
+                if (!shortened && !IsInside(text, end, names))
                     return end;
             }
             return -1;
+        }
+
+        private static bool IsInside(string text, int at, IReadOnlyList<string> names)
+        {
+            foreach (string name in names ?? Array.Empty<string>())
+            {
+                if (string.IsNullOrEmpty(name))
+                    continue;
+                // The last letter of a name is no place inside it: "Berg." ends a sentence after all.
+                for (int from = text.IndexOf(name, StringComparison.Ordinal); from >= 0 && from <= at; from = text.IndexOf(name, from + 1, StringComparison.Ordinal))
+                    if (at < from + name.Length - 1)
+                        return true;
+            }
+            return false;
         }
 
         /// <summary>A text with one name in place of another; "Lift #1" is not part of "Lift #12".</summary>
@@ -108,9 +123,9 @@ namespace Kestrel.UI
         }
 
         /// <summary>What comes after it.</summary>
-        public static string Rest(string text)
+        public static string Rest(string text, IReadOnlyList<string> names = null)
         {
-            int end = SentenceEnd(text);
+            int end = SentenceEnd(text, names);
             return end < 0 ? "" : text.Substring(end + 2);
         }
 
