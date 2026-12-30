@@ -12,6 +12,7 @@
 //      network and lift lines are cached and not rebuilt);
 //   2. BuildMembers: every guest mapped (MapGuest) and packed as a crowd member;
 //   3. Present: both plus writing the members to the three crowd owners.
+// and BuildMembers again at the watch speed ("watched"), where people step aside for each other (#2377).
 // The crowd renderer's own CPU submission and the GPU cost are measured in the
 // editor (guests.md, "On screen"). No assertion on the numbers
 // (testing-architecture rule 5); the PR records them.
@@ -125,6 +126,20 @@ namespace Kestrel::Tests
                                          {
                 drawn = GC::BuildMembers(*scene, world, now, 1.0f, clips, previous, frame);
                 std::swap(previous, frame); });
+            // The watch speed shows more: who comes from where, and who steps aside for whom (#2377).
+            GC::ProxyWorld watched;
+            watched.Watching = true;
+            GC::Refresh(*scene, watched);
+            GC::Frame before, after;
+            f64 shown = now;
+            const Timing watch = Measure([&]
+                                         {
+                shown += static_cast<f64>(kFixedStep);
+                (void)GC::BuildMembers(*scene, watched, shown, 1.0f, clips, before, after);
+                std::swap(before, after); });
+            std::printf("%-10s watched: %zu on foot among others, build ms %.3f / %.3f / %.3f\n", id.c_str(), before.Walkers.size(),
+                        watch.Min, watch.Median, watch.P95);
+            RecordProperty(id + "_watched_median_ms", std::format("{:.3f}", watch.Median));
             const Timing present = Measure([&]
                                            { GC::Present(*scene, kFixedStep, false); });
             EXPECT_GT(drawn, 0u);
