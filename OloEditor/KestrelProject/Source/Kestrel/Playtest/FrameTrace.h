@@ -78,11 +78,13 @@ namespace Kestrel
         f64 At = 0.0; // seconds of play before it
         f64 Seconds = 0.0;
         u32 Frames = 0;
+        // Those that were asked for their steps and scopes: the slow ones, and in a stretch all of them.
+        u32 Asked = 0;
         // Slow seconds at each SpeedState, and with each tool, panel and overlay open (WhatIsOpen):
         // a long stretch goes through several.
         std::map<std::string, f64> States;
         std::map<std::string, f64> Doings;
-        f32 Steps = 0.0f; // simulation steps, and what they took, over all of it
+        f32 Steps = 0.0f; // simulation steps, and what they took, over all frames asked
         f32 StepsMs = 0.0f;
         f32 GpuMs = 0.0f; // of all frames that have it
         u32 GpuFrames = 0;
@@ -90,7 +92,7 @@ namespace Kestrel
         f32 Snowfall = 0.0f;
         f32 FogDensity = 0.0f;
         u32 Guests = 0;
-        std::map<std::string, f32> Scopes; // processor milliseconds by scope
+        std::map<std::string, f32> Scopes; // processor milliseconds by scope, over all frames asked
 
         [[nodiscard]] std::string Text() const;
     };

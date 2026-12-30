@@ -201,15 +201,15 @@ namespace Kestrel
 
     std::string SlowStretch::Text() const
     {
-        const f32 frames = static_cast<f32>(std::max(Frames, 1u));
+        const f32 frames = static_cast<f32>(std::max(Asked, 1u));
         std::vector<std::pair<f32, std::string>> most;
         for (const auto& [name, ms] : Scopes)
             most.emplace_back(ms / frames, name);
         std::ranges::sort(most, std::ranges::greater{});
         std::string text = std::format("{:.1f} s at {:.0f} frames a second, {:.0f} s into the game: {}, {:.1f} steps a frame of {:.1f} ms, graphics {:.1f} ms, "
-                                       "camera {:.0f} m away, snowfall {:.2f}, fog {:.5f}, {} guests; open: {}; processor, ms a frame:",
+                                       "camera {:.0f} m away, snowfall {:.2f}, fog {:.5f}, {} guests; open: {}; processor, ms a frame over {} of {} frames:",
                                        Seconds, static_cast<f64>(Frames) / std::max(Seconds, 1e-3), At, Shares(States), Steps / frames, StepsMs / std::max(Steps, 1.0f),
-                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Shares(Doings));
+                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Shares(Doings), Asked, Frames);
         for (sizet i = 0; i < std::min<sizet>(most.size(), 12); ++i)
             text += std::format(" {}={:.1f}", most[i].second, most[i].first);
         return text;
@@ -254,6 +254,7 @@ namespace Kestrel
     void SlowFrames::Saw(f32 frameMs, const std::string& state, const std::string& open)
     {
         const f64 seconds = static_cast<f64>(PlayedMs(frameMs)) / 1000.0;
+        ++m_Second.Asked;
         m_Second.States[state] += seconds;
         m_Second.Doings[open] += seconds;
     }
@@ -286,6 +287,7 @@ namespace Kestrel
         SlowStretch& all = *m_Slow;
         all.Seconds += second.Seconds;
         all.Frames += second.Frames;
+        all.Asked += second.Asked;
         all.Steps += second.Steps;
         all.StepsMs += second.StepsMs;
         all.GpuMs += second.GpuMs;

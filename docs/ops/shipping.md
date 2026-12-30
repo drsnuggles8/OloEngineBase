@@ -508,7 +508,7 @@ menus, loading, the pause menu and a benchmark, each counted as a second at most
 30 frames a second; the frame times beside it count every frame since the start. `graphics` holds
 the options the player can turn individually, as the preset can be `Custom`. `slowStretches` holds one line for each of
 the 40 longest stretches of a second or more under 30 frames a second: how long, the speed states, the
-steps, the camera, the weather, the open tools and panels, and where the processor time went. The log has
+steps, the camera, the weather, the open tools and panels, and where the processor time went. Steps and processor times are per frame over the slow frames, "30 of 40 frames". The log has
 all of them (`[Playtest] Slow:`). The report records the last observed framebuffer resolution, preset and `vsync`, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
