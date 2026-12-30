@@ -270,6 +270,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionTestSupport.h
         Tests/KestrelLevelGroundTest.cpp
         Tests/KestrelLevelGroundVisualEvidenceTest.cpp
+        Tests/KestrelBuildPreviewVisualEvidenceTest.cpp
         Tests/KestrelSceneTestGuardTest.cpp
         Tests/KestrelSeasonEndTest.cpp
         Tests/KestrelTestSupport.h
