@@ -193,7 +193,7 @@ namespace Kestrel::GuestCrowd
         // Looked up by node and guest; whoever lands on a taken one replaces it. Refresh sizes it for the guests present and
         // empties it with Nodes and Places. Empty, as in a world made by hand, everything is worked out each time.
         mutable std::vector<Settled> Standing;
-        SkiClass::World Classes;               // the ski schools and their pupils (#1859)
+        SkiClass::World Classes; // the ski schools and their pupils (#1859)
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;

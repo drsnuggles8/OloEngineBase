@@ -1317,7 +1317,10 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(same(frame, workedOut)) << "at " << now;
                 std::swap(previous, frame);
             }
-            EXPECT_GT(std::ranges::count_if(world.Standing, [](const GC::Settled& settled) { return settled.Stop.has_value(); }), 20) << "control: guests stopped by a station";
+            EXPECT_GT(std::ranges::count_if(world.Standing, [](const GC::Settled& settled)
+                                            { return settled.Stop.has_value(); }),
+                      20)
+                << "control: guests stopped by a station";
 
             // Kept wrong on purpose: the crowd shows it, and it is gone as soon as the stations are read again.
             for (auto& settled : world.Standing)
