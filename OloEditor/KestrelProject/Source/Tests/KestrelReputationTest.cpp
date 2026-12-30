@@ -448,12 +448,12 @@ namespace Kestrel::Tests
     }
 
     // The same rule in the code: outside Reputation/, only the places that register,
-    // digest, create and audit it, and the list of problems (#2177) and the season's end (#2179), which only the player reads,
-    // may include a header that holds a rating.
+    // digest, create and audit it, and the list of problems (#2177), the season's end (#2179) and the play log, which only
+    // people read, may include a header that holds a rating.
     TEST(KestrelReputationBoundary, TheCodeThatDecidesForGuestsCannotSeeTheRating)
     {
         namespace fs = std::filesystem;
-        const std::vector<std::string> allowed{ "KestrelFixture.cpp", "KestrelModule.cpp", "KestrelSeasonEnd.cpp", "KestrelStateDigest.cpp", "KestrelWorld.cpp", "Problems.cpp" };
+        const std::vector<std::string> allowed{ "KestrelFixture.cpp", "KestrelModule.cpp", "KestrelSeasonEnd.cpp", "KestrelStateDigest.cpp", "KestrelWorld.cpp", "PlayLog.cpp", "Problems.cpp" };
         const auto root = ProjectDirectory() / "Source/Kestrel";
         std::vector<std::string> includers;
         u32 inputs = 0, files = 0;

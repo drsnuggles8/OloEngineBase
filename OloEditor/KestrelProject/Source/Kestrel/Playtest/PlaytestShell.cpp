@@ -1076,10 +1076,6 @@ namespace Kestrel
 
         std::optional<PlaytestSession> s_Session;
 
-        // The most one frame adds to the time played: a minimized game or a computer that slept
-        // was not played.
-        constexpr f64 kLongestPlayedFrame = 1.0;
-
         // The window and the settings a benchmark runs with, or the player's again.
         // GLFW calls the resize callbacks synchronously on Windows. Run them
         // between frames, outside Vulkan's command recording for the current scene.
@@ -1282,7 +1278,7 @@ namespace Kestrel
             session.Menu.SetAutosaveOnLeave(session.AutoSaves.Enabled() && !benchmarking);
             if (session.OnGame && !benchmarking)
             {
-                const f64 played = std::min(session.Shell.FrameSeconds(), kLongestPlayedFrame);
+                const f64 played = static_cast<f64>(PlayedMs(session.Shell.FrameMs())) / 1000.0;
                 if (!stopped)
                     session.Resort.AddPlayed(played);
                 // Never while a scene opens, nor in a scripted check, which counts its own saves.

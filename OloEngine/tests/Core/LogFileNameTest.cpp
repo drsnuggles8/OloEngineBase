@@ -85,7 +85,8 @@ namespace OloEngine::Tests
         }
         EXPECT_EQ(kept(), (std::vector<std::string>{ "run 3", "run 2", "run 1" }));
 
-        // Starts that crash at once end in the same second: the newest are kept of those too.
+        // Starts that crash at once end in the same second: the newest are kept of those too, also when
+        // older ones of that second were deleted before.
         // In the middle of one, so none of them slips into the next.
         const auto now = std::chrono::system_clock::now();
         const auto crash = fs::file_time_type::clock::now() - std::chrono::minutes(30) -
@@ -94,8 +95,13 @@ namespace OloEngine::Tests
         {
             std::ofstream(log, std::ios::binary) << "crash " << i;
             fs::last_write_time(log, crash);
-            EXPECT_TRUE(Log::ArchiveLogFile(log, 20));
+            EXPECT_TRUE(Log::ArchiveLogFile(log, i < 7 ? 20 : 3));
         }
+        EXPECT_EQ(kept(), (std::vector<std::string>{ "crash 10", "crash 11", "crash 12" }));
+        // The clock went back an hour: the older log has the later name.
+        const auto earlier = folder / "Logs" / "OloEngine-2199-01-01_00-00-00.log";
+        std::ofstream(earlier, std::ios::binary) << "before the clock went back";
+        fs::last_write_time(earlier, fs::file_time_type::clock::now() - std::chrono::hours(1));
         run("after", std::chrono::hours(0));
         EXPECT_TRUE(Log::ArchiveLogFile(log, 3));
         EXPECT_EQ(kept(), (std::vector<std::string>{ "crash 11", "crash 12", "after" }));
@@ -103,8 +109,14 @@ namespace OloEngine::Tests
         // A file of someone else's in there is not a log of ours, not even a renamed copy of one.
         std::ofstream(folder / "Logs" / "OloEngine-2020-01-01_00-00-00-crash.log") << "copy";
         std::ofstream(folder / "Logs" / "OloEngine-notes.log") << "mine";
+        // A clock that was set back does not cost the newest log either.
+        const auto ahead = folder / "Logs" / "OloEngine-2020-01-02_00-00-00.log";
+        std::ofstream(ahead, std::ios::binary) << "before the clock was set back";
+        fs::last_write_time(ahead, fs::file_time_type::clock::now() + std::chrono::hours(5));
+        // Nor does a file nobody can name in this code page.
+        std::ofstream(folder / "Logs" / u8"\u96ea.txt") << "snow";
         run("run 0", std::chrono::hours(0));
         EXPECT_TRUE(Log::ArchiveLogFile(log, 1));
-        EXPECT_EQ(kept(), (std::vector<std::string>{ "copy", "run 0", "mine" }));
+        EXPECT_EQ(kept(), (std::vector<std::string>{ "copy", "run 0", "mine", "snow" }));
     }
 } // namespace OloEngine::Tests

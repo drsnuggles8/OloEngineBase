@@ -2,9 +2,13 @@
 
 #include <algorithm>
 #include <atomic>
+#include <charconv>
 #include <chrono>
 #include <ctime>
 #include <filesystem>
+#include <system_error>
+#include <utility>
+#include <vector>
 #include "OloEngine/Core/Log.h"
 
 #include <spdlog/sinks/stdout_color_sinks.h>
@@ -108,22 +112,36 @@ namespace OloEngine
                                local.tm_hour, local.tm_min, local.tm_sec);
         }
 
-        // Whether `name` is `prefix`, a FileStamp and ".log", with or without a number ("-02") before that.
-        bool IsArchivedLog(std::string_view name, std::string_view prefix)
+        // An earlier run's log.
+        struct ArchivedLog
+        {
+            std::filesystem::path File;
+            std::filesystem::file_time_type Written;
+            u32 Number = 1; // among those of the same second
+        };
+
+        // The number of the log `name`, if it is `prefix`, a FileStamp and ".log": 1, or what stands before
+        // the ".log" ("-02"). 0 for any other file.
+        u32 ArchiveNumber(std::string_view name, std::string_view prefix)
         {
             constexpr std::string_view shape = "0000-00-00_00-00-00";
             if (!name.starts_with(prefix) || !name.ends_with(".log") || name.size() < prefix.size() + shape.size() + 4)
-                return false;
+                return 0;
             name.remove_prefix(prefix.size());
             for (sizet i = 0; i < shape.size(); ++i)
             {
                 const bool digit = name[i] >= '0' && name[i] <= '9';
                 if (shape[i] == '0' ? !digit : name[i] != shape[i])
-                    return false;
+                    return 0;
             }
             name.remove_prefix(shape.size());
             name.remove_suffix(4);
-            return name.empty() || (name.size() > 1 && name[0] == '-' && name.find_first_not_of("0123456789", 1) == std::string_view::npos);
+            if (name.empty())
+                return 1;
+            u32 number = 0;
+            const char* const end = name.data() + name.size();
+            const auto [last, error] = std::from_chars(name.data() + 1, end, number);
+            return name[0] == '-' && error == std::errc{} && last == end ? number : 0;
         }
     } // namespace
 
@@ -151,25 +169,37 @@ namespace OloEngine
             if (ec)
                 return false;
             const std::string prefix = log.stem().string() + "-";
-            fs::path target = folder / (prefix + stamp + ".log");
-            for (u32 again = 2; fs::exists(target, ec) && again < 100; ++again)
-                target = folder / fmt::format("{}{}-{:02}.log", prefix, stamp, again);
+            std::vector<ArchivedLog> earlier;
+            u32 number = 0; // the highest of this second
+            for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
+            {
+                // Not string(): that throws for a name outside the code page, and it need not be ours.
+                const std::u8string utf8 = it->path().filename().u8string();
+                const std::string name(utf8.begin(), utf8.end());
+                const u32 its = ArchiveNumber(name, prefix);
+                if (its == 0)
+                    continue;
+                if (name.starts_with(prefix + stamp))
+                    number = std::max(number, its);
+                std::error_code unknown;
+                if (const auto when = fs::last_write_time(it->path(), unknown); !unknown)
+                    earlier.push_back({ it->path(), when, its });
+            }
+            if (ec)
+                return false;
+            // Never a number that was in use: a deleted log leaves its own free.
+            const fs::path target = folder / (number == 0 ? prefix + stamp + ".log" : fmt::format("{}{}-{:02}.log", prefix, stamp, number + 1));
             // On Windows this fails while another process has the log open, which keeps it.
             fs::rename(log, target, ec);
             if (ec)
                 return false;
 
-            std::vector<fs::path> kept;
-            for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec))
-            {
-                if (IsArchivedLog(it->path().filename().string(), prefix))
-                    kept.push_back(it->path());
-            }
-            // The stems sort by time: "...-18", "...-18-02", "...-19".
-            std::ranges::sort(kept, std::ranges::greater{}, [](const fs::path& file)
-                              { return file.stem().string(); });
-            for (sizet i = keep; i < kept.size(); ++i)
-                fs::remove(kept[i], ec);
+            // By the files' own times: the names are in local time, which goes back an hour in autumn. The
+            // log just moved is the newest whatever the clock said, so it is not among them.
+            std::ranges::sort(earlier, std::ranges::greater{}, [](const ArchivedLog& one)
+                              { return std::pair(one.Written, one.Number); });
+            for (sizet i = keep - 1; i < earlier.size(); ++i)
+                fs::remove(earlier[i].File, ec);
             return true;
         }
         catch (const std::exception&)

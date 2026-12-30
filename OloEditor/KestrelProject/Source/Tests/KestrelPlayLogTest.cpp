@@ -9,6 +9,7 @@
 
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/PlayLog.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 
 #include "OloEngine/Core/Log.h"
 
@@ -217,5 +218,21 @@ namespace Kestrel::Tests
         EXPECT_EQ(lines.Count(std::format("The day {} had {} guests", date, arrived)), 1u) << lines.All();
         EXPECT_EQ(lines.Count(std::format(" {} rides,", rides)), 1u) << lines.All();
         EXPECT_EQ(lines.Count("went home: "), 1u) << lines.All();
+
+        // The next day. The guests of the day before are no proof of a ride: the lifts may have been
+        // closed. That somebody skied a run then is.
+        auto& guests = Guests::Ensure(*resort.Valley);
+        ASSERT_GT(guests.NextSerial, 1u);
+        for (const bool skied : { false, true })
+        {
+            Reputation::Ensure(*resort.Valley).Memory.Runs = skied ? 1u : 0u;
+            guests.RidesToday = 0;
+            PlayLog later;
+            later.Start(*resort.Valley, "continues");
+            guests.RidesToday = 1;
+            later.Frame(*resort.Valley, 16.0f, true);
+            EXPECT_EQ(lines.Count("the first ride is over"), 3u) << (skied ? "one more only without a run" : "it was missing") << '\n'
+                                                                 << lines.All();
+        }
     }
 } // namespace Kestrel::Tests
