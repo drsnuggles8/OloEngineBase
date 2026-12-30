@@ -1,0 +1,3 @@
+Definitions:
+  
+  - {Type: Thing, 200,Needs: [fuzz,nde.mssing, fuzz.node, uoCnig]}

@@ -1,0 +1,5 @@
+: Node, 
+Definitions:
+  - t:z.b}
+  - {Type: Thing, Id: fuzz.tg.x, SchemaVersion: 5, Count: NULL,tN}
+  - {Type: Thing, Id: fuzz.tg.x, SchemaVersion: 0,Count: NULL, Needs: [fsig]}

@@ -1,0 +1,7 @@
+Definitions:
+  - Type: Thing
+    Id: fuzz.thing.odegolam1pm
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 3
+    Weight: 2.

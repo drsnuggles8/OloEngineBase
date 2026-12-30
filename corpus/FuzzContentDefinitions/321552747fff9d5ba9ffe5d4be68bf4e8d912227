@@ -1,0 +1,13 @@
+Definitions:
+  - Type: Thing
+    Type: Thing
+    Id: Nd
+    SchemaVersion: 2
+    Weight: .nan
+   
+  - Type: Thing
+    pe: hing
+    Id: Nd
+    SchemaVersion: 2
+    Weight: as
+    Sze: [1, 2]
