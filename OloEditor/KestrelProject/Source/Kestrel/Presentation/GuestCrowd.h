@@ -341,8 +341,17 @@ namespace Kestrel::GuestCrowd
             glm::vec3 At{ 0.0f };
             glm::vec2 Ahead{ 0.0f }; // where it looks
         };
+        // Where each member stands, so that looking for those near a walker reads no matrices.
+        struct Spot
+        {
+            glm::vec2 At{ 0.0f }; // world X and Z
+            u32 Body = 0;
+            i32 Index = 0;
+        };
         std::vector<Walker> Walkers;
+        std::vector<Spot> Spots;
         std::vector<u64> Cells;
+        std::vector<u64> CellMarks; // a bit for each of Cells by its hash: no bit, not one of them
         std::vector<Neighbour> Around;
     };
     // `reach` is how far anybody may be from where `previous` had them, metres;

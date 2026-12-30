@@ -3102,17 +3102,24 @@ namespace Kestrel::GuestCrowd
             }
             std::ranges::sort(cells);
             cells.erase(std::ranges::unique(cells).begin(), cells.end());
-            for (const auto& members : out.Members)
+            constexpr u64 kMarks = 1ull << 16;
+            auto& marks = out.CellMarks;
+            marks.assign(kMarks / 64, 0);
+            for (const u64 one : cells)
             {
-                for (const auto& member : members)
-                {
-                    const glm::vec3 at(member.Transform[3]);
-                    if (at.x < low.x || at.z < low.y || at.x > high.x || at.z > high.y)
-                        continue;
-                    const auto [x, z] = cell(at);
-                    if (const u64 here = key(x, z); std::ranges::binary_search(cells, here))
-                        around.push_back({ here, member.StableID, at, { member.Transform[2].x, member.Transform[2].z } });
-                }
+                const u64 bit = Mix(one) % kMarks;
+                marks[bit / 64] |= 1ull << (bit % 64);
+            }
+            for (const Frame::Spot& spot : out.Spots)
+            {
+                if (spot.At.x < low.x || spot.At.y < low.y || spot.At.x > high.x || spot.At.y > high.y)
+                    continue;
+                const auto [x, z] = cell({ spot.At.x, 0.0f, spot.At.y });
+                const u64 here = key(x, z), bit = Mix(here) % kMarks;
+                if ((marks[bit / 64] >> (bit % 64) & 1) == 0 || !std::ranges::binary_search(cells, here))
+                    continue;
+                const auto& member = out.Members[spot.Body][spot.Index];
+                around.push_back({ here, member.StableID, glm::vec3(member.Transform[3]), { member.Transform[2].x, member.Transform[2].z } });
             }
             std::ranges::sort(around, [](const Frame::Neighbour& a, const Frame::Neighbour& b)
                               { return std::pair(a.Cell, a.Id) < std::pair(b.Cell, b.Id); });
@@ -3221,6 +3228,7 @@ namespace Kestrel::GuestCrowd
         out.Aside.clear();
         out.At = now;
         out.Walkers.clear();
+        out.Spots.clear();
         const auto* guests = Guests::Find(scene);
         const std::span<const Guests::CoachRun> aheadCoaches =
             world.Watching ? std::span<const Guests::CoachRun>(world.Ahead.Coaches.GetData(), static_cast<sizet>(world.Ahead.Coaches.Num()))
@@ -3249,6 +3257,11 @@ namespace Kestrel::GuestCrowd
         {
             const auto& eye = world.Cableways.Eye;
             return ground && (!eye || glm::distance(*eye, at) < kGroundNear + kGroundFades) ? ValleyVisuals::OffRoad(world.Valley, at) : 0.0f;
+        };
+        const auto spotted = [&](u32 body, i32 index)
+        {
+            const auto& at = out.Members[body][index].Transform[3];
+            out.Spots.push_back({ { at.x, at.z }, body, index });
         };
         // Puts `proxy` among the members of its body. `sled`: what it lies on, moved with it.
         const auto place = [&](u64 stable, ValleyVisuals::Sled* sled = nullptr)
@@ -3285,6 +3298,8 @@ namespace Kestrel::GuestCrowd
             if (world.Watching && (proxy.Yields > 0.0f || aside))
                 out.Walkers.push_back({ stable, body, out.Members[body].Num(), proxy.Yields, carries ? 1.3f : 0.75f, proxy.Yaw, proxy.Ground });
             out.Members[body].Add(ToMember(proxy, stable, origin, clips[body], last));
+            if (world.Watching)
+                spotted(body, out.Members[body].Num() - 1);
             ++drawn;
             if (sled)
                 sled->At.Position = proxy.Position;
@@ -3412,6 +3427,8 @@ namespace Kestrel::GuestCrowd
             }
             std::sort(crew.GetData() + guestsOfBody, crew.GetData() + crew.Num(), [](const InstanceData& a, const InstanceData& b)
                       { return a.StableID < b.StableID; });
+            for (i32 i = guestsOfBody; world.Watching && i < crew.Num(); ++i)
+                spotted(attendantBody, i);
             // The ski schools' instructors and the patrol, after everybody else; not counted among the guests.
             guestsDrawn = drawn;
             for (const auto& teaching : world.Classes.Instructors)
