@@ -195,6 +195,7 @@ namespace Kestrel::Tests
         loaded.Start(*resort.Valley, "continues");
         u64 arrived = 0;
         u64 rides = 0;
+        u64 runs = 0;
         for (u64 hour = 9; hour <= 25; ++hour)
         {
             resort.AdvanceToHour(hour);
@@ -208,6 +209,7 @@ namespace Kestrel::Tests
             ASSERT_NE(guests, nullptr);
             arrived = std::max(arrived, guests->ArrivedToday);
             rides = std::max(rides, guests->RidesToday);
+            runs = std::max(runs, guests->RunsToday);
         }
         ASSERT_GT(arrived, 0u);
         ASSERT_GT(rides, 0u);
@@ -215,7 +217,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(lines.Count("the first ride is over"), 2u) << "one of each log:\n"
                                                              << lines.All();
         EXPECT_EQ(lines.Count(std::format("The day {} had {} guests", date, arrived)), 1u) << lines.All();
-        EXPECT_EQ(lines.Count(std::format(" {} rides,", rides)), 1u) << lines.All();
+        EXPECT_EQ(lines.Count(std::format(" {} rides, {} runs,", rides, runs)), 1u) << lines.All();
+        // One tow and one piste, of several segments: each ride up is one run down, except for the
+        // few who are hurt on the way or are brought home.
+        EXPECT_LE(runs, rides);
+        EXPECT_GE(runs + arrived, rides);
         EXPECT_EQ(lines.Count("went home: "), 1u) << lines.All();
     }
 } // namespace Kestrel::Tests

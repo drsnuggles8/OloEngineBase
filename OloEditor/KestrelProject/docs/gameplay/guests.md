@@ -301,6 +301,8 @@ rider is at the bottom station and makes its own next choice there.
 
 `OnTheWay` counts those of `Present` who are in a coach, on foot, waiting or on a sled (#2209).
 
+`RunsToday` counts a piste once, when a guest skis its last section; who joins it halfway counts too.
+
 `Kestrel.Guests`, one row, published also when the world has no guests (0, so the HUD reads "Guests 0").
 `PeakToday` is taken in time order, each admission counted at its own arrival second within a tick:
 `Present`, `PeakToday`, `Deciding`, `Skiing`, `WithLifts` (queuing or riding), `ArrivedToday`,

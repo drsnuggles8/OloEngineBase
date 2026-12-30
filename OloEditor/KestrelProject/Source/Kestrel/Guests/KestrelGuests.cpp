@@ -1426,6 +1426,21 @@ namespace Kestrel::Guests
             return found != segments.end() ? &found->second : nullptr;
         }
 
+        // Whether a piste ends with its segment `id`: a junction or another piste splits one into
+        // several. A segment that no construction owns is a piste of its own.
+        bool EndsPiste(const Context& context, u64 id)
+        {
+            const auto* segment = SegmentOf(context, id);
+            if (!segment || segment->ConstructionObject == 0)
+                return true;
+            const auto& nodes = context.Network->GetGraph().Nodes;
+            const auto end = nodes.find(segment->To);
+            return end == nodes.end() || std::ranges::none_of(end->second.Outgoing, [&](u64 next)
+                                                              {
+                const auto* onward = SegmentOf(context, next);
+                return onward && onward->Kind == PisteNetwork::SegmentKind::Ski && onward->ConstructionObject == segment->ConstructionObject; });
+        }
+
         // A run's end: the guest is at the segment's end node and acts there.
         void FinishRun(Context& context, Guest& guest, u64 at)
         {
@@ -1445,7 +1460,8 @@ namespace Kestrel::Guests
             }
             guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
             guest.Runs = static_cast<u16>(std::min<u32>(guest.Runs + 1u, 0xFFFF));
-            ++context.Guests.RunsToday;
+            if (EndsPiste(context, guest.Where))
+                ++context.Guests.RunsToday;
             SetActivity(context.Guests, guest, Activity::Deciding);
             guest.Where = guest.Destination;
             guest.Destination = 0;

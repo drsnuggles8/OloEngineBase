@@ -358,7 +358,7 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         std::array<u64, Guests::kDepartureCount> LeftToday{};
         OLO_SERIALIZE(Skip)
-        u64 RunsToday = 0;
+        u64 RunsToday = 0; // pistes skied to their end, however many segments they have
         OLO_SERIALIZE(Skip)
         u64 RidesToday = 0;
         OLO_SERIALIZE(Skip)

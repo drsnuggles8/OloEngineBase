@@ -51,6 +51,7 @@ namespace Kestrel
             u64 Arrived = 0;
             u64 Declined = 0;
             u64 Rides = 0;
+            u64 Runs = 0;
             u32 Peak = 0;
             u32 Satisfaction = 0;
             i64 Revenue = 0;
