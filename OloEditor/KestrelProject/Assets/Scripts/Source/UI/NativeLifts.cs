@@ -153,6 +153,8 @@ namespace Kestrel.UI
         public int HudId(ulong line) => m_HudIds.TryGetValue(line, out int id) ? id : -1;
         /// <summary>False until the module publishes the view.</summary>
         public bool Available { get; private set; }
+        /// <summary>Whether the wind slows or stops one of them now.</summary>
+        public bool InStrongWind { get; private set; }
 
         /// <summary>Asks the module for the queues' words again.</summary>
         public void ForgetQueues()
@@ -174,6 +176,7 @@ namespace Kestrel.UI
             RefreshTypeNames();
             Rows.Clear();
             ById.Clear();
+            InStrongWind = false;
             Available = version != 0;
             if (!Available)
                 return true;
@@ -247,6 +250,7 @@ namespace Kestrel.UI
                 };
                 Rows.Add(row);
                 ById[row.Id] = row;
+                InStrongWind |= m_Wind[i] != 0;
             }
             return true;
         }

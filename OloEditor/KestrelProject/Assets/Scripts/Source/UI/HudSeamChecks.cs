@@ -1247,6 +1247,11 @@ namespace Kestrel.UI
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
             ExpectEqual("Rating 4.3 / 5", HudFormat.Rating(4.25f), "half a tenth rounds up, as in the rating panel");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");
+            var clear = new WeatherView(WeatherKind.Clear, -6, new WeatherForecast(0.57f, -13, -2));
+            string calm = HudFormat.Weather(clear.With(strongWind: false));
+            ExpectEqual(HudFormat.Weather(clear), calm, "a calm day says nothing about the wind");
+            ExpectEqual(calm.Replace(", tomorrow", ", strong wind, tomorrow"), HudFormat.Weather(clear.With(strongWind: true)), "wind that slows or stops a lift is named");
+            Expect(calm.Contains(", tomorrow"), "and the forecast stays");
             ExpectEqual("Sat 1 Jan 10000  00:00", HudFormat.Date(new ResortDate(10000, 1, 1, 0)),
                         "the native clock can advance beyond System.DateTime's range");
         }
