@@ -1429,7 +1429,7 @@ namespace Kestrel.UI
             if (InterfaceState.Hidden)
             {
                 m_PressStartedOverWorld = false;
-                m_LeftWasDown = left;
+                m_LeftWasDown = true; // a button that is down when it is back was pressed unseen
                 return;
             }
             bool over = StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport);
