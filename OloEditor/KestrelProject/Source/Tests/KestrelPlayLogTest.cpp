@@ -76,6 +76,33 @@ namespace Kestrel::Tests
             (void)resort.Valley->GetGameState().Commands.AddObserver([&log](const Scene& scene, const GameCommandRecord& record)
                                                                      { log.Command(scene, record); });
         }
+
+        // The run drawn again a metre wider, as its sketch sends it.
+        PisteNetwork::TrailCommand Wider(const Scene& scene, u64 run)
+        {
+            const auto& record = *std::ranges::find(Construction::Find(scene)->Records, run, &Construction::Record::Id);
+            PisteNetwork::TrailCommand command;
+            command.Edit = run;
+            command.Work = ContentRef::FromId(record.Definition.ToView());
+            command.Advertised = ContentRef::FromId(record.Trail.Advertised.ToView());
+            command.From = record.Trail.From;
+            command.To = record.Trail.To;
+            command.Flags = Construction::IsSmoothTrail(record) ? PisteNetwork::kSmoothTrail : 0u;
+            command.Count = static_cast<u32>(record.Shape.Points.Num());
+            for (i32 i = 0; i < record.Shape.Points.Num(); ++i)
+            {
+                const glm::dvec2 centimetres = glm::round(glm::dvec2(record.Shape.Points[i]) * 100.0);
+                command.Points[static_cast<sizet>(i)] = { static_cast<i32>(centimetres.x), static_cast<i32>(centimetres.y) };
+                command.WidthsCm[static_cast<sizet>(i)] = record.Trail.WidthsCm[i] + 100;
+            }
+            std::ranges::copy(record.Trail.Name.ToView(), command.Name.begin());
+            const auto preview = Construction::GetTrailPreview(scene, command);
+            EXPECT_TRUE(preview.Verdict.Accepted) << preview.Verdict.Reason;
+            command.QuotedCost = preview.Cost;
+            command.TerrainSource = preview.Required.TerrainSource;
+            command.ForestSource = preview.Required.ForestSource;
+            return command;
+        }
     } // namespace
 
     TEST(KestrelPlayLog, SaysWhatThePlayerDidByName)
@@ -86,15 +113,16 @@ namespace Kestrel::Tests
         Watch(resort, log);
         const std::string tow = Names::Of(*resort.Valley, resort.Tows[0]);
 
-        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Tows[0] });
+        const std::string run = Names::Of(*resort.Valley, resort.Runs[0]);
+        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Runs[0] });
         EXPECT_EQ(lines.Count(""), 0u) << "nothing before the game starts:\n"
                                        << lines.All();
 
         log.Start(*resort.Valley, "continues 'Resort 1'");
         EXPECT_EQ(lines.Count("continues 'Resort 1'"), 1u);
         EXPECT_EQ(lines.Count("lifts running"), 1u) << lines.All();
-        resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Tows[0] });
-        EXPECT_EQ(lines.Count("opened lift '" + tow + "'"), 1u) << lines.All();
+        resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Runs[0] });
+        EXPECT_EQ(lines.Count("opened run '" + run + "'"), 1u) << lines.All();
 
         Names::RenameCommand rename{ .Record = resort.Tows[0] };
         std::ranges::copy(std::string_view("Old Smoky"), rename.Name.begin());
@@ -108,21 +136,16 @@ namespace Kestrel::Tests
 
         // Redrawing a run replaces it where it is; the newest record is another one.
         resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Runs[0] });
-        const std::string run = Names::Of(*resort.Valley, resort.Runs[0]);
-        auto redraw = FirstDescent::Run(*resort.Valley, *LiftTool::FindBuilt(*resort.Valley, resort.Tows[0]));
-        redraw.Edit = resort.Runs[0];
-        redraw.QuotedCost = Construction::GetTrailPreview(*resort.Valley, redraw).Cost;
-        resort.Apply(PisteNetwork::kBuildTrail, redraw);
+        resort.Apply(PisteNetwork::kBuildTrail, Wider(*resort.Valley, resort.Runs[0]));
         EXPECT_EQ(lines.Count("redrew run '" + run + "' for "), 1u) << lines.All();
         EXPECT_EQ(lines.Count("built "), 0u) << lines.All();
 
         // The second is refused only when its turn comes: the first took the object away.
         auto& commands = resort.Valley->GetGameState().Commands;
-        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Tows[0] });
         for (u32 i = 0; i < 2; ++i)
-            ASSERT_TRUE(commands.Submit(*resort.Valley, Construction::kDemolish, Construction::ObjectCommand{ resort.Tows[0] }).Accepted);
+            ASSERT_TRUE(commands.Submit(*resort.Valley, Construction::kDemolish, Construction::ObjectCommand{ resort.Runs[0] }).Accepted);
         resort.Valley->OnUpdateRuntime(Timestep{ 0.0f });
-        EXPECT_EQ(lines.Count("demolished lift 'Old Smoky'"), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("demolished run '" + run + "'"), 1u) << lines.All();
         EXPECT_EQ(lines.Count("did not happen: "), 1u) << lines.All();
 
         log.Stop();
@@ -163,16 +186,24 @@ namespace Kestrel::Tests
         OpeningResort resort(OfferedWinters(1).at(0));
         PlayLines lines;
         PlayLog log;
-        resort.AdvanceToFirstOpenDay();
-        resort.AdvanceToHour(6);
-        const std::string date = PlayDate(*resort.Valley).substr(0, 10);
         log.Start(*resort.Valley, "a new game");
+        resort.AdvanceToFirstOpenDay();
+        log.Frame(*resort.Valley, 16.0f, true);
+        const std::string date = PlayDate(*resort.Valley).substr(0, 10);
+        // Loaded on the first morning: the guests are there, and nobody has ridden yet.
+        PlayLog loaded;
+        loaded.Start(*resort.Valley, "continues");
         u64 arrived = 0;
         u64 rides = 0;
-        for (u64 hour = 7; hour <= 25; ++hour)
+        for (u64 hour = 9; hour <= 25; ++hour)
         {
             resort.AdvanceToHour(hour);
             log.Frame(*resort.Valley, 16.0f, true);
+            if (hour == 10)
+            {
+                loaded.Frame(*resort.Valley, 16.0f, true);
+                EXPECT_EQ(lines.Count("the first ride is over"), 2u) << lines.All();
+            }
             const auto* guests = Guests::Find(*resort.Valley);
             ASSERT_NE(guests, nullptr);
             arrived = std::max(arrived, guests->ArrivedToday);
@@ -181,7 +212,8 @@ namespace Kestrel::Tests
         ASSERT_GT(arrived, 0u);
         ASSERT_GT(rides, 0u);
         EXPECT_EQ(lines.Count("the first guest is here"), 1u) << lines.All();
-        EXPECT_EQ(lines.Count("the first ride is over"), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("the first ride is over"), 2u) << "one of each log:\n"
+                                                             << lines.All();
         EXPECT_EQ(lines.Count(std::format("The day {} had {} guests", date, arrived)), 1u) << lines.All();
         EXPECT_EQ(lines.Count(std::format(" {} rides,", rides)), 1u) << lines.All();
         EXPECT_EQ(lines.Count("went home: "), 1u) << lines.All();

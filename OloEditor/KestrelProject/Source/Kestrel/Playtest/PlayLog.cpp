@@ -113,11 +113,11 @@ namespace Kestrel
         *this = {};
         m_Running = true;
         RememberNames(scene);
-        // A loaded game has had its first guest.
+        // A loaded game may have had both.
         if (const auto* guests = Guests::Find(scene))
         {
             m_HadGuests = guests->NextSerial > 1;
-            m_HadRides = m_HadGuests;
+            m_HadRides = guests->RidesToday > 0 || guests->NextSerial - 1 > guests->ArrivedToday;
         }
         OLO_INFO("[Play] {}: {}", PlayDate(scene), how);
         WriteStatus(scene);
@@ -341,8 +341,8 @@ namespace Kestrel
     {
         if (m_Day.Arrived == 0)
             return;
-        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}, food {}, satisfaction {}", m_Day.Arrived, m_Day.Peak,
-                                       m_Day.Rides, m_Day.Runs, Money(m_Day.Revenue), Money(m_Day.Food), m_Day.Satisfaction);
+        std::string text = std::format("{} guests, at most {} at once, {} rides, passes {}, food {}, satisfaction {}", m_Day.Arrived, m_Day.Peak,
+                                       m_Day.Rides, Money(m_Day.Revenue), Money(m_Day.Food), m_Day.Satisfaction);
         // While the clock advances, one frame can hold hours.
         if (over && m_Day.Second < 22 * 3'600)
             text += std::format("; last seen at {:02}:{:02}", m_Day.Second / 3'600, m_Day.Second / 60 % 60);
@@ -379,7 +379,6 @@ namespace Kestrel
             m_Day.Arrived = guests->ArrivedToday;
             m_Day.Declined = guests->DeclinedToday;
             m_Day.Rides = guests->RidesToday;
-            m_Day.Runs = guests->RunsToday;
             m_Day.Peak = guests->PeakToday;
             m_Day.Satisfaction = Guests::Satisfaction(*guests);
             m_Day.Revenue = guests->RevenueToday;
