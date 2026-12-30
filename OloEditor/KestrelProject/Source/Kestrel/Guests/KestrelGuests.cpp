@@ -725,6 +725,19 @@ namespace Kestrel::Guests
             return surface;
         }
 
+        // Each time down, a guest judges a piste once, at a place drawn over its whole length, and
+        // that is where it may fall too. A long segment is drawn more often than a short one, and
+        // into how many of them a piste is split makes no difference. The place stays the same
+        // from segment to segment, as the guest takes no lift in between.
+        bool IsJudgedHere(const Guest& guest, const RoutingSegment& segment)
+        {
+            if (segment.Piste == 0)
+                return true;
+            auto place = KestrelRng::FromSeed(guest.Id ^ (static_cast<u64>(guest.Rides) << 48u), segment.Piste);
+            const u32 drawn = place.UniformU32(kWholePiste);
+            return drawn >= segment.PartFrom && drawn < segment.PartTo;
+        }
+
         void StartSkiing(Context& context, Guest& guest, const RoutingSegment& segment, u64 at)
         {
             SetActivity(context.Guests, guest, Activity::Skiing);
@@ -738,6 +751,14 @@ namespace Kestrel::Guests
             const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
             const auto snow = static_cast<sizet>(surface);
             guest.WakeAt = at + std::max<u64>(1, SpeedTravel(guest, segment.Travel) * Tuning::kSurfaceTravel[snow] / 1'000);
+            const u32 occupancy = ++context.Guests.Occupancy[segment.Id];
+            if (context.Watch && !(guest.Day.Complaints & ReasonBit(Reason::Crash)) && Patrol::HasUnattendedCasualty(*context.Watch, segment.Id, at))
+                Complain(context.Guests, guest, Reason::Crash, Tuning::kUnattendedMood);
+            if (!IsJudgedHere(guest, segment))
+            {
+                PushWake(context.Guests, guest);
+                return;
+            }
             const i32 fit = RunMood(guest, segment.AssessedRank);
             // To the nearest point, the same way up and down.
             const i32 used = Tuning::kRunsToGetUsed + guest.Runs;
@@ -751,13 +772,11 @@ namespace Kestrel::Guests
             }
             else
                 AddMood(context.Guests, guest, effect);
-            const u32 occupancy = ++context.Guests.Occupancy[segment.Id];
+            guest.Runs = static_cast<u16>(std::min<u32>(guest.Runs + 1u, 0xFFFF));
             const bool crowded = segment.Capacity && occupancy > segment.Capacity;
             if (crowded)
                 Complain(context.Guests, guest, Reason::Crowding, 6);
             Reputation::CountRun(context.Reported, surface, fit < 0, crowded);
-            if (context.Watch && !(guest.Day.Complaints & ReasonBit(Reason::Crash)) && Patrol::HasUnattendedCasualty(*context.Watch, segment.Id, at))
-                Complain(context.Guests, guest, Reason::Crash, Tuning::kUnattendedMood);
             const auto speed = static_cast<u32>(1'000ull * segment.Travel / (guest.WakeAt - at));
             // Derive a local PCG from the Guests domain. Sampling risk
             // must not spend the next visitor's arrival or route draw.
@@ -1459,7 +1478,6 @@ namespace Kestrel::Guests
                 return;
             }
             guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
-            guest.Runs = static_cast<u16>(std::min<u32>(guest.Runs + 1u, 0xFFFF));
             if (EndsPiste(context, guest.Where))
                 ++context.Guests.RunsToday;
             SetActivity(context.Guests, guest, Activity::Deciding);

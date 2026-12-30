@@ -154,7 +154,7 @@ namespace Kestrel::Guests
         u16 Patience = 0;            // wants: utility points lost per 10 minutes of queue
         u16 Variety = 0;             // wants: utility points for a lift it did not just ride
         u16 Mood = 0;                // 0 to 1000; unhappy below the threshold
-        u16 Runs = 0;                // ski segments finished today
+        u16 Runs = 0;                // runs judged today (IsJudgedHere)
         u16 Rides = 0;               // lift rides finished today
         i8 Lateral = 0;              // where across a run it skis, -128 (left edge) to 127 (right edge)
         Activity Act = Activity::Deciding;
@@ -207,6 +207,8 @@ namespace Kestrel::Guests
         u64 Id = 0;
     };
 
+    inline constexpr u32 kWholePiste = 1'000'000;
+
     // The derived routing tables (KestrelGuestRouting.cpp), rebuilt when the
     // network, construction lifecycle, content or the set of running lifts change.
     struct RoutingSegment
@@ -223,6 +225,11 @@ namespace Kestrel::Guests
         i32 SnowWidthMetres = 1;
         f32 SnowX = 0; // midpoint of the corridor's central samples, absolute metres
         f32 SnowZ = 0;
+        // The construction the segment is a part of, 0 for none, and the part it is: from and to,
+        // of kWholePiste, by length. Every point the player clicks splits a piste.
+        u64 Piste = 0;
+        u32 PartFrom = 0;
+        u32 PartTo = kWholePiste;
     };
 
     struct RoutingLift

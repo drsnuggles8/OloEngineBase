@@ -421,6 +421,21 @@ namespace Kestrel::Guests
                 }
             }
 
+            // The length of each piste, and how much of it is above each of its segments: they are
+            // numbered from the top.
+            std::unordered_map<u64, u64> lengths;
+            std::unordered_map<u64, u64> above;
+            const auto isPart = [](const PisteNetwork::Segment& segment)
+            { return segment.Kind == PisteNetwork::SegmentKind::Ski && segment.ConstructionObject != 0; };
+            for (const auto& [id, segment] : network->GetGraph().Segments)
+            {
+                if (!isPart(segment))
+                    continue;
+                u64& length = lengths[segment.ConstructionObject];
+                above[id] = length;
+                length += std::max(1u, segment.TravelSeconds);
+            }
+
             for (const auto& [id, segment] : network->GetGraph().Segments)
             {
                 // A run waits for its opening sweep (#1857).
@@ -447,6 +462,14 @@ namespace Kestrel::Guests
                 else
                 {
                     routed.Travel = std::max(1u, segment.TravelSeconds);
+                    if (isPart(segment))
+                    {
+                        const u64 length = lengths.at(segment.ConstructionObject);
+                        const u64 from = above.at(id);
+                        routed.Piste = segment.ConstructionObject;
+                        routed.PartFrom = static_cast<u32>(from * kWholePiste / length);
+                        routed.PartTo = static_cast<u32>((from + routed.Travel) * kWholePiste / length);
+                    }
                     const auto rank = ranks.find(id);
                     routed.Rank = rank != ranks.end() ? rank->second : Tuning::kUnratedRank;
                     routed.AssessedRank = std::max(routed.Rank, assessed[id]);

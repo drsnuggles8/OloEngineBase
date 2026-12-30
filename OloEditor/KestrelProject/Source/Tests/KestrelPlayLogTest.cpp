@@ -76,33 +76,6 @@ namespace Kestrel::Tests
             (void)resort.Valley->GetGameState().Commands.AddObserver([&log](const Scene& scene, const GameCommandRecord& record)
                                                                      { log.Command(scene, record); });
         }
-
-        // The run drawn again a metre wider, as its sketch sends it.
-        PisteNetwork::TrailCommand Wider(const Scene& scene, u64 run)
-        {
-            const auto& record = *std::ranges::find(Construction::Find(scene)->Records, run, &Construction::Record::Id);
-            PisteNetwork::TrailCommand command;
-            command.Edit = run;
-            command.Work = ContentRef::FromId(record.Definition.ToView());
-            command.Advertised = ContentRef::FromId(record.Trail.Advertised.ToView());
-            command.From = record.Trail.From;
-            command.To = record.Trail.To;
-            command.Flags = Construction::IsSmoothTrail(record) ? PisteNetwork::kSmoothTrail : 0u;
-            command.Count = static_cast<u32>(record.Shape.Points.Num());
-            for (i32 i = 0; i < record.Shape.Points.Num(); ++i)
-            {
-                const glm::dvec2 centimetres = glm::round(glm::dvec2(record.Shape.Points[i]) * 100.0);
-                command.Points[static_cast<sizet>(i)] = { static_cast<i32>(centimetres.x), static_cast<i32>(centimetres.y) };
-                command.WidthsCm[static_cast<sizet>(i)] = record.Trail.WidthsCm[i] + 100;
-            }
-            std::ranges::copy(record.Trail.Name.ToView(), command.Name.begin());
-            const auto preview = Construction::GetTrailPreview(scene, command);
-            EXPECT_TRUE(preview.Verdict.Accepted) << preview.Verdict.Reason;
-            command.QuotedCost = preview.Cost;
-            command.TerrainSource = preview.Required.TerrainSource;
-            command.ForestSource = preview.Required.ForestSource;
-            return command;
-        }
     } // namespace
 
     TEST(KestrelPlayLog, SaysWhatThePlayerDidByName)
@@ -136,7 +109,7 @@ namespace Kestrel::Tests
 
         // Redrawing a run replaces it where it is; the newest record is another one.
         resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Runs[0] });
-        resort.Apply(PisteNetwork::kBuildTrail, Wider(*resort.Valley, resort.Runs[0]));
+        resort.Apply(PisteNetwork::kBuildTrail, resort.Redrawn(resort.Runs[0], 1, 100));
         EXPECT_EQ(lines.Count("redrew run '" + run + "' for "), 1u) << lines.All();
         EXPECT_EQ(lines.Count("built "), 0u) << lines.All();
 
