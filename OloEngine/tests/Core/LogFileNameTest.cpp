@@ -2,13 +2,17 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Core/Log.h"
+#include "TestTempDir.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 // The log's file name is read back after it was opened: olo_asset_pack_build
 // re-reads the warnings its build logged from Log::GetLogFileName(). The name
@@ -39,5 +43,53 @@ namespace OloEngine::Tests
         text << in.rdbuf();
         EXPECT_NE(text.str().find(marker), std::string::npos)
             << "the line just logged is not in the file GetLogFileName() names";
+    }
+
+    // A run that crashed lost its log as soon as the program was started again.
+    TEST(LogFileName, KeepsTheLogsOfTheLastRuns)
+    {
+        const fs::path folder = TempDir("kept-logs");
+        const fs::path log = folder / "OloEngine.log";
+        const auto run = [&log](const std::string& text, std::chrono::hours ago)
+        {
+            std::ofstream(log, std::ios::binary) << text;
+            fs::last_write_time(log, fs::file_time_type::clock::now() - ago);
+        };
+        const auto kept = [&folder]()
+        {
+            std::vector<fs::path> files;
+            for (const auto& entry : fs::directory_iterator(folder / "Logs"))
+                files.push_back(entry.path());
+            std::ranges::sort(files);
+            std::vector<std::string> texts;
+            for (const auto& file : files)
+            {
+                std::ifstream in(file, std::ios::binary);
+                std::stringstream text;
+                text << in.rdbuf();
+                texts.push_back(text.str());
+            }
+            return texts;
+        };
+
+        EXPECT_FALSE(Log::ArchiveLogFile(log, 3)) << "there is none yet";
+        run("off", std::chrono::hours(9));
+        EXPECT_FALSE(Log::ArchiveLogFile(log, 0)) << "not asked for";
+        EXPECT_TRUE(fs::exists(log));
+
+        for (int i = 5; i > 0; --i)
+        {
+            run("run " + std::to_string(i), std::chrono::hours(i));
+            EXPECT_TRUE(Log::ArchiveLogFile(log, 3));
+            EXPECT_FALSE(fs::exists(log));
+        }
+        EXPECT_EQ(kept(), (std::vector<std::string>{ "run 3", "run 2", "run 1" }));
+
+        // A file of someone else's in there is not a log of ours, not even a renamed copy of one.
+        std::ofstream(folder / "Logs" / "OloEngine-2020-01-01_00-00-00-crash.log") << "copy";
+        std::ofstream(folder / "Logs" / "OloEngine-notes.log") << "mine";
+        run("run 0", std::chrono::hours(0));
+        EXPECT_TRUE(Log::ArchiveLogFile(log, 1));
+        EXPECT_EQ(kept(), (std::vector<std::string>{ "copy", "run 0", "mine" }));
     }
 } // namespace OloEngine::Tests

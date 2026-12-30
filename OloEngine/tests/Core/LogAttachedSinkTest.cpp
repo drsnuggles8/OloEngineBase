@@ -56,6 +56,31 @@ TEST(LogAttachedSink, ReceivesEveryLoggerUntilItIsDetached)
     EXPECT_EQ(count.load(), 3);
 }
 
+// A packaged game's own lines carry its name (Log::SetGameName); the engine's stay the engine's.
+TEST(LogAttachedSink, TheGamesLinesCarryItsName)
+{
+    std::vector<std::string> names;
+    const spdlog::sink_ptr sink = std::make_shared<spdlog::sinks::callback_sink_mt>(
+        [&names](const spdlog::details::log_msg& msg)
+        {
+            if (std::string_view(msg.payload.data(), msg.payload.size()).find(kMarker) != std::string_view::npos)
+            {
+                names.emplace_back(msg.logger_name.data(), msg.logger_name.size());
+            }
+        });
+    Log::Get().AttachSink(sink);
+    const std::string before = Log::Get().GetClientLogger()->name();
+    Log::Get().SetGameName("A Game");
+    OLO_INFO("{}", kMarker);
+    OLO_CORE_INFO("{}", kMarker);
+    Log::Get().SetGameName("OloEngine"); // the engine's own name is refused
+    OLO_INFO("{}", kMarker);
+    Log::Get().SetGameName(before);
+    OLO_INFO("{}", kMarker);
+    Log::Get().DetachSink(sink);
+    EXPECT_EQ(names, (std::vector<std::string>{ "A Game", "OloEngine", "A Game", before }));
+}
+
 TEST(LogAttachedSink, AttachesAndDetachesWhileOtherThreadsLog)
 {
     constexpr int kLoggers = 4;

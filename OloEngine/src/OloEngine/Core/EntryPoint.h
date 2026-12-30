@@ -21,6 +21,10 @@ int main(int argc, char** argv)
     // the stdout handle once, when Log::Initialize constructs it.
     const OloEngine::ProcessConsole::EState consoleState = OloEngine::ProcessConsole::AttachIfRequested(argc, argv);
 
+    // A program whose earlier logs matter defines how many to keep before it includes this.
+#ifdef OLO_KEPT_LOGS
+    OloEngine::Log::KeepPreviousLogs(OLO_KEPT_LOGS);
+#endif
     // Log is initialized automatically on first use (Meyer's singleton).
     // Force initialization here so log file + crash ring buffer are ready early.
     OloEngine::Log::Initialize();

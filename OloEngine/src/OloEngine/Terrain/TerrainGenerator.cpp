@@ -691,7 +691,7 @@ namespace OloEngine
         RefreshSplatmapRegion(material, data, rules, { worldSizeX, worldSizeZ, heightScale },
                               { 0, 0, data.GetResolution(), data.GetResolution() }, formLayers);
         material.SetHandPainted(false);
-        OLO_CORE_INFO("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
+        OLO_CORE_TRACE("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
     }
 
     void TerrainGenerator::RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
