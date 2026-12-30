@@ -36,12 +36,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <iostream>
 #include <limits>
 #include <map>
 #include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -1245,6 +1247,75 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GE(longest, 30u * 60) << "control: one of them is the evening's";
+    }
+
+    // Where a guest stands is looked for once and kept until something is built (ProxyWorld::Standing): the crowd must be
+    // the same, to the last bit, as when it is worked out for every guest in every frame.
+    TEST(KestrelArrival, RememberedPlacesDrawTheSameCrowd)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open(/*withPatrol=*/true));
+        auto& scene = *resort.World;
+        const auto same = [](const GC::Frame& a, const GC::Frame& b)
+        {
+            for (sizet body = 0; body < a.Members.size(); ++body)
+            {
+                if (a.Members[body].Num() != b.Members[body].Num())
+                    return false;
+                for (i32 i = 0; i < a.Members[body].Num(); ++i)
+                {
+                    const auto &one = a.Members[body][i], &other = b.Members[body][i];
+                    if (one.StableID != other.StableID || std::memcmp(&one.Transform, &other.Transform, sizeof(one.Transform)) != 0)
+                        return false;
+                }
+            }
+            return true;
+        };
+        for (const bool watching : { true, false })
+        {
+            SCOPED_TRACE(watching ? "watch speed" : "other speeds");
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, watching ? At(10) : At(12)));
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            GC::ProxyWorld world;
+            world.Watching = watching;
+            world.Cableways.Joining = &world.Ahead.Joining;
+            world.Cableways.ForecastSeconds = 20.0;
+            std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+            for (auto& body : clips)
+                body.Duration.fill(1.0f);
+            GC::Frame previous, frame, workedOut;
+            for (u32 i = 0; i < 600; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ 0.2f });
+                const f64 now = GC::PresentationSeconds(scene);
+                if (watching)
+                    LookAhead::Refresh(scene, world.Ahead);
+                LiftVisuals::Present(scene, world.Cableways, now, false);
+                GC::Refresh(scene, world);
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+                const auto kept = std::exchange(world.Standing, {});
+                (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
+                world.Standing = kept;
+                ASSERT_TRUE(same(frame, workedOut)) << "at " << now;
+                std::swap(previous, frame);
+            }
+            EXPECT_GT(std::ranges::count_if(world.Standing, [](const GC::Settled& settled) { return settled.Stop.has_value(); }), 20) << "control: guests stopped by a station";
+
+            // Kept wrong on purpose: the crowd shows it, and it is gone as soon as the stations are read again.
+            for (auto& settled : world.Standing)
+                settled.Beside.Offset += glm::vec2(5.0f, 0.0f);
+            const f64 now = GC::PresentationSeconds(scene);
+            const auto kept = std::exchange(world.Standing, {});
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
+            world.Standing = kept;
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+            EXPECT_FALSE(same(frame, workedOut)) << "control: the kept places are used";
+            world.NetworkRevision = ~0ull;
+            GC::Refresh(scene, world);
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+            EXPECT_TRUE(same(frame, workedOut)) << "kept after the network changed";
+        }
     }
 
     // Acceptance: never on or off the screen in one frame. At the watch speed, over the

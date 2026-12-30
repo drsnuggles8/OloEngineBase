@@ -34,6 +34,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -440,27 +441,54 @@ namespace Kestrel::GuestCrowd
         }
 
         // By a station: where people who ski there stop, short of everything built and of the queue, on the side they
-        // come from (#2377). Nothing by a plain node. A guest of its own stops a little beside the others.
-        [[nodiscard]] std::optional<glm::vec2> StopBefore(const ProxyWorld& world, u64 node, std::optional<u64> guest = std::nullopt)
+        // come from (#2377). Nothing by a plain node.
+        [[nodiscard]] std::optional<glm::vec2> StopBefore(const ProxyWorld& world, u64 node)
+        {
+            const auto place = world.Places.find(node);
+            return place == world.Places.end() || !world.Nodes.contains(node) ? std::nullopt : place->second.Stop;
+        }
+
+        // A guest of its own stops a little beside the others.
+        [[nodiscard]] std::optional<glm::vec2> FindStop(const ProxyWorld& world, u64 node, u64 guest)
         {
             const auto place = world.Places.find(node);
             const auto at = world.Nodes.find(node);
             if (place == world.Places.end() || !place->second.Stop || at == world.Nodes.end())
                 return std::nullopt;
             const glm::vec2 stop = *place->second.Stop;
-            if (!guest)
-                return stop;
             const glm::vec2 out = stop - glm::vec2(at->second.x, at->second.z);
             const glm::vec2 away = glm::length(out) > 1e-3f ? glm::normalize(out) : glm::vec2(0.0f, 1.0f);
             // Room for several who come at once; less of it where something is in the way.
             for (const f32 share : { 1.0f, 0.6f, 0.3f })
             {
-                const glm::vec2 own = stop + share * (6.0f * (Unit(*guest, 16) - 0.5f) * glm::vec2(away.y, -away.x) + 4.5f * Unit(*guest, 17) * away);
+                const glm::vec2 own = stop + share * (6.0f * (Unit(guest, 16) - 0.5f) * glm::vec2(away.y, -away.x) + 4.5f * Unit(guest, 17) * away);
                 if (std::ranges::none_of(AreasBy(world, node), [&](const LiftBoarding::Area& area)
                                          { return area.Contains(own) || (!area.Contains(stop) && area.Crosses(stop, own)); }))
                     return own;
             }
             return stop;
+        }
+
+        [[nodiscard]] Settled Settle(const ProxyWorld& world, u64 node, u64 guest)
+        {
+            Settled* kept = world.Standing.empty() ? nullptr : &world.Standing[Mix(guest ^ Mix(node)) & (world.Standing.size() - 1)];
+            if (kept && kept->Known && kept->Node == node && kept->Guest == guest)
+                return *kept;
+            Settled out{ node, guest, true, FindStop(world, node, guest), {} };
+            const auto at = world.Nodes.find(node);
+            const glm::vec3 centre = at == world.Nodes.end() ? glm::vec3(0.0f) : at->second;
+            // In sight of where people stop there: nobody has to go through anything to get to it.
+            const auto stop = StopBefore(world, node);
+            const std::array comes{ stop.value_or(glm::vec2(0.0f)), out.Stop.value_or(glm::vec2(0.0f)) };
+            out.Beside = LiftBoarding::PlaceBeside(guest, { centre.x, centre.z }, AreasBy(world, node), stop && out.Stop ? std::span<const glm::vec2>(comes) : std::span<const glm::vec2>{});
+            if (kept)
+                *kept = out;
+            return out;
+        }
+
+        [[nodiscard]] std::optional<glm::vec2> StopBefore(const ProxyWorld& world, u64 node, u64 guest)
+        {
+            return world.Standing.empty() ? FindStop(world, node, guest) : Settle(world, node, guest).Stop;
         }
 
         [[nodiscard]] std::optional<Stand> StandBeside(const ProxyWorld& world, u64 node, u64 guest)
@@ -469,10 +497,7 @@ namespace Kestrel::GuestCrowd
             if (at == world.Nodes.end())
                 return std::nullopt;
             const glm::vec3& centre = at->second;
-            // In sight of where people stop there: nobody has to go through anything to get to it.
-            const auto stop = StopBefore(world, node), own = StopBefore(world, node, guest);
-            const std::array comes{ stop.value_or(glm::vec2(0.0f)), own.value_or(glm::vec2(0.0f)) };
-            const auto place = LiftBoarding::PlaceBeside(guest, { centre.x, centre.z }, AreasBy(world, node), stop && own ? std::span<const glm::vec2>(comes) : std::span<const glm::vec2>{});
+            const auto place = Settle(world, node, guest).Beside;
             Stand stand{ centre + glm::vec3(place.Offset.x, 0.0f, place.Offset.y), place.Yaw };
             const SnowField snow = SnowBy(world, node);
             stand.Position.y = snow.Height(stand.Position);
@@ -2405,6 +2430,10 @@ namespace Kestrel::GuestCrowd
             }
             world.LiftsKey = ~liftsKey; // the stations may have moved
         }
+        const auto* visitors = Guests::Find(scene);
+        const sizet room = std::bit_ceil(std::max<sizet>(4 * (visitors ? static_cast<sizet>(visitors->Present.Num()) : 0), 1'024));
+        if (room > world.Standing.size() || liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
+            world.Standing.assign(std::max(room, world.Standing.size()), {});
 
         if (liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
         {

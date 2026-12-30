@@ -39,6 +39,7 @@
 #include <span>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace OloEngine
 {
@@ -155,6 +156,16 @@ namespace Kestrel::GuestCrowd
     // Everything MapGuest reads besides the guest: derived from the piste
     // network, the lifts and the content, rebuilt when they change, never saved
     // or digested. Riders are re-read every frame (queues move every tick).
+    // Where one guest stands and stops by one node. The same until something is built there, so it is looked for once.
+    struct Settled
+    {
+        u64 Node = 0;
+        u64 Guest = 0;
+        bool Known = false;
+        std::optional<glm::vec2> Stop; // its own, short of a station (#2377)
+        LiftBoarding::Place Beside;
+    };
+
     struct ProxyWorld
     {
         LiftVisuals::World Cableways;
@@ -179,6 +190,9 @@ namespace Kestrel::GuestCrowd
         LookAhead::State Ahead;
         OloEngine::TArray<RiderPlace> Riders;  // sorted by Rider
         OloEngine::TArray<RiderPlace> Joining; // who joins a queue within Ahead, sorted by Rider and Since
+        // Looked up by node and guest; whoever lands on a taken one replaces it. Refresh sizes it for the guests present and
+        // empties it with Nodes and Places. Empty, as in a world made by hand, everything is worked out each time.
+        mutable std::vector<Settled> Standing;
         SkiClass::World Classes;               // the ski schools and their pupils (#1859)
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
