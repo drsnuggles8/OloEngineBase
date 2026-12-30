@@ -560,6 +560,23 @@ namespace Kestrel::Tests
         ASSERT_TRUE(fetched);
         EXPECT_EQ(fetched->Act, G::Activity::Brought);
         EXPECT_EQ(fetched->Leaving, G::Departure::Recovered);
+        // The sled goes past the station to the coach stop: where the guest would stand by the lift changes nothing about that.
+        {
+            ASSERT_EQ(fetched->Destination, station);
+            GC::ProxyWorld world;
+            GC::Refresh(scene, world);
+            const f64 begins = static_cast<f64>(fetched->Since), ends = static_cast<f64>(fetched->WakeAt);
+            const ValleyVisuals::Seen plain{ .From = begins, .AtOnce = true, .Calendar = config };
+            ValleyVisuals::Seen beside = plain;
+            beside.Station = ValleyVisuals::Spot{ world.Nodes.at(resort.Bottom), 0.0f };
+            for (const f64 share : { 0.25, 0.5, 0.75, 0.9 })
+            {
+                const f64 now = glm::mix(begins, ends, share);
+                const auto expected = ValleyVisuals::Person(world.Valley, *fetched, now, plain), shown = ValleyVisuals::Person(world.Valley, *fetched, now, beside);
+                ASSERT_TRUE(expected && shown) << share;
+                EXPECT_LT(glm::distance(expected->At.Position, shown->At.Position), 0.01f) << share;
+            }
+        }
         ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(23, 59)));
         EXPECT_EQ(G::CensusOf(guests).Present, 0u);
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 1u);
