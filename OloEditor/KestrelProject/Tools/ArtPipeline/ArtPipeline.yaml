@@ -273,6 +273,27 @@ ArtPipeline:
       Height: [0.8, 16]
       MaxBelowGround: 2.6
       Pivot: BaseAnchor
+    # Dry-stone walls (#2166): 4 m built of 200 single stones, which close by is what tells one from a mortared wall. Rows of them run
+    # are short and rare. Each has a far version of about 1,000 triangles: the engine's own levels lose stones and show the dark core.
+    - Kind: StoneWall
+      MaxTriangles: 8000
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      MinLodLevels: 2
+      Height: [0.8, 1.4]
+      MaxBelowGround: 0.45
+      Pivot: BaseAnchor
+      RequireFootprint: true
+    # Pasture fences (#2166): sections in rows of hundreds of metres, 600 triangles for 3 m. Those for a slope go down with it.
+    - Kind: Boundary
+      MaxTriangles: 600
+      MaxTextureSize: 2048
+      MaxTextureMiB: 12
+      MinLodLevels: 2
+      Height: [0.8, 3.6]
+      MaxBelowGround: 1.3
+      Pivot: BaseAnchor
+      RequireFootprint: true
     # Scanned rock a foliage layer plants by the thousand (#2166). It leans with a 48 degree slope, so its lower edge
     # lies far below its origin. Past its mesh distance the layer draws an impostor.
     - Kind: RockFace
