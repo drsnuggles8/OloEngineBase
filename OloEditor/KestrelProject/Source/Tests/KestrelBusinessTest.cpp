@@ -640,5 +640,53 @@ namespace Kestrel::Tests
         EXPECT_GT(today.Learned, 0u) << "guests learn without being told to";
         EXPECT_NE(Text("Lift Summary").find(std::format("Lessons today {}, income {}", today.Lessons, Money(today.Income))), std::string::npos) << Text("Lift Summary");
     }
+
+    // Issue #2287 item 2: a lift test started while paused says that the test waits for the
+    // clock and offers a button that starts it.
+    TEST_F(KestrelFinanceScript, APausedLiftTestSaysItWaitsForTheClockAndOffersToStartIt)
+    {
+        Pause();
+        const auto* site = Construction::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        u64 liftId = 0;
+        for (const auto& record : site->Records)
+        {
+            if (record.Present && record.Kind == Construction::Kind::Lift)
+            {
+                liftId = record.Id;
+                break;
+            }
+        }
+        ASSERT_NE(liftId, 0u);
+        auto& queue = m_Scene->GetGameState().Commands;
+        const auto closed = queue.Submit(*m_Scene, Construction::kClose, Construction::ObjectCommand{ liftId });
+        ASSERT_TRUE(closed.Accepted) << closed.Reason;
+        Steps(3);
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        u64 idArg = liftId;
+        i32 theme = 0, stage = 8;
+        void* args[] = { &idArg, &theme, &stage };
+        bool threw = false;
+        (void)themeChecks.InvokeMethod(nullptr, themeChecks.GetMethod("PrepareVisualStage", 3), args, &threw);
+        ASSERT_FALSE(threw);
+        Steps(2);
+
+        ASSERT_TRUE(Shown("Route Test"));
+        Click("Route Test");
+        Steps(2);
+        ASSERT_EQ(Construction::QueryAvailability(*m_Scene, liftId)->Status, Construction::Lifecycle::Yellow);
+        ASSERT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, 0u);
+
+        EXPECT_NE(Text("Lift Summary").find("waits for the clock"), std::string::npos) << Text("Lift Summary");
+        ASSERT_TRUE(Shown("Route Edit"));
+        EXPECT_EQ(Text("Route Edit Label"), "Start the clock");
+
+        Click("Route Edit");
+        Steps(2);
+        EXPECT_GT(Clock::Find(*m_Scene)->Pacing.Speed, 0u) << "clicking the button starts the clock";
+        EXPECT_FALSE(Shown("Route Edit"));
+        EXPECT_EQ(Text("Lift Summary").find("waits for the clock"), std::string::npos) << Text("Lift Summary");
+    }
 #endif
 } // namespace Kestrel::Tests

@@ -330,21 +330,23 @@ namespace Kestrel.UI
             new InfoPanelContent(lift.Name, HudFormat.LiftSubtitle(lift), HudFormat.LiftBadge(lift.Status),
                                  HudFormat.LiftSummary(lift), HudFormat.LiftDetail(lift));
 
-        internal static string TestStatus(ulong remaining) => remaining == 0
+        internal static string TestStatus(ulong remaining, bool paused = false) => remaining == 0
             ? "The test is done: open it"
-            : $"On its test run, {(remaining + 59) / 60} min left";
+            : paused
+                ? $"Test waits for the clock, {(remaining + 59) / 60} min left"
+                : $"On its test run, {(remaining + 59) / 60} min left";
 
         /// <summary>What Construction_GetOperation answers for a bottom station guests cannot walk to.</summary>
         internal const uint TooFarForGuests = 2;
 
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
         /// <param name="slower">Why a lift that runs goes slower than it could (#1864), or null.</param>
-        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line, string slower = null)
+        internal static InfoPanelContent ForRoute(IBuildingView row, bool lift, IReadOnlyList<ResortProblem> about, ulong remaining, long testCost, ILiftView line, string slower = null, bool paused = false)
         {
             StatusBadge badge = RouteBadge(row, about, lift ? "Open, but stopped" : null);
-            string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining) : badge.Label;
+            string state = row.Lifecycle == BuildingLifecycle.TestRun ? TestStatus(remaining, paused) : badge.Label;
             string action = row.Lifecycle == BuildingLifecycle.Closed ? (lift ? $"A test costs {KestrelMoney.FormatMoney(testCost)}" : null)
-                : row.Lifecycle == BuildingLifecycle.TestRun ? "It takes no guests during the test" : null;
+                : row.Lifecycle == BuildingLifecycle.TestRun ? (paused && remaining > 0 ? "The game is paused. Start the clock to run the test." : "It takes no guests during the test") : null;
             string service = ProblemList.PanelCause(about) ?? slower ?? (lift ? "Guests can ride it and get back" : "Guests can ski on it and get back");
             string queue = line == null ? null : $"{HudFormat.Number(line.QueueLength)} waiting, {line.WaitMinutes} min   {line.RidersPerHour} of {line.CapacityPerHour} riders an hour";
             string summary = ProblemList.PanelSummary($"{state}\n{service}", about, queue == null ? action : action == null ? queue : queue + "\n" + action);

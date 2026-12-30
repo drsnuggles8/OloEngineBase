@@ -1283,7 +1283,9 @@ namespace Kestrel.UI
             InfoPanelContent buildingPanel = BuildingService.Describe(closedBuilding, InfoPanel.ForBuilding(closedBuilding), null, null, null);
             Expect(buildingPanel.Summary.Contains("Closed") && !buildingPanel.Summary.Contains("Test"), "a closed building panel mentions no test");
             ExpectEqual("On its test run, 1 min left", InfoPanel.TestStatus(60), "the clock owns the countdown");
+            ExpectEqual("Test waits for the clock, 1 min left", InfoPanel.TestStatus(60, paused: true), "a paused lift test says it waits for the clock");
             ExpectEqual("The test is done: open it", InfoPanel.TestStatus(0), "open only when ready");
+            ExpectEqual("The test is done: open it", InfoPanel.TestStatus(0, paused: true), "a finished test is ready even while paused");
             ExpectEqual("", ValleyWalk.Text(ValleyWalk.Way.NoCoach, 0), "no coach, no minutes");
             ExpectEqual("1 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 12), "a short walk is a minute");
             ExpectEqual("5 min on foot from the coach", ValleyWalk.Text(ValleyWalk.Way.OnFoot, 241), "minutes round up");
