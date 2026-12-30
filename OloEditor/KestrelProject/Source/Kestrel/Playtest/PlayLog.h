@@ -30,6 +30,11 @@ namespace Kestrel
         // Seconds of play between two lines on how things stand.
         static constexpr f64 kStatusSeconds = 60.0;
 
+        PlayLog() = default;
+        ~PlayLog();
+        PlayLog(const PlayLog&) = delete;
+        PlayLog& operator=(const PlayLog&) = delete;
+
         // A game starts, new or loaded. `how` says which, for the first line.
         void Start(const OloEngine::Scene& scene, std::string_view how);
         // The game is left; its scene may be gone. Nothing is written before Start or after this.
@@ -43,6 +48,8 @@ namespace Kestrel
         void Command(const OloEngine::Scene& scene, const OloEngine::GameCommandRecord& record);
         // Once a frame. `played`: the frame counts as play, not as time in a menu.
         void Frame(const OloEngine::Scene& scene, f32 frameMs, bool played);
+        // Called at midnight before the ended day's guest counters reset. Reads the world only.
+        static void DayEnded(const OloEngine::Scene& scene, u64 midnight);
 
       private:
         // A day's guests as last seen: the counts start again at midnight.
@@ -66,13 +73,16 @@ namespace Kestrel
         [[nodiscard]] std::string NameOf(const OloEngine::Scene& scene, u64 record);
         void RememberNames(const OloEngine::Scene& scene);
         void WriteStatus(const OloEngine::Scene& scene);
-        void WriteDay(bool over) const;
+        void WriteDay(const Day& day, bool over) const;
+        void OnDayEnded(const OloEngine::Scene& scene, u64 midnight);
+        void Unregister();
 
         // A demolished thing has no name any more when its command is reported.
         std::map<u64, std::string> m_Names;
         u64 m_NamesRevision = ~0ull;
         u64 m_NamesGiven = ~0ull;
         Day m_Day;
+        const OloEngine::Scene* m_Scene = nullptr;
         std::optional<Goals::Step> m_GoalStep;
         bool m_Running = false;
         bool m_HadGuests = false;

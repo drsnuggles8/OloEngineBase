@@ -12,6 +12,7 @@
 #include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Playtest/PlayLog.h"
 #include "Kestrel/Reputation/KestrelReputationInputs.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
@@ -1810,7 +1811,10 @@ namespace Kestrel::Guests
                 return;
             Component* guests = FindWritable(scene);
             if (!guests)
+            {
+                PlayLog::DayEnded(scene, state.Now);
                 return;
+            }
             // A run or a decision due at midnight itself happens first: the tick
             // that ended at midnight took only what came before it. A recovery it
             // makes (a run whose end node is gone) counts with the night's.
@@ -1860,6 +1864,7 @@ namespace Kestrel::Guests
             guests->RecoveredOvernight = recovered;
             if (recovered > 0)
                 OLO_WARN("[Kestrel.Guests] {} guests were still out at midnight and were brought back by staff.", recovered);
+            PlayLog::DayEnded(scene, state.Now);
             guests->Day = {};
             guests->FoodPlaces.Reset();
             guests->ArrivedToday = 0;

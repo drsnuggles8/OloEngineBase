@@ -11,6 +11,7 @@
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/PlayLog.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "OloEngine/Core/Log.h"
 
@@ -179,6 +180,7 @@ namespace Kestrel::Tests
             {
                 loaded.Frame(*resort.Valley, 16.0f, true);
                 EXPECT_EQ(lines.Count("the first ride is over"), 2u) << lines.All();
+                loaded.Stop();
             }
             const auto* guests = Guests::Find(*resort.Valley);
             ASSERT_NE(guests, nullptr);
@@ -294,5 +296,88 @@ namespace Kestrel::Tests
         log.Frame(*scene, 16.0f, true);
         EXPECT_EQ(lines.Count("goal reached: Give your guests something to eat, after "), 1u) << lines.All();
         EXPECT_EQ(lines.Count("all goals reached, after "), 1u) << lines.All();
+    }
+
+    TEST(KestrelPlayLog, LogsEveryDayWithGuestsEvenWhenSeveralPassInOneFrame)
+    {
+        const u64 winter = OfferedWinters(1).at(0);
+        OpeningResort plain(winter);
+        plain.AdvanceToFirstOpenDay();
+        const u64 startDay = plain.Day;
+        const u64 endSecond = (startDay + 5) * kSecondsPerDay + 8 * 3'600;
+        plain.AdvanceTo(endSecond);
+        const auto plainDigest = StateDigest::Compute(*plain.Valley);
+
+        OpeningResort resort(winter);
+        resort.AdvanceToFirstOpenDay();
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*resort.Valley, "a new game");
+        // Advance five full days without calling log.Frame in between.
+        resort.AdvanceTo(endSecond);
+        log.Frame(*resort.Valley, 16.0f, true);
+
+        EXPECT_EQ(StateDigest::Compute(*resort.Valley), plainDigest) << "PlayLog must not change the simulation or its digest";
+
+        const auto config = Clock::ConfigOf(*Clock::Find(*resort.Valley));
+        for (u64 d = 0; d < 5; ++d)
+        {
+            const auto date = Calendar::DateOf((startDay + d) * kSecondsPerDay, config);
+            const std::string dayText = std::format("{:04}-{:02}-{:02}", date.Year, date.Month, date.Day);
+            EXPECT_EQ(lines.Count(std::format("The day {} had ", dayText)), 1u) << "missing day " << dayText << ":\n"
+                                                                                << lines.All();
+        }
+        EXPECT_EQ(lines.Count("last seen at "), 0u) << "complete days should not say last seen:\n"
+                                                    << lines.All();
+    }
+
+    TEST(KestrelPlayLog, CashRiseOverFiveDaysReconcilesWithBusinessDays)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 1, 5'000'000);
+        resort.OpenRestaurant("kestrel.building.restaurant");
+        resort.Apply(Construction::kPlace, FirstDescent::Restaurant(*resort.Valley, "kestrel.building.ticket_office"));
+        resort.AdvanceToFirstOpenDay();
+
+        // Measure from 08:00 on startDay to 08:00 five days later: subtract startDay's 00:00..08:00
+        // flows already in cashBefore, and add the final morning's 00:00..08:00 flows in cashAfter.
+        const u64 startDay = resort.Day;
+        const Ledger::Money cashBefore = resort.Cash();
+        const auto startCurrent = Economy::CurrentBusinessDay(*resort.Valley);
+        const Ledger::Money beforeResult = startCurrent ? startCurrent->Flows.Result() : 0;
+        resort.AdvanceTo((startDay + 5) * kSecondsPerDay + 8 * 3'600);
+        const Ledger::Money cashAfter = resort.Cash();
+
+        const auto* economy = Economy::Find(*resort.Valley);
+        ASSERT_NE(economy, nullptr);
+        Ledger::Money sumResult = 0;
+        Ledger::Money sumPasses = 0;
+        Ledger::Money sumFood = 0;
+        u64 sumDayPasses = 0;
+        u64 sumSeasonPasses = 0;
+        i32 matched = 0;
+        for (const auto& day : economy->Days)
+        {
+            const u64 dayNum = day.DayStart / kSecondsPerDay;
+            if (dayNum >= startDay && dayNum < startDay + 5)
+            {
+                sumResult += day.Flows.Result();
+                sumPasses += day.Flows.Passes;
+                sumFood += day.Flows.Food;
+                sumDayPasses += day.DayPassesSold;
+                sumSeasonPasses += day.SeasonPassesSold;
+                ++matched;
+            }
+        }
+        ASSERT_EQ(matched, 5);
+        const auto endCurrent = Economy::CurrentBusinessDay(*resort.Valley);
+        const Ledger::Money afterResult = endCurrent ? endCurrent->Flows.Result() : 0;
+        EXPECT_EQ(cashAfter - cashBefore, sumResult - beforeResult + afterResult)
+            << "cashDelta=" << (cashAfter - cashBefore)
+            << " sumResult=" << sumResult
+            << " sumPasses=" << sumPasses
+            << " sumFood=" << sumFood
+            << " sumDayPasses=" << sumDayPasses
+            << " sumSeasonPasses=" << sumSeasonPasses;
+        EXPECT_GT(sumSeasonPasses, 0u) << "season passes contribute to cash beyond day-pass revenue";
     }
 } // namespace Kestrel::Tests

@@ -28,6 +28,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -122,7 +123,37 @@ namespace Kestrel
             }
             return {};
         }
+
+        std::mutex s_ActiveMutex;
+        std::vector<PlayLog*> s_ActiveLogs;
     } // namespace
+
+    PlayLog::~PlayLog()
+    {
+        Unregister();
+    }
+
+    void PlayLog::Unregister()
+    {
+        std::lock_guard lock(s_ActiveMutex);
+        std::erase(s_ActiveLogs, this);
+        m_Scene = nullptr;
+    }
+
+    void PlayLog::DayEnded(const Scene& scene, u64 midnight)
+    {
+        std::vector<PlayLog*> matching;
+        {
+            std::lock_guard lock(s_ActiveMutex);
+            for (PlayLog* log : s_ActiveLogs)
+            {
+                if (log && log->m_Scene == &scene)
+                    matching.push_back(log);
+            }
+        }
+        for (PlayLog* log : matching)
+            log->OnDayEnded(scene, midnight);
+    }
 
     std::string PlayDate(const Scene& scene)
     {
@@ -132,11 +163,31 @@ namespace Kestrel
 
     void PlayLog::Start(const Scene& scene, std::string_view how)
     {
-        *this = {};
+        Unregister();
+        m_Names.clear();
+        m_NamesRevision = ~0ull;
+        m_NamesGiven = ~0ull;
+        m_Day = {};
+        m_GoalStep.reset();
+        m_HadGuests = false;
+        m_HadRides = false;
+        m_Played = 0.0;
+        m_SinceStatus = 0.0;
+        m_Frames.clear();
         m_Running = true;
+        m_Scene = &scene;
+        {
+            std::lock_guard lock(s_ActiveMutex);
+            s_ActiveLogs.push_back(this);
+        }
         RememberNames(scene);
         if (const auto* goals = Goals::Find(scene))
             m_GoalStep = goals->Step;
+        if (const auto* clock = Clock::Find(scene))
+        {
+            m_Day.Number = clock->State.Now / kSecondsPerDay;
+            m_Day.Date = PlayDate(scene).substr(0, 10);
+        }
         // A loaded game may have had both. Rides are counted for today only; of the days before, the
         // reputation remembers whether anybody skied a run, and that never fades to nothing.
         if (const auto* guests = Guests::Find(scene))
@@ -153,9 +204,10 @@ namespace Kestrel
     {
         if (!m_Running)
             return;
-        WriteDay(false);
+        WriteDay(m_Day, false);
         OLO_INFO("[Play] The game is left after {:.0f} minutes of play", m_Played / 60.0);
         m_Running = false;
+        Unregister();
     }
 
     void PlayLog::RememberNames(const Scene& scene)
@@ -367,22 +419,67 @@ namespace Kestrel
         OLO_INFO("[Play] {}: {}", PlayDate(scene), text);
     }
 
-    void PlayLog::WriteDay(bool over) const
+    void PlayLog::WriteDay(const Day& day, bool over) const
     {
-        if (m_Day.Arrived == 0)
+        if (day.Arrived == 0)
             return;
-        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}, food {}, satisfaction {}", m_Day.Arrived, m_Day.Peak,
-                                       m_Day.Rides, m_Day.Runs, Money(m_Day.Revenue), Money(m_Day.Food), m_Day.Satisfaction);
+        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}, food {}, satisfaction {}", day.Arrived, day.Peak,
+                                       day.Rides, day.Runs, Money(day.Revenue), Money(day.Food), day.Satisfaction);
         // While the clock advances, one frame can hold hours.
-        if (over && m_Day.Second < 22 * 3'600)
-            text += std::format("; last seen at {:02}:{:02}", m_Day.Second / 3'600, m_Day.Second / 60 % 60);
-        if (m_Day.Declined)
-            text += std::format("; {} found the pass too dear", m_Day.Declined);
-        if (const auto left = Counts(m_Day.Left, kLeft); !left.empty())
+        if (over && day.Second < 22 * 3'600)
+            text += std::format("; last seen at {:02}:{:02}", day.Second / 3'600, day.Second / 60 % 60);
+        if (day.Declined)
+            text += std::format("; {} found the pass too dear", day.Declined);
+        if (const auto left = Counts(day.Left, kLeft); !left.empty())
             text += "; went home: " + left;
-        if (const auto complaints = Counts(m_Day.Complaints, kComplaints); !complaints.empty())
+        if (const auto complaints = Counts(day.Complaints, kComplaints); !complaints.empty())
             text += "; complaints: " + complaints;
-        OLO_INFO("[Play] The day {} had {}{}", m_Day.Date, over ? "" : "so far ", text);
+        OLO_INFO("[Play] The day {} had {}{}", day.Date, over ? "" : "so far ", text);
+    }
+
+    void PlayLog::OnDayEnded(const Scene& scene, u64 midnight)
+    {
+        if (!m_Running || midnight < kSecondsPerDay)
+            return;
+        const auto* clock = Clock::Find(scene);
+        if (!clock)
+            return;
+        const CalendarConfig config = Clock::ConfigOf(*clock);
+        const u64 dayStart = midnight - kSecondsPerDay;
+        const CalendarDate ended = Calendar::DateOf(dayStart, config);
+        const std::string date = std::format("{:04}-{:02}-{:02}", ended.Year, ended.Month, ended.Day);
+        if (const auto* guests = Guests::Find(scene); guests && guests->ArrivedToday > 0)
+        {
+            if (!m_HadGuests)
+            {
+                m_HadGuests = true;
+                OLO_INFO("[Play] {}: the first guest is here, after {:.0f} minutes of play", DateText(dayStart + config.LiftsOpenSecond, config), m_Played / 60.0);
+            }
+            if (!m_HadRides && guests->RidesToday > 0)
+            {
+                m_HadRides = true;
+                OLO_INFO("[Play] {}: the first ride is over", DateText(dayStart + config.LiftsOpenSecond, config));
+            }
+            Day day;
+            day.Number = dayStart / kSecondsPerDay;
+            day.Date = date;
+            day.Second = kSecondsPerDay;
+            day.Arrived = guests->ArrivedToday;
+            day.Declined = guests->DeclinedToday;
+            day.Rides = guests->RidesToday;
+            day.Runs = guests->RunsToday;
+            day.Peak = guests->PeakToday;
+            day.Satisfaction = Guests::Satisfaction(*guests);
+            day.Revenue = guests->RevenueToday;
+            day.Food = guests->Day.FoodRevenue;
+            day.Left = guests->LeftToday;
+            day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
+            day.Complaints = guests->Day.Complaints;
+            WriteDay(day, true);
+        }
+        m_Day = {};
+        m_Day.Number = midnight / kSecondsPerDay;
+        m_Day.Date = DateText(midnight, config).substr(0, 10);
     }
 
     void PlayLog::Frame(const Scene& scene, f32 frameMs, bool played)
@@ -423,7 +520,7 @@ namespace Kestrel
                 // Those still out at midnight are brought home in the step that starts the new day.
                 if (day == m_Day.Number + 1)
                     m_Day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
-                WriteDay(true);
+                WriteDay(m_Day, true);
                 m_Day = {};
                 m_Day.Number = day;
                 m_Day.Date = PlayDate(scene).substr(0, 10);
