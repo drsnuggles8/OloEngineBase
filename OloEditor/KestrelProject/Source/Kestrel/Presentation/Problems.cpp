@@ -68,7 +68,7 @@ namespace Kestrel::Problems
                 case Cause::OutOfHours:
                     return { "does not run", "do not run" };
                 case Cause::WindStop:
-                    return { "stands still in the wind", "stand still in the wind" };
+                    return { "stopped: too much wind", "stopped: too much wind" };
                 case Cause::LongQueue:
                     return { "has a long queue", "have a long queue" };
                 case Cause::NoAccess:
