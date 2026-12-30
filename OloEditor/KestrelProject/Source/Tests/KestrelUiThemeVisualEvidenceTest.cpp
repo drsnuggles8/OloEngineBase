@@ -192,9 +192,12 @@ namespace Kestrel::Tests
             scene->OnViewportResize(width, height);
             Renderer3D::OnWindowResize(width, height);
             scene->PinGameContent();
-            // What the pictures of names show costs more than a new game has.
+            // What the pictures of names show costs more than a new game has, and so do the tow, the piste and the restaurant of
+            // the run without an option (#2293).
             const bool namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
-            if (namesOnly)
+            const bool anyOption = std::ranges::any_of(std::array{ "ARRIVAL", "GOALS", "GUEST_NUMBERS", "HIDDEN", "PROBLEMS" }, [](const char* option)
+                                                       { const auto set = Env::Get(std::string("OLO_KESTREL_THEME_") + option); return set && !set->empty(); });
+            if (namesOnly || !anyOption)
             {
                 for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
                     Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 100'000;

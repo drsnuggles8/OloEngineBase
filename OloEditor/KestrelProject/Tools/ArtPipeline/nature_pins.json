@@ -55,6 +55,18 @@
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/leafy_grass/leafy_grass_nor_gl_2k.png",
   "sha256": "476a34f2f60186f51644c3b9560d7659531a033f993b01f274f939e447f3de25"
  },
+ "lichen_rock/Diffuse/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/lichen_rock/lichen_rock_diff_2k.jpg",
+  "sha256": "f2ec7a10c6cb929653278e00dcfb0e7e07aea178136a37eac7478d2b9cdd5e96"
+ },
+ "lichen_rock/arm/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/lichen_rock/lichen_rock_arm_2k.jpg",
+  "sha256": "957b2195e9c9addbec23add8b05315d9e9e5b4ab301c2f1f0595db4f6bca982e"
+ },
+ "lichen_rock/nor_gl/2k": {
+  "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/2k/lichen_rock/lichen_rock_nor_gl_2k.png",
+  "sha256": "7b350e313d98cbfd29368959d3aebec4c894dda3ba1324f81c0cf117b8b6de4f"
+ },
  "marble_cliff_05/Diffuse/2k": {
   "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/marble_cliff_05/marble_cliff_05_diff_2k.jpg",
   "sha256": "3b3cc8260290b381a0625047d8c6220f2a4ce7b1d1c7613c41cf2180288e7518"

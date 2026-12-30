@@ -1,0 +1,145 @@
+{
+ "asset": {
+  "version": "2.0",
+  "generator": "KESTREL kestrel_conifer.py"
+ },
+ "scene": 0,
+ "scenes": [
+  {
+   "nodes": [
+    0
+   ]
+  }
+ ],
+ "nodes": [
+  {
+   "mesh": 0,
+   "name": "StoneWallEnd"
+  }
+ ],
+ "meshes": [
+  {
+   "name": "StoneWallEnd",
+   "primitives": [
+    {
+     "attributes": {
+      "POSITION": 0,
+      "NORMAL": 1,
+      "TEXCOORD_0": 2
+     },
+     "indices": 3,
+     "material": 0
+    }
+   ]
+  }
+ ],
+ "materials": [
+  {
+   "name": "StoneWallEnd",
+   "pbrMetallicRoughness": {
+    "baseColorTexture": {
+     "index": 0
+    },
+    "metallicFactor": 0,
+    "roughnessFactor": 0.95
+   },
+   "normalTexture": {
+    "index": 1
+   }
+  }
+ ],
+ "textures": [
+  {
+   "source": 0,
+   "sampler": 0
+  },
+  {
+   "source": 1,
+   "sampler": 0
+  }
+ ],
+ "images": [
+  {
+   "uri": "StoneWall_Color.jpg"
+  },
+  {
+   "uri": "StoneWall_Normal.jpg"
+  }
+ ],
+ "samplers": [
+  {
+   "magFilter": 9729,
+   "minFilter": 9987,
+   "wrapS": 10497,
+   "wrapT": 10497
+  }
+ ],
+ "buffers": [
+  {
+   "uri": "StoneWallEnd.bin",
+   "byteLength": 126892
+  }
+ ],
+ "bufferViews": [
+  {
+   "buffer": 0,
+   "byteOffset": 0,
+   "byteLength": 39408,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 39408,
+   "byteLength": 39408,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 78816,
+   "byteLength": 26272,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteOffset": 105088,
+   "byteLength": 21804,
+   "target": 34963
+  }
+ ],
+ "accessors": [
+  {
+   "bufferView": 0,
+   "componentType": 5126,
+   "count": 3284,
+   "type": "VEC3",
+   "min": [
+    -1.1126209497451782,
+    -0.36000001430511475,
+    -0.43722501397132874
+   ],
+   "max": [
+    0.9996359944343567,
+    0.9349870085716248,
+    0.4508019983768463
+   ]
+  },
+  {
+   "bufferView": 1,
+   "componentType": 5126,
+   "count": 3284,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 2,
+   "componentType": 5126,
+   "count": 3284,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 3,
+   "componentType": 5123,
+   "count": 10902,
+   "type": "SCALAR"
+  }
+ ]
+}
