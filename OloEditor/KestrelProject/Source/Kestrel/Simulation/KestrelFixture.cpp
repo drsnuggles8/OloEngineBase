@@ -621,7 +621,6 @@ namespace Kestrel
                     service.QuotedCost = Construction::QuotePlacement(scene, service).Cost;
                     ApplyNetworkEdit(scene, Construction::kPlace, service);
                     objects.Add(Construction::Find(scene)->Records.Last().Id);
-                    ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ objects.Last() });
                 }
             };
             serve("kestrel.building.restaurant", region.Restaurants, 40.0f);
@@ -809,8 +808,6 @@ namespace Kestrel
             ApplyNetworkEdit(scene, Construction::kPlace, FirstDescent::Restaurant(scene));
             const auto* site = Construction::Find(scene);
             const u64 restaurant = site->Records.Last().Id;
-            ApplyNetworkEdit(scene, Construction::kTest, Construction::ObjectCommand{ restaurant });
-            AdvanceLab(scene, Clock::Now(scene) + site->TestDurationSeconds);
             ApplyNetworkEdit(scene, Construction::kOpen, Construction::ObjectCommand{ restaurant });
         }
 

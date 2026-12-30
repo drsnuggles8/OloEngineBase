@@ -1279,6 +1279,9 @@ namespace Kestrel.UI
             sketch.Place(new Vector3(381, 0, -2070), 0, false);
             ExpectEqual(1200u, sketch.Payload(1, 2).Widths[0], "a first piste leaves room beside the tow");
             ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
+            var closedBuilding = new PlacedThing { Id = 42, Name = "Ticket Office", Lifecycle = BuildingLifecycle.Closed };
+            InfoPanelContent buildingPanel = BuildingService.Describe(closedBuilding, InfoPanel.ForBuilding(closedBuilding), null, null, null);
+            Expect(buildingPanel.Summary.Contains("Closed") && !buildingPanel.Summary.Contains("Test"), "a closed building panel mentions no test");
             ExpectEqual("On its test run, 1 min left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("The test is done: open it", InfoPanel.TestStatus(0), "open only when ready");
             ExpectEqual("", ValleyWalk.Text(ValleyWalk.Way.NoCoach, 0), "no coach, no minutes");

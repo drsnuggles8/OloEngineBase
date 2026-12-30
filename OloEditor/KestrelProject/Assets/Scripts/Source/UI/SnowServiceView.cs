@@ -123,9 +123,7 @@ namespace Kestrel.UI
             string result = ProblemList.Describe(ProblemText.Snow, (uint)outcome);
             string cost = KestrelMoney.FormatMoney(m_Cost[i]);
 
-            InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
-            string state = row.Lifecycle == BuildingLifecycle.TestRun ? InfoPanel.TestStatus(remaining) :
-                row.Lifecycle == BuildingLifecycle.Closed ? $"Test for {KestrelMoney.FormatMoney(testCost)} before opening" : result;
+            string state = row.Lifecycle == BuildingLifecycle.Closed ? original.Badge.Label : result;
             string detail = kind switch
             {
                 Service.Reservoir => $"{m_Litres[i]:N0} / 2,000,000 L\nFeeds guns within 500 m",

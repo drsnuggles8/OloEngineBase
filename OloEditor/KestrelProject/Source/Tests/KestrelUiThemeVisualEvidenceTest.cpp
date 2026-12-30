@@ -423,8 +423,6 @@ namespace Kestrel::Tests
                 {
                     ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut")));
                     hut = Construction::Find(*scene)->Records.Last().Id;
-                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ hut }));
-                    ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
                     ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ hut }));
                 }
                 // The first day at half past eleven with a clear sky and guests on the snow, after a week that filled the rating.
@@ -742,8 +740,6 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene)));
                 const u64 restaurant = Construction::Find(*scene)->Records.Last().Id;
-                ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ restaurant }));
-                ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning + 60 + test));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ restaurant }));
                 ASSERT_NO_FATAL_FAILURE(advanceTo(12 * kSecondsPerDay + 14 * 3'600));
                 // Five loans: the loans tab at its tallest, with its pager.

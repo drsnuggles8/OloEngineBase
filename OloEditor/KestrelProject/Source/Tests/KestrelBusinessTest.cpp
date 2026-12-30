@@ -561,16 +561,12 @@ namespace Kestrel::Tests
         Steps(2);
 
         EXPECT_EQ(Text("Lift Eyebrow"), "FOOD AND SHELTER");
-        EXPECT_NE(Text("Lift Summary").find("Test for 10, then open"), std::string::npos) << Text("Lift Summary");
+        EXPECT_EQ(Text("Lift Summary").find("Test"), std::string::npos) << Text("Lift Summary");
+        EXPECT_NE(Text("Lift Summary").find("Closed"), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("m from an open stop"), std::string::npos) << Text("Lift Summary");
-        ASSERT_TRUE(Shown("Route Test"));
+        ASSERT_FALSE(Shown("Route Test"));
         ASSERT_TRUE(Shown("Route Open"));
-        Click("Route Test");
-        EXPECT_EQ(status(), Construction::Lifecycle::Yellow);
-        const auto resume = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*m_Scene) + 120, 0, 0 });
-        ASSERT_TRUE(resume.Accepted) << resume.Reason;
-        Steps(4);
-        EXPECT_NE(Text("Lift Summary").find("The test is done: open it"), std::string::npos) << Text("Lift Summary");
+        EXPECT_EQ(Text("Route Open Label"), "Open");
         Click("Route Open");
         EXPECT_EQ(status(), Construction::Lifecycle::Green);
 
@@ -612,7 +608,11 @@ namespace Kestrel::Tests
         ASSERT_FALSE(threw);
         Steps(2);
         EXPECT_EQ(Text("Lift Eyebrow"), "SKI SCHOOL");
-        EXPECT_NE(Text("Lift Summary").find("Test for 10, then open"), std::string::npos) << Text("Lift Summary");
+        EXPECT_EQ(Text("Lift Summary").find("Test"), std::string::npos) << Text("Lift Summary");
+        EXPECT_NE(Text("Lift Summary").find("Closed"), std::string::npos) << Text("Lift Summary");
+        ASSERT_FALSE(Shown("Route Test"));
+        ASSERT_TRUE(Shown("Route Open"));
+        EXPECT_EQ(Text("Route Open Label"), "Open");
 
         const auto school = [&]() -> const SkiSchool::School&
         { return SkiSchool::SchoolsOf(*m_Scene)[0]; };
@@ -629,10 +629,6 @@ namespace Kestrel::Tests
         EXPECT_EQ(school().Instructors, 3u);
         EXPECT_EQ(Text("Route Edit Label"), "3 instructors   /   Hire one");
 
-        Click("Route Test");
-        const auto resume = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*m_Scene) + 120, 0, 0 });
-        ASSERT_TRUE(resume.Accepted) << resume.Reason;
-        Steps(4);
         Click("Route Open");
         ASSERT_TRUE(school().Open);
         const auto noon = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ (Clock::Now(*m_Scene) / kSecondsPerDay + 1) * kSecondsPerDay + 12 * 3'600, 0, 0 });

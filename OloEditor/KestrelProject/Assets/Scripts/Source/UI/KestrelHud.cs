@@ -166,7 +166,7 @@ namespace Kestrel.UI
                     continue;
                 m_Finished.Add(test.Key);
                 bool passed = row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open;
-                string name = row?.Name ?? $"Lift #{test.Key}"; // every building is tested
+                string name = row?.Name ?? $"Lift #{test.Key}";
                 m_Events.Add(m_View.Date, passed ? NotificationKind.Good : NotificationKind.Warning,
                              passed ? row.Lifecycle == BuildingLifecycle.TestRun ? $"{name} passed its test. Open it for guests." : $"{name} passed its test" : $"The test of {name} stopped. Start a new one.",
                              building: row?.Id ?? 0, topic: MessageText.TopicOf(test.Key, m_View));
@@ -240,7 +240,7 @@ namespace Kestrel.UI
                 var action = pair.Value;
                 bool visible = route && (key switch
                 {
-                    "Test" => lift || building,
+                    "Test" => lift,
                     "Return" => school || (lift && m_Return != 0),
                     "Edit" => school,
                     _ => true
@@ -251,7 +251,7 @@ namespace Kestrel.UI
                 action.Button.Interactable = key switch
                 {
                     "Test" => closed,
-                    "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
+                    "Open" => lift ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
                     _ => true
                 };
@@ -264,8 +264,8 @@ namespace Kestrel.UI
                     "Return" => m_ReturnLabel,
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
-                    "Open" when (lift || building) && closed => "Test first",
-                    "Open" when remaining > 0 => "Wait for test",
+                    "Open" when lift && closed => "Test first",
+                    "Open" when lift && remaining > 0 => "Wait for test",
                     "Test" when row.Lifecycle == BuildingLifecycle.Open => "Close first",
                     "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
                     _ => key
