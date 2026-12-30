@@ -61,9 +61,9 @@ namespace Kestrel.UI
             {
                 if (m_Buildings.TryGetValue(building.Id, out string known))
                 {
+                    m_Buildings[building.Id] = building.Name;
                     if (known != building.Name)
                         Renamed(building.Id, known, building.Name);
-                    m_Buildings[building.Id] = building.Name;
                     continue;
                 }
                 m_Buildings.Add(building.Id, building.Name);
@@ -147,6 +147,22 @@ namespace Kestrel.UI
             return !quiet;
         }
 
+        // What the things a message is about are called now.
+        private List<string> NamesOf(ulong building, ulong subject, IReadOnlyList<ulong> named)
+        {
+            var names = new List<string>();
+            void Take(ulong thing)
+            {
+                if (thing != 0 && m_Buildings.TryGetValue(thing, out string name))
+                    names.Add(name);
+            }
+            Take(building);
+            Take(subject);
+            foreach (ulong thing in named ?? Array.Empty<ulong>())
+                Take(thing);
+            return names;
+        }
+
         // The messages about a thing call it what it is called now.
         private void Renamed(ulong building, string from, string to)
         {
@@ -156,7 +172,7 @@ namespace Kestrel.UI
                 foreach (ulong thing in m_All[i].Named)
                     names |= thing == building;
                 if (names)
-                    m_All[i] = m_All[i].Renamed(from, to);
+                    m_All[i] = m_All[i].Renamed(from, to, NamesOf(building, m_All[i].SubjectBuilding, m_All[i].Named));
             }
         }
 
@@ -179,7 +195,7 @@ namespace Kestrel.UI
         public void Add(ResortDate when, NotificationKind kind, string text, int lift = -1, ulong building = 0, bool passes = false,
                         MessageTopic topic = MessageTopic.Lift, string more = null, IReadOnlyList<ulong> others = null, IReadOnlyList<ulong> named = null)
         {
-            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more) { Passes = passes, Others = others ?? Array.Empty<ulong>(), Named = named ?? Array.Empty<ulong>() });
+            m_All.Add(new ResortNotification(m_NextId++, kind, text, when, lift, building, topic, more, NamesOf(0, building, named)) { Passes = passes, Others = others ?? Array.Empty<ulong>(), Named = named ?? Array.Empty<ulong>() });
             if (m_All.Count > Kept)
                 m_All.RemoveRange(0, m_All.Count - Kept);
         }

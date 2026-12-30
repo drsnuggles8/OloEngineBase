@@ -81,13 +81,14 @@ namespace Kestrel::Names
         bool IsName(std::string_view text)
         {
             bool visible = false;
+            u32 letters = 0;
             if (text.size() >= kNameStorage)
                 return false;
             while (!text.empty())
             {
                 const sizet length = CharacterLength(text);
                 const auto lead = static_cast<u8>(text.front());
-                if (length == 0 || lead < 0x20 || lead == 0x7F)
+                if (length == 0 || lead < 0x20 || lead == 0x7F || ++letters > kMaxLetters)
                     return false;
                 visible |= lead != ' ';
                 text.remove_prefix(length);
@@ -447,8 +448,8 @@ namespace Kestrel::Names
         if (at < 0)
             return 0;
         // What the construction site would undo instead goes first if it came after the renaming.
-        const u64 built = selected == 0 ? Construction::NextUndoable(scene) : site->Undo.Find(selected) >= 0 ? selected
-                                                                                                             : 0;
+        const u64 built = selected == 0 ? Construction::NextUndoable(scene) : Construction::IsUndoable(scene, selected) ? selected
+                                                                                                                        : 0;
         const Change& change = names->Undo[at];
         return built != 0 && StampOf(*names, built) > change.At ? 0 : change.Record;
     }

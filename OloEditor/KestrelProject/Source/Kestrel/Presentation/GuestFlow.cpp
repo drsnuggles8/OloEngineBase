@@ -510,7 +510,8 @@ namespace Kestrel::GuestFlow
 
     bool HeldEverythingUp(const LiftFlow& lift)
     {
-        return lift.BottleneckSeconds != 0 && lift.State == Lifts::LiftState::Stopped && lift.Cause == Lifts::StopCause::AfterHours;
+        // Closing too: it takes nobody new, while the last riders are still on it.
+        return lift.BottleneckSeconds != 0 && lift.State != Lifts::LiftState::Running && lift.Cause == Lifts::StopCause::AfterHours;
     }
 
     std::string AverageWaitLine(const LiftFlow& lift)
@@ -521,7 +522,10 @@ namespace Kestrel::GuestFlow
     std::string DescribeQueue(const LiftFlow& lift)
     {
         if (HeldEverythingUp(lift))
-            return std::format("It held everything up today: {}.", AverageWaitLine(lift));
+        {
+            const std::string closing = lift.State == Lifts::LiftState::Closing ? Lifts::Describe({ lift.State, lift.Cause }, lift.Closures) + ' ' : std::string();
+            return std::format("{}It held everything up today: {}.", closing, AverageWaitLine(lift));
+        }
         if (lift.BottleneckSeconds != 0)
         {
             LiftFlow now = lift;

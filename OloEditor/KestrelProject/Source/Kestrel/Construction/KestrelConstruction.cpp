@@ -2242,6 +2242,12 @@ namespace Kestrel::Construction
         return site ? ActionTarget(scene, *site, Action::Undo, 0) : 0;
     }
 
+    bool IsUndoable(const Scene& scene, u64 id)
+    {
+        const auto* site = Find(scene);
+        return site && site->Undo.Find(id) >= 0 && Undoable(scene, *site, ReliedOn(*site), id);
+    }
+
     PisteNetwork::TrailQuote GetTrailPreview(const Scene& scene, const PisteNetwork::TrailCommand& command)
     {
         TrailPlacement draft;

@@ -473,6 +473,11 @@ namespace Kestrel::Tests
         evening.Cause = Lifts::StopCause::AfterHours;
         EXPECT_EQ(DescribeQueue(evening), "It held everything up today: guests waited 18 min on average.");
         EXPECT_FALSE(DescribeRemedy(evening).empty());
+        LiftFlow lastRiders = evening;
+        lastRiders.State = Lifts::LiftState::Closing;
+        EXPECT_EQ(DescribeQueue(lastRiders), "Closing: it serves this queue, then stops. " + DescribeQueue(evening)) << "closed for the day, with the last riders still on it";
+        lastRiders.Cause = Lifts::StopCause::TemporaryClosure;
+        EXPECT_FALSE(HeldEverythingUp(lastRiders)) << "the player closed it: the day goes on";
         EXPECT_FALSE(QueueStaysLong(QueueOf(120, 11, 0, 0))) << "it is getting shorter";
         EXPECT_TRUE(QueueStaysLong(QueueOf(120, 11, 0)));
         EXPECT_EQ(DescribeRemedy(holding(QueueOf(120, 11, 28))), DescribeRemedy(QueueOf(120, 11, 28)));
