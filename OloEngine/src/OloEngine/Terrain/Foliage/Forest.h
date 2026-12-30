@@ -45,6 +45,27 @@ namespace OloEngine
         [[nodiscard]] f32 Share(f32 habitat) const;
     };
 
+    struct ForestMask;
+
+    // The part of a forest that follows the terrain and changes slowly, sampled ahead on a grid
+    // over one square of ground. For a map, which asks at millions of places: the field costs far
+    // more than everything else about a tree. The play area's own trees ask the mask itself.
+    struct ForestBroadField
+    {
+        TArray<f32> Values; // Posts^2
+        u32 Posts = 0;
+        glm::vec2 Origin{};
+        glm::vec2 Size{};
+
+        // Empty for a mask that does not follow the terrain.
+        [[nodiscard]] static ForestBroadField Sample(const ForestMask& mask, const ForestGround& ground, u32 posts);
+        [[nodiscard]] bool IsEmpty() const
+        {
+            return Values.IsEmpty();
+        }
+        [[nodiscard]] f32 At(glm::vec2 point) const;
+    };
+
     struct ForestMask
     {
         u32 Seed = 0;
@@ -58,9 +79,15 @@ namespace OloEngine
 
         [[nodiscard]] bool IsValid() const;
         [[nodiscard]] ForestStand At(glm::vec2 point, const ForestGround& ground = {}) const;
+        // The same from a field sampled ahead. `Field` leaves out the ragged edge where the forest is
+        // closed or open whatever it adds.
+        [[nodiscard]] ForestStand At(glm::vec2 point, const ForestBroadField& broad) const;
         // The share for a species that likes the place without limit.
         [[nodiscard]] f32 Weight(glm::vec2 point, const ForestGround& ground = {}) const;
         [[nodiscard]] bool operator==(const ForestMask& other) const;
+
+      private:
+        void ApplyOpenings(glm::vec2 point, ForestStand& stand) const;
     };
 
     struct ForestCorridor

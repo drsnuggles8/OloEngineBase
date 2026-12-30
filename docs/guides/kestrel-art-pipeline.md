@@ -59,7 +59,9 @@ to be, with three reference assets and the budgets' reasons, in the
    ([the keys](../../OloEditor/KestrelProject/Assets/Models/Piste/ArrowBoard/README.md#text-fields)).
    Add a register entry for the new asset folder (see [the licence register](#the-licence-register)).
 4. Validate: `OloEngine-Tests --gtest_filter=KestrelArtPipeline*` (headless, about a second per
-   asset). For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
+   asset). Where no engine is built, `python OloEditor/KestrelProject/Tools/ArtPipeline/test_exported_models.py` finds three of its
+   faults in the exported files: a pivot off the middle, triangles without texture area, a surface close behind a picture. It does
+   not replace the validator. For the look, `Tools/ArtPipeline/preview.py` renders a Blender preview (`--shot=` takes a
    close-up's seven numbers) with Cycles on the processor, so it needs no GPU claim. Give Blender `-t 12` to leave
    cores to other sessions; the tools themselves run below normal priority (`kestrel_process.py`). For the pictures that get approved, one command validates, captures on
    both backends and lays out a contact sheet per part in `OloEditor/assets/tests/visual/sheets/`:
@@ -166,6 +168,8 @@ with 20,000 skiers on screen ([north-star.md](../process/north-star.md)):
 | Wheel | 8,500 | 1024 | 8 MiB | 2 | 0.2–0.8 m | BaseAnchor |
 | Character | 9,000 | 512 | 4 MiB | 3 | 1.5–2.1 m | BaseCentre |
 | AnchoredProp | 15,000 | 1024 | 8 MiB | 2 | 0.8–6 m | BaseAnchor |
+| Boundary (pasture fence) | 600 | 2048 | 12 MiB | 2 | 0.8–3.6 m | BaseAnchor |
+| StoneWall (4 m of dry-stone wall) | 8,000 | 2048 | 12 MiB | 2 | 0.8–1.4 m | BaseAnchor |
 | Stake | 80 | 1024 | 8 MiB | 1 | 0.8–3 m | BaseAnchor |
 | Mast | 9,000 | 1024 | 8 MiB | 2 | 2.5–14 m | BaseAnchor |
 | WallProp | 2,500 | 1024 | 8 MiB | 1 | 0.2–1.5 m | BaseAnchor, on the wall's face |

@@ -32,9 +32,23 @@
     {
       "name": "Attendant",
       "model": "Models/People/AttendantLOD0.gltf"
+    },
+    {
+      "name": "Patroller",
+      "model": "Models/People/PatrollerLOD0.gltf"
+    },
+    {
+      "name": "Instructor",
+      "model": "Models/People/InstructorLOD0.gltf"
+    },
+    {
+      "name": "Groomer",
+      "model": "Models/People/GroomerLOD0.gltf"
     }
   ],
   "liftAttendant": "Attendant",
+  "patroller": "Patroller",
+  "skiInstructor": "Instructor",
   "clips": {
     "FallSlide": "Fall",
     "FallSpin": "Fall",

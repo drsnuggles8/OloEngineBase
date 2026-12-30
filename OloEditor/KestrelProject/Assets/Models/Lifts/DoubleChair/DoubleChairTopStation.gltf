@@ -217,16 +217,16 @@
   },
   {
    "doubleSided": true,
-   "name": "TrimSigns",
+   "name": "SnowPacked",
    "pbrMetallicRoughness": {
-    "metallicFactor": 1.0,
-    "roughnessFactor": 1.0,
     "baseColorFactor": [
-     1.0,
-     1.0,
-     1.0,
+     0.8,
+     0.8,
+     0.8,
      1.0
     ],
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
     "baseColorTexture": {
      "index": 21
     },
@@ -239,6 +239,32 @@
    },
    "occlusionTexture": {
     "index": 22
+   }
+  },
+  {
+   "doubleSided": true,
+   "name": "TrimSigns",
+   "pbrMetallicRoughness": {
+    "metallicFactor": 1.0,
+    "roughnessFactor": 1.0,
+    "baseColorFactor": [
+     1.0,
+     1.0,
+     1.0,
+     1.0
+    ],
+    "baseColorTexture": {
+     "index": 24
+    },
+    "metallicRoughnessTexture": {
+     "index": 25
+    }
+   },
+   "normalTexture": {
+    "index": 26
+   },
+   "occlusionTexture": {
+    "index": 25
    }
   }
  ],
@@ -326,6 +352,15 @@
      },
      "indices": 35,
      "material": 8
+    },
+    {
+     "attributes": {
+      "POSITION": 36,
+      "NORMAL": 37,
+      "TEXCOORD_0": 38
+     },
+     "indices": 39,
+     "material": 9
     }
    ]
   }
@@ -606,6 +641,40 @@
   {
    "bufferView": 32,
    "componentType": 5126,
+   "count": 952,
+   "max": [
+    6.349999904632568,
+    1.0666017532348633,
+    -1.0700000524520874
+   ],
+   "min": [
+    1.0399999618530273,
+    -0.0760989561676979,
+    -3.5
+   ],
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 33,
+   "componentType": 5126,
+   "count": 952,
+   "type": "VEC3"
+  },
+  {
+   "bufferView": 34,
+   "componentType": 5126,
+   "count": 952,
+   "type": "VEC2"
+  },
+  {
+   "bufferView": 35,
+   "componentType": 5123,
+   "count": 5196,
+   "type": "SCALAR"
+  },
+  {
+   "bufferView": 36,
+   "componentType": 5126,
    "count": 4,
    "max": [
     0.8500001430511475,
@@ -620,19 +689,19 @@
    "type": "VEC3"
   },
   {
-   "bufferView": 33,
+   "bufferView": 37,
    "componentType": 5126,
    "count": 4,
    "type": "VEC3"
   },
   {
-   "bufferView": 34,
+   "bufferView": 38,
    "componentType": 5126,
    "count": 4,
    "type": "VEC2"
   },
   {
-   "bufferView": 35,
+   "bufferView": 39,
    "componentType": 5123,
    "count": 6,
    "type": "SCALAR"
@@ -833,32 +902,56 @@
   },
   {
    "buffer": 0,
-   "byteLength": 48,
+   "byteLength": 11424,
    "byteOffset": 1981744,
    "target": 34962
   },
   {
    "buffer": 0,
+   "byteLength": 11424,
+   "byteOffset": 1993168,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 7616,
+   "byteOffset": 2004592,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 10392,
+   "byteOffset": 2012208,
+   "target": 34963
+  },
+  {
+   "buffer": 0,
    "byteLength": 48,
-   "byteOffset": 1981792,
+   "byteOffset": 2022600,
+   "target": 34962
+  },
+  {
+   "buffer": 0,
+   "byteLength": 48,
+   "byteOffset": 2022648,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 32,
-   "byteOffset": 1981840,
+   "byteOffset": 2022696,
    "target": 34962
   },
   {
    "buffer": 0,
    "byteLength": 12,
-   "byteOffset": 1981872,
+   "byteOffset": 2022728,
    "target": 34963
   }
  ],
  "buffers": [
   {
-   "byteLength": 1981884,
+   "byteLength": 2022740,
    "uri": "DoubleChairTopStation.bin"
   }
  ],
@@ -925,6 +1018,15 @@
   },
   {
    "uri": "../../../Materials/Library/TrimLiftNormal.png"
+  },
+  {
+   "uri": "../../../Materials/Library/SnowSettledColor.png"
+  },
+  {
+   "uri": "../../../Materials/Library/SnowSettledORM.png"
+  },
+  {
+   "uri": "../../../Materials/Library/SnowSettledNormal.png"
   },
   {
    "uri": "../../../Materials/Library/TrimSignsColor.png"
@@ -1031,6 +1133,18 @@
   },
   {
    "source": 23,
+   "sampler": 0
+  },
+  {
+   "source": 24,
+   "sampler": 0
+  },
+  {
+   "source": 25,
+   "sampler": 0
+  },
+  {
+   "source": 26,
    "sampler": 0
   }
  ],

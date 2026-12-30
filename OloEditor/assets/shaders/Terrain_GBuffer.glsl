@@ -426,6 +426,7 @@ layout(location = 5) out vec4 o_GBufferBakedGI;
 #include "include/TerrainPixelNormal.glsl"
 #include "include/TerrainRelief.glsl"
 #include "include/TerrainOpenGround.glsl"
+#include "include/TerrainWetShine.glsl"
 
 void main()
 {
@@ -595,8 +596,9 @@ void main()
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);
-    // emissive.a = 0.0 → lit. Terrain does not emit light of its own.
-    o_GBufferEmissive = vec4(0.0, 0.0, 0.0, 0.0);
+    // Terrain does not emit light of its own. .a: lit, a generic surface, and its wet shine.
+    o_GBufferEmissive = vec4(0.0, 0.0, 0.0, oloEncodeGBufferWetShine(oloTerrainWetShine(
+                                                v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, geometricN, placeDx, placeDy, canopyCover, snowWeight)));
     // Static terrain → zero screen-space velocity.
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(0.0, 0.0, 1.0, snowWeight);

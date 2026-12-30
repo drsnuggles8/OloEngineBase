@@ -461,7 +461,7 @@ vec3 ComputeDeferredLitSplit(
 #ifdef SNOW_LAYER_GLSL
     float snowRoughness = roughness; // what decides the glints, before the rain
 #endif
-    atmosphereApplyWetness(albedo, roughness, N);
+    atmosphereApplyWetness(albedo, roughness, N, oloGBufferFlagsWetShine(gbFlags));
     float sunVisibility = atmosphereSunVisibility(worldPos);
 
     bool enableIBL     = u_DeferredControls.x > 0.5;

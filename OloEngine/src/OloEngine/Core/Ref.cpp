@@ -15,18 +15,15 @@ namespace OloEngine
         std::unordered_map<const RefCounted*, u64> references;
         u64 nextGeneration = 1; // 0 means "no object"
         FMutex mutex;
-        std::atomic<bool> isValid{ true };
-
-        ~LiveReferencesData()
-        {
-            isValid = false;
-        }
     };
 
     static LiveReferencesData& GetLiveReferencesData()
     {
-        static LiveReferencesData data;
-        return data;
+        // Deliberately leaked, never destroyed. The task scheduler is a global that
+        // stops its workers in its own destructor, which runs after a function-local
+        // static's: a worker still releases a Ref then, and would do it on a dead map.
+        static auto* data = new LiveReferencesData();
+        return *data;
     }
 
     // RefCounted implementation
@@ -58,21 +55,8 @@ namespace OloEngine
         {
             auto& data = GetLiveReferencesData();
 
-            // Check if the tracking system is still valid
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                // System is shutting down, don't attempt to access the hash table
-                return;
-            }
-
             TUniqueLock<FMutex> lock(data.mutex);
             OLO_CORE_ASSERT(instance);
-
-            // Double-check after acquiring the lock
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return;
-            }
 
             if (data.references.try_emplace(instance, data.nextGeneration).second)
             {
@@ -83,17 +67,9 @@ namespace OloEngine
         u64 LiveGeneration(const RefCounted* instance)
         {
             auto& data = GetLiveReferencesData();
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return 0;
-            }
 
             TUniqueLock<FMutex> lock(data.mutex);
             OLO_CORE_ASSERT(instance);
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return 0;
-            }
 
             const auto found = data.references.find(instance);
             return found != data.references.end() ? found->second : 0;
@@ -103,21 +79,8 @@ namespace OloEngine
         {
             auto& data = GetLiveReferencesData();
 
-            // Check if the tracking system is still valid
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                // System is shutting down, assume all references are dead
-                return false;
-            }
-
             TUniqueLock<FMutex> lock(data.mutex);
             OLO_CORE_ASSERT(instance);
-
-            // Double-check after acquiring the lock
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return false;
-            }
 
             const auto found = data.references.find(instance);
             return found != data.references.end() && found->second == generation;
@@ -127,14 +90,6 @@ namespace OloEngine
         {
             auto& data = GetLiveReferencesData();
             OLO_CORE_ASSERT(instance);
-
-            // Shutting down: the registry is torn down (or tearing down), so there is
-            // nobody left to race a WeakRef::Lock() against — decrement and authorize
-            // the delete without touching the (possibly torn-down) registry.
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return instance->DecRefCount() == 0;
-            }
 
             // The decrement itself must happen *inside* this critical section, not
             // before it. An earlier version of this function decremented lock-free
@@ -147,11 +102,6 @@ namespace OloEngine
             // a theoretical race). Doing the decrement under the same lock TryLockLive()
             // uses closes that window entirely: the two can never interleave.
             TUniqueLock<FMutex> lock(data.mutex);
-
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return instance->DecRefCount() == 0;
-            }
 
             if (instance->DecRefCount() != 0)
             {
@@ -167,17 +117,7 @@ namespace OloEngine
             auto& data = GetLiveReferencesData();
             OLO_CORE_ASSERT(instance);
 
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return false;
-            }
-
             TUniqueLock<FMutex> lock(data.mutex);
-
-            if (!data.isValid.load(std::memory_order_acquire))
-            {
-                return false;
-            }
 
             // Membership in the live-reference set is the authoritative signal: it is
             // only removed by Release() while holding this same lock, right before

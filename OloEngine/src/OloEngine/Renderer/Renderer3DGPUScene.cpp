@@ -100,6 +100,10 @@ namespace OloEngine
             {
                 flags |= GPUSceneMaterialFlagDisableShadowCasting;
             }
+            if (const WetSurface wet = material.GetWetSurface(); wet != WetSurface::Sealed)
+            {
+                flags |= wet == WetSurface::Soaking ? GPUSceneMaterialFlagSoaksRain : GPUSceneMaterialFlagStonyInRain;
+            }
             if (material.IsIBLEnabled())
             {
                 flags |= GPUSceneMaterialFlagIBL;

@@ -917,6 +917,7 @@ jobs:
       # it never appears rather than guessing at a pass/skip ratio.
       # ---------------------------------------------------------------------
       - name: Assert GPU tests actually ran
+        id: gpu_ran
         if: always()
         run: |
           python3 - <<'PY'
@@ -1089,11 +1090,12 @@ jobs:
       # Only the images this job changed: each shard's checkout still has the other shard's
       # old ones, and unpacking both artifacts must not put those back. The record says that the
       # shard got here and how its suite ended: a shard that changed no image and one that died
-      # look the same without it.
+      # look the same without it. So does one whose GPU tests were all skipped: the suite passes then.
       - name: Collect the baselines this job rewrote
         if: always() && (inputs.golden_rebase || inputs.perf_rebase)
         env:
           SUITE_OUTCOME: ${{ steps.suite.outcome }}
+          GPU_RAN_OUTCOME: ${{ steps.gpu_ran.outcome }}
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ strategy.job-total }}
         run: |
@@ -1105,6 +1107,7 @@ jobs:
           {
             echo "run $GITHUB_RUN_ID attempt $GITHUB_RUN_ATTEMPT, commit $GITHUB_SHA"
             echo "shard $SHARD of $SHARDS, suite step: $SUITE_OUTCOME"
+            echo "GPU tests actually ran: $GPU_RAN_OUTCOME"
             echo "images changed: $(find test_results/rebaked -name '*.png' | wc -l)"
           } | tee "test_results/rebaked/OloEditor/assets/tests/rebake_record_$SHARD.txt"
 

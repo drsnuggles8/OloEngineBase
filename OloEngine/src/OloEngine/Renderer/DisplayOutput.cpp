@@ -363,6 +363,12 @@ namespace OloEngine
         return ResolveDisplayMapping(state.Selection.Mode, state.Settings, state.Capabilities);
     }
 
+    DisplayMapping DisplayOutput::GetViewMapping(const bool composeForSdr) noexcept
+    {
+        const State& state = MutableState();
+        return ResolveDisplayMapping(composeForSdr ? DisplayOutputMode::SDR : state.Selection.Mode, state.Settings, state.Capabilities);
+    }
+
     void DisplayOutput::SetCompositionGamma(const f32 gamma) noexcept
     {
         MutableState().CompositionGamma = std::clamp(Finite(gamma, 2.2f), kMinHdrCompositionGamma, 5.0f);

@@ -5,7 +5,8 @@
 - `LogBench`: a larch trunk halved and flattened with the axe, on two blocks, 2.1 m, for the edge of a slope. The seat
   is 0.44 m up and has no back.
 
-Each `…Snow` part is the same thing after a snowfall. The game does not switch to it yet.
+Each `…Snow` part is the same thing after a snowfall. At the coach stop the game shows
+the `LogBench` in snow where the simulation has snow (`ValleyVisuals.cpp`).
 
 Reference: [benches-in-snow-igls-1960](../../../../docs/content/reference/benches-in-snow-igls-1960.jpg) ([authors and
 licences](../../../../docs/content/reference/NOTICE.md)).

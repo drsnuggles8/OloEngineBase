@@ -15,6 +15,9 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Economy/KestrelEconomyComponent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -270,6 +273,9 @@ namespace Kestrel::Tests
         }
         // A closing lift stops for the night too, and says it serves its queue first.
         EXPECT_EQ(L::Describe({ L::LiftState::Closing, L::StopCause::AfterHours }, 0), "Closing: it serves this queue, then stops.");
+        // The wind says how strong it is (#1864), and the player only waits.
+        EXPECT_EQ(L::Describe({ L::LiftState::Stopped, L::StopCause::Wind, 72 }, 0), "Gusts of 72 km/h across the line.");
+        EXPECT_EQ(Problems::Of(L::StopCause::Wind)->Outlook.ToView(), "It starts again by itself when the wind drops.");
     }
 
     TEST(KestrelProblemStates, EveryLifecycleAndClosureIsNamed)
@@ -394,6 +400,17 @@ namespace Kestrel::Tests
         ExpectNamed(Problems::OfGoingHome(Cold, 40, 350, true), "cold beside a kitchen");
     }
 
+    TEST(KestrelProblemStates, AFullHutIsAProblemWhenManyFoundNoSeat)
+    {
+        EXPECT_FALSE(Problems::OfSeats(9, 9));
+        const auto full = Problems::OfSeats(23, 12);
+        ExpectNamed(full, "full");
+        EXPECT_EQ(full->What.ToView(), "is full at noon");
+        EXPECT_EQ(Problems::OfSeats(23, 11)->What.ToView(), "was full today") << "most came at another time";
+        EXPECT_EQ(full->Why.ToView(), "23 guests found no free seat today.");
+        EXPECT_TRUE(full->Helps.ToView().contains("another hut") && full->Helps.ToView().contains("restaurant"));
+    }
+
     TEST(KestrelProblemStates, EveryIdleBuildingIsNamed)
     {
         WalkThrough<SkiSchool::Status>("ski school", { SkiSchool::Status::Teaching }, [](SkiSchool::Status status)
@@ -504,6 +521,81 @@ namespace Kestrel::Tests
         const auto about = Problems::About(scene, mountain.Lift);
         EXPECT_EQ(about[0].Helps.ToView(), GuestFlow::DescribeRemedy(*flow));
         EXPECT_EQ(about[0].What.ToView(), std::format("Lift #{}: {}", mountain.Lift, GuestFlow::QueueLine(flow->Waiting, flow->WaitSeconds, true)));
+    }
+
+    // #2293: one row for the lift, from the hour its average wait passes what guests put up with to midnight,
+    // whether there is a queue at the moment or not.
+    TEST_F(KestrelProblems, TheLiftThatHoldsEverythingUpIsOneRowAllDay)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        Economy::Ensure(scene).MarketPercent = 0; // only the riders below
+        const Mountain busy = Build(scene, 1), quiet = Build(scene, 2);
+        Open(scene, busy);
+        Open(scene, quiet);
+        const auto rows = [&]
+        {
+            TArray<Problem> queues;
+            for (const Problem& problem : Problems::Collect(scene))
+                if (problem.Cause == Cause::LongQueue)
+                    queues.Add(problem);
+            return queues;
+        };
+        const auto expectOne = [&](Level level, const std::string& what, bool evening = false)
+        {
+            const auto listed = rows();
+            ASSERT_EQ(listed.Num(), 1);
+            EXPECT_EQ(listed[0].Level, level);
+            EXPECT_EQ(listed[0].What.ToView(), what);
+            EXPECT_EQ(listed[0].Lift, busy.Line);
+            const u32 seconds = Economy::Find(scene)->Ahead.BottleneckWaitSeconds;
+            ASSERT_GT(seconds, Guests::Tuning::kToleratedWaitSeconds);
+            const u32 minutes = (seconds + 30) / 60;
+            // The lift's own panel says the same (Overlay_GetQueue).
+            const auto flow = GuestFlow::ReadLift(scene, busy.Line);
+            ASSERT_TRUE(flow);
+            const std::string panel = GuestFlow::DescribeQueue(*flow);
+            if (evening)
+            {
+                EXPECT_EQ(listed[0].Why.ToView(), std::format("Guests waited {} min on average.", minutes));
+                EXPECT_EQ(panel, std::format("It held everything up today: guests waited {} min on average.", minutes));
+            }
+            else
+            {
+                EXPECT_TRUE(panel.ends_with(std::format(" It holds everything up today: guests waited {} min on average.", minutes))) << panel;
+                EXPECT_EQ(listed[0].Why.ToView(), panel);
+            }
+            EXPECT_EQ(listed[0].Helps.ToView(), GuestFlow::DescribeRemedy(*flow));
+            EXPECT_FALSE(listed[0].Helps.IsEmpty());
+        };
+        const std::string holds = std::format("Lift #{}: holds everything up today", busy.Lift);
+
+        ApplyNow(scene, L::kSetDemandCommand, L::SetDemandCommand{ busy.Line, 3'000, 0, 0 });
+        ApplyNow(scene, L::kSetDemandCommand, L::SetDemandCommand{ quiet.Line, 60, 0, 0 });
+        RunUntil(scene, At(11, 30));
+        auto flow = GuestFlow::ReadLift(scene, busy.Line);
+        ASSERT_TRUE(flow && GuestFlow::QueueStaysLong(*flow));
+        expectOne(Level::Warning, std::format("Lift #{}: {}", busy.Lift, GuestFlow::QueueLine(flow->Waiting, flow->WaitSeconds, true)));
+
+        // Nobody comes any more: the queue gets shorter by itself, the day's average stays.
+        ApplyNow(scene, L::kSetDemandCommand, L::SetDemandCommand{ busy.Line, 0, 0, 0 });
+        RunUntil(scene, At(12));
+        flow = GuestFlow::ReadLift(scene, busy.Line);
+        ASSERT_TRUE(flow && !GuestFlow::QueueStaysLong(*flow));
+        expectOne(Level::Note, holds);
+
+        // A lift that stands still says why, and nothing about its queue.
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ busy.Lift, C::Weather });
+        EXPECT_TRUE(rows().IsEmpty());
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ busy.Lift, 0 });
+
+        // The evening, when the player plans the next lift, and then a new day.
+        RunUntil(scene, At(21));
+        ASSERT_EQ(L::StatusOf(scene, *L::FindLift(*L::Find(scene), busy.Line)).Cause, L::StopCause::AfterHours);
+        expectOne(Level::Note, std::format("Lift #{}: held everything up today", busy.Lift), true);
+        RunUntil(scene, At(25));
+        EXPECT_TRUE(rows().IsEmpty());
+        EXPECT_EQ(GuestFlow::ReadLift(scene, busy.Line)->BottleneckSeconds, 0u);
     }
 
     TEST_F(KestrelProblems, APisteSaysWhatThePatrolOwesIt)
