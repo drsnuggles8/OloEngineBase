@@ -11,6 +11,7 @@
 // and OLO_KESTREL_ENVIRONMENT_HOUR=17 takes that hour in place of noon, for a low sun.
 // OLO_KESTREL_ENVIRONMENT_TILES=1 fails a view in which snow ends in straight lines at the borders of
 // the snowpack's 250 m tiles (#2240): DAY=235 with Backlit_1_340m, DAY=45 with Both_4_5km.
+// OLO_KESTREL_ENVIRONMENT_VIEW="Ridge -1300 1500 900 -3000 1050 3100" adds a view of your own: name, eye, target.
 
 #include "OloEnginePCH.h"
 
@@ -33,6 +34,8 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainForm.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -45,6 +48,7 @@
 #include <iostream>
 #include <map>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -307,6 +311,20 @@ namespace Kestrel::Tests
                 }
                 return true;
             };
+            // Not every steep slope is rock: the terrain's own map says which is (#2173).
+            const auto rockAt = [&](glm::vec2 at)
+            {
+                for (const auto entity : scene->GetAllEntitiesWith<TerrainComponent>())
+                {
+                    Entity owner{ entity, scene.Raw() };
+                    auto& terrain = owner.GetComponent<TerrainComponent>();
+                    const auto form = terrain.m_TerrainData ? terrain.m_TerrainData->LoadForm(terrain.m_HeightScale) : nullptr;
+                    const glm::vec3 corner = scene->RebasedToAbsolute(owner.GetComponent<TransformComponent>().Translation);
+                    if (form)
+                        return form->SharesAt((at.x - corner.x) / terrain.m_WorldSizeX, (at.y - corner.z) / terrain.m_WorldSizeZ).x;
+                }
+                return 0.0f;
+            };
             glm::vec2 sunnyRock = kCragSite;
             f32 best = 0.0f;
             // The steep face the sun of the hour only just reaches, from behind.
@@ -321,23 +339,25 @@ namespace Kestrel::Tests
                 for (f32 x = -4000.0f; x <= 4000.0f; x += 50.0f)
                 {
                     const glm::vec2 down = downhillAt({ x, z }, 20.0f);
-                    if (glm::length(down) < 1.1f)
+                    const f32 steep = glm::length(down);
+                    if (steep < 0.9f)
                         continue;
                     const glm::vec3 normal = glm::normalize(glm::vec3(down.x, 1.0f, down.y));
                     const f32 facing = glm::dot(normal, toSun);
-                    if (facing > best && lit(groundAt({ x, z }), toSun))
+                    if (facing > best && rockAt({ x, z }) > 0.7f && lit(groundAt({ x, z }), toSun))
                     {
                         best = facing;
                         sunnyRock = { x, z };
                     }
                     const f32 shown = glm::dot(normal, shownSun);
-                    if (shown > 0.1f && shown < grazing && lit(groundAt({ x, z }), shownSun))
+                    if (steep >= 1.1f && shown > 0.1f && shown < grazing && lit(groundAt({ x, z }), shownSun))
                     {
                         grazing = shown;
                         backlitRock = { x, z };
                     }
                 }
             }
+            ASSERT_GT(best, 0.0f) << "no rock in the sun";
             const glm::vec2 sunnyOut = glm::normalize(downhillAt(sunnyRock, 20.0f));
             const glm::vec3 sunny = groundAt(sunnyRock);
             std::cout << "[Environment] sunny rock at " << sunny.x << ", " << sunny.y << ", " << sunny.z << " facing the sun by " << best << " at a height of " << toSun.y << '\n';
@@ -351,7 +371,7 @@ namespace Kestrel::Tests
             const glm::vec3 rockView = glm::normalize(glm::vec3(sunnyOut.x + 0.3f * sunnyOut.y, 0.45f, sunnyOut.y - 0.3f * sunnyOut.x));
             const auto from = [&](glm::vec2 at, f32 above)
             { return groundAt(at) + up * above; };
-            const std::vector<View> views{
+            std::vector<View> views{
                 { "Stand_1_EyeHeight", from(kStand + glm::vec2(9.0f, 7.0f), 1.7f), stand + up * 6.0f },
                 { "Stand_2_25m", from(kStand + glm::vec2(24.0f, 16.0f), 1.7f), stand + up * 9.0f },
                 { "Crag_1_EyeHeight", from(foot + out * 9.0f + along * 5.0f, 1.7f), crag + up * 3.2f },
@@ -368,6 +388,18 @@ namespace Kestrel::Tests
                 { "Backlit_2_440m", backlit + backlitView * 440.0f, backlit },
                 { "StartCamera", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
+
+            if (const auto own = Env::Get("OLO_KESTREL_ENVIRONMENT_VIEW"))
+            {
+                std::istringstream text(*own);
+                View view;
+                while (text >> view.Name)
+                {
+                    text >> view.Eye.x >> view.Eye.y >> view.Eye.z >> view.Target.x >> view.Target.y >> view.Target.z;
+                    ASSERT_FALSE(text.fail()) << "not `name eye target`: " << *own;
+                    views.push_back(view);
+                }
+            }
 
             scene->SetGridVisible(false);
             scene->SetWorldAxisHelperVisible(false);

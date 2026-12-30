@@ -240,7 +240,10 @@ heights and hours; nothing simulated does so today.
 
 ### Limits
 
-Rock and scree limits were set by eye against the official orthophoto of the play area (basemap.at). Not covered: flat pale slabs
+Rock and scree limits were set by eye against the official orthophoto of the play area (basemap.at). Since #2166 a hard layer of the
+mountain shows rock on ground 7° less steep than that and a soft one 1.5° later, so steps lie at one height, one above the other.
+That holds above the forest only, from 1650 to 1900 m on. The survey
+still decides: a slope it has smooth gets no rock. Where the layers lie is computed, not surveyed. Not covered: flat pale slabs
 just below the crests, which shape alone does not give away.
 
 ## Still open
@@ -252,7 +255,7 @@ just below the crests, which shape alone does not give away.
 - **The forest still follows the old slope.** Trees are planted by the slope of the satellite model, so false steep edges leave
   bald spots in a wood. Planting by the surveyed slope is a change to the forest and belongs to #2166.
 - **Far mountains** are surveyed every 39 m. Their ledges and snow edges below that size are a pattern, not the place.
-- **Rock objects** (#2166) stand where the `Cliff` layer has weight and the ground of the simulation is steeper than 38 to 40°. That layer now has the
+- **Rock objects** (#2166) stand where the `Cliff` layer has weight and the ground of the simulation is steeper than 34°. That layer now has the
   form's rock, so false rock on wooded slopes loses its blocks, and a real face on ground the satellite model has too flat gets none.
 - **Dry meadow and heath** are ground layers of their own up close (#2166); from 120 m on, open ground draws both from the cover map. Whether
   the change between 40 and 120 m can be seen is judged in the game.
