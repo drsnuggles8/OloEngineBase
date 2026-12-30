@@ -7,6 +7,7 @@
 
 #include "KestrelOpeningResort.h"
 
+#include "Kestrel/Goals/KestrelGoals.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/PlayLog.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
@@ -213,5 +214,85 @@ namespace Kestrel::Tests
             EXPECT_EQ(lines.Count("the first ride is over"), 3u) << (skied ? "one more only without a run" : "it was missing") << '\n'
                                                                  << lines.All();
         }
+    }
+
+    TEST(KestrelPlayLog, LogsGoalsReachedAndFolded)
+    {
+        ResetWaterSystems();
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld({});
+        GameModuleHost::GetActive()->StartWorld(*scene);
+        Clock::Ensure(*scene).StepBudgetMicroseconds = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*scene, "a new game");
+        (void)scene->GetGameState().Commands.AddObserver([&log](const Scene& s, const GameCommandRecord& record)
+                                                         { log.Command(s, record); });
+
+        const auto apply = [&](std::string_view cmd, const auto& payload)
+        {
+            auto& commands = scene->GetGameState().Commands;
+            const auto receipt = commands.Submit(*scene, cmd, payload);
+            ASSERT_TRUE(receipt.Accepted) << cmd << ": " << receipt.Reason;
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto outcome = commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << cmd << ": " << outcome.Reason;
+        };
+        const auto advanceTo = [&](u64 target)
+        {
+            auto& commands = scene->GetGameState().Commands;
+            const auto receipt = commands.Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, 0 });
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < target; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            ASSERT_EQ(Clock::Now(*scene), target);
+        };
+
+        apply(Goals::kFoldCommand, Goals::FoldCommand{ 1, 0 });
+        apply(Goals::kFoldCommand, Goals::FoldCommand{ 0, 0 });
+        EXPECT_EQ(lines.Count("folded the goals"), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("showed the goals"), 1u) << lines.All();
+
+        // Pass the first goal alone.
+        apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene));
+        const u64 lift = Construction::Find(*scene)->Records.Last().Id;
+        log.Frame(*scene, 16.0f, true);
+        EXPECT_EQ(lines.Count("goal reached: Build a lift, after 0 minutes of play"), 1u) << lines.All();
+
+        // Pass two goals at once without a frame in between: both must be logged.
+        const auto built = LiftTool::FindBuilt(*scene, lift);
+        ASSERT_TRUE(built);
+        apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built));
+        const u64 piste = Construction::Find(*scene)->Records.Last().Id;
+        apply(Construction::kOpen, Construction::ObjectCommand{ piste });
+        apply(Construction::kTest, Construction::ObjectCommand{ lift });
+        advanceTo(Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds);
+        apply(Construction::kOpen, Construction::ObjectCommand{ lift });
+        apply(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.ticket_office"));
+        log.Frame(*scene, 16.0f, true);
+        EXPECT_EQ(lines.Count("goal reached: Open a lift and a piste, after "), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("goal reached: Build a ticket office, after "), 1u) << lines.All();
+
+        // Advance to season start, then open a hut in reach so all goals finish.
+        apply(Clock::kAdvanceToCommand, AdvanceToCommand{ 0, ClockEventBit(ClockEventClass::SkiSeasonOpen), 0 });
+        for (u32 i = 0; i < 20'000 && Clock::Find(*scene)->Pacing.Advancing; ++i)
+            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        log.Frame(*scene, 16.0f, true);
+        EXPECT_EQ(lines.Count("goal reached: Advance to the start of the season, after "), 1u) << lines.All();
+
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*scene));
+        apply(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut"));
+        const u64 hut = Construction::Find(*scene)->Records.Last().Id;
+        apply(Construction::kTest, Construction::ObjectCommand{ hut });
+        advanceTo((Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds + 59) / 60 * 60);
+        apply(Construction::kOpen, Construction::ObjectCommand{ hut });
+        log.Frame(*scene, 16.0f, true);
+        EXPECT_EQ(lines.Count("goal reached: Give your guests something to eat, after "), 1u) << lines.All();
+        EXPECT_EQ(lines.Count("all goals reached, after "), 1u) << lines.All();
     }
 } // namespace Kestrel::Tests

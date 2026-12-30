@@ -101,6 +101,27 @@ namespace Kestrel
             }
             return text;
         }
+
+        std::string_view GoalName(Goals::Step step)
+        {
+            switch (step)
+            {
+                case Goals::Step::BuildLift:
+                    return "Build a lift";
+                case Goals::Step::OpenLiftAndPiste:
+                    return "Open a lift and a piste";
+                case Goals::Step::TicketOffice:
+                    return "Build a ticket office";
+                case Goals::Step::SeasonStart:
+                    return "Advance to the start of the season";
+                case Goals::Step::FeedGuests:
+                    return "Give your guests something to eat";
+                case Goals::Step::Done:
+                case Goals::Step::Count:
+                    break;
+            }
+            return {};
+        }
     } // namespace
 
     std::string PlayDate(const Scene& scene)
@@ -114,6 +135,8 @@ namespace Kestrel
         *this = {};
         m_Running = true;
         RememberNames(scene);
+        if (const auto* goals = Goals::Find(scene))
+            m_GoalStep = goals->Step;
         // A loaded game may have had both. Rides are counted for today only; of the days before, the
         // reputation remembers whether anybody skied a run, and that never fades to nothing.
         if (const auto* guests = Guests::Find(scene))
@@ -169,8 +192,7 @@ namespace Kestrel
 
     void PlayLog::Command(const Scene& scene, const GameCommandRecord& record)
     {
-        // Folding the goals away is no event of the game.
-        if (!m_Running || record.Name == Goals::kFoldCommand)
+        if (!m_Running)
             return;
         std::string_view name = record.Name;
         if (name.starts_with("Kestrel."))
@@ -280,6 +302,11 @@ namespace Kestrel
             if (const auto command = Read<Research::ResearchCommand>(record))
                 text = std::format("researched {} for {}", ContentName(scene, command->Node), Money(command->QuotedCost));
         }
+        else if (record.Name == Goals::kFoldCommand)
+        {
+            if (const auto command = Read<Goals::FoldCommand>(record))
+                text = command->Folded ? "folded the goals" : "showed the goals";
+        }
         OLO_INFO("[Play] {}: {}", PlayDate(scene), text);
         RememberNames(scene);
     }
@@ -364,6 +391,29 @@ namespace Kestrel
         static_assert(std::tuple_size_v<decltype(Day::Complaints)> == Guests::kReasons);
         if (!m_Running)
             return;
+        if (const auto* goals = Goals::Find(scene))
+        {
+            if (!m_GoalStep)
+            {
+                m_GoalStep = goals->Step;
+            }
+            else if (goals->Step > *m_GoalStep)
+            {
+                for (u32 step = static_cast<u32>(*m_GoalStep); step < static_cast<u32>(goals->Step); ++step)
+                {
+                    const auto name = GoalName(static_cast<Goals::Step>(step));
+                    if (!name.empty())
+                        OLO_INFO("[Play] {}: goal reached: {}, after {:.0f} minutes of play", PlayDate(scene), name, m_Played / 60.0);
+                }
+                if (goals->Step == Goals::Step::Done)
+                    OLO_INFO("[Play] {}: all goals reached, after {:.0f} minutes of play", PlayDate(scene), m_Played / 60.0);
+                m_GoalStep = goals->Step;
+            }
+            else if (goals->Step < *m_GoalStep)
+            {
+                m_GoalStep = goals->Step;
+            }
+        }
         const auto* clock = Clock::Find(scene);
         if (const auto* guests = Guests::Find(scene); guests && clock)
         {

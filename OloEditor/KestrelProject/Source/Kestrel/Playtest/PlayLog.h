@@ -5,10 +5,13 @@
 // how the resort and the frame rate stand. Lines start with "[Play]". It reads the world and changes
 // nothing in it.
 
+#include "Kestrel/Goals/KestrelGoalsComponent.h"
+
 #include "OloEngine/Core/Base.h"
 
 #include <array>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -70,6 +73,7 @@ namespace Kestrel
         u64 m_NamesRevision = ~0ull;
         u64 m_NamesGiven = ~0ull;
         Day m_Day;
+        std::optional<Goals::Step> m_GoalStep;
         bool m_Running = false;
         bool m_HadGuests = false;
         bool m_HadRides = false;
