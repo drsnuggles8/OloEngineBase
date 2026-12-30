@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using OloEngine;
 
 namespace Kestrel.UI
@@ -18,19 +19,22 @@ namespace Kestrel.UI
         private Entity m_Build, m_BuildIconEntity, m_BuildLabelEntity, m_BuildRuleEntity, m_BuildPriceEntity;
         private Entity m_Cancel, m_CancelIconEntity;
         private Entity m_Reason, m_ReasonIconEntity, m_ReasonTextEntity;
+        private Entity m_WidthTag, m_WidthTextEntity;
 
         private UIButtonComponent m_BuildButton, m_CancelButton;
         private UIImageComponent m_BuildIcon, m_CancelIcon, m_ReasonIcon;
-        private UITextComponent m_BuildLabel, m_BuildPrice, m_ReasonText;
-        private UIPanelComponent m_BuildRule, m_ReasonPanel;
+        private UITextComponent m_BuildLabel, m_BuildPrice, m_ReasonText, m_WidthText;
+        private UIPanelComponent m_BuildRule, m_ReasonPanel, m_WidthPanel;
         private ButtonClick m_BuildClick, m_CancelClick;
 
         private bool m_Shown;
         private bool m_ReasonShown;
+        private bool m_WidthShown;
         private bool m_LastCanBuild;
         private bool m_LastCancelEnabled;
         private int m_StyledVersion = -1;
-        private string m_LastAction, m_LastPrice, m_LastReason;
+        private string m_LastAction, m_LastPrice, m_LastReason, m_LastWidth;
+        private Vector4 m_LastButtonsBox;
 
         public void Find(Func<string, Entity> named)
         {
@@ -44,6 +48,8 @@ namespace Kestrel.UI
             m_Reason = named("Trail Build Reason");
             m_ReasonIconEntity = named("Trail Build Reason Icon");
             m_ReasonTextEntity = named("Trail Build Reason Text");
+            m_WidthTag = named("Trail Width Tag");
+            m_WidthTextEntity = named("Trail Width Text");
 
             m_BuildButton = m_Build?.GetComponent<UIButtonComponent>();
             m_BuildIcon = m_BuildIconEntity?.GetComponent<UIImageComponent>();
@@ -60,8 +66,12 @@ namespace Kestrel.UI
             m_ReasonIcon = m_ReasonIconEntity?.GetComponent<UIImageComponent>();
             m_ReasonText = m_ReasonTextEntity?.GetComponent<UITextComponent>();
 
+            m_WidthPanel = m_WidthTag?.GetComponent<UIPanelComponent>();
+            m_WidthText = m_WidthTextEntity?.GetComponent<UITextComponent>();
+
             m_Shown = true;
             m_ReasonShown = true;
+            m_WidthShown = true;
             Hide();
             ApplyStyle();
         }
@@ -70,13 +80,24 @@ namespace Kestrel.UI
 
         public void Hide()
         {
-            if (!m_Shown && !m_ReasonShown)
+            if (!m_Shown && !m_ReasonShown && !m_WidthShown)
                 return;
             m_Shown = false;
             m_ReasonShown = false;
+            m_WidthShown = false;
+            m_LastButtonsBox = Vector4.Zero;
             m_Visibility.SetShown(m_Build, false);
             m_Visibility.SetShown(m_Cancel, false);
             m_Visibility.SetShown(m_Reason, false);
+            m_Visibility.SetShown(m_WidthTag, false);
+        }
+
+        public void HideWidth()
+        {
+            if (!m_WidthShown)
+                return;
+            m_WidthShown = false;
+            m_Visibility.SetShown(m_WidthTag, false);
         }
 
         public bool Contains(Vector2 cursor, Vector2 viewport)
@@ -103,10 +124,18 @@ namespace Kestrel.UI
             StyleBuild(m_LastCanBuild);
             StyleCancel(m_LastCancelEnabled);
             StyleReason();
+            StyleWidth();
         }
 
         /// <summary>The label on the primary button: "Build" for a new piste, "Change" when editing one.</summary>
         internal static string ActionWord(bool editing) => editing ? "Change" : "Build";
+
+        /// <summary>Formats a piste width in centimetres for the small metre sign beside the edge grips.</summary>
+        internal static string FormatWidth(uint widthCm)
+        {
+            double metres = widthCm / 100.0;
+            return string.Format(CultureInfo.InvariantCulture, "{0:0.#} m", metres);
+        }
 
         /// <summary>Shows and positions the buttons at <paramref name="worldPoint"/> (scene-local metres).</summary>
         public void Show(Vector3 worldPoint, bool editing, long cost, bool hasCost, bool canBuild, bool cancelEnabled, string blockedReason, Vector4? hudSafeRoom)
@@ -197,6 +226,7 @@ namespace Kestrel.UI
 
             Vector4 safeRoom = SafeRoom(hudSafeRoom);
             var (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap);
+            m_LastButtonsBox = new Vector4(buttonsPos.X, buttonsPos.Y, buttonsPos.X + buttonsSize.X, buttonsPos.Y + buttonsSize.Y);
 
             m_Shown = true;
             m_ReasonShown = showReason;
@@ -230,6 +260,77 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_ReasonIconEntity, new Vector2(reasonPadX, (reasonSize.Y - reasonIconSize) * 0.5f), new Vector2(reasonIconSize, reasonIconSize));
                 m_Visibility.Place(m_ReasonTextEntity, new Vector2(reasonPadX + reasonIconSize + innerGap, (reasonSize.Y - reasonTextH) * 0.5f), new Vector2(reasonTextW, reasonTextH));
             }
+        }
+
+        /// <summary>Shows the small metre sign beside the selected point's edge grips (scene-local metres).</summary>
+        public void ShowWidth(Vector3 gripA, Vector3 gripB, uint widthCm, Vector4? hudSafeRoom)
+        {
+            if (m_WidthTag == null || widthCm == 0)
+            {
+                HideWidth();
+                return;
+            }
+            if (!Camera.RenderedScreenToWorldRay(new Vector2(0.5f, 0.5f), out Vector3 eye, out Vector3 ahead) ||
+                !Camera.RenderedScreenToWorldRay(new Vector2(1, 0.5f), out _, out Vector3 right) ||
+                !Camera.RenderedScreenToWorldRay(new Vector2(0.5f, 1), out _, out Vector3 up))
+            {
+                HideWidth();
+                return;
+            }
+            if (m_StyledVersion != KestrelStyle.Version)
+                ApplyStyle();
+
+            string text = FormatWidth(widthCm);
+            if (text != m_LastWidth)
+            {
+                m_LastWidth = text;
+                if (m_WidthText != null)
+                    m_WidthText.Text = text;
+            }
+
+            float padX = KestrelChrome.Px(9), padY = KestrelChrome.Px(4);
+            float textW = UiText.Width(m_WidthText);
+            float textH = UiText.Line(m_WidthText, KestrelChrome.SmallType);
+            var tagSize = new Vector2(textW + 2 * padX, textH + 2 * padY);
+
+            Vector2 canvas = HudLayout.Canvas;
+            Vector2 seenA = ArrivalMarker.Seen(new Vector3(gripA.X - eye.X, gripA.Y + 1.5f - eye.Y, gripA.Z - eye.Z), ahead, right, up);
+            Vector2 seenB = ArrivalMarker.Seen(new Vector3(gripB.X - eye.X, gripB.Y + 1.5f - eye.Y, gripB.Z - eye.Z), ahead, right, up);
+            Vector2 posA = new Vector2(seenA.X * canvas.X, seenA.Y * canvas.Y);
+            Vector2 posB = new Vector2(seenB.X * canvas.X, seenB.Y * canvas.Y);
+
+            Vector4 safeRoom = SafeRoom(hudSafeRoom);
+            Vector2 pos = PlaceWidthTag(posA, posB, tagSize, safeRoom, m_LastButtonsBox, KestrelChrome.Px(14));
+
+            m_WidthShown = true;
+            m_Visibility.SetShown(m_WidthTag, true);
+            m_Visibility.Place(m_WidthTag, pos, tagSize);
+            m_Visibility.Place(m_WidthTextEntity, new Vector2(padX, padY), new Vector2(textW, textH));
+        }
+
+        /// <summary>Places the width metre sign beside the outer right edge grip, clamped inside
+        /// <paramref name="safeRoom"/> and nudged clear of <paramref name="avoidBox"/> if needed.</summary>
+        internal static Vector2 PlaceWidthTag(Vector2 gripA, Vector2 gripB, Vector2 tagSize, Vector4 safeRoom, Vector4 avoidBox, float gap)
+        {
+            Vector2 outer = gripA.X >= gripB.X ? gripA : gripB;
+            Vector2 inner = gripA.X >= gripB.X ? gripB : gripA;
+            float x = outer.X + gap;
+            if (x + tagSize.X > safeRoom.Z)
+                x = inner.X - gap - tagSize.X;
+            x = Clamp(x, safeRoom.X, safeRoom.Z - tagSize.X);
+            float y = Clamp(outer.Y - tagSize.Y * 0.5f, safeRoom.Y, safeRoom.W - tagSize.Y);
+
+            if (avoidBox.Z > avoidBox.X && avoidBox.W > avoidBox.Y &&
+                x < avoidBox.Z && x + tagSize.X > avoidBox.X &&
+                y < avoidBox.W && y + tagSize.Y > avoidBox.Y)
+            {
+                float below = avoidBox.W + KestrelChrome.Px(6);
+                if (below + tagSize.Y <= safeRoom.W)
+                    y = below;
+                else
+                    y = Clamp(avoidBox.Y - KestrelChrome.Px(6) - tagSize.Y, safeRoom.Y, safeRoom.W - tagSize.Y);
+            }
+            return new Vector2(x, y);
         }
 
         private static Vector4 SafeRoom(Vector4? hudSafeRoom)
@@ -401,6 +502,29 @@ namespace Kestrel.UI
             {
                 m_ReasonText.Color = ink;
                 m_ReasonText.Alignment = 3;
+            }
+        }
+
+        private void StyleWidth()
+        {
+            Vector4 ink;
+            if (KestrelChrome.HasForm)
+            {
+                PartPaint paint = KestrelChrome.Paint(UiPart.Station, UiPaint.Title);
+                KestrelChrome.Dress(m_WidthPanel, UiPart.Station, paint);
+                ink = paint.Ink;
+            }
+            else
+            {
+                KestrelChrome.Card(m_WidthPanel);
+                ink = KestrelStyle.Text;
+            }
+            if (m_WidthText != null)
+            {
+                KestrelStyle.NumericLabel(m_WidthText);
+                m_WidthText.FontSize = KestrelChrome.SmallType;
+                m_WidthText.Color = ink;
+                m_WidthText.Alignment = 4;
             }
         }
 

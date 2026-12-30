@@ -607,6 +607,16 @@ namespace Kestrel
             var local = new Vector3(last.X - origin.X, last.Y - origin.Y, last.Z - origin.Z);
             m_TrailSign.Show(local, m_Trail.IsEditing, m_Trail.QuotedCost, m_Trail.HasCost, m_Trail.CanBuild, !m_Trail.IsWaiting,
                              m_Trail.BuildBlockedReason, m_Hud?.SafeMapRoom);
+            if (m_Trail.TryGetWidthGrips(out Vector3 gripA, out Vector3 gripB))
+            {
+                var localA = new Vector3(gripA.X - origin.X, gripA.Y - origin.Y, gripA.Z - origin.Z);
+                var localB = new Vector3(gripB.X - origin.X, gripB.Y - origin.Y, gripB.Z - origin.Z);
+                m_TrailSign.ShowWidth(localA, localB, m_Trail.SelectedWidthCm, m_Hud?.SafeMapRoom);
+            }
+            else
+            {
+                m_TrailSign.HideWidth();
+            }
         }
 
         // Nothing over the mountain is shown (#2347): the camera has the pointer and the keys to itself, and the

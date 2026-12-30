@@ -149,6 +149,18 @@ namespace Kestrel
         internal long QuotedCost => m_Shown.Cost;
         internal bool HasCost => m_Line.Count >= 2 && m_KnotCount >= 2 && m_Shown.Cost > 0;
         internal Vector3? LastPoint => m_Line.Count > 0 ? PlaceOf(m_Line.Count - 1) : (Vector3?)null;
+        internal uint SelectedWidthCm => Selected?.WidthCm ?? 0;
+        internal bool TryGetWidthGrips(out Vector3 left, out Vector3 right)
+        {
+            if (Selected != null && Side(m_Selected, -1) is Vector3 a && Side(m_Selected, 1) is Vector3 b)
+            {
+                left = a;
+                right = b;
+                return true;
+            }
+            left = right = Vector3.Zero;
+            return false;
+        }
         internal bool CanBuild => Active && !Naming && !m_Waiting && m_Line.Count >= 2 && Refusal == null && m_Problem == null && m_Signs.Count > 0;
         internal string BuildBlockedReason
         {
@@ -817,7 +829,7 @@ namespace Kestrel
             {
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
-                    if (Side(m_Selected, sign) is Vector3 at && Flat(at, pointer) < m_Drawing.HandleRadius(at))
+                    if (Side(m_Selected, sign) is Vector3 at && Flat(at, pointer) < 1.2f * m_Drawing.HandleRadius(at))
                     {
                         side = true;
                         return m_Selected;
@@ -949,7 +961,7 @@ namespace Kestrel
             {
                 for (int sign = -1; sign <= 1; sign += 2)
                     if (Side(m_Selected, sign) is Vector3 at)
-                        m_Drawing.SideHandle(at, color);
+                        m_Drawing.WidthGrip(at, m_Drag == Drag.Width);
             }
             if (live.HasValue && caught == 0)
                 m_Drawing.SideHandle(live.Value, color);

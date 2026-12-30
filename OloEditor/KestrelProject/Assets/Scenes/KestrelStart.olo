@@ -812,6 +812,7 @@ Entities:
         - 228700000000001
         - 228700000000006
         - 228700000000008
+        - 228700000000011
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -1093,6 +1094,38 @@ Entities:
       FontSize: 13
       Color: [0.07, 0.09, 0.11, 1]
       Alignment: 3
+  - Entity: 228700000000011
+    TagComponent:
+      Tag: Trail Width Tag
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children:
+        - 228700000000012
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [48, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.07, 0.24, 0.47, 0.96]
+  - Entity: 228700000000012
+    TagComponent:
+      Tag: Trail Width Text
+    RelationshipComponent:
+      ParentHandle: 228700000000011
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [6, 3]
+      SizeDelta: [36, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 13
+      Color: [1, 1, 1, 1]
+      Alignment: 4
   - Entity: 173000000001001
     TagComponent:
       Tag: Kestrel HUD

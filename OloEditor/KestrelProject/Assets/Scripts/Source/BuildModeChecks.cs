@@ -181,6 +181,18 @@ namespace Kestrel
                     rNarrow.X >= narrow.X - 0.01f && rNarrow.X + reason.X <= narrow.Z + 0.01f &&
                     rNarrow.Y >= bNarrow.Y + buttons.Y + gap - 0.01f && rNarrow.Y + reason.Y <= narrow.W + 0.01f,
                     "in a narrow gap between panels the reason stacks below the buttons inside safeRoom");
+
+            // #2287 item 3: width metre sign formats metres cleanly, stays inside safeRoom and clears the Build buttons.
+            Require(TrailBuildSign.FormatWidth(2400) == "24 m" && TrailBuildSign.FormatWidth(1250) == "12.5 m",
+                    "width sign formats whole and half metres");
+            var tagSize = new Vector2(48, 22);
+            Vector2 wPos = TrailBuildSign.PlaceWidthTag(new Vector2(420, 300), new Vector2(480, 300), tagSize, safe, Vector4.Zero, 10);
+            Require(wPos.X >= 490 - 0.01f && wPos.X + tagSize.X <= safe.Z + 0.01f && wPos.Y >= safe.Y - 0.01f && wPos.Y + tagSize.Y <= safe.W + 0.01f,
+                    "width tag stands beside the outer right edge grip inside safeRoom");
+            var avoid = new Vector4(480, 280, 640, 314);
+            Vector2 wClear = TrailBuildSign.PlaceWidthTag(new Vector2(420, 300), new Vector2(480, 300), tagSize, safe, avoid, 10);
+            Require(wClear.Y >= avoid.W - 0.01f || wClear.Y + tagSize.Y <= avoid.Y + 0.01f,
+                    "width tag nudges clear of the Build/Cancel buttons when they would overlap");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.
@@ -711,6 +723,10 @@ namespace Kestrel
             string twoPt = dc.Update(new Vector3(130, 0, 160), true, true, dcReq, 0.5f);
             Require(dc.CanBuild && !twoPt.Contains("Enter builds it") && !dcReq.IsPending,
                     $"placing the second point enables Build and replaces 'Enter builds it': {twoPt}");
+            // #2287 item 3: fitted piste exposes edge grips separated by its full width in metres.
+            Require(dc.TryGetWidthGrips(out Vector3 gLeft, out Vector3 gRight), "fitted piste exposes two edge grips on the selected point");
+            float span = TrailDrawing.Distance(gLeft, gRight);
+            Require(Math.Abs(span - dc.SelectedWidthCm / 100.0f) < 0.5f, $"edge grips span the piste width ({span} m vs {dc.SelectedWidthCm / 100.0f} m)");
             dc.Update(new Vector3(130, 0, 160), false, true, dcReq, 0.016f);
             // Slow second click (> DoubleClickSeconds) only selects the last point.
             dc.Update(new Vector3(130, 0, 160), true, true, dcReq, TrailTool.DoubleClickSeconds + 0.1f);
