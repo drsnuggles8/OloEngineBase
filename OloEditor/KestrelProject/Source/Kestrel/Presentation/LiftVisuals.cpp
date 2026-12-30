@@ -583,7 +583,7 @@ namespace Kestrel::LiftVisuals
             return std::round(kSymbolPx * view * text);
         }
 
-        // Shape and colour both say which: a barred disc, people, a warning triangle.
+        // Shape and colour both say which: a barred disc, gusts, people, a warning triangle.
         struct SymbolLook
         {
             std::string_view Icon;
@@ -595,6 +595,8 @@ namespace Kestrel::LiftVisuals
             {
                 case Attention::Closed:
                     return { "no", kSymbolStop };
+                case Attention::Wind:
+                    return { "wind", kSymbolWait };
                 case Attention::Queue:
                     return { "guests", kSymbolWait };
                 case Attention::Fault:
@@ -723,7 +725,7 @@ namespace Kestrel::LiftVisuals
                     continue;
                 world.SymbolCandidates.Add(World::SymbolSlot{ recordId, line.Symbol, attention, clip.w, low, high });
             }
-            // Fault before queue before closed, as the enum counts.
+            // Fault before queue before wind before closed, as the enum counts.
             std::ranges::sort(world.SymbolCandidates, [](const World::SymbolSlot& a, const World::SymbolSlot& b)
                               {
                 if (a.Shown != b.Shown)
@@ -1798,7 +1800,7 @@ namespace Kestrel::LiftVisuals
             case Lifts::LiftState::Running:
             case Lifts::LiftState::Closing:
                 if (line.Status.Cause == Lifts::StopCause::Wind)
-                    return Attention::Closed; // its last riders go up, and nobody follows them
+                    return Attention::Wind; // its last riders go up, and nobody follows them
                 return line.WaitSeconds > Guests::Tuning::kToleratedWaitSeconds ? Attention::Queue : Attention::None;
             case Lifts::LiftState::TestRun:
                 return Attention::None; // the player is testing it, and its panel counts the test down
@@ -1815,8 +1817,9 @@ namespace Kestrel::LiftVisuals
                 return Attention::None;
             case Lifts::StopCause::UnderConstruction:
             case Lifts::StopCause::TemporaryClosure:
-            case Lifts::StopCause::Wind:
                 return Attention::Closed;
+            case Lifts::StopCause::Wind:
+                return Attention::Wind;
             case Lifts::StopCause::NotInNetwork:
             case Lifts::StopCause::NotBuilt:
             case Lifts::StopCause::NoOperators:

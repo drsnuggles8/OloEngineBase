@@ -165,8 +165,8 @@ namespace Kestrel
         // `play`, and are these seconds slow?
         void WatchFrame(OloEngine::Scene& scene)
         {
-            if (m_FrameMs > 0.0f && std::isfinite(m_FrameMs))
-                m_PlaySamples.Add(m_FrameMs);
+            if (const f32 played = PlayedMs(m_FrameMs); played > 0.0f)
+                m_PlaySamples.Add(played);
             m_SlowFrames.Add(scene, m_FrameMs);
         }
         // The wall-clock time from the frame before last to the last one; 0 before there were two.

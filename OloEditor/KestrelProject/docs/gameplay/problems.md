@@ -53,7 +53,7 @@ warning, plain when there are only notes.
 
 The list has the worst first. Problems with the same cause, sentence and remedy are one row: `Lift #1, Lift #4 and 3
 more do not run`. Pistes without snow share a row too, though each has its own depth and date, and so do lifts
-that stand still in the wind. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
+the wind stopped: `Lift #1 and Lift #4 stopped: too much wind`. A queue and a hurt skier keep their own row, because their sentences hold their own numbers. **Show**
 goes to the first thing of a row.
 
 <a id="the-lift-that-holds-everything-up"></a>

@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <map>
 #include <string>
 #include <tuple>
@@ -84,6 +85,61 @@ namespace Kestrel::Tests
         const std::string text = stretch.Text();
         EXPECT_NE(text.find("10 a second 41 s, paused from 10 a second 17 s"), std::string::npos) << text;
         EXPECT_NE(text.find("open: e 48 s, d 4 s, c 3 s, b 2 s, others;"), std::string::npos) << text;
+    }
+
+    TEST(KestrelFrameTrace, ASlowSecondIsSharedOutByWhatItsFramesDid)
+    {
+        SlowFrames slow;
+        const auto frame = [&slow](f32 ms, const char* state, const char* open)
+        {
+            if (ms > SlowSeconds::kSlowMs)
+                slow.Saw(ms, state, open);
+            return slow.Ended(ms);
+        };
+        // Two seconds of 50 ms a frame; the last frame of each is another state and tool.
+        for (u32 i = 1; i <= 40; ++i)
+        {
+            const bool last = i % 20 == 0;
+            EXPECT_EQ(frame(50.0f, last ? "paused" : "watch", last ? "piste" : "none"), last) << i;
+        }
+        // One with fast frames in it, which nobody asks what they did.
+        for (u32 i = 1; i <= 10; ++i)
+        {
+            EXPECT_FALSE(frame(20.0f, "", ""));
+            EXPECT_EQ(frame(80.0f, "watch", "none"), i == 10) << i;
+        }
+        slow.Close();
+        ASSERT_EQ(slow.Count(), 1u);
+        const SlowStretch& stretch = slow.Longest()[0];
+        EXPECT_NEAR(stretch.Seconds, 3.0, 1e-3);
+        ASSERT_EQ(stretch.States.size(), 2u);
+        EXPECT_NEAR(stretch.States.at("watch"), 2.9, 1e-3);
+        EXPECT_NEAR(stretch.States.at("paused"), 0.1, 1e-3);
+        ASSERT_EQ(stretch.Doings.size(), 2u);
+        EXPECT_NEAR(stretch.Doings.at("none"), 2.9, 1e-3);
+        EXPECT_NEAR(stretch.Doings.at("piste"), 0.1, 1e-3);
+    }
+
+    TEST(KestrelFrameTrace, AMinimizedGameIsNoPlayAndNotSlow)
+    {
+        constexpr f32 hour = 3'600'000.0f;
+        EXPECT_FLOAT_EQ(PlayedMs(16.0f), 16.0f);
+        EXPECT_FLOAT_EQ(PlayedMs(hour), kLongestPlayedMs);
+        EXPECT_FLOAT_EQ(PlayedMs(-1.0f), 0.0f);
+        EXPECT_FLOAT_EQ(PlayedMs(std::numeric_limits<f32>::quiet_NaN()), 0.0f);
+
+        SlowFrames slow;
+        // Enough frames before it for a second that counts.
+        for (u32 i = 0; i < 10; ++i)
+            EXPECT_FALSE(slow.Ended(16.0f));
+        EXPECT_FALSE(slow.Ended(hour));
+        slow.Close();
+        EXPECT_EQ(slow.Count(), 0u);
+        for (u32 i = 1; i <= 20; ++i)
+            EXPECT_EQ(slow.Ended(50.0f), i == 20) << i;
+        slow.Close();
+        ASSERT_EQ(slow.Count(), 1u);
+        EXPECT_NEAR(slow.Longest()[0].At, 1.16, 1e-3) << "the hour counts as a second";
     }
 
     TEST(KestrelFrameTrace, TheReportKeepsTheLongestStretchesAndCountsAll)

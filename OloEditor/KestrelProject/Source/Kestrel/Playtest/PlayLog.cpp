@@ -12,6 +12,7 @@
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Playtest/FrameTrace.h"
+#include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -113,11 +114,13 @@ namespace Kestrel
         *this = {};
         m_Running = true;
         RememberNames(scene);
-        // A loaded game may have had both.
+        // A loaded game may have had both. Rides are counted for today only; of the days before, the
+        // reputation remembers whether anybody skied a run, and that never fades to nothing.
         if (const auto* guests = Guests::Find(scene))
         {
+            const auto* reputation = Reputation::Find(scene);
             m_HadGuests = guests->NextSerial > 1;
-            m_HadRides = guests->RidesToday > 0 || guests->NextSerial - 1 > guests->ArrivedToday;
+            m_HadRides = guests->RidesToday > 0 || (reputation && reputation->Memory.Runs > 0);
         }
         OLO_INFO("[Play] {}: {}", PlayDate(scene), how);
         WriteStatus(scene);
@@ -397,11 +400,11 @@ namespace Kestrel
                 OLO_INFO("[Play] {}: the first ride is over", PlayDate(scene));
             }
         }
-        if (!played || !std::isfinite(frameMs) || frameMs <= 0.0f)
+        const f32 ms = played ? PlayedMs(frameMs) : 0.0f;
+        if (ms <= 0.0f)
             return;
-        m_Frames.push_back(frameMs);
-        // A minimized game or a computer that slept was not played.
-        const f64 seconds = std::min(static_cast<f64>(frameMs) / 1000.0, 1.0);
+        m_Frames.push_back(ms);
+        const f64 seconds = static_cast<f64>(ms) / 1000.0;
         m_Played += seconds;
         m_SinceStatus += seconds;
         if (m_SinceStatus >= kStatusSeconds)

@@ -208,9 +208,20 @@ namespace Kestrel.UI
         public readonly int SnowDepthCm;
         public readonly bool HasSnowDepth;
         public readonly WeatherForecast? Forecast;
+        /// <summary>Gusts slow or stop a lift.</summary>
+        public readonly bool StrongWind;
+
+        private WeatherView(WeatherView weather, bool strongWind)
+        {
+            this = weather;
+            StrongWind = strongWind;
+        }
+
+        public WeatherView With(bool strongWind) => new WeatherView(this, strongWind);
 
         public WeatherView(WeatherKind kind, float temperatureC, int snowDepthCm)
         {
+            StrongWind = false;
             Kind = kind;
             TemperatureC = temperatureC;
             SnowDepthCm = snowDepthCm;
@@ -220,6 +231,7 @@ namespace Kestrel.UI
 
         public WeatherView(WeatherKind kind, float temperatureC, WeatherForecast? forecast)
         {
+            StrongWind = false;
             Kind = kind;
             TemperatureC = temperatureC;
             SnowDepthCm = 0;

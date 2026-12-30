@@ -504,7 +504,7 @@ percentiles and a separate VRAM peak. Only the busiest view runs the stress fixt
 The scripted benchmark writes just that file. Frame times are wall-clock render-frame intervals.
 The report names the build and the computer (`machine`: processor, logical processors, physical
 RAM and Windows version). `play` has the frame times of the frames that were played, without
-menus, loading, the pause menu and a benchmark, and how many seconds and stretches of them were under
+menus, loading, the pause menu and a benchmark, each counted as a second at most (a minimized game was not played), and how many seconds and stretches of them were under
 30 frames a second; the frame times beside it count every frame since the start. `graphics` holds
 the options the player can turn individually, as the preset can be `Custom`. `slowStretches` holds one line for each of
 the 40 longest stretches of a second or more under 30 frames a second: how long, the speed states, the

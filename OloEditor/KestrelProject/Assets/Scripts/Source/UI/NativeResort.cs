@@ -66,6 +66,7 @@ namespace Kestrel.UI
         private readonly KestrelLedgerBalances m_Ledger = new KestrelLedgerBalances();
         private readonly ConstructionView m_Construction = new ConstructionView();
         private readonly NativeLifts m_Lifts = new NativeLifts();
+        private WeatherView? m_Weather;
         private readonly BuildToolCatalog m_Names = new BuildToolCatalog(
             () => GameContent.Revision,
             () => (BuildingCatalog.Load(out string problem), problem));
@@ -101,7 +102,9 @@ namespace Kestrel.UI
         public bool ClockAvailable { get; private set; }
         public ulong Now { get; private set; }
         public ResortCalendar? Calendar { get; private set; }
-        public WeatherView? Weather { get; private set; }
+        /// <summary>The day's weather; it names the wind only while that slows or stops a lift, as the day's gusts vary
+        /// from place to place.</summary>
+        public WeatherView? Weather => m_Weather?.With(m_Lifts.InStrongWind);
         public long? Money { get; private set; }
         public int? Guests { get; private set; }
         /// <summary>How today is going for its guests; null before the first one came.</summary>
@@ -560,12 +563,12 @@ namespace Kestrel.UI
             // Compare the single row itself: cheaper to read than to version-track,
             // and an in-place restore updates a paused HUD either way.
             WeatherView? current = GameState.GetVersion(WeatherStateView) != 0 ? ReadWeather() : null;
-            if (Weather?.Kind == current?.Kind && Weather?.TemperatureC == current?.TemperatureC &&
-                Weather?.Forecast?.WetProbability == current?.Forecast?.WetProbability &&
-                Weather?.Forecast?.LowTemperatureC == current?.Forecast?.LowTemperatureC &&
-                Weather?.Forecast?.HighTemperatureC == current?.Forecast?.HighTemperatureC)
+            if (m_Weather?.Kind == current?.Kind && m_Weather?.TemperatureC == current?.TemperatureC &&
+                m_Weather?.Forecast?.WetProbability == current?.Forecast?.WetProbability &&
+                m_Weather?.Forecast?.LowTemperatureC == current?.Forecast?.LowTemperatureC &&
+                m_Weather?.Forecast?.HighTemperatureC == current?.Forecast?.HighTemperatureC)
                 return;
-            Weather = current;
+            m_Weather = current;
             ++Revision;
         }
 

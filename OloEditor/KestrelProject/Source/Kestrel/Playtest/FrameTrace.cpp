@@ -156,6 +156,11 @@ namespace Kestrel
         m_File << '\n';
     }
 
+    f32 PlayedMs(f32 frameMs)
+    {
+        return std::isfinite(frameMs) ? std::clamp(frameMs, 0.0f, kLongestPlayedMs) : 0.0f;
+    }
+
     std::optional<bool> SlowSeconds::Add(f32 frameMs)
     {
         if (!std::isfinite(frameMs) || frameMs <= 0.0f)
@@ -230,19 +235,48 @@ namespace Kestrel
                 m_Second.GpuMs += static_cast<f32>(gpu.GpuMs);
                 ++m_Second.GpuFrames;
             }
+            Saw(frameMs, SpeedState(*clock), WhatIsOpen());
+        }
+        if (!Ended(frameMs))
+            return;
+        // As it was in the last slow second.
+        SlowStretch& all = *m_Slow;
+        const auto* guests = Guests::Find(scene);
+        const auto* driver = StrategyCameraDriver::Find(scene);
+        const auto& falling = scene.GetPrecipitationSettings();
+        const auto& fog = scene.GetFogSettings();
+        all.CameraDistance = driver ? driver->GetRig().GetDistance() : 0.0f;
+        all.Snowfall = falling.Enabled ? falling.Intensity : 0.0f;
+        all.FogDensity = fog.Enabled ? fog.Density : 0.0f;
+        all.Guests = guests ? static_cast<u32>(guests->Present.Num()) - guests->Departed : 0;
+    }
+
+    void SlowFrames::Saw(f32 frameMs, const std::string& state, const std::string& open)
+    {
+        const f64 seconds = static_cast<f64>(PlayedMs(frameMs)) / 1000.0;
+        m_Second.States[state] += seconds;
+        m_Second.Doings[open] += seconds;
+    }
+
+    bool SlowFrames::Ended(f32 frameMs)
+    {
+        const f64 seconds = static_cast<f64>(PlayedMs(frameMs)) / 1000.0;
+        m_Played += seconds;
+        if (frameMs > kLongestPlayedMs)
+        {
+            Close();
+            return false;
         }
         ++m_Second.Frames;
-        const f64 seconds = std::isfinite(frameMs) ? static_cast<f64>(std::max(frameMs, 0.0f)) / 1000.0 : 0.0;
         m_Second.Seconds += seconds;
-        m_Played += seconds;
         const auto slow = m_Seconds.Add(frameMs);
         if (!slow)
-            return;
+            return false;
         SlowStretch second = std::exchange(m_Second, SlowStretch{});
         if (!*slow)
         {
             Close();
-            return;
+            return false;
         }
         if (!m_Slow)
         {
@@ -258,17 +292,18 @@ namespace Kestrel
         all.GpuFrames += second.GpuFrames;
         for (const auto& [name, ms] : second.Scopes)
             all.Scopes[name] += ms;
-        all.States[SpeedState(*clock)] += second.Seconds;
-        all.Doings[WhatIsOpen()] += second.Seconds;
-        // As it was in the last slow second.
-        const auto* guests = Guests::Find(scene);
-        const auto* driver = StrategyCameraDriver::Find(scene);
-        const auto& falling = scene.GetPrecipitationSettings();
-        const auto& fog = scene.GetFogSettings();
-        all.CameraDistance = driver ? driver->GetRig().GetDistance() : 0.0f;
-        all.Snowfall = falling.Enabled ? falling.Intensity : 0.0f;
-        all.FogDensity = fog.Enabled ? fog.Density : 0.0f;
-        all.Guests = guests ? static_cast<u32>(guests->Present.Num()) - guests->Departed : 0;
+        // The fast frames in between were not asked: their time goes by the shares of those that were.
+        const auto share = [&second](std::map<std::string, f64>& to, const std::map<std::string, f64>& from)
+        {
+            f64 seen = 0.0;
+            for (const auto& [name, spent] : from)
+                seen += spent;
+            for (const auto& [name, spent] : from)
+                to[name] += seen > 0.0 ? spent * second.Seconds / seen : 0.0;
+        };
+        share(all.States, second.States);
+        share(all.Doings, second.Doings);
+        return true;
     }
 
     void SlowFrames::Close()

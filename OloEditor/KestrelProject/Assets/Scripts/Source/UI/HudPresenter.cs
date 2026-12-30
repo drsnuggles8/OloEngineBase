@@ -122,6 +122,8 @@ namespace Kestrel.UI
         {
             int degrees = (int)Math.Round(weather.TemperatureC);
             string current = $"{WeatherName(weather.Kind)} {degrees.ToString(s_Culture)} °C";
+            if (weather.StrongWind)
+                current += ", strong wind";
             if (weather.HasSnowDepth)
                 current += $", snow {weather.SnowDepthCm.ToString(s_Culture)} cm";
             if (weather.Forecast is WeatherForecast tomorrow)

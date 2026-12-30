@@ -48,6 +48,12 @@ namespace Kestrel
         f64 m_Seconds = 0.0;
     };
 
+    // The most one frame counts as play, in milliseconds: a longer one is a load, a minimized game or a
+    // computer that slept.
+    inline constexpr f32 kLongestPlayedMs = 1000.0f;
+    // What a frame of `frameMs` counts as play; 0 for a time that is none.
+    [[nodiscard]] f32 PlayedMs(f32 frameMs);
+
     // Seconds in which the game was slow throughout, not a single long frame.
     class SlowSeconds
     {
@@ -103,6 +109,11 @@ namespace Kestrel
 
         // Between two frames, like FrameTrace::Write.
         void Add(OloEngine::Scene& scene, f32 frameMs);
+        // The two halves of Add that need no scene. A slow frame, or any in a stretch, went by at this
+        // SpeedState with this open (WhatIsOpen).
+        void Saw(f32 frameMs, const std::string& state, const std::string& open);
+        // The frame ended. True when it completes a slow second: that is part of the stretch now.
+        [[nodiscard]] bool Ended(f32 frameMs);
         // Ends a stretch that is still going on, and forgets the second that is: the next frame is another game's.
         void Close();
         // A finished stretch: into the log, and among the longest if it is one.

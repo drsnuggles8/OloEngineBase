@@ -33,6 +33,9 @@
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -504,6 +507,42 @@ namespace Kestrel::Tests
         const auto flow = GuestFlow::ReadLift(scene, first.Line);
         ASSERT_TRUE(flow);
         EXPECT_EQ(L::Describe(flow->Cause), list[0].Why.ToView());
+    }
+
+    // #2404: what happened and why, in as few words, for one lift and for several.
+    TEST_F(KestrelProblems, LiftsTheWindStopsShareARow)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain first = Build(scene, 1), second = Build(scene, 2);
+        Open(scene, first);
+        Open(scene, second);
+        Entity ground = scene.TryGetEntityWithUUID(UUID(kTerrainId)).value_or(Entity{});
+        ASSERT_TRUE(ground);
+        ground.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = Weather::kValleyFloorMetres;
+        auto& weather = ground.AddComponent<KestrelWeatherComponent>();
+        Weather::OpenDay(scene, weather, Clock::ConfigOf(*Clock::Find(scene)), 0);
+        // A storm that is too strong for every lift at every hour.
+        weather.Today.Station.GustMetresPerSecond = weather.Today.Summit.GustMetresPerSecond = 120.0f;
+        RunUntil(scene, At(9));
+
+        const auto said = [&]
+        {
+            std::string text;
+            for (const Problem& problem : Problems::Collect(scene))
+            {
+                if (problem.Cause != Cause::WindStop)
+                    continue;
+                EXPECT_EQ(problem.Level, Level::Warning);
+                EXPECT_LE(problem.Why.ToView().size(), kPanelColumns);
+                EXPECT_LE(problem.Outlook.ToView().size(), kPanelColumns);
+                text += (text.empty() ? "" : "; ") + std::string(problem.What.ToView());
+            }
+            return text;
+        };
+        EXPECT_EQ(said(), std::format("Lift #{} and Lift #{} stopped: too much wind", first.Lift, second.Lift));
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ second.Lift, C::Weather });
+        EXPECT_EQ(said(), std::format("Lift #{} stopped: too much wind", first.Lift));
     }
 
     TEST_F(KestrelProblems, ALongQueueIsSaidAsItsPanelSaysIt)
