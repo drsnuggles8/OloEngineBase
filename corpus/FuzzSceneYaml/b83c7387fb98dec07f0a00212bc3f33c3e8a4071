@@ -1,0 +1,24 @@
+Scene: WindFuzz
+Version: 3
+Entit(ies:
+  - Enztyty:cene: WindFuzz
+Version: 2
+Entities:
+  - Ey: 1236
+    Tilonent://///////leComponent:
+    AnimalPathComponent:
+  - Entitty 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿagdoi///////ÿÿÿÿÿÿÿÿ//////tUent:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile/////////////////////////leComponent:
+    LocomotionComponent:
+  - Entity: 1236
+    TpComponent:
+      E  Ragd////////////////////////leComponent:
+    LocomotionComponent:
+Pa: WindFuzz
+Version: 3
+Entities:
+  - Enty: 1236
+    TilemapCompit

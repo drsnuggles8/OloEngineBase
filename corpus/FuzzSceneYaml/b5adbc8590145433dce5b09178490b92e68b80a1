@@ -1,0 +1,24 @@
+Scene: WindF.uzz
+Version: 3
+Entities:
+  - Entity: 1236
+    GroomLodCont    UFludioCmponentnt:
+    õÿÿÿ‡‡‡‡‡‡‡:‡‡‡‡‡‡‡‡‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡~‡‡‡vasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  -
+ 
+    UICanvasCoompnent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡iei:
+  - Entity: 1237
+ 
+    UIToggleComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡sComponent:
+    MorphTargetComponent:
+  - Entity: 1236
+% { 
+   ‡‡‡s:
+  - Enti

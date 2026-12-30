@@ -1,0 +1,54 @@
+Scene: WindFuzz
+Version: 3
+Entit(ies:
+  - EnAtity:cene: WindFuzz
+Version: 2
+Entities:
+  - Ey: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPathComponent:
+  - Entitty 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿagdoi/////////////tUent:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile/////////////////////////leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    Tilem/////leComponent:
+    LightProbeComponent:
+  - Entity: 1236
+    TilemapCom{ponent:////tUent:
+    PlayerRigComponent:
+  - Entity: 2472
+    Tile/////////////////////////leC{{:
+    AnimalPathComponent:
+  - Entitty 12sneiodEndDistanceiptComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿagdoi/////////////tUent:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile/////////////////////////leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    Tilem/////leComponent:
+    LightProbeComponent:
+  - Entity: 1236
+    TilemapCom{ponent:////tU{{{{{{{{{{{omponent:
+    AnthComponent:
+  - Entity: 1235
+    TilemapComponent://///////leCimalPathComponent:
+  - Entity:pComponent:
+     ty 12sneiodEndDistanceiptComponent:
+    y ntity: 1236
+    TilemapComponent:
+      E  Ragdoity 12s////tUent:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile/////////////////////////leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPathComponent:
+  - EntityathComponent:
+  - Ent{{{{imalPathComponen{{t:
+  - Entity: 1236
+    T
