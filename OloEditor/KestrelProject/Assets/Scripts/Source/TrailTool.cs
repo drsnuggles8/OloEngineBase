@@ -949,7 +949,7 @@ namespace Kestrel
             else if (m_Note != null)
                 next = m_Note;
             else if (m_Line.Count == 0)
-                next = "Click the top station of a lift, or where the piste starts.";
+                next = "Click a station, an existing piste, or open snow to start.";
             else if (m_Line.Count == 1)
                 next = "Click down the mountain, then a bottom station." + (m_Finish != 0 ? "   F leads it straight to the bottom station." : "");
             else

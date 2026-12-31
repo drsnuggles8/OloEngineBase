@@ -202,6 +202,43 @@ namespace Kestrel::PisteNetwork
             return leaves(line[0], line[1]) || leaves(line.Last(), line[line.Num() - 2]);
         }
 
+        void FillCorridorMetrics(CorridorEdit& edit)
+        {
+            f64 length = 0.0;
+            u32 minWidth = std::numeric_limits<u32>::max();
+            for (u32 i = 0; i < edit.SampleCount; ++i)
+            {
+                minWidth = std::min(minWidth, edit.Samples[i].Width);
+                if (i > 0)
+                    length += Distance(edit.Samples[i - 1].Position, edit.Samples[i].Position);
+            }
+            if (minWidth == std::numeric_limits<u32>::max())
+                minWidth = kTrailMinimumWidthCm;
+            edit.Edge.TravelSeconds = std::max(1u, static_cast<u32>(std::ceil(length / kSpeedCmPerSecond)));
+            edit.Edge.Capacity = std::max(1u, static_cast<u32>(length * minWidth / kAreaPerGuestCm2));
+        }
+
+        PisteEdit EditFromPiste(const NamedPiste& piste)
+        {
+            PisteEdit edit;
+            edit.Key = piste.Key;
+            edit.SegmentCount = static_cast<u32>(std::min<sizet>(static_cast<sizet>(piste.Segments.Num()), kMaxPisteSegments));
+            for (u32 i = 0; i < edit.SegmentCount; ++i)
+                edit.Segments[i] = piste.Segments[static_cast<i32>(i)];
+            const auto copyText = [](const FString& src, auto& dst)
+            {
+                const auto view = src.ToView();
+                const sizet n = std::min(view.size(), dst.size() - 1);
+                std::memcpy(dst.data(), view.data(), n);
+                dst[n] = '\0';
+            };
+            copyText(piste.Name, edit.Name);
+            copyText(piste.Assessed, edit.Assessed);
+            copyText(piste.Advertised, edit.Advertised);
+            copyText(piste.Current, edit.Current);
+            return edit;
+        }
+
         TrailProblem Attach(const Scene& scene, const Network& network, Node& node, Id join, Id& owner, bool redo)
         {
             const auto it = network.GetNodes().find(join);
@@ -365,6 +402,187 @@ namespace Kestrel::PisteNetwork
         return std::format("How high the lift would pass over {} cannot be measured. Move the line.", piste);
     }
 
+    TrailProblem TrailDraft::SplitCorridor(const Scene& scene, Id encodedJoin, Id junctionKey, Point at, u64 newOwner,
+                                           Id nextSegmentFloor, Id& targetOwner, bool redo)
+    {
+        const Id requestedSeg = encodedJoin & ~kCorridorSnapFlag;
+        const NamedPiste* owningPiste = nullptr;
+        for (const auto& [pisteKey, piste] : State.GetPistes())
+        {
+            if (std::ranges::find(piste.Segments, requestedSeg) != piste.Segments.end())
+            {
+                owningPiste = &piste;
+                break;
+            }
+        }
+        if (!owningPiste)
+            return Refused("The piste this one joins is gone. Click on another station or piste.");
+
+        // Find the segment of the owning piste closest to `at` (handles splitting the same piste twice).
+        Id targetSegId = 0;
+        i32 bestIdx = -1;
+        f64 bestDist = std::numeric_limits<f64>::max();
+        f64 bestT = 0.0;
+        const glm::dvec2 targetPos(at.X, at.Z);
+        for (const Id segId : owningPiste->Segments)
+        {
+            const auto it = State.GetCorridors().find(segId);
+            if (it == State.GetCorridors().end() || it->second.Samples.Num() < 2)
+                continue;
+            const auto& samples = it->second.Samples;
+            for (i32 k = 1; k < samples.Num(); ++k)
+            {
+                const glm::dvec2 a(samples[k - 1].Position.X, samples[k - 1].Position.Z);
+                const glm::dvec2 b(samples[k].Position.X, samples[k].Position.Z);
+                const glm::dvec2 ab = b - a;
+                const f64 lenSq = glm::dot(ab, ab);
+                const f64 t = lenSq > 0.0 ? std::clamp(glm::dot(targetPos - a, ab) / lenSq, 0.0, 1.0) : 0.0;
+                const f64 dist = glm::length(targetPos - (a + t * ab));
+                if (dist < bestDist)
+                {
+                    bestDist = dist;
+                    targetSegId = segId;
+                    bestIdx = k - 1;
+                    bestT = t;
+                }
+            }
+        }
+        if (!targetSegId || bestIdx < 0)
+            return Refused("The piste this one joins is gone. Click on another station or piste.");
+
+        const Corridor orig = State.GetCorridors().at(targetSegId);
+        if ((orig.Edge.ConstructionObject && !Construction::QueryAvailability(scene, orig.Edge.ConstructionObject)) ||
+            (redo && targetOwner != orig.Edge.ConstructionObject))
+            return Refused("The lift or piste this one joins is gone. Click on another station or piste.");
+        if (orig.Edge.ConstructionObject >= newOwner)
+            return Refused("This piste is older than the one it would join. Draw the newer one onto this one instead.");
+        targetOwner = orig.Edge.ConstructionObject;
+
+        if (State.GetNodes().contains(junctionKey))
+            return Refused("This piste cannot be put back: its place is taken. Draw a new one.");
+
+        const auto& samples = orig.Samples;
+        const Sample& sa = samples[bestIdx];
+        const Sample& sb = samples[bestIdx + 1];
+        const Sample junctionSample{
+            at,
+            static_cast<i32>(std::lround(std::lerp(static_cast<f64>(sa.Height), static_cast<f64>(sb.Height), bestT))),
+            static_cast<u32>(std::lround(std::lerp(static_cast<f64>(sa.Width), static_cast<f64>(sb.Width), bestT)))
+        };
+
+        CorridorEdit firstEdit;
+        firstEdit.Edge = orig.Edge;
+        firstEdit.Edge.To = junctionKey;
+        for (i32 k = 0; k <= bestIdx; ++k)
+        {
+            if (firstEdit.SampleCount < kMaxCorridorSamples)
+                firstEdit.Samples[firstEdit.SampleCount++] = samples[k];
+        }
+        if (firstEdit.SampleCount > 0 && Distance(firstEdit.Samples[firstEdit.SampleCount - 1].Position, at) < 5.0)
+            firstEdit.Samples[firstEdit.SampleCount - 1] = junctionSample;
+        else if (firstEdit.SampleCount < kMaxCorridorSamples)
+            firstEdit.Samples[firstEdit.SampleCount++] = junctionSample;
+
+        CorridorEdit secondEdit;
+        secondEdit.Edge = orig.Edge;
+        secondEdit.Edge.Key = std::max(NextKey(State.GetGraph().Segments), nextSegmentFloor);
+        secondEdit.Edge.From = junctionKey;
+        secondEdit.Samples[secondEdit.SampleCount++] = junctionSample;
+        for (i32 k = bestIdx + 1; k < samples.Num(); ++k)
+        {
+            if (k == bestIdx + 1 && Distance(samples[k].Position, at) < 5.0)
+                continue;
+            if (secondEdit.SampleCount < kMaxCorridorSamples)
+                secondEdit.Samples[secondEdit.SampleCount++] = samples[k];
+        }
+
+        if (firstEdit.SampleCount < 2 || secondEdit.SampleCount < 2)
+            return Refused("This point is too close to an existing point of that piste. Click on that point instead.");
+        if (owningPiste->Segments.Num() + 1 > static_cast<i32>(kMaxPisteSegments))
+            return Refused("Too many pistes already meet that one. Join it somewhere else.");
+
+        FillCorridorMetrics(firstEdit);
+        FillCorridorMetrics(secondEdit);
+
+        const Node junction{ junctionKey, at, NodeKind::Junction, newOwner };
+        State.Apply(junction);
+        State.Apply(firstEdit);
+        State.Apply(secondEdit);
+
+        PisteEdit updated = EditFromPiste(*owningPiste);
+        updated.SegmentCount = 0;
+        for (const Id segId : owningPiste->Segments)
+        {
+            updated.Segments[updated.SegmentCount++] = segId;
+            if (segId == targetSegId)
+                updated.Segments[updated.SegmentCount++] = secondEdit.Edge.Key;
+        }
+        State.Apply(updated);
+        return {};
+    }
+
+    std::string TrailDraft::HealSplit(Id junctionKey, u64 recordId, bool strict)
+    {
+        const auto nodeIt = State.GetNodes().find(junctionKey);
+        const auto adjIt = State.GetGraph().Nodes.find(junctionKey);
+        if (nodeIt == State.GetNodes().end() || adjIt == State.GetGraph().Nodes.end() || nodeIt->second.ConstructionObject != recordId)
+            return {};
+        const auto& links = adjIt->second;
+        if (links.Incoming.empty() && links.Outgoing.empty())
+            return {};
+        if (links.Incoming.size() != 1 || links.Outgoing.size() != 1)
+            return strict ? "Another piste joins this one. Change or remove that piste first." : "";
+
+        const Id firstId = *links.Incoming.begin();
+        const Id secondId = *links.Outgoing.begin();
+        const auto firstIt = State.GetCorridors().find(firstId);
+        const auto secondIt = State.GetCorridors().find(secondId);
+        if (firstIt == State.GetCorridors().end() || secondIt == State.GetCorridors().end() ||
+            firstIt->second.Edge.ConstructionObject != secondIt->second.Edge.ConstructionObject ||
+            firstIt->second.Edge.ConstructionObject == recordId)
+            return strict ? "Another piste joins this one. Change or remove that piste first." : "";
+
+        const NamedPiste* owningPiste = nullptr;
+        for (const auto& [pisteKey, piste] : State.GetPistes())
+        {
+            for (i32 k = 0; k + 1 < piste.Segments.Num(); ++k)
+            {
+                if (piste.Segments[k] == firstId && piste.Segments[k + 1] == secondId)
+                {
+                    owningPiste = &piste;
+                    break;
+                }
+            }
+            if (owningPiste)
+                break;
+        }
+        if (!owningPiste)
+            return strict ? "Another piste joins this one. Change or remove that piste first." : "";
+
+        const Corridor first = firstIt->second;
+        const Corridor second = secondIt->second;
+        CorridorEdit merged;
+        merged.Edge = first.Edge;
+        merged.Edge.To = second.Edge.To;
+        for (i32 k = 0; k < first.Samples.Num() && merged.SampleCount < kMaxCorridorSamples; ++k)
+            merged.Samples[merged.SampleCount++] = first.Samples[k];
+        for (i32 k = 1; k < second.Samples.Num() && merged.SampleCount < kMaxCorridorSamples; ++k)
+            merged.Samples[merged.SampleCount++] = second.Samples[k];
+        FillCorridorMetrics(merged);
+
+        PisteEdit updated = EditFromPiste(*owningPiste);
+        updated.SegmentCount = 0;
+        for (const Id segId : owningPiste->Segments)
+        {
+            if (segId != secondId)
+                updated.Segments[updated.SegmentCount++] = segId;
+        }
+        State.Apply(updated);
+        State.Apply(Removal{ secondId, ElementKind::Segment });
+        State.Apply(merged);
+        return {};
+    }
+
     TrailProblem TrailDraft::LayOut(const Scene& scene, Record& record, const Construction::TrailLine& line, TrailQuote& quote, bool redo,
                                     const Construction::GroundHeightQuery& height, PisteEdit& piste)
     {
@@ -394,7 +612,15 @@ namespace Kestrel::PisteNetwork
             const Id join = i == 0 ? design.From : (i == last ? design.To : 0);
             const auto kind = i == 0 || i == last ? NodeKind::Access : NodeKind::Junction;
             Node node{ design.FirstNode + static_cast<Id>(i), { *x, *z }, kind, record.Id };
-            if (join)
+            if (join && (join & kCorridorSnapFlag) != 0)
+            {
+                auto& owner = i == 0 ? design.FromOwner : design.ToOwner;
+                const Id floor = design.FirstSegment + static_cast<Id>(last);
+                if (auto problem = SplitCorridor(scene, join, node.Key, node.Position, record.Id, floor, owner, redo); problem.Found())
+                    return problem;
+                node = State.GetNodes().at(node.Key);
+            }
+            else if (join)
             {
                 auto& owner = i == 0 ? design.FromOwner : design.ToOwner;
                 if (auto problem = Attach(scene, State, node, join, owner, redo); problem.Found())
@@ -501,6 +727,11 @@ namespace Kestrel::PisteNetwork
             if (const Id key = design.FirstSegment + static_cast<Id>(i); State.GetCorridors().contains(key))
                 State.Apply(Removal{ key, ElementKind::Segment });
         }
+        // Heal any corridor splits in reverse order (To before From) so double-splits on one segment restore cleanly.
+        if (last > 0 && (design.To & kCorridorSnapFlag) != 0)
+            (void)HealSplit(design.FirstNode + static_cast<Id>(last), record.Id, false);
+        if ((design.From & kCorridorSnapFlag) != 0)
+            (void)HealSplit(design.FirstNode, record.Id, false);
         for (i32 i = 0; i <= last; ++i)
         {
             // A joined end is somebody else's node. LayOut gave its own nodes this record's ID.
@@ -535,11 +766,12 @@ namespace Kestrel::PisteNetwork
             return Verdict::Refuse("This piste has changed meanwhile. Select it again.");
         const auto* guests = Guests::Find(scene);
         State = *existing;
+        const TArray<Id> pisteSegments = existing->GetPistes().at(design.Piste).Segments;
         State.Apply(Removal{ design.Piste, ElementKind::Piste });
         const i32 last = record.Shape.Points.Num() - 1;
-        for (i32 i = 0; i < last; ++i)
+        for (const Id segId : pisteSegments)
         {
-            const Removal remove{ design.FirstSegment + static_cast<Id>(i), ElementKind::Segment };
+            const Removal remove{ segId, ElementKind::Segment };
             const auto it = State.GetCorridors().find(remove.Key);
             if (it == State.GetCorridors().end() || it->second.Edge.ConstructionObject != record.Id)
                 return Verdict::Refuse("This piste has changed meanwhile. Select it again.");
@@ -553,9 +785,21 @@ namespace Kestrel::PisteNetwork
                 return Verdict::Refuse("Another piste joins this one. Change or remove that piste first.");
             State.Apply(remove);
         }
+        // Heal any corridor splits created by this trail (To before From) before removing its junction nodes.
+        if (last > 0 && (design.To & kCorridorSnapFlag) != 0)
+        {
+            if (const auto reason = HealSplit(design.FirstNode + static_cast<Id>(last), record.Id, true); !reason.empty())
+                return Verdict::Refuse(reason);
+        }
+        if ((design.From & kCorridorSnapFlag) != 0)
+        {
+            if (const auto reason = HealSplit(design.FirstNode, record.Id, true); !reason.empty())
+                return Verdict::Refuse(reason);
+        }
         for (i32 i = 0; i <= last; ++i)
         {
-            if ((i == 0 && design.From) || (i == last && design.To))
+            const Id join = i == 0 ? design.From : (i == last ? design.To : 0);
+            if (join && (join & kCorridorSnapFlag) == 0)
                 continue;
             const Removal remove{ design.FirstNode + static_cast<Id>(i), ElementKind::Node };
             if (!State.Check(remove).empty())
@@ -644,13 +888,51 @@ namespace Kestrel::PisteNetwork
                 best = distance;
             }
         }
-        if (!nearest)
+        if (nearest)
+        {
+            hit.x = static_cast<f32>(nearest->Position.X / 100.0);
+            hit.z = static_cast<f32>(nearest->Position.Z / 100.0);
+            if (const auto* site = Construction::Find(scene))
+                hit.y = Construction::ReadGroundHeight(scene, *site, { hit.x, hit.z }).value_or(hit.y);
+            return nearest->Key;
+        }
+        // Otherwise snap to any existing ski corridor's interior so a new piste can begin or end anywhere along it.
+        Id bestSeg = 0;
+        glm::dvec2 bestPoint(0.0);
+        f64 bestCorridorDist = std::numeric_limits<f64>::max();
+        const glm::dvec2 cursor(hit.x, hit.z);
+        for (const auto& [segId, corridor] : network->GetCorridors())
+        {
+            if (edit && corridor.Edge.ConstructionObject >= edit)
+                continue;
+            if (corridor.Edge.ConstructionObject && !Construction::QueryAvailability(scene, corridor.Edge.ConstructionObject))
+                continue;
+            const auto& samples = corridor.Samples;
+            for (i32 k = 1; k < samples.Num(); ++k)
+            {
+                const glm::dvec2 a = glm::dvec2(samples[k - 1].Position.X, samples[k - 1].Position.Z) / 100.0;
+                const glm::dvec2 b = glm::dvec2(samples[k].Position.X, samples[k].Position.Z) / 100.0;
+                const glm::dvec2 ab = b - a;
+                const f64 lenSq = glm::dot(ab, ab);
+                const f64 t = lenSq > 0.0 ? std::clamp(glm::dot(cursor - a, ab) / lenSq, 0.0, 1.0) : 0.0;
+                const glm::dvec2 proj = a + t * ab;
+                const f64 dist = glm::length(cursor - proj);
+                const f64 halfWidth = std::lerp(static_cast<f64>(samples[k - 1].Width), static_cast<f64>(samples[k].Width), t) / 200.0;
+                if (dist <= std::max(halfWidth, kSnapToPoint) && dist < bestCorridorDist)
+                {
+                    bestCorridorDist = dist;
+                    bestSeg = segId;
+                    bestPoint = proj;
+                }
+            }
+        }
+        if (!bestSeg)
             return 0;
-        hit.x = static_cast<f32>(nearest->Position.X / 100.0);
-        hit.z = static_cast<f32>(nearest->Position.Z / 100.0);
+        hit.x = static_cast<f32>(bestPoint.x);
+        hit.z = static_cast<f32>(bestPoint.y);
         if (const auto* site = Construction::Find(scene))
             hit.y = Construction::ReadGroundHeight(scene, *site, { hit.x, hit.z }).value_or(hit.y);
-        return nearest->Key;
+        return kCorridorSnapFlag | bestSeg;
     }
 
     Id FindTrailFinish(const Scene& scene, Id from, const glm::vec3& last)

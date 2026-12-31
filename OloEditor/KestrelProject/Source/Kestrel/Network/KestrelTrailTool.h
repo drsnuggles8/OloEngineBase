@@ -16,6 +16,11 @@ namespace Kestrel::PisteNetwork
 {
     inline constexpr std::string_view kBuildTrail = "Kestrel.BuildTrail";
 
+    // High bit set on TrailCommand::From / To when snapped to an interior point of an
+    // existing ski corridor (low bits hold the corridor's segment ID) rather than an
+    // existing node ID.
+    inline constexpr Id kCorridorSnapFlag = 1ull << 63;
+
     // TrailCommand::Flags.
     enum TrailFlag : u32
     {
@@ -147,6 +152,9 @@ namespace Kestrel::PisteNetwork
       private:
         [[nodiscard]] TrailProblem LayOut(const OloEngine::Scene& scene, Construction::Record& record, const Construction::TrailLine& line,
                                           TrailQuote& quote, bool redo, const Construction::GroundHeightQuery& height, PisteEdit& piste);
+        [[nodiscard]] TrailProblem SplitCorridor(const OloEngine::Scene& scene, Id encodedJoin, Id junctionKey, Point at, u64 newOwner,
+                                                 Id nextSegmentFloor, Id& targetOwner, bool redo);
+        [[nodiscard]] std::string HealSplit(Id junctionKey, u64 recordId, bool strict);
     };
 
     // The first conflict between a trail and one lift. With the network and the lift's record,

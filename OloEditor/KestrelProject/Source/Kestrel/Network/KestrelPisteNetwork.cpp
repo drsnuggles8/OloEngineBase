@@ -462,7 +462,8 @@ namespace Kestrel::PisteNetwork
     {
         const auto dangling = [&](Id node, bool incoming)
         {
-            if (!node || network.GetNodes().at(node).Kind != NodeKind::Junction)
+            const auto it = node ? network.GetNodes().find(node) : network.GetNodes().end();
+            if (it == network.GetNodes().end() || it->second.Kind != NodeKind::Junction)
                 return false;
             const auto& links = network.GetGraph().Nodes.at(node);
             if (std::ranges::any_of(incoming ? links.Incoming : links.Outgoing, [removing](Id id)

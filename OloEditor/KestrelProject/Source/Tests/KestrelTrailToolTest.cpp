@@ -604,4 +604,114 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
         EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(1).Assessed.ToView(), "kestrel.piste_rule.square");
     }
+
+    TEST_F(KestrelTrails, BranchCanStartAndEndAnywhereAlongAnExistingOpenPisteAndUndoRestoresIt)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        // Build and open the main piste (40..220 along X at Z=100; vertices at 40, 90, 170, 220).
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const u64 mainId = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ mainId }));
+        ASSERT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        const i64 mainPaid = site.Records[0].Paid;
+        const auto mainName = site.Records[0].Trail.Name;
+        const auto cashBeforeBranch = Cash(*m_Scene);
+        const auto graphBeforeBranch = Trails::Find(*m_Scene)->GetGraph();
+        const auto segmentsBeforeBranch = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments;
+
+        // Snap to two interior points on the long middle segment (90..170 at Z=100), far from vertices.
+        glm::vec3 startHit{ 110.0f, 0.0f, 102.0f };
+        const Trails::Id startSnap = Trails::SnapTrailPoint(*m_Scene, startHit);
+        ASSERT_NE(startSnap, 0u);
+        ASSERT_NE(startSnap & Trails::kCorridorSnapFlag, 0u) << "must snap to corridor interior";
+        EXPECT_NEAR(startHit.x, 110.0f, 0.5f);
+        EXPECT_NEAR(startHit.z, 100.0f, 0.5f);
+
+        glm::vec3 endHit{ 150.0f, 0.0f, 98.0f };
+        const Trails::Id endSnap = Trails::SnapTrailPoint(*m_Scene, endHit);
+        ASSERT_NE(endSnap, 0u);
+        ASSERT_NE(endSnap & Trails::kCorridorSnapFlag, 0u);
+        EXPECT_NEAR(endHit.x, 150.0f, 0.5f);
+        EXPECT_NEAR(endHit.z, 100.0f, 0.5f);
+
+        // Build a branch starting at x=110 and rejoining the same segment at x=150.
+        Trails::TrailCommand branch;
+        branch.Work = ContentRef::FromId("kestrel.work.trail");
+        branch.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        branch.From = startSnap;
+        branch.To = endSnap;
+        branch.Count = 3;
+        branch.Points = {
+            Trails::Point{ static_cast<i32>(std::lround(startHit.x * 100.0f)), static_cast<i32>(std::lround(startHit.z * 100.0f)) },
+            Trails::Point{ 13000, 14000 },
+            Trails::Point{ static_cast<i32>(std::lround(endHit.x * 100.0f)), static_cast<i32>(std::lround(endHit.z * 100.0f)) }
+        };
+        branch.WidthsCm = { 800, 800, 800 };
+        std::ranges::copy(std::string_view("Mid Branch"), branch.Name.begin());
+        const auto preview = C::GetTrailPreview(*m_Scene, branch);
+        ASSERT_TRUE(preview.Verdict.Accepted) << preview.Verdict.Reason;
+        branch.QuotedCost = preview.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, branch));
+        const u64 branchId = site.Records.Last().Id;
+
+        // Old piste keeps name, price, and Green open state.
+        EXPECT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        EXPECT_EQ(site.Records[0].Paid, mainPaid);
+        EXPECT_EQ(site.Records[0].Trail.Name, mainName);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments.Num(), 5);
+
+        // Save/load round-trip preserves the split network.
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene));
+        loaded->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+
+        // Undo the branch heals the old piste's split back to its original segments and restores cash.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ branchId }));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments, segmentsBeforeBranch);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph(), graphBeforeBranch);
+        EXPECT_EQ(Cash(*m_Scene), cashBeforeBranch);
+        EXPECT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        EXPECT_EQ(site.Records[0].Paid, mainPaid);
+        EXPECT_EQ(site.Records[0].Trail.Name, mainName);
+
+        // Redo re-splits the old piste cleanly.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 }));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments.Num(), 5);
+    }
+
+    TEST_F(KestrelTrails, OpenEndOfExistingPisteConnectsToNewStationInTwoPoints)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const u64 mainId = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ mainId }));
+        const i64 mainPaid = site.Records[0].Paid;
+
+        // Snap to the open end of the existing piste (220, 100) and extend to a new point (250, 100).
+        glm::vec3 endHit{ 221.0f, 0.0f, 100.0f };
+        const Trails::Id endNode = Trails::SnapTrailPoint(*m_Scene, endHit);
+        ASSERT_NE(endNode, 0u);
+        EXPECT_EQ(endNode & Trails::kCorridorSnapFlag, 0u) << "snaps directly to the open end node";
+
+        Trails::TrailCommand ext;
+        ext.Work = ContentRef::FromId("kestrel.work.trail");
+        ext.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        ext.From = endNode;
+        ext.Count = 2;
+        ext.Points = {
+            Trails::Point{ static_cast<i32>(std::lround(endHit.x * 100.0f)), static_cast<i32>(std::lround(endHit.z * 100.0f)) },
+            Trails::Point{ 25000, 10000 }
+        };
+        ext.WidthsCm = { 1200, 1200 };
+        std::ranges::copy(std::string_view("Station Link"), ext.Name.begin());
+        const auto preview = C::GetTrailPreview(*m_Scene, ext);
+        ASSERT_TRUE(preview.Verdict.Accepted) << preview.Verdict.Reason;
+        ext.QuotedCost = preview.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, ext));
+
+        EXPECT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        EXPECT_EQ(site.Records[0].Paid, mainPaid);
+    }
 } // namespace Kestrel::Tests
