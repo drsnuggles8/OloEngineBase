@@ -10,6 +10,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
 #include "OloEngine/Renderer/Shadow/ShadowPassBrackets.h"
 
 #include <gtest/gtest.h>
@@ -306,5 +307,23 @@ namespace Kestrel::Tests
         EXPECT_FALSE(without(&CSC::StillCascadeInputs::NoMovingFamilies));
         EXPECT_FALSE(without(&CSC::StillCascadeInputs::FoliageUnchanged));
         EXPECT_FALSE(without(&CSC::StillCascadeInputs::NotForced));
+    }
+
+    TEST(KestrelFrameTrace, CascadeShadowDetailSelectsCoarserMeshOrImpostorOnlyBelowOneTexelError)
+    {
+        namespace FSI = OloEngine::FoliageShadowInvalidation;
+        // 25 m spruce: middle error = 0.375 m, impostor error = 1.25 m.
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.05f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.30f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.50f, 25.0f, true, true), FSI::CascadeShadowDetail::MiddleOnly);
+        // Without a middle mesh, never drops to impostor while impostor error >= 1 texel.
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 25.0f, false, true), FSI::CascadeShadowDetail::Full);
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.30f, 25.0f, false, true), FSI::CascadeShadowDetail::CardsOnly);
+        // 9 m young spruce: impostor error = 0.45 m < 1.0 m cascade 3 texel.
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 9.0f, false, true), FSI::CascadeShadowDetail::CardsOnly);
+        // Without an impostor, stays on middle mesh even at coarse texels.
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(2.00f, 9.0f, true, false), FSI::CascadeShadowDetail::MiddleOnly);
+        // Zero/invalid texel size always keeps full detail.
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.0f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
     }
 } // namespace Kestrel::Tests

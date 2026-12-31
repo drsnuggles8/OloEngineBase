@@ -224,17 +224,53 @@ namespace OloEngine::FoliageShadowInvalidation
         return std::min<u32>(static_cast<u32>(levelAtMeshReach) + 1u, levelCount);
     }
 
-    // What one VSM view hands the foliage cull and draw to decide the cut-over
-    // per layer: the clip level being drawn (negative: not a clip level, never
-    // cards), the settings SelectClipLevel reads, and the
-    // OLO_FOLIAGE_VSM_CARD_LEVEL override (negative: the policy decides).
+    // What one shadow view hands the foliage cull and draw to decide the
+    // detail level per layer:
+    // - VSM clip levels set `Level >= 0` (the #1580 card cut-over).
+    // - CSM cascades set `CascadeTexelWorldSize > 0` so a coarse cascade uses
+    //   a layer's coarser middle mesh (or impostor card) only when its
+    //   silhouette error is strictly below one shadow-map texel.
     struct CardCutover
     {
         i32 Level = -1;
         f32 Clip0HalfExtent = 2.0f;
         f32 ClipSelectionBias = 1.0f;
         i32 OverrideLevel = -1;
+        f32 CascadeTexelWorldSize = 0.0f;
     };
+
+    // Which foliage representation a CSM cascade draws for a layer whose
+    // authored mesh is within reach.
+    enum class CascadeShadowDetail : u8
+    {
+        Full,       // full near mesh, middle mesh (if authored), and picture card
+        MiddleOnly, // coarser middle mesh across the mesh band (error < 1 shadow texel)
+        CardsOnly,  // impostor card across the whole band (error < 1 shadow texel)
+    };
+
+    // Silhouette error bounds as a fraction of a plant's world height:
+    // - Middle mesh vs near mesh: 1.5 % of height (~0.37 m on a 25 m spruce).
+    // - Octahedral impostor vs near mesh: 5 % of height (~1.25 m on a 25 m
+    //   spruce, ~0.45 m on a 9 m young spruce).
+    // A coarser level is selected only when its bound is strictly smaller than
+    // one shadow-map texel, so the shadow silhouette stays within a texel.
+    inline constexpr f32 kMiddleMeshErrorHeightFraction = 0.015f;
+    inline constexpr f32 kImpostorErrorHeightFraction = 0.05f;
+
+    [[nodiscard]] inline CascadeShadowDetail SelectCascadeShadowDetail(
+        const f32 cascadeTexelWorldSize, const f32 maxPlantHeight, const bool hasMiddleMesh, const bool hasImpostor)
+    {
+        if (!std::isfinite(cascadeTexelWorldSize) || cascadeTexelWorldSize <= 0.0f ||
+            !std::isfinite(maxPlantHeight) || maxPlantHeight <= 0.0f)
+        {
+            return CascadeShadowDetail::Full;
+        }
+        if (hasImpostor && maxPlantHeight * kImpostorErrorHeightFraction < cascadeTexelWorldSize)
+            return CascadeShadowDetail::CardsOnly;
+        if (hasMiddleMesh && maxPlantHeight * kMiddleMeshErrorHeightFraction < cascadeTexelWorldSize)
+            return CascadeShadowDetail::MiddleOnly;
+        return CascadeShadowDetail::Full;
+    }
 
     // Two invalidations merged into one box (the queue's saturation path)
     // invalidate the union of their levels; "every level" absorbs anything.

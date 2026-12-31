@@ -1090,6 +1090,8 @@ namespace OloEngine
                     // debug tool doing something.
                     FoliageGPUCuller::ViewInputs inputs = caster.renderer->MakeCullInputs(
                         m_ActiveViews[first + slot].LightVP, Renderer3D::GetCullViewPosition());
+                    if (type == ShadowPassType::CSM && m_ShadowMap != nullptr)
+                        inputs.CardCutover.CascadeTexelWorldSize = m_ShadowMap->GetCascadeTexelWorldSize(slotView.Index);
                     // A batch reuses the four slots, so the view's own index
                     // keys its sizing record, not the slot (#1911); the atlas
                     // region's views after the cascades', so the two regions'
@@ -1903,13 +1905,16 @@ namespace OloEngine
             {
                 const auto& foliageShader = shaders.Foliage ? shaders.Foliage : caster.depthShader;
                 foliageShader->Bind();
+                FoliageShadowInvalidation::CardCutover foliageCutover = m_FoliageCardCutover;
+                if (type == ShadowPassType::CSM && !familyVsm && m_ShadowMap != nullptr)
+                    foliageCutover.CascadeTexelWorldSize = m_ShadowMap->GetCascadeTexelWorldSize(layerOrLight);
                 // Draws from the slot RecordShadowRegion culled for THIS item.
                 // Read-only — see FoliageRenderer::RenderShadows.
                 caster.renderer->RenderShadows(foliageShader, caster.time, shadowViewIndex, shaders.FoliageImpostor,
                                                familyVsm ? std::function<void()>([familyVsm]()
                                                                                  { familyVsm->BindPhysicalPoolImage(); })
                                                          : std::function<void()>{},
-                                               m_FoliageCardCutover);
+                                               foliageCutover);
             }
         }
         foliageCascadeBracket.reset();
