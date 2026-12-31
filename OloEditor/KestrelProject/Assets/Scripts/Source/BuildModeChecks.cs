@@ -123,23 +123,43 @@ namespace Kestrel
             Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(120, 100)), "drag move");
             Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(100, 100)), "drag release does not delete even if cursor returns");
 
+            // Slow right-drag start (4 px at 1080p > 3.24 px threshold) that turns the camera must not delete.
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(100, 100), 1080f, false), "slow drag press");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(104, 100), 1080f, true), "slow drag turns camera");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(100, 100), 1080f, false), "release after camera held pointer must not delete");
+
+            // Press followed by a distant release in the very next update must not delete.
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, true, new Vector2(100, 100), 1080f, false), "consecutive press");
+            Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(140, 100), 1080f, false), "distant release on next update must not delete");
+
             // Press or release off the world must not fire.
             Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, true, false, new Vector2(10, 10)), "press on panel");
             Require(!TrailTool.PollRightClick(ref wasDown, ref started, ref dragged, ref press, false, true, new Vector2(10, 10)), "release after panel press does not fire");
 
-            // DeleteAt removes the pointed-at point, else the last point.
+            // DeleteAt removes the pointed-at point, else the last point — even from ~600 m away where width grips overlap the centre.
             var sketch = new TrailTool();
+            sketch.Eye = new Vector3(80, 600, 100);
             sketch.Place(new Vector3(30, 0, 100), 0, false);
             sketch.Place(new Vector3(80, 0, 100), 0, false);
             sketch.Place(new Vector3(130, 0, 100), 0, false);
             Require(sketch.DeleteAt(new Vector3(80, 0, 100)) && sketch.Count == 2 &&
                     sketch.Payload(1, 2).Points[0] == 3000 && sketch.Payload(1, 2).Points[2] == 13000,
-                    "right-clicking a point deletes that point");
+                    "right-clicking a point at 600 m deletes that point, not the last point");
             Require(sketch.DeleteAt(new Vector3(500, 0, 500)) && sketch.Count == 1 &&
                     sketch.Payload(1, 2).Points[0] == 3000,
                     "right-clicking away from any point deletes the last point");
             Require(sketch.DeleteAt(null) && sketch.Count == 0 && !sketch.DeleteAt(null),
                     "right-clicking deletes the final point and is a no-op on an empty sketch");
+
+            // A refused 13th point sets EditRefusal without disabling Build for the valid 12-point sketch.
+            var full = new TrailTool();
+            full.Start();
+            for (int i = 0; i < TrailTool.DrawLimit; ++i)
+                full.Place(new Vector3(30 + i * 20, 0, 100), 0, false);
+            Require(!full.Insert(TrailTool.DrawLimit, new Vector3(300, 0, 100), 0, 1200) && full.EditRefusal != null,
+                    "13th point is refused with EditRefusal");
+            Require(full.CanBuild && full.BuildBlockedReason == null,
+                    "refused 13th point must not disable Build for an otherwise valid 12-point sketch");
         }
 
         // #2287 item 1: floating Build/Cancel buttons stay inside the safe room, never overlap panels,
@@ -234,6 +254,41 @@ namespace Kestrel
                     "a fresh click on open snow confirms normally");
             Require(!TrailBuildSign.PollWorldConfirm(false, ref wasLeft, ref captured, overWorld: true),
                     "release after a world click does not double-confirm");
+
+            // Press and release must be on the same button: a drag starting on the mountain or on another button never fires Build/Cancel.
+            bool originWasLeft = false;
+            int pressedBtn = 0;
+            TrailBuildSign.UpdatePressOrigin(true, ref originWasLeft, ref pressedBtn, overBuild: false, overCancel: false);
+            TrailBuildSign.UpdatePressOrigin(true, ref originWasLeft, ref pressedBtn, overBuild: true, overCancel: false);
+            TrailBuildSign.UpdatePressOrigin(false, ref originWasLeft, ref pressedBtn, overBuild: true, overCancel: false);
+            Require(!TrailBuildSign.AcceptButtonClick(true, pressedBtn, 1),
+                    "drag from mountain released over Build must not activate Build");
+            pressedBtn = 0;
+            TrailBuildSign.UpdatePressOrigin(true, ref originWasLeft, ref pressedBtn, overBuild: true, overCancel: false);
+            TrailBuildSign.UpdatePressOrigin(false, ref originWasLeft, ref pressedBtn, overBuild: false, overCancel: true);
+            Require(!TrailBuildSign.AcceptButtonClick(true, pressedBtn, 2),
+                    "press on Build released over Cancel must not activate Cancel");
+            pressedBtn = 0;
+            TrailBuildSign.UpdatePressOrigin(true, ref originWasLeft, ref pressedBtn, overBuild: true, overCancel: false);
+            TrailBuildSign.UpdatePressOrigin(false, ref originWasLeft, ref pressedBtn, overBuild: true, overCancel: false);
+            Require(TrailBuildSign.AcceptButtonClick(true, pressedBtn, 1),
+                    "press and release on Build activates Build");
+
+            // Narrow safe room: FitsInRoom refuses when panels leave less width than Build+Cancel.
+            var narrowRoom = new Vector4(400, 64, 500, 640);
+            Require(!TrailBuildSign.FitsInRoom(buttons, Vector2.Zero, narrowRoom),
+                    "narrow room narrower than buttons reports does not fit instead of overflowing onto panels");
+
+            // Diagonal obstacle search: when one obstacle blocks X and another blocks Y, Place finds the clear diagonal corner.
+            var diagRoom = new Vector4(100, 100, 600, 500);
+            var obsTop = new Vector4(100, 100, 420, 260);
+            var obsRight = new Vector4(360, 100, 600, 380);
+            var (diagPos, _, _) = TrailBuildSign.Place(new Vector2(300, 240), buttons, Vector2.Zero, diagRoom, gap, obsTop, obsRight);
+            bool clearsTop = diagPos.Y >= obsTop.W - 0.01f || diagPos.Y + buttons.Y <= obsTop.Y + 0.01f || diagPos.X >= obsTop.Z - 0.01f || diagPos.X + buttons.X <= obsTop.X + 0.01f;
+            bool clearsRight = diagPos.Y >= obsRight.W - 0.01f || diagPos.Y + buttons.Y <= obsRight.Y + 0.01f || diagPos.X >= obsRight.Z - 0.01f || diagPos.X + buttons.X <= obsRight.X + 0.01f;
+            Require(clearsTop && clearsRight && diagPos.X >= diagRoom.X - 0.01f && diagPos.X + buttons.X <= diagRoom.Z + 0.01f &&
+                    diagPos.Y >= diagRoom.Y - 0.01f && diagPos.Y + buttons.Y <= diagRoom.W + 0.01f,
+                    "Place finds a diagonal clear corner when two obstacles block single-axis moves");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.

@@ -524,7 +524,7 @@ namespace Kestrel
             if (m_LeftCapturedByUi)
                 overWorld = false;
             bool rightClick = TrailTool.PollRightClick(ref m_RightWasDown, ref m_RightPressOverWorld, ref m_RightDragged, ref m_RightPressCursor,
-                                                       Input.IsMouseButtonDown(1), overWorld, cursor);
+                                                       Input.IsMouseButtonDown(1), overWorld, cursor, viewport.Y, StrategyCamera.HoldsPointer);
             bool naming = m_NameInputAtStart;
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.

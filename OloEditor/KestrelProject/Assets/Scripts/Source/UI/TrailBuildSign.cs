@@ -42,6 +42,8 @@ namespace Kestrel.UI
         private bool m_HasLastWorldPoint;
         private Vector2 m_HeldButtonsPos, m_HeldReasonPos;
         private bool m_HasHeldPos;
+        private int m_PressedButton; // 0 = none, 1 = Build, 2 = Cancel
+        private bool m_PressOriginWasLeftDown;
 
         public void Find(Func<string, Entity> named)
         {
@@ -101,6 +103,8 @@ namespace Kestrel.UI
             m_AnchorCursorBox = Vector4.Zero;
             m_HasLastWorldPoint = false;
             m_HasHeldPos = false;
+            m_PressedButton = 0;
+            m_PressOriginWasLeftDown = false;
             m_Visibility.SetShown(m_Build, false);
             m_Visibility.SetShown(m_Cancel, false);
             m_Visibility.SetShown(m_Reason, false);
@@ -174,12 +178,34 @@ namespace Kestrel.UI
                                      PointInBox(cursor, viewport, m_PrevReasonBox));
         }
 
+        internal static void UpdatePressOrigin(bool leftDown, ref bool wasLeftDown, ref int pressedButton, bool overBuild, bool overCancel)
+        {
+            if (leftDown && !wasLeftDown)
+                pressedButton = overBuild ? 1 : (overCancel ? 2 : 0);
+            wasLeftDown = leftDown;
+        }
+
+        internal static bool AcceptButtonClick(bool rawClicked, int pressedButton, int expectedButton) =>
+            rawClicked && pressedButton == expectedButton;
+
         public void Poll(out bool buildClicked, out bool cancelClicked)
         {
+            bool leftDown = Input.IsMouseButtonDown(0);
+            Vector2 cursor = Input.GetMousePosition();
+            Vector2 viewport = Input.GetWindowSize();
+            bool overBuild = m_Shown && CanvasRect.Contains(m_Build, cursor, viewport, KestrelStyle.CanvasSize);
+            bool overCancel = m_Shown && CanvasRect.Contains(m_Cancel, cursor, viewport, KestrelStyle.CanvasSize);
+            UpdatePressOrigin(leftDown, ref m_PressOriginWasLeftDown, ref m_PressedButton, overBuild, overCancel);
+
+            int origin = m_PressedButton;
             bool buildReady = m_Shown && m_BuildButton != null && m_BuildButton.Interactable;
             bool cancelReady = m_Shown && m_CancelButton != null && m_CancelButton.Interactable;
-            buildClicked = m_BuildClick != null && m_BuildClick.Poll(buildReady);
-            cancelClicked = m_CancelClick != null && m_CancelClick.Poll(cancelReady);
+            bool rawBuild = m_BuildClick != null && m_BuildClick.Poll(buildReady);
+            bool rawCancel = m_CancelClick != null && m_CancelClick.Poll(cancelReady);
+            buildClicked = AcceptButtonClick(rawBuild, origin, 1);
+            cancelClicked = AcceptButtonClick(rawCancel, origin, 2);
+            if (!leftDown && !IsButtonPressed)
+                m_PressedButton = 0;
         }
 
         public void ApplyStyle()
@@ -269,14 +295,22 @@ namespace Kestrel.UI
 
             Vector2 buttonsSize = new Vector2(buildW + gap + cancelSide, buildH);
             Vector4 safeRoom = SafeRoom(hudSafeRoom);
-            float safeW = Math.Max(120.0f, safeRoom.Z - safeRoom.X);
+            float safeW = Math.Max(0.0f, safeRoom.Z - safeRoom.X);
+            float safeH = Math.Max(0.0f, safeRoom.W - safeRoom.Y);
+            // If open panels leave less room than the Build+Cancel group, hide the floating sign
+            // rather than covering an open panel (the bottom readout bar still shows Enter/Esc/double-click).
+            if (!FitsInRoom(buttonsSize, Vector2.Zero, safeRoom))
+            {
+                Hide();
+                return;
+            }
 
             bool showReason = reason.Length > 0;
             Vector2 reasonSize = Vector2.Zero;
             float reasonIconSize = KestrelChrome.Px(16) * g;
             float reasonPadX = KestrelChrome.Px(16), reasonPadY = KestrelChrome.Px(10);
             float maxReasonBoxW = Math.Min(MaxReasonWidth * Math.Min(g, 1.8f) + 2 * reasonPadX + reasonIconSize + innerGap, safeW);
-            float reasonMaxText = Math.Max(90.0f, maxReasonBoxW - 2 * reasonPadX - reasonIconSize - innerGap);
+            float reasonMaxText = Math.Max(40.0f, maxReasonBoxW - 2 * reasonPadX - reasonIconSize - innerGap);
             float reasonTextW = 0, reasonTextH = 0;
             if (showReason)
             {
@@ -285,7 +319,10 @@ namespace Kestrel.UI
                 reasonTextH = UiText.Wrap(m_ReasonText, reasonTextW, UiText.Line(m_ReasonText, KestrelChrome.SmallType)) + 4;
                 float rh = Math.Max(buildH, reasonTextH + 2 * reasonPadY);
                 float rw = reasonPadX + reasonIconSize + innerGap + reasonTextW + reasonPadX;
-                reasonSize = new Vector2(rw, rh);
+                if (rw <= safeW + 0.01f && rh <= safeH + 0.01f)
+                    reasonSize = new Vector2(rw, rh);
+                else
+                    showReason = false;
             }
 
             Vector3 target = new Vector3(worldPoint.X - eye.X, worldPoint.Y + HeightOffset - eye.Y, worldPoint.Z - eye.Z);
@@ -464,6 +501,19 @@ namespace Kestrel.UI
             return new Vector4(left, top, right, bottom);
         }
 
+        /// <summary>True when <paramref name="buttonsSize"/> (and <paramref name="reasonSize"/> if present) can fit inside
+        /// <paramref name="safeRoom"/> without overflowing onto adjacent panels.</summary>
+        internal static bool FitsInRoom(Vector2 buttonsSize, Vector2 reasonSize, Vector4 safeRoom)
+        {
+            float roomW = Math.Max(0, safeRoom.Z - safeRoom.X);
+            float roomH = Math.Max(0, safeRoom.W - safeRoom.Y);
+            if (buttonsSize.X > roomW + 0.01f || buttonsSize.Y > roomH + 0.01f)
+                return false;
+            if (reasonSize.X > 0 && reasonSize.Y > 0 && (reasonSize.X > roomW + 0.01f || reasonSize.Y > roomH + 0.01f))
+                return false;
+            return true;
+        }
+
         /// <summary>Places the Build+Cancel group (and optional reason plate beside it) near <paramref name="anchor"/>,
         /// clamped strictly inside <paramref name="safeRoom"/> (left, top, right, bottom) and clear of any
         /// <paramref name="obstacles"/> (such as HUD Feed or Run Hover) so it never lies over another panel.</summary>
@@ -586,15 +636,30 @@ namespace Kestrel.UI
                 }
             }
 
+            // Build candidate X and Y axes from origin, room edges, and every obstacle edge so
+            // diagonal corners clearing two obstacles at once are always considered.
+            int cap = 3 + obstacles.Length * 2;
+            var xs = new float[cap];
+            var ys = new float[cap];
+            int nx = 0, ny = 0;
+            xs[nx++] = origin.X;
+            xs[nx++] = safeRoom.X;
+            xs[nx++] = safeRoom.Z - size.X;
+            ys[ny++] = origin.Y;
+            ys[ny++] = safeRoom.Y;
+            ys[ny++] = safeRoom.W - size.Y;
             foreach (Vector4 obs in obstacles)
             {
                 if (obs.Z <= obs.X || obs.W <= obs.Y)
                     continue;
-                TryCandidate(origin.X, obs.W + gap);
-                TryCandidate(origin.X, obs.Y - gap - size.Y);
-                TryCandidate(obs.Z + gap, origin.Y);
-                TryCandidate(obs.X - gap - size.X, origin.Y);
+                xs[nx++] = obs.Z + gap;
+                xs[nx++] = obs.X - gap - size.X;
+                ys[ny++] = obs.W + gap;
+                ys[ny++] = obs.Y - gap - size.Y;
             }
+            for (int ix = 0; ix < nx; ++ix)
+                for (int iy = 0; iy < ny; ++iy)
+                    TryCandidate(xs[ix], ys[iy]);
             return best;
         }
 

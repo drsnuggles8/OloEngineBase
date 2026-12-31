@@ -105,6 +105,7 @@ namespace Kestrel
         private bool m_Waiting;
         private string m_Problem, m_PreviewRefusal, m_CommandRefusal, m_Note;
         internal string Refusal => EditRefusal ?? m_CommandRefusal ?? m_PreviewRefusal;
+        private string SketchRefusal => m_CommandRefusal ?? m_PreviewRefusal;
 
         // The last fit: its command, its line and where each drawn point went in it.
         private Command m_Fit;
@@ -161,7 +162,7 @@ namespace Kestrel
             left = right = Vector3.Zero;
             return false;
         }
-        internal bool CanBuild => Active && !Naming && !m_Waiting && m_Line.Count >= 2 && Refusal == null && m_Problem == null && m_Signs.Count > 0;
+        internal bool CanBuild => Active && !Naming && !m_Waiting && m_Line.Count >= 2 && SketchRefusal == null && m_Problem == null && m_Signs.Count > 0;
         internal string BuildBlockedReason
         {
             get
@@ -172,8 +173,8 @@ namespace Kestrel
                     return m_Problem;
                 if (m_Signs.Count == 0)
                     return "This resort has no piste difficulties.";
-                if (Refusal != null)
-                    return Refusal;
+                if (SketchRefusal != null)
+                    return SketchRefusal;
                 if (m_Line.Count < 2)
                     return "Click another point to finish the piste.";
                 return null;
@@ -363,8 +364,8 @@ namespace Kestrel
             int target = m_Line.Count - 1;
             if (pointer is Vector3 at)
             {
-                int handle = HandleAt(at, out bool side);
-                if (handle >= 0 && !side)
+                int handle = HandleAt(at, out _);
+                if (handle >= 0)
                     target = handle;
             }
             m_Selected = target;
@@ -374,14 +375,18 @@ namespace Kestrel
             return true;
         }
 
-        /// <summary>Returns true on the release of a right-click over the world that did not drag the camera.</summary>
+        /// <summary>Returns true on the release of a right-click over the world that did not drag the camera.
+        /// Shares the camera's drag threshold (StrategyCamera.ClickShare of viewport height) and honors
+        /// StrategyCameraControls.HoldsPointer so a right-drag camera turn never deletes a point.</summary>
         internal static bool PollRightClick(ref bool wasDown, ref bool startedOverWorld, ref bool dragged, ref Vector2 pressPos,
-                                            bool down, bool overWorld, Vector2 cursor, float slop = 5.0f)
+                                            bool down, bool overWorld, Vector2 cursor,
+                                            float viewportHeight = 1080.0f, bool cameraHoldsPointer = false)
         {
+            float slop = viewportHeight > 0 ? viewportHeight * StrategyCamera.ClickShare : 3.24f;
             if (down && !wasDown)
             {
                 startedOverWorld = overWorld;
-                dragged = false;
+                dragged = cameraHoldsPointer;
                 pressPos = cursor;
             }
             else if (down && wasDown)
@@ -389,12 +394,15 @@ namespace Kestrel
                 if (startedOverWorld && !dragged)
                 {
                     float dx = cursor.X - pressPos.X, dy = cursor.Y - pressPos.Y;
-                    if (dx * dx + dy * dy > slop * slop)
+                    if (cameraHoldsPointer || dx * dx + dy * dy >= slop * slop)
                         dragged = true;
                 }
             }
             else if (!down && wasDown)
             {
+                float dx = cursor.X - pressPos.X, dy = cursor.Y - pressPos.Y;
+                if (cameraHoldsPointer || dx * dx + dy * dy >= slop * slop)
+                    dragged = true;
                 bool fire = startedOverWorld && !dragged && overWorld;
                 startedOverWorld = false;
                 dragged = false;
@@ -825,28 +833,37 @@ namespace Kestrel
         private int HandleAt(Vector3 pointer, out bool side)
         {
             side = false;
-            if (Selected != null)
-            {
-                for (int sign = -1; sign <= 1; sign += 2)
-                {
-                    if (Side(m_Selected, sign) is Vector3 at && Flat(at, pointer) < 1.2f * m_Drawing.HandleRadius(at))
-                    {
-                        side = true;
-                        return m_Selected;
-                    }
-                }
-            }
             int nearest = -1;
-            float best = float.MaxValue;
+            float bestCentre = float.MaxValue;
             for (int i = 0; i < m_Line.Count; ++i)
             {
                 Vector3 at = PlaceOf(i);
                 float distance = Flat(at, pointer);
-                if (distance < 1.4f * m_Drawing.HandleRadius(at) && distance < best)
+                if (distance < 1.4f * m_Drawing.HandleRadius(at) && distance < bestCentre)
                 {
-                    best = distance;
+                    bestCentre = distance;
                     nearest = i;
                 }
+            }
+            float bestSide = float.MaxValue;
+            if (Selected != null)
+            {
+                for (int sign = -1; sign <= 1; sign += 2)
+                {
+                    if (Side(m_Selected, sign) is Vector3 at)
+                    {
+                        float distance = Flat(at, pointer);
+                        if (distance < 1.2f * m_Drawing.HandleRadius(at) && distance < bestSide)
+                            bestSide = distance;
+                    }
+                }
+            }
+            // Resolve overlapping hits by distance, giving the point's centre priority on ties
+            // so distant cameras (~600 m+) never let width grips swallow the centre.
+            if (bestSide < bestCentre)
+            {
+                side = true;
+                return m_Selected;
             }
             return nearest;
         }
@@ -891,7 +908,7 @@ namespace Kestrel
         /// (or at <see cref="CardPlace"/> when a section is refused; the refusal itself stands once
         /// beside the Build button).</summary>
         internal string Card => m_KnotCount < 2 || m_Shown.Length <= 0 ? null : Facts;
-        internal Vector3? CardPlace => Card != null && Refusal != null && m_Shown.HasPlace != 0 ? m_Shown.BadPlace : (Vector3?)null;
+        internal Vector3? CardPlace => Card != null && SketchRefusal != null && m_Shown.HasPlace != 0 ? m_Shown.BadPlace : (Vector3?)null;
 
         private string Facts => $"{m_Shown.Length:0} m long   {m_Shown.Drop:0} m down   steepest {m_Shown.Gradient:0} %";
 

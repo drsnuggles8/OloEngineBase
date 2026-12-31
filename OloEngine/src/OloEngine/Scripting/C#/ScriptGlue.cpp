@@ -2595,6 +2595,12 @@ namespace OloEngine
         return static_cast<i32>(camera->IsTurning() ? StrategyCameraGesture::Turn : camera->GetGesture());
     }
 
+    static bool StrategyCamera_HoldsPointer()
+    {
+        const auto* camera = FindStrategyCamera();
+        return camera && camera->HoldsPointer();
+    }
+
     static void Input_ShowPointer(i32 shape)
     {
         if (shape < 0)
@@ -5516,6 +5522,7 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(StrategyCamera_LookFrom);
         OLO_ADD_INTERNAL_CALL(StrategyCamera_Allow);
         OLO_ADD_INTERNAL_CALL(StrategyCamera_GetGesture);
+        OLO_ADD_INTERNAL_CALL(StrategyCamera_HoldsPointer);
         OLO_ADD_INTERNAL_CALL(Input_ShowPointer);
         OLO_ADD_INTERNAL_CALL(Input_SetCursorMode);
         OLO_ADD_INTERNAL_CALL(Input_GetCursorMode);
