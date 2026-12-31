@@ -188,7 +188,7 @@ namespace Kestrel::LiftBoarding
 
     void Way::Add(const Waypoint& point)
     {
-        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most ten points");
+        OLO_CORE_ASSERT(Count < Points.size(), "A way has at most 64 points");
         if (Count >= Points.size())
             return;
         Along[Count] = Count ? Along[Count - 1] + glm::distance(Points[Count - 1].At, point.At) : 0.0f;
@@ -321,12 +321,275 @@ namespace Kestrel::LiftBoarding
         return plan;
     }
 
+    namespace
+    {
+        [[nodiscard]] f32 PointToSegmentDistSq(glm::vec2 p, glm::vec2 a, glm::vec2 b)
+        {
+            const glm::vec2 ab = b - a;
+            const f32 len2 = glm::dot(ab, ab);
+            const f32 t = len2 > 1e-8f ? std::clamp(glm::dot(p - a, ab) / len2, 0.0f, 1.0f) : 0.0f;
+            const glm::vec2 d = p - (a + t * ab);
+            return glm::dot(d, d);
+        }
+
+        [[nodiscard]] f32 SegmentToSegmentDistSq(glm::vec2 p0, glm::vec2 p1, glm::vec2 q0, glm::vec2 q1)
+        {
+            const glm::vec2 u = p1 - p0, v = q1 - q0, w = p0 - q0;
+            const f32 a = glm::dot(u, u), b = glm::dot(u, v), c = glm::dot(v, v);
+            const f32 d = glm::dot(u, w), e = glm::dot(v, w);
+            const f32 denom = a * c - b * b;
+            f32 sc = 0.0f, sN = 0.0f, sD = denom;
+            f32 tc = 0.0f, tN = 0.0f, tD = denom;
+            if (denom < 1e-7f)
+            {
+                sN = 0.0f;
+                sD = 1.0f;
+                tN = e;
+                tD = c;
+            }
+            else
+            {
+                sN = b * e - c * d;
+                tN = a * e - b * d;
+                if (sN < 0.0f)
+                {
+                    sN = 0.0f;
+                    tN = e;
+                    tD = c;
+                }
+                else if (sN > sD)
+                {
+                    sN = sD;
+                    tN = e + b;
+                    tD = c;
+                }
+            }
+            if (tN < 0.0f)
+            {
+                tN = 0.0f;
+                if (-d < 0.0f)
+                    sN = 0.0f;
+                else if (-d > a)
+                    sN = sD;
+                else
+                {
+                    sN = -d;
+                    sD = a;
+                }
+            }
+            else if (tN > tD)
+            {
+                tN = tD;
+                if ((-d + b) < 0.0f)
+                    sN = 0.0f;
+                else if ((-d + b) > a)
+                    sN = sD;
+                else
+                {
+                    sN = -d + b;
+                    sD = a;
+                }
+            }
+            sc = std::abs(sN) < 1e-7f ? 0.0f : sN / sD;
+            tc = std::abs(tN) < 1e-7f ? 0.0f : tN / tD;
+            const glm::vec2 diff = w + sc * u - tc * v;
+            return glm::dot(diff, diff);
+        }
+    } // namespace
+
+    bool KeepOut::Contains(glm::vec2 point, f32 margin) const
+    {
+        const f32 r = HalfWidth + margin;
+        return r > 0.0f && PointToSegmentDistSq(point, A, B) < r * r;
+    }
+
+    bool KeepOut::Crosses(glm::vec2 from, glm::vec2 to, f32 margin) const
+    {
+        const f32 r = HalfWidth + margin;
+        return r > 0.0f && SegmentToSegmentDistSq(from, to, A, B) < r * r;
+    }
+
+    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, f32 targetLength)
+    {
+        plan.Cramped = false;
+        plan.Tightness = 1.0f;
+        if (keepOut.empty() || plan.Queue.Count < 2)
+            return;
+
+        const glm::vec2 fwd = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f);
+        const glm::vec2 right(fwd.y, -fwd.x);
+        const auto toLocal = [&](glm::vec2 w) -> glm::vec2
+        {
+            const glm::vec2 d = w - origin;
+            return { glm::dot(d, right), glm::dot(d, fwd) };
+        };
+
+        const f32 reach = targetLength + 40.0f;
+        std::vector<KeepOut> local;
+        local.reserve(std::min<sizet>(keepOut.size(), 64));
+        for (const KeepOut& k : keepOut)
+        {
+            const glm::vec2 a = toLocal(k.A), b = toLocal(k.B);
+            if (std::min(glm::length(a), glm::length(b)) > reach + k.HalfWidth)
+                continue;
+            local.push_back({ a, b, k.HalfWidth });
+        }
+        if (local.empty())
+            return;
+
+        // Keep the station head waypoints intact (everything before the final -400 m tail point).
+        const u32 headCount = plan.Queue.Count - 1;
+        std::array<Waypoint, 10> head{};
+        for (u32 i = 0; i < headCount && i < head.size(); ++i)
+            head[i] = plan.Queue.Points[i];
+        const glm::vec2 headEnd(head[headCount - 1].At.x, head[headCount - 1].At.z);
+
+        const f32 normalHalfW = 1.5f * kFileWidth + 0.5f;
+        const glm::vec2 straightEnd = headEnd + glm::vec2(0.0f, -targetLength);
+        const bool straightClear = std::ranges::none_of(local, [&](const KeepOut& k)
+                                                        { return k.Crosses(headEnd, straightEnd, normalHalfW); });
+        if (straightClear)
+            return;
+
+        const Area footprint{ { 0.0f, 0.0f }, { 0.0f, 1.0f }, plan.Footprint };
+        const bool hasRamp = plan.Ramp.z > plan.Ramp.x;
+        const Area ramp{ { 0.0f, 0.0f }, { 0.0f, 1.0f }, plan.Ramp };
+        const Area uphill{ { 0.0f, 0.0f }, { 0.0f, 1.0f }, { -plan.HalfGauge - 1.0f, 0.0f, plan.HalfGauge + 1.5f, 45.0f } };
+
+        auto buildWith = [&](f32 tightness, Way& outWay) -> f32
+        {
+            outWay = Way{};
+            for (u32 i = 0; i < headCount; ++i)
+                outWay.Add(head[i]);
+
+            const f32 halfW = normalHalfW * tightness;
+            const f32 laneGap = 2.0f * halfW + 0.6f * tightness;
+            constexpr f32 kStep = 5.0f;
+            glm::vec2 cur = headEnd;
+            glm::vec2 dir(0.0f, -1.0f);
+            f32 added = 0.0f;
+            constexpr std::array<f32, 13> kTurnDeg{ 0.0f, 22.0f, -22.0f, 45.0f, -45.0f, 70.0f, -70.0f, 95.0f, -95.0f, 125.0f, -125.0f, 155.0f, -155.0f };
+
+            const auto segmentBlocked = [&](glm::vec2 a, glm::vec2 b, bool checkSelf) -> bool
+            {
+                if (footprint.Crosses(a, b, 0.3f) || (hasRamp && ramp.Crosses(a, b, 0.3f)) || uphill.Crosses(a, b, 0.5f))
+                    return true;
+                for (const KeepOut& k : local)
+                {
+                    if (!k.Crosses(a, b, halfW))
+                        continue;
+                    // If `a` starts inside a wide connecting piste's apron, allow stepping strictly
+                    // outward away from that capsule until clear of it.
+                    if (k.Contains(a, halfW) && PointToSegmentDistSq(b, k.A, k.B) > PointToSegmentDistSq(a, k.A, k.B) + 1.0f)
+                        continue;
+                    return true;
+                }
+                if (checkSelf && outWay.Count > headCount + 1)
+                {
+                    const f32 minDistSq = laneGap * laneGap;
+                    for (u32 i = headCount - 1; i + 2 < outWay.Count; ++i)
+                    {
+                        const glm::vec2 qa(outWay.Points[i].At.x, outWay.Points[i].At.z);
+                        const glm::vec2 qb(outWay.Points[i + 1].At.x, outWay.Points[i + 1].At.z);
+                        if (SegmentToSegmentDistSq(a, b, qa, qb) < minDistSq)
+                            return true;
+                    }
+                }
+                return false;
+            };
+
+            const auto clearanceOf = [&](glm::vec2 p) -> f32
+            {
+                f32 best = 30.0f;
+                for (const KeepOut& k : local)
+                    best = std::min(best, std::sqrt(PointToSegmentDistSq(p, k.A, k.B)) - k.HalfWidth);
+                return best;
+            };
+
+            while (added < targetLength && outWay.Count + 2 < outWay.Points.size())
+            {
+                std::optional<glm::vec2> chosenDir;
+                f32 bestScore = -1e9f;
+                for (const f32 deg : kTurnDeg)
+                {
+                    const f32 rad = glm::radians(deg);
+                    const f32 c = std::cos(rad), s = std::sin(rad);
+                    const glm::vec2 candDir(dir.x * c - dir.y * s, dir.x * s + dir.y * c);
+                    const glm::vec2 next = cur + candDir * kStep;
+                    if (segmentBlocked(cur, next, true))
+                        continue;
+                    const f32 turnCost = std::abs(deg) * 0.04f;
+                    const f32 clear = std::min(clearanceOf(next), 12.0f);
+                    const f32 backBias = candDir.y < 0.0f ? 0.5f : 0.0f;
+                    const f32 score = clear * 0.25f + backBias - turnCost;
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        chosenDir = candDir;
+                    }
+                }
+                if (!chosenDir)
+                {
+                    bool folded = false;
+                    for (const f32 side : { 1.0f, -1.0f })
+                    {
+                        const glm::vec2 perp(dir.y * side, -dir.x * side);
+                        const glm::vec2 corner = cur + perp * laneGap;
+                        const glm::vec2 back = corner - dir * kStep;
+                        if (!segmentBlocked(cur, corner, false) && !segmentBlocked(corner, back, true))
+                        {
+                            outWay.Add(Snow(corner.x, corner.y));
+                            outWay.Add(Snow(back.x, back.y));
+                            cur = back;
+                            dir = -dir;
+                            added += laneGap + kStep;
+                            folded = true;
+                            break;
+                        }
+                    }
+                    if (!folded)
+                        break;
+                    continue;
+                }
+                const glm::vec2 next = cur + *chosenDir * kStep;
+                if (outWay.Count > headCount && glm::dot(*chosenDir, dir) > 0.999f)
+                {
+                    outWay.Points[outWay.Count - 1] = Snow(next.x, next.y);
+                    outWay.Along[outWay.Count - 1] = outWay.Along[outWay.Count - 2] +
+                                                     glm::distance(outWay.Points[outWay.Count - 2].At, outWay.Points[outWay.Count - 1].At);
+                }
+                else
+                {
+                    outWay.Add(Snow(next.x, next.y));
+                }
+                cur = next;
+                dir = *chosenDir;
+                added += kStep;
+            }
+            return added;
+        };
+
+        Way fitted;
+        const f32 normalLen = buildWith(1.0f, fitted);
+        if (normalLen >= std::min(targetLength * 0.5f, 80.0f))
+        {
+            plan.Queue = fitted;
+            return;
+        }
+        plan.Cramped = true;
+        plan.Tightness = 0.72f;
+        Way tight;
+        const f32 tightLen = buildWith(plan.Tightness, tight);
+        plan.Queue = tightLen >= normalLen ? tight : fitted;
+    }
+
     f32 QueueDistance(const Valley& plan, f32 ahead)
     {
         // Metres a place takes: a file's spacing over the files side by side,
         // summed from the head. x^3 - x^4/2 is the integral of Ease.
-        const f32 head = kFileSpacing / static_cast<f32>(std::clamp(plan.Seats, 1u, 2u));
-        constexpr f32 tail = kFileSpacing / static_cast<f32>(kFiles);
+        const f32 spacing = kFileSpacing * plan.Tightness;
+        const f32 head = spacing / static_cast<f32>(std::clamp(plan.Seats, 1u, 2u));
+        const f32 tail = spacing / static_cast<f32>(kFiles);
         constexpr f32 span = kWidenTo - kWidenFrom;
         ahead = std::max(ahead, 0.0f);
         const f32 x = std::clamp((ahead - kWidenFrom) / span, 0.0f, 1.0f);
@@ -340,7 +603,7 @@ namespace Kestrel::LiftBoarding
         // side where four become two.
         constexpr std::array<f32, kFiles> kOrder{ -1.5f, 0.5f, -0.5f, 1.5f };
         const f32 widened = Widened(ahead);
-        const f32 file = kFileWidth * kOrder[ordinal % kFiles] + (ordinal / kFiles % 2 == 0 ? -kRowAside : kRowAside);
+        const f32 file = (kFileWidth * kOrder[ordinal % kFiles] + (ordinal / kFiles % 2 == 0 ? -kRowAside : kRowAside)) * plan.Tightness;
         // At a rope tow they stand one behind the other, 1.6 m apart with skis of 1.9 m: every second one a pair of skis beside.
         const f32 spread = plan.Type == Kind::RopeTow ? 0.2f : plan.HeadSpread;
         const f32 atHead = ordinal % 2 == 0 ? -spread : spread;
@@ -1171,7 +1434,7 @@ namespace Kestrel::LiftBoarding
         return true;
     }
 
-    glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look)
+    glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look, std::span<const KeepOut> keepOut)
     {
         const f32 first = std::atan2(towards.x, towards.y) + 0.5f * (look.x - 0.5f);
         const auto toward = [](f32 angle)
@@ -1185,8 +1448,10 @@ namespace Kestrel::LiftBoarding
             {
                 const glm::vec2 at = node + radius * way;
                 const glm::vec2 comes = node + 24.0f * toward(first);
-                if (std::ranges::none_of(areas, [&](const Area& area)
-                                         { return area.Contains(at) || (!area.Contains(comes) && area.Crosses(comes, at)); }))
+                const bool inKeepOut = std::ranges::any_of(keepOut, [&](const KeepOut& k)
+                                                           { return k.Contains(at, 0.6f); });
+                if (!inKeepOut && std::ranges::none_of(areas, [&](const Area& area)
+                                                       { return area.Contains(at) || (!area.Contains(comes) && area.Crosses(comes, at)); }))
                     return at;
             }
         }
@@ -1263,7 +1528,7 @@ namespace Kestrel::LiftBoarding
         areas.Add({ origin, forward, { std::min(turn.x, plan.Clear.x - 1.3f), std::min(turn.z, plan.Clear.z - 1.3f), plan.Clear.x + 1.3f, std::max(turn.z, plan.Clear.z + 1.3f) } });
     }
 
-    Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from)
+    Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from, std::span<const KeepOut> keepOut)
     {
         const f32 inner = areas.empty() ? kJunctionInner : kRingInner;
         const f32 outer = areas.empty() ? kJunctionOuter : kRingOuter;
@@ -1277,12 +1542,15 @@ namespace Kestrel::LiftBoarding
             return out;
         };
         std::optional<u32> clear; // the first of its places that at least is free
-        for (u32 attempt = 0; attempt < (from.empty() ? kPlaceTries : 6 * kPlaceTries); ++attempt)
+        for (u32 attempt = 0; attempt < (from.empty() && keepOut.empty() ? kPlaceTries : 6 * kPlaceTries); ++attempt)
         {
             const Place out = at(attempt);
             const glm::vec2 stands = node + out.Offset;
             if (std::ranges::any_of(areas, [&](const Area& area)
                                     { return area.Contains(stands); }))
+                continue;
+            if (std::ranges::any_of(keepOut, [&](const KeepOut& k)
+                                    { return k.Contains(stands, 0.8f); }))
                 continue;
             if (std::ranges::none_of(from, [&](glm::vec2 comes)
                                      { return std::ranges::any_of(areas, [&](const Area& area)

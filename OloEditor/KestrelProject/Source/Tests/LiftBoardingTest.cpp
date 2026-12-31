@@ -1243,4 +1243,61 @@ namespace Kestrel::Tests
             }
         }
     }
+
+    // Points 15 & 12: queues bend or fold beside roads and pistes, stay joined, give every rider
+    // in a full queue a place, and report Cramped when boxed in.
+    TEST(LiftBoarding, QueueBendsAndFoldsAroundRoadsAndPistes)
+    {
+        const auto bar = Machine(LB::Kind::TBar, 2);
+        // Case 1: a road crosses 22 m behind the valley station. The queue must bend beside it, never enter it.
+        {
+            LB::Valley plan = LB::PlanValley(bar, 1.5f);
+            const std::array<LB::KeepOut, 1> road{ { { { -80.0f, -22.0f }, { 80.0f, -22.0f }, 5.0f } } };
+            LB::FitQueue(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, road, 120.0f);
+            EXPECT_GT(plan.Queue.Length(), 80.0f) << "bent queue still has full length";
+            EXPECT_FALSE(plan.Cramped) << "plenty of open snow beside the road";
+            // Every rider up to 200 in line stands clear of the road and stays joined along the queue.
+            glm::vec3 prev = LB::QueuePlace(plan, 0, 0.0f, glm::vec2(0.5f)).At;
+            for (u32 i = 1; i < 200; ++i)
+            {
+                const glm::vec3 at = LB::QueuePlace(plan, i, static_cast<f32>(i), glm::vec2(0.5f)).At;
+                EXPECT_FALSE(road[0].Contains({ at.x, at.z }, 0.0f)) << "rider " << i << " stands on the road";
+                EXPECT_LT(glm::distance(at, prev), 4.0f) << "queue stays joined at rider " << i;
+                prev = at;
+            }
+        }
+        // Case 2: boxed in on three sides (road behind, pistes left and right): folds tighter and sets Cramped.
+        {
+            LB::Valley plan = LB::PlanValley(bar, 1.5f);
+            const std::array<LB::KeepOut, 3> box{ {
+                { { -50.0f, -24.0f }, { 50.0f, -24.0f }, 5.0f }, // road behind
+                { { -12.0f, -50.0f }, { -12.0f, 20.0f }, 5.0f }, // piste on left
+                { { 16.0f, -50.0f }, { 16.0f, 20.0f }, 5.0f },   // piste on right
+            } };
+            LB::FitQueue(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, box, 120.0f);
+            EXPECT_TRUE(plan.Cramped) << "boxed-in valley station reports cramped queue";
+            EXPECT_LT(plan.Tightness, 1.0f) << "folds tighter when cramped";
+            // Even a full queue of 100 riders still gets valid, finite places.
+            for (u32 i = 0; i < 100; ++i)
+            {
+                const glm::vec3 at = LB::QueuePlace(plan, i, static_cast<f32>(i), glm::vec2(0.5f)).At;
+                EXPECT_TRUE(std::isfinite(at.x) && std::isfinite(at.z));
+            }
+        }
+        // Case 3: PlaceBeside and StopBefore also stay off roads and pistes.
+        {
+            const std::array<LB::KeepOut, 1> piste{ { { { 8.0f, -40.0f }, { 8.0f, 40.0f }, 5.0f } } };
+            TArray<LB::Area> areas;
+            const auto plan = LB::PlanValley(bar, 1.5f);
+            LB::AddAreas(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, areas);
+            const std::span<const LB::Area> areaSpan(areas.GetData(), static_cast<sizet>(areas.Num()));
+            const glm::vec2 stop = LB::StopBefore(areaSpan, { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.5f, 0.0f }, piste);
+            EXPECT_FALSE(piste[0].Contains(stop, 0.0f)) << "StopBefore stayed off the piste";
+            for (u64 guest = 1; guest <= 40; ++guest)
+            {
+                const auto p = LB::PlaceBeside(guest, { 0.0f, 0.0f }, areaSpan, {}, piste);
+                EXPECT_FALSE(piste[0].Contains(p.Offset, 0.0f)) << "guest " << guest << " stood on the piste";
+            }
+        }
+    }
 } // namespace Kestrel::Tests

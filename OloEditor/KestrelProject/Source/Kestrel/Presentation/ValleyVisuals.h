@@ -102,6 +102,8 @@ namespace Kestrel::ValleyVisuals
 
         Track Road;        // its middle, from the valley's lower edge upwards
         f32 StopAlong = 0; // where the coaches' part of it ends
+        glm::vec2 RoadMin{ 0.0f }; // XZ bounds of Road + Circle + Yard for fast rejection
+        glm::vec2 RoadMax{ 0.0f };
         Track Drive;       // a coach's way: in on the right, round the circle, out on the right
         f32 StandsAt = 0;  // along Drive, at the stop
         glm::vec3 Circle{ 0.0f };
@@ -154,11 +156,30 @@ namespace Kestrel::ValleyVisuals
         OloEngine::TArray<u64> Owners;
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
+
+        // Last-safety coach holding state (presentation only, never saved or digested):
+        // maps (coach.Run << 4 | coach.Index) -> clamped Drive distance from previous frame.
+        mutable std::unordered_map<u64, f32> CoachAlong;
+        mutable f64 CoachAt = -1.0;
     };
 
     // The coaches on the map at `now`, whether anybody sits in them or not.
     void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now,
                       OloEngine::TArray<Coach>& out, std::span<const Guests::CoachRun> ahead = {});
+
+    // Last-safety check: holds moving coaches before any person standing on the road so a coach
+    // never drives through anybody. `people` are absolute XZ positions of drawn people on the snow.
+    void HoldCoachesForPeople(const World& world, f64 now, std::span<const glm::vec3> people, OloEngine::TArray<Coach>& coaches);
+
+    // Metres the drawn road bed, turning circle, yard and snow banks rise above the raw terrain
+    // height `rawHeight` at `point` (0 far from the road). Fast-skips outside the road's bounds.
+    [[nodiscard]] f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight);
+
+    // Appends 2D keep-out capsules for the valley road (including banks), turning circle and yard.
+    void CollectRoadKeepOuts(const World& world, OloEngine::TArray<LiftBoarding::KeepOut>& out);
+    // Appends keep-out capsules for the valley road (if `valley` is given, or from Arrival::Places::kRoad)
+    // and all ski pistes in the scene's piste network.
+    void CollectKeepOuts(const OloEngine::Scene& scene, const World* valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
 
     // How somebody on the way in or out is drawn.
     enum class Look : u8

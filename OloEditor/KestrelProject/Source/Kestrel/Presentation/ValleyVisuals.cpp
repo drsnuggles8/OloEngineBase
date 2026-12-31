@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 
@@ -236,7 +237,7 @@ namespace Kestrel::ValleyVisuals
 
         // The snow of the road over the ground at `point`, metres, and 0 beside it; it ends over
         // `edge` metres.
-        [[nodiscard]] f32 RoadRise(const World& world, const GroundAt& ground, glm::vec2 point, f32 edge)
+        [[nodiscard]] f32 RoadRiseAt(const World& world, f32 rawHeight, glm::vec2 point, f32 edge)
         {
             const f32 bed = OnBed(world, point);
             f32 rise = kRoadRise * (1.0f - Ease((glm::distance(point, glm::vec2(world.Circle.x, world.Circle.z)) - kCircleLevel) / edge));
@@ -250,7 +251,7 @@ namespace Kestrel::ValleyVisuals
                 if (away >= nearest || away >= edge)
                     continue;
                 nearest = away;
-                const f32 over = bed * std::max(glm::mix(from.y, to.y, f) - ground(point), 0.0f) + kRoadRise;
+                const f32 over = bed * std::max(glm::mix(from.y, to.y, f) - rawHeight, 0.0f) + kRoadRise;
                 rise = std::max(rise, over * (1.0f - Ease(away / edge)));
             }
             // And the yard where it ends: up to the road on the valley's side, on the slope as it is on the other.
@@ -259,9 +260,14 @@ namespace Kestrel::ValleyVisuals
                 const glm::vec3& end = world.Road.Points.Last();
                 const f32 away = glm::distance(point, glm::vec2(end.x, end.z));
                 if (away < 9.0f)
-                    rise = std::max(rise, (1.0f - Ease((away - 3.0f) / 6.0f)) * std::max(end.y - ground(point), 0.0f) + kRoadRise * (1.0f - Ease((away - kYardLevel) / 3.5f)));
+                    rise = std::max(rise, (1.0f - Ease((away - 3.0f) / 6.0f)) * std::max(end.y - rawHeight, 0.0f) + kRoadRise * (1.0f - Ease((away - kYardLevel) / 3.5f)));
             }
             return rise;
+        }
+
+        [[nodiscard]] f32 RoadRise(const World& world, const GroundAt& ground, glm::vec2 point, f32 edge)
+        {
+            return RoadRiseAt(world, ground(point), point, edge);
         }
 
         // The road is level across. On a hillside it lies on a bank, as high as the ground at
@@ -573,6 +579,16 @@ namespace Kestrel::ValleyVisuals
             const glm::vec2 circle = Metres(Arrival::Places::kStop);
             world.Circle = { circle.x, ground(circle), circle.y };
             world.StopAlong = NearestAlong(world.Road, circle);
+            // Cache XZ bounds of the road, turning circle and yard for O(1) rejection in SurfaceRise.
+            glm::vec2 rmin(circle - glm::vec2(kCircleLevel + 5.0f));
+            glm::vec2 rmax(circle + glm::vec2(kCircleLevel + 5.0f));
+            for (const glm::vec3& pt : world.Road.Points)
+            {
+                rmin = glm::min(rmin, glm::vec2(pt.x, pt.z) - glm::vec2(kHalfRoad + 6.0f));
+                rmax = glm::max(rmax, glm::vec2(pt.x, pt.z) + glm::vec2(kHalfRoad + 6.0f));
+            }
+            world.RoadMin = rmin;
+            world.RoadMax = rmax;
 
             // In on the right, round to the left, out on the right.
             const auto approach = world.Road.At(std::max(world.StopAlong - kTurnFrom, 0.0f));
@@ -1804,6 +1820,237 @@ namespace Kestrel::ValleyVisuals
                 coach.Door = Ease(static_cast<f32>(now - stops - 1.0) / 1.5f) * Ease(static_cast<f32>(leaves - 0.2 - now) / 1.5f);
                 coach.Hidden = std::min(along, length - along) + kHalfCoach < kPartition;
                 out.Add(coach);
+            }
+        }
+    }
+
+    f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight)
+    {
+        if (!world.Valley || world.Road.Points.IsEmpty())
+            return 0.0f;
+        if (point.x < world.RoadMin.x || point.x > world.RoadMax.x || point.y < world.RoadMin.y || point.y > world.RoadMax.y)
+            return 0.0f;
+        f32 rise = RoadRiseAt(world, rawHeight, point, 1.2f);
+        // Also match the plough snow bank envelope along the road (BuildRoad: heap reaches half + 4.4 m).
+        const f32 length = world.Road.Length();
+        const f32 bed = OnBed(world, point);
+        f32 bestAway = 4.4f;
+        for (i32 i = 1; i < world.Road.Points.Num(); ++i)
+        {
+            const glm::vec3 &from = world.Road.Points[i - 1], &to = world.Road.Points[i];
+            const glm::vec2 a(from.x, from.z), way = glm::vec2(to.x, to.z) - a;
+            const f32 f = std::clamp(glm::dot(point - a, way) / std::max(glm::dot(way, way), 1e-6f), 0.0f, 1.0f);
+            const f32 along = glm::mix(world.Road.Along[i - 1], world.Road.Along[i], f);
+            const bool lower = along < world.StopAlong;
+            const f32 half = lower ? kHalfRoad : kHalfTrack;
+            const f32 away = glm::distance(point, a + f * way) - half;
+            if (away < -0.30f || away >= bestAway)
+                continue;
+            bestAway = away;
+            const f32 grows = Ease((std::abs(along - world.StopAlong) - 17.0f) / 11.0f) * Ease((length - along - 5.0f) / 7.0f) * Ease((along - kGallery - 0.5f) / 5.0f);
+            const f32 roadOver = std::max(glm::mix(from.y, to.y, f) - rawHeight, 0.0f);
+            // Match BuildRoad's bank profile (bed fades from 1.0 at edge to 0.0 at 4.4 m, plough mound peaks at 0.6 m).
+            f32 bankBed = 0.0f;
+            f32 mound = 0.0f;
+            const f32 high = lower ? 0.62f : 0.42f;
+            if (away <= 0.60f)
+            {
+                bankBed = 1.0f;
+                mound = high * glm::mix(0.45f, 1.0f, std::clamp((away + 0.30f) / 0.90f, 0.0f, 1.0f));
+            }
+            else if (away <= 1.80f)
+            {
+                const f32 t = (away - 0.60f) / 1.20f;
+                bankBed = glm::mix(1.0f, 0.5f, t);
+                mound = high * glm::mix(1.0f, 0.52f, t);
+            }
+            else
+            {
+                const f32 t = (away - 1.80f) / 2.60f;
+                bankBed = glm::mix(0.5f, 0.0f, t);
+                mound = high * glm::mix(0.52f, 0.0f, t);
+            }
+            rise = std::max(rise, bed * bankBed * roadOver + grows * mound);
+        }
+        return std::max(rise, 0.0f);
+    }
+
+    void CollectRoadKeepOuts(const World& world, TArray<LiftBoarding::KeepOut>& out)
+    {
+        if (!world.Valley || world.Road.Points.IsEmpty())
+            return;
+        for (i32 i = 1; i < world.Road.Points.Num(); ++i)
+        {
+            const glm::vec3 &a = world.Road.Points[i - 1], &b = world.Road.Points[i];
+            const f32 half = world.Road.Along[i] < world.StopAlong ? (kHalfRoad + 2.0f) : (kHalfTrack + 1.5f);
+            out.Add({ { a.x, a.z }, { b.x, b.z }, half });
+        }
+        const glm::vec2 circle(world.Circle.x, world.Circle.z);
+        out.Add({ circle, circle, kTurnGround + 2.5f });
+        const glm::vec3& end = world.Road.Points.Last();
+        out.Add({ { end.x, end.z }, { end.x, end.z }, kYardLevel + 3.0f });
+    }
+
+    void CollectKeepOuts(const Scene& scene, const World* valley, TArray<LiftBoarding::KeepOut>& out)
+    {
+        if (valley && valley->Valley && !valley->Road.Points.IsEmpty())
+            CollectRoadKeepOuts(*valley, out);
+        else if (Arrival::Of(scene))
+        {
+            // Fallback when ValleyVisuals::Refresh has not run yet (e.g. headless Problems check).
+            for (sizet i = 1; i < Arrival::Places::kRoad.size(); ++i)
+                out.Add({ Metres(Arrival::Places::kRoad[i - 1]), Metres(Arrival::Places::kRoad[i]), kHalfRoad + 2.0f });
+            const glm::vec2 stop = Metres(Arrival::Places::kStop);
+            out.Add({ stop, stop, kTurnGround + 2.5f });
+        }
+        if (const auto* network = PisteNetwork::Find(scene))
+        {
+            for (const auto& [id, corridor] : network->GetCorridors())
+            {
+                if (corridor.Samples.Num() < 2)
+                    continue;
+                const glm::vec2 firstPt(static_cast<f32>(corridor.Samples[0].Position.X) * 0.01f,
+                                        static_cast<f32>(corridor.Samples[0].Position.Z) * 0.01f);
+                const glm::vec2 lastPt(static_cast<f32>(corridor.Samples.Last().Position.X) * 0.01f,
+                                       static_cast<f32>(corridor.Samples.Last().Position.Z) * 0.01f);
+                for (i32 i = 1; i < corridor.Samples.Num(); ++i)
+                {
+                    const auto &s0 = corridor.Samples[i - 1], &s1 = corridor.Samples[i];
+                    glm::vec2 a(static_cast<f32>(s0.Position.X) * 0.01f, static_cast<f32>(s0.Position.Z) * 0.01f);
+                    glm::vec2 b(static_cast<f32>(s1.Position.X) * 0.01f, static_cast<f32>(s1.Position.Z) * 0.01f);
+                    // Trim 12 m from the start/end aprons where a piste connects to a station node so a
+                    // connecting piste doesn't falsely block the station's queue head.
+                    const f32 len = glm::distance(a, b);
+                    if (len < 1e-3f)
+                        continue;
+                    const glm::vec2 dir = (b - a) / len;
+                    constexpr f32 kApron = 12.0f;
+                    const f32 da = glm::distance(a, firstPt), db = glm::distance(b, lastPt);
+                    if (da < kApron && glm::distance(b, firstPt) <= kApron)
+                        continue;
+                    if (db < kApron && glm::distance(a, lastPt) <= kApron)
+                        continue;
+                    if (da < kApron)
+                        a += dir * std::min(kApron - da, 0.45f * len);
+                    if (db < kApron)
+                        b -= dir * std::min(kApron - db, 0.45f * len);
+                    if (glm::distance(a, b) < 1.0f)
+                        continue;
+                    const f32 halfW = std::max(static_cast<f32>(s0.Width), static_cast<f32>(s1.Width)) * 0.005f + 0.6f;
+                    out.Add({ a, b, halfW });
+                }
+            }
+        }
+    }
+
+    void HoldCoachesForPeople(const World& world, f64 now, std::span<const glm::vec3> people, TArray<Coach>& coaches)
+    {
+        if (!world.Valley || world.Drive.Points.Num() < 2 || coaches.IsEmpty())
+            return;
+        const bool reset = world.CoachAt < 0.0 || now < world.CoachAt || now - world.CoachAt > 10.0;
+        const f32 dt = reset ? 0.0f : static_cast<f32>(now - world.CoachAt);
+        if (reset)
+            world.CoachAlong.clear();
+        world.CoachAt = now;
+
+        // Only check when at least one coach is visible and moving (door closed).
+        bool anyMoving = false;
+        for (const Coach& coach : coaches)
+        {
+            if (!coach.Hidden && coach.Door <= 0.01f && std::abs(coach.Along - world.StandsAt) > 0.5f)
+            {
+                anyMoving = true;
+                break;
+            }
+        }
+        if (!anyMoving)
+            return;
+
+        // Collect people near the road bounds so we only project those few onto world.Drive.
+        TArray<glm::vec3> nearRoad;
+        for (const glm::vec3& p : people)
+        {
+            if (p.x >= world.RoadMin.x && p.x <= world.RoadMax.x && p.z >= world.RoadMin.y && p.z <= world.RoadMax.y)
+                nearRoad.Add(p);
+        }
+
+        const f32 driveLen = world.Drive.Length();
+        const f32 last = std::max(driveLen - kHiddenAt, kHiddenAt);
+        // Project a person onto world.Drive within [minAlong, maxAlong], returning its Drive distance if within lane width.
+        constexpr f32 kCoachHalfWidth = 2.0f; // 1.35 m coach half-width + person clearance
+        constexpr f32 kStopBuffer = 2.2f;     // stop this far in front of a person on the road
+        constexpr f32 kMaxResumeSpeed = 14.0f;
+
+        auto firstBlocker = [&](f32 fromAlong, f32 toAlong) -> std::optional<f32>
+        {
+            if (nearRoad.IsEmpty() || toAlong <= fromAlong)
+                return std::nullopt;
+            std::optional<f32> earliest;
+            for (const glm::vec3& person : nearRoad)
+            {
+                const glm::vec2 p2(person.x, person.z);
+                for (i32 i = 1; i < world.Drive.Points.Num(); ++i)
+                {
+                    if (world.Drive.Along[i] < fromAlong - 4.0f)
+                        continue;
+                    if (world.Drive.Along[i - 1] > toAlong + 4.0f)
+                        break;
+                    const glm::vec3 &a3 = world.Drive.Points[i - 1], &b3 = world.Drive.Points[i];
+                    const glm::vec2 a(a3.x, a3.z), way = glm::vec2(b3.x, b3.z) - a;
+                    const f32 len2 = glm::dot(way, way);
+                    const f32 f = len2 > 1e-6f ? std::clamp(glm::dot(p2 - a, way) / len2, 0.0f, 1.0f) : 0.0f;
+                    const glm::vec2 closest = a + f * way;
+                    const f32 lateral = glm::distance(p2, closest);
+                    if (lateral > kCoachHalfWidth)
+                        continue;
+                    const f32 segY = glm::mix(a3.y, b3.y, f);
+                    if (std::abs(person.y - segY) > 3.5f)
+                        continue;
+                    const f32 along = glm::mix(world.Drive.Along[i - 1], world.Drive.Along[i], f);
+                    if (along >= fromAlong && along <= toAlong)
+                        earliest = earliest ? std::min(*earliest, along) : along;
+                }
+            }
+            return earliest;
+        };
+
+        // Process coaches in convoy order (front coach first per run) so trailing coaches keep convoy spacing.
+        std::unordered_map<u64, f32> frontOfRun;
+        for (Coach& coach : coaches)
+        {
+            const u64 key = (coach.Run << 4) | (coach.Index & 0xFu);
+            if (coach.Hidden || coach.Door > 0.01f || std::abs(coach.Along - world.StandsAt) <= 0.5f)
+            {
+                world.CoachAlong[key] = coach.Along;
+                frontOfRun[coach.Run] = coach.Along;
+                continue;
+            }
+            const auto prevIt = world.CoachAlong.find(key);
+            const f32 prevAlong = prevIt != world.CoachAlong.end() ? prevIt->second : std::max(kHiddenAt, coach.Along - 40.0f);
+            f32 clamped = coach.Along;
+            if (prevIt != world.CoachAlong.end() && dt > 0.0f)
+                clamped = std::min(clamped, prevAlong + kMaxResumeSpeed * dt);
+            // Keep convoy gap behind the coach ahead of us in the same run.
+            if (const auto aheadIt = frontOfRun.find(coach.Run); aheadIt != frontOfRun.end())
+                clamped = std::min(clamped, aheadIt->second - kConvoyGap);
+
+            const f32 scanFrom = std::max(kHiddenAt, std::min(prevAlong, clamped) - kHalfCoach);
+            const f32 scanTo = std::min(last, clamped + kHalfCoach + kStopBuffer);
+            if (const auto blocker = firstBlocker(scanFrom, scanTo))
+                clamped = std::min(clamped, std::max(kHiddenAt, *blocker - kHalfCoach - kStopBuffer));
+
+            clamped = std::clamp(clamped, kHiddenAt, last);
+            world.CoachAlong[key] = clamped;
+            frontOfRun[coach.Run] = clamped;
+            if (std::abs(clamped - coach.Along) > 1e-4f)
+            {
+                const glm::vec3 ahead = world.Drive.At(clamped + 2.4f).Position;
+                const glm::vec3 behind = world.Drive.At(clamped - 2.4f).Position;
+                const glm::vec3 axis = ahead - behind;
+                coach.Along = clamped;
+                coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
+                coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
+                coach.Hidden = std::min(clamped, driveLen - clamped) + kHalfCoach < kPartition;
             }
         }
     }

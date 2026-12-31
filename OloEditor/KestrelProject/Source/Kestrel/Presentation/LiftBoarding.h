@@ -53,8 +53,8 @@ namespace Kestrel::LiftBoarding
     // A polyline whose corners are rounded and whose ends are exact.
     struct Way
     {
-        std::array<Waypoint, 10> Points{};
-        std::array<f32, 10> Along{};
+        std::array<Waypoint, 32> Points{};
+        std::array<f32, 32> Along{};
         u32 Count = 0;
 
         void Add(const Waypoint& point);
@@ -63,6 +63,18 @@ namespace Kestrel::LiftBoarding
             return Count ? Along[Count - 1] : 0.0f;
         }
         [[nodiscard]] Stance At(f32 distance) const;
+    };
+
+    // A 2D capsule (world XZ metres) that nobody waits, queues, rests or takes lessons on:
+    // a road segment, a turning circle (A == B), a piste corridor segment, or a building margin.
+    struct KeepOut
+    {
+        glm::vec2 A{ 0.0f };
+        glm::vec2 B{ 0.0f };
+        f32 HalfWidth = 0.0f;
+
+        [[nodiscard]] bool Contains(glm::vec2 point, f32 margin = 0.0f) const;
+        [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 margin = 0.0f) const;
     };
 
     // ── The valley station ──────────────────────────────────────────────────
@@ -89,6 +101,10 @@ namespace Kestrel::LiftBoarding
         f32 AttendantYaw = 0.0f;
         glm::vec4 Footprint{ 0.0f }; // x0, z0, x1, z1 of what is built
         glm::vec4 Ramp{ 0.0f };      // the same of the snow heaped up for the way in, where it stands out of that; empty without one
+        // Fitted queue state: Tightness < 1 when folded tighter for lack of room, Cramped when
+        // roads/pistes leave too little room behind the valley station (reported as a lift problem).
+        f32 Tightness = 1.0f;
+        bool Cramped = false;
 
         // Metres the rope runs while a rider gets up to its speed, halved.
         [[nodiscard]] f32 TakeReach() const
@@ -103,6 +119,11 @@ namespace Kestrel::LiftBoarding
     };
 
     [[nodiscard]] Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge);
+
+    // Bends or folds `plan.Queue` behind the station head so it stays off roads, pistes and
+    // other `keepOut` capsules while staying one joined line. Sets `plan.Cramped` and folds
+    // tighter (`plan.Tightness < 1`) when there is not enough room for normal spacing.
+    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, f32 targetLength = 160.0f);
 
     // Metres behind the queue's head for the person with `ahead` others before
     // it (a fraction while it moves up).
@@ -325,8 +346,9 @@ namespace Kestrel::LiftBoarding
     bool RoundAreas(std::span<const Area> areas, glm::vec2 from, glm::vec2 to, OloEngine::TArray<glm::vec2>& way);
 
     // Where people who come from `towards` (a direction in the world) stop beside a station: as near to `node` as is
-    // clear of `areas`, with nothing between there and where they come from. `look` in [0, 1)^2 spreads them.
-    [[nodiscard]] glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look);
+    // clear of `areas` and `keepOut`, with nothing between there and where they come from. `look` in [0, 1)^2 spreads them.
+    [[nodiscard]] glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look,
+                                       std::span<const KeepOut> keepOut = {});
 
     // The way over the snow from a place by a valley station to one in its queue (x, z in the
     // station's frame), round what is built there and its snow ramp: behind it, where the queue is, rather than
@@ -341,7 +363,8 @@ namespace Kestrel::LiftBoarding
         glm::vec2 Offset{ 0.0f };
         f32 Yaw = 0.0f;
     };
-    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {});
+    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {},
+                                    std::span<const KeepOut> keepOut = {});
 
     // ── Small helpers the mapping shares ────────────────────────────────────
 

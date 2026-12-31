@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/ValleyVisuals.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
@@ -1343,7 +1344,7 @@ namespace Kestrel::LiftVisuals
         }
 
         // Where people move and where they stand, once a layout.
-        void PlanStations(Line& line)
+        void PlanStations(const Scene& scene, Line& line)
         {
             const auto& parts = PartsFor(line.Machine);
             line.Yaw = static_cast<f32>(line.Layout.Heading());
@@ -1358,6 +1359,14 @@ namespace Kestrel::LiftVisuals
                               support.Height, parts.StationRope);
             }
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
+            {
+                const glm::dvec2 dir = line.Layout.Direction();
+                TArray<LiftBoarding::KeepOut> keepOut;
+                ValleyVisuals::CollectKeepOuts(scene, nullptr, keepOut);
+                LiftBoarding::FitQueue(line.Bottom, { static_cast<f32>(line.Layout.Bottom.x), static_cast<f32>(line.Layout.Bottom.y) },
+                                       { static_cast<f32>(dir.x), static_cast<f32>(dir.y) },
+                                       { keepOut.GetData(), static_cast<sizet>(keepOut.Num()) });
+            }
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);
             // Seen from above, that is a set way from the wheel. The rope may climb on it.
             const f64 way = line.Bottom.Mark.z + line.Bottom.TakeReach() - line.Bottom.CarrierForward;
@@ -1684,7 +1693,7 @@ namespace Kestrel::LiftVisuals
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
                         continue;
-                    PlanStations(line);
+                    PlanStations(scene, line);
                     if (lift)
                     {
                         // Keep nominal pitch and speed unless sag would consume
@@ -1720,7 +1729,7 @@ namespace Kestrel::LiftVisuals
                 {
                     line.SpeedPercent = speed;
                     line.Machine = Lifts::AtSpeed(line.Drive, speed);
-                    PlanStations(line);
+                    PlanStations(scene, line);
                     line.GroundRevision = ~0ull;
                     // Whoever is on it arrives at another second now: what was known by the old one is over.
                     line.Delayed.clear();
