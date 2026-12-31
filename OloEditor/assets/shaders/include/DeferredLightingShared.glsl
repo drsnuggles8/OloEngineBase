@@ -912,8 +912,9 @@ vec3 ComputeDeferredLitSplit(
     // specular debug views and from the skin diffusion hand-off) rather than
     // being filed as diffuse, where the diffusion pass would have blurred its
     // specular half (issue #1336).
-    ambient.Specular *= 1.0 - 0.5 * matte;
-    ambientWeight.Specular *= 1.0 - 0.5 * matte;
+    float ambientMatte = mix(0.5, 1.0, snowWeight) * matte;
+    ambient.Specular *= 1.0 - ambientMatte;
+    ambientWeight.Specular *= 1.0 - ambientMatte;
     bool restirGIDiffuseOnly = restirGIActive && !restirPTActive;
     float ambientVisibility = oloAmbientVisibility(ao, screenAO);
     OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ambientVisibility, albedo * (1.0 - metallic),

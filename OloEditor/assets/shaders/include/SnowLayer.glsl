@@ -169,13 +169,15 @@ float oloSnowGlints(vec3 N, vec3 V, vec3 L, vec3 absWorldPos, float viewDistance
         uvec3 h = oloSnowGlintHash(cell, uint(int(first) + i + 64));
         vec3 facing = vec3(h & 0xFFFFu) / 32767.5 - 1.0;
         vec3 place = vec3(h >> 16) / 65535.0;
-        // Within about three degrees of the mirror direction.
-        float lit = smoothstep(0.9982, 0.9997, dot(normalize(N + 0.6 * facing), H));
-        float spot = 1.0 - smoothstep(0.12, 0.42, length(fract(scaled) - mix(vec3(0.3), vec3(0.7), place)));
+        // Wider, smooth angular falloff (~8 degrees) so glints stay calm when the camera
+        // moves (#2204) instead of flashing on/off in one frame, while keeping crisp points.
+        float align = smoothstep(0.988, 0.9990, dot(normalize(N + 0.55 * facing), H));
+        float lit = align * align;
+        float spot = 1.0 - smoothstep(0.08, 0.32, length(fract(scaled) - mix(vec3(0.28), vec3(0.72), place)));
         float share = levels == 1 ? 1.0 : (i == 0 ? 1.0 - (level - first) : level - first);
         sum += share * lit * spot;
     }
-    return sum * fade;
+    return min(sum, 1.25) * fade;
 }
 
 // The glint lobe for ONE directional light: radiance in, cosine and Fresnel
@@ -190,12 +192,12 @@ vec3 oloSnowLayerSparkle(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 absWorldPos
     if (oloSnowLayerMapped())
     {
         // Loose crystals glint. A crust or wet snow shines through its ordinary
-        // highlight instead.
-        float loose = smoothstep(0.50, 0.85, roughness) * weight;
-        float facing = max(dot(N, L), 0.0);
+        // highlight instead. Grazing low sun still lights crystal facets cleanly.
+        float loose = smoothstep(0.50, 0.80, roughness) * weight;
+        float facing = smoothstep(0.02, 0.28, dot(N, L));
         if (loose <= 0.0 || facing <= 0.0)
             return vec3(0.0);
-        return radiance * (6.0 * u_SnowSparkleParams.x * loose * facing * oloSnowGlints(N, V, L, absWorldPos, viewDistance));
+        return radiance * (4.5 * u_SnowSparkleParams.x * loose * facing * oloSnowGlints(N, V, L, absWorldPos, viewDistance));
     }
     float sparkle = snowSparkle(V, N, L, absWorldPos, u_SnowSparkleParams.x, u_SnowSparkleParams.y,
                                 u_SnowSparkleParams.z);
@@ -214,11 +216,12 @@ vec3 oloSnowLayerSoftEdge(vec3 N, vec3 L, vec3 radiance, vec3 albedo, float weig
 {
     if (!oloSnowLayerMapped() || !oloSnowLayerActive(weight))
         return vec3(0.0);
-    const float reach = 0.3;
+    const float reach = 0.16;
     float facing = dot(N, L);
     float inner = clamp(facing + reach, 0.0, 2.0 * reach);
     float extra = max(inner * inner / (4.0 * reach) - max(facing, 0.0), 0.0) * step(facing, reach);
-    return albedo * radiance * (weight * extra * 0.31830989);
+    // Cool-tinted subsurface wrap keeps micro-relief shadows soft and readable in low sun.
+    return albedo * vec3(0.84, 0.91, 1.0) * radiance * (weight * extra * 0.31830989);
 }
 
 #endif // SNOW_LAYER_GLSL

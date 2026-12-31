@@ -267,14 +267,17 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float lost = 0.0;
     if (detail > 0)
     {
-        float softness = mix(0.55, 1.0, powder) * (1.0 - 0.85 * groomed) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
+        float softness = mix(0.65, 1.0, powder) * (1.0 - 0.65 * groomed) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
         // Every tile goes before its repeat is small enough on screen to read as a grid of
-        // squares, and the swells calm down with distance: snow seen from afar is smooth,
-        // and the shape in it is the mountain's.
-        float fineShare = 0.45 * (1.0 - smoothstep(0.015, 0.06, footprint));
-        float softShare = mix(0.8, 0.22, smoothstep(0.03, 0.35, footprint));
-        slope += softness * (softShare * soft.xy + 0.7 * broad.xy + fineShare * fine.xy);
+        // squares, while swells stay readable across 60 m and strategic views in low sun.
+        float fineShare = 0.65 * (1.0 - smoothstep(0.04, 0.18, footprint));
+        float softShare = mix(1.25, 0.50, smoothstep(0.05, 0.70, footprint));
+        slope += softness * (softShare * soft.xy + 0.95 * broad.xy + fineShare * fine.xy);
         lost += softness * softness * (soft.w + broad.w + 0.2 * fine.w);
+        // Subtle cool-blue micro-shadowing in the troughs of snow swells and ripples so
+        // relief stays legible in low grazing sunlight without darkening sunlit crests.
+        float trough = clamp(-(0.50 * wide + 0.45 * swell + 0.25 * fineShare * (fine.z - 0.5)), 0.0, 0.75);
+        albedo *= mix(vec3(1.0), vec3(0.84, 0.90, 0.98), trough * softness);
         // A hand's breadth: without it fresh snow at one's feet has no surface at all.
         if (detail > 1 && footprint < 0.12)
         {

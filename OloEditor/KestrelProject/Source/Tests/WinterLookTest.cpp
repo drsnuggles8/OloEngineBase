@@ -528,4 +528,35 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(farFixedCover, nearCover);
         EXPECT_LT(farBuggyTurfCover, 0.1f);
     }
+
+    // Dry snow in low sun must not show a flat plastic/wet specular sheet; only ice and wet snow
+    // keep a continuous specular lobe, while dry granular snow uses matte suppression plus calm
+    // single-grain glints and readable micro-relief shadows (#2165, #2204, playtest point 1).
+    TEST(KestrelWinterLook, DrySnowSuppressesPlasticSpecularAndKeepsCalmGlints)
+    {
+        const auto readShader = [](const char* relative) -> std::string
+        {
+            const auto path = ProjectDirectory().parent_path() / "assets/shaders" / relative;
+            std::ifstream file(path);
+            EXPECT_TRUE(file) << path;
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            return buffer.str();
+        };
+
+        const std::string sampling = readShader("include/TerrainLayerSampling.glsl");
+        EXPECT_NE(sampling.find("float oloTerrainMatte(float canopy, float crownSnow, float snowWeight, float snowRoughness)"), std::string::npos)
+            << "oloTerrainMatte must take snowRoughness so dry granular snow suppresses plastic specular while ice/wet snow keep it";
+
+        for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+        {
+            const std::string source = readShader(program);
+            EXPECT_NE(source.find("oloTerrainMatte(canopyCover, crownSnow, snowWeight, sparkleRoughness)"), std::string::npos)
+                << program << " must pass pre-wetting snow roughness into oloTerrainMatte";
+        }
+
+        const std::string snowLayer = readShader("include/SnowLayer.glsl");
+        EXPECT_EQ(snowLayer.find("smoothstep(0.9982, 0.9997,"), std::string::npos)
+            << "razor-thin 0.9982..0.9997 glint cone flashes under camera motion; use a wider calm cone";
+    }
 } // namespace Kestrel::Tests
