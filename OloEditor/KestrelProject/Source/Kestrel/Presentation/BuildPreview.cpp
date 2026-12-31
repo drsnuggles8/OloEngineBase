@@ -24,6 +24,7 @@
 #include <charconv>
 #include <cmath>
 #include <map>
+#include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -32,50 +33,67 @@ namespace Kestrel::BuildPreview
 {
     using namespace OloEngine;
 
+    struct PreviewPartSlot
+    {
+        u64 EntityId = 0;
+        u64 CoveredEntityId = 0;
+        const MeshSource* MeshPtr = nullptr;
+        bool Valid = true;
+    };
+
+    // Owned by a runtime-only entity inside the Scene (not named *Component so
+    // OloHeaderTool does not sweep or serialize it). Released automatically when
+    // the Scene closes, before the renderer shuts down, and never shared across
+    // a new Scene allocated at the same address.
+    struct PreviewState
+    {
+        PreviewPartSlot Building;
+        TArray<PreviewPartSlot> LiftParts;
+        TArray<PreviewPartSlot> RopeParts;
+        ContentRef StagedLiftType;
+        bool StagedLiftValid = true;
+        TArray<LiftSupport> StagedSupports;
+
+        std::unordered_map<u64, Ref<MeshSource>> Models;
+        std::map<std::pair<u64, i32>, Ref<MeshSource>> FittedTowers;
+        std::unordered_set<u64> LoggedPending;
+    };
+} // namespace Kestrel::BuildPreview
+
+namespace OloEngine
+{
+    template<>
+    void Scene::OnComponentAdded<Kestrel::BuildPreview::PreviewState>(Entity, Kestrel::BuildPreview::PreviewState&)
+    {
+    }
+} // namespace OloEngine
+
+namespace Kestrel::BuildPreview
+{
+    using PartSlot = PreviewPartSlot;
+
     namespace
     {
-        struct PartSlot
+
+        const PreviewState* FindState(const Scene& scene)
         {
-            u64 EntityId = 0;
-            const MeshSource* MeshPtr = nullptr;
-            bool Valid = true;
-        };
-
-        struct State
-        {
-            Scene* ActiveScene = nullptr;
-            u64 BuildingEntity = 0;
-            u64 BuildingModelHandle = 0;
-            bool BuildingValid = true;
-
-            TArray<PartSlot> LiftParts;
-            TArray<PartSlot> RopeParts;
-            ContentRef StagedLiftType;
-            bool StagedLiftValid = true;
-            TArray<LiftSupport> StagedSupports;
-
-            std::unordered_map<u64, Ref<MeshSource>> Models;
-            std::map<std::pair<u64, i32>, Ref<MeshSource>> FittedTowers;
-            std::unordered_set<u64> LoggedPending;
-        };
-
-        State& PreviewState()
-        {
-            static State s_State;
-            return s_State;
+            const auto roots = scene.GetAllEntitiesWith<PreviewState>();
+            return roots.begin() == roots.end() ? nullptr : &roots.get<PreviewState>(*roots.begin());
         }
 
-        void BindScene(Scene& scene)
+        PreviewState* FindState(Scene& scene)
         {
-            State& state = PreviewState();
-            if (state.ActiveScene != &scene)
-            {
-                state.ActiveScene = &scene;
-                state.BuildingEntity = 0;
-                state.BuildingModelHandle = 0;
-                state.LiftParts.Reset();
-                state.RopeParts.Reset();
-            }
+            const auto roots = scene.GetAllEntitiesWith<PreviewState>();
+            return roots.begin() == roots.end() ? nullptr : &roots.get<PreviewState>(*roots.begin());
+        }
+
+        PreviewState& EnsureState(Scene& scene)
+        {
+            if (PreviewState* existing = FindState(scene))
+                return *existing;
+            Entity holder = scene.CreateEntity("Kestrel Build Preview State");
+            scene.MarkRuntimeOwned(holder);
+            return holder.AddComponent<PreviewState>();
         }
 
         void DestroyEntityIfAlive(Scene& scene, u64& id)
@@ -87,25 +105,33 @@ namespace Kestrel::BuildPreview
             id = 0;
         }
 
+        void ClearSlot(Scene& scene, PartSlot& slot)
+        {
+            DestroyEntityIfAlive(scene, slot.EntityId);
+            DestroyEntityIfAlive(scene, slot.CoveredEntityId);
+            slot.MeshPtr = nullptr;
+        }
+
         void TrimSlots(Scene& scene, TArray<PartSlot>& slots, i32 keep)
         {
             while (slots.Num() > keep)
             {
-                DestroyEntityIfAlive(scene, slots.Last().EntityId);
+                ClearSlot(scene, slots.Last());
                 slots.Pop();
             }
         }
 
-        void SyncPartSlot(Scene& scene, PartSlot& slot, const char* name, const Ref<MeshSource>& mesh,
-                          const glm::vec3& translation, const glm::vec3& rotationEuler, const glm::vec3& scale, bool valid)
+        void SyncOneEntity(Scene& scene, u64& entityId, bool meshChanged, bool validChanged, const char* name,
+                           const Ref<MeshSource>& mesh, const glm::vec3& translation, const glm::vec3& rotationEuler,
+                           const glm::vec3& scale, bool valid, bool coveredPass)
         {
             Entity entity;
-            if (slot.EntityId != 0)
+            if (entityId != 0)
             {
-                if (auto existing = scene.TryGetEntityWithUUID(UUID(slot.EntityId)))
+                if (auto existing = scene.TryGetEntityWithUUID(UUID(entityId)))
                     entity = *existing;
                 else
-                    slot.EntityId = 0;
+                    entityId = 0;
             }
             if (!entity)
             {
@@ -113,23 +139,15 @@ namespace Kestrel::BuildPreview
                 scene.MarkRuntimeOwned(entity);
                 entity.AddComponent<MeshComponent>(mesh);
                 auto& mat = entity.AddComponent<MaterialComponent>().m_Material;
-                ConfigureMaterial(mat, valid);
-                slot.EntityId = static_cast<u64>(entity.GetUUID());
-                slot.MeshPtr = mesh.Raw();
-                slot.Valid = valid;
+                ConfigureMaterial(mat, valid, coveredPass);
+                entityId = static_cast<u64>(entity.GetUUID());
             }
             else
             {
-                if (slot.MeshPtr != mesh.Raw())
-                {
+                if (meshChanged)
                     entity.GetComponent<MeshComponent>().m_MeshSource = mesh;
-                    slot.MeshPtr = mesh.Raw();
-                }
-                if (slot.Valid != valid)
-                {
-                    ConfigureMaterial(entity.GetComponent<MaterialComponent>().m_Material, valid);
-                    slot.Valid = valid;
-                }
+                if (validChanged)
+                    ConfigureMaterial(entity.GetComponent<MaterialComponent>().m_Material, valid, coveredPass);
             }
             auto& transform = entity.GetComponent<TransformComponent>();
             transform.Translation = translation;
@@ -137,11 +155,27 @@ namespace Kestrel::BuildPreview
             transform.Scale = scale;
         }
 
-        Ref<MeshSource> TryAcquireModel(u64 handle, bool loadModels)
+        void SyncPartSlot(Scene& scene, PartSlot& slot, const char* name, const Ref<MeshSource>& mesh,
+                          const glm::vec3& translation, const glm::vec3& rotationEuler, const glm::vec3& scale,
+                          bool valid, bool withCoveredPass)
+        {
+            const bool meshChanged = slot.MeshPtr != mesh.Raw();
+            const bool validChanged = slot.Valid != valid;
+            SyncOneEntity(scene, slot.EntityId, meshChanged, validChanged, name, mesh,
+                          translation, rotationEuler, scale, valid, false);
+            if (withCoveredPass)
+                SyncOneEntity(scene, slot.CoveredEntityId, meshChanged, validChanged, name, mesh,
+                              translation, rotationEuler, scale, valid, true);
+            else
+                DestroyEntityIfAlive(scene, slot.CoveredEntityId);
+            slot.MeshPtr = mesh.Raw();
+            slot.Valid = valid;
+        }
+
+        Ref<MeshSource> TryAcquireModel(PreviewState& state, u64 handle, bool loadModels)
         {
             if (handle == 0)
                 return nullptr;
-            State& state = PreviewState();
             if (const auto it = state.Models.find(handle); it != state.Models.end())
                 return it->second;
             if (!loadModels || !Project::HasAssetManager())
@@ -165,19 +199,26 @@ namespace Kestrel::BuildPreview
             return nullptr;
         }
 
-        Ref<MeshSource> TryAcquireFittedTower(u64 handle, f32 nominal, f32 height, bool loadModels)
+        std::pair<u64, i32> TowerCacheKey(u64 handle, f32 height)
         {
-            const Ref<MeshSource> base = TryAcquireModel(handle, loadModels);
+            const i32 step = static_cast<i32>(std::lround(height / kTowerHeightStepMetres));
+            return { handle, step };
+        }
+
+        Ref<MeshSource> TryAcquireFittedTower(PreviewState& state, u64 handle, f32 nominal, f32 height, bool loadModels,
+                                              std::set<std::pair<u64, i32>>& usedKeys)
+        {
+            const Ref<MeshSource> base = TryAcquireModel(state, handle, loadModels);
             if (!base)
                 return nullptr;
-            if (base->GetVertices().IsEmpty() || base->GetIndices().IsEmpty() || std::abs(nominal - height) < 1e-4f)
+            const auto key = TowerCacheKey(handle, height);
+            const f32 quantizedHeight = static_cast<f32>(key.second) * kTowerHeightStepMetres;
+            if (base->GetVertices().IsEmpty() || base->GetIndices().IsEmpty() || std::abs(nominal - quantizedHeight) < 1e-4f)
                 return base;
-            const i32 heightCm = static_cast<i32>(std::lround(height * 100.0f));
-            State& state = PreviewState();
-            const std::pair key{ handle, heightCm };
+            usedKeys.insert(key);
             if (const auto it = state.FittedTowers.find(key); it != state.FittedTowers.end())
                 return it->second;
-            Ref<MeshSource> fitted = LiftVisuals::BuildFittedTowerMesh(*base, nominal, height);
+            Ref<MeshSource> fitted = LiftVisuals::BuildFittedTowerMesh(*base, nominal, quantizedHeight);
             state.FittedTowers.emplace(key, fitted);
             return fitted;
         }
@@ -199,7 +240,10 @@ namespace Kestrel::BuildPreview
 
         void ScriptBeginLift(u64 type, bool valid)
         {
-            State& state = PreviewState();
+            Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene)
+                return;
+            PreviewState& state = EnsureState(*scene);
             state.StagedLiftType = ContentRef{ type };
             state.StagedLiftValid = valid;
             state.StagedSupports.Reset();
@@ -207,9 +251,10 @@ namespace Kestrel::BuildPreview
 
         void ScriptAddLiftSupport(const glm::vec3* pivot, f32 height, f32 heading)
         {
-            if (!pivot)
+            Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene || !pivot)
                 return;
-            PreviewState().StagedSupports.Add(LiftSupport{ *pivot, height, heading });
+            EnsureState(*scene).StagedSupports.Add(LiftSupport{ *pivot, height, heading });
         }
 
         i32 ScriptCommitLift()
@@ -217,10 +262,12 @@ namespace Kestrel::BuildPreview
             Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return 0;
-            const State& state = PreviewState();
-            return ShowLift(*scene, state.StagedLiftType,
-                            { state.StagedSupports.GetData(), static_cast<sizet>(state.StagedSupports.Num()) },
-                            state.StagedLiftValid, true);
+            const PreviewState* state = FindState(*scene);
+            if (!state)
+                return 0;
+            return ShowLift(*scene, state->StagedLiftType,
+                            { state->StagedSupports.GetData(), static_cast<sizet>(state->StagedSupports.Num()) },
+                            state->StagedLiftValid, true);
         }
 
         void ScriptHideLift()
@@ -228,21 +275,18 @@ namespace Kestrel::BuildPreview
             if (Scene* scene = ScriptEngine::GetSceneContext())
                 HideLift(*scene);
         }
-
-        void ScriptHide()
-        {
-            if (Scene* scene = ScriptEngine::GetSceneContext())
-                Hide(*scene);
-        }
 #endif
     } // namespace
 
-    void ConfigureMaterial(Material& material, bool valid)
+    void ConfigureMaterial(Material& material, bool valid, bool coveredPass)
     {
-        material.SetBaseColorFactor(valid ? kValidColor : kInvalidColor);
+        const glm::vec4 color = coveredPass
+                                    ? (valid ? kValidCoveredColor : kInvalidCoveredColor)
+                                    : (valid ? kValidColor : kInvalidColor);
+        material.SetBaseColorFactor(color);
         material.SetAlphaMode(AlphaMode::Blend);
         material.SetFlag(MaterialFlag::Blend, true);
-        material.SetFlag(MaterialFlag::DepthTest, true);
+        material.SetFlag(MaterialFlag::DepthTest, !coveredPass);
         material.SetFlag(MaterialFlag::DisableShadowCasting, true);
         material.SetMetallicFactor(0.0f);
         material.SetRoughnessFactor(0.85f);
@@ -285,69 +329,29 @@ namespace Kestrel::BuildPreview
             HideBuilding(scene);
             return false;
         }
-        BindScene(scene);
-        State& state = PreviewState();
+        PreviewState& state = EnsureState(scene);
 
         const BuildingPlan plan = PlanBuilding(scene, definition, absoluteBase, heading);
-        const Ref<MeshSource> model = TryAcquireModel(plan.ModelHandle, loadModels);
+        const Ref<MeshSource> model = TryAcquireModel(state, plan.ModelHandle, loadModels);
         if (!model)
         {
             HideBuilding(scene);
             return false;
         }
 
-        Entity entity;
-        if (state.BuildingEntity != 0)
-        {
-            if (auto existing = scene.TryGetEntityWithUUID(UUID(state.BuildingEntity)))
-                entity = *existing;
-            else
-                state.BuildingEntity = 0;
-        }
-
-        if (!entity)
-        {
-            entity = scene.CreateEntity("Placement preview");
-            scene.MarkRuntimeOwned(entity);
-            entity.AddComponent<MeshComponent>(model);
-            auto& mat = entity.AddComponent<MaterialComponent>().m_Material;
-            ConfigureMaterial(mat, valid);
-            state.BuildingEntity = static_cast<u64>(entity.GetUUID());
-            state.BuildingModelHandle = plan.ModelHandle;
-            state.BuildingValid = valid;
-        }
-        else
-        {
-            if (state.BuildingModelHandle != plan.ModelHandle)
-            {
-                entity.GetComponent<MeshComponent>().m_MeshSource = model;
-                state.BuildingModelHandle = plan.ModelHandle;
-            }
-            if (state.BuildingValid != valid)
-            {
-                ConfigureMaterial(entity.GetComponent<MaterialComponent>().m_Material, valid);
-                state.BuildingValid = valid;
-            }
-        }
-
-        auto& transform = entity.GetComponent<TransformComponent>();
-        transform.Translation = plan.Translation;
-        transform.SetRotationEuler({ 0.0f, plan.Heading, 0.0f });
-        transform.Scale = plan.Scale;
+        SyncPartSlot(scene, state.Building, "Placement preview", model,
+                     plan.Translation, { 0.0f, plan.Heading, 0.0f }, plan.Scale, valid, true);
         return true;
     }
 
     void HideBuilding(Scene& scene)
     {
-        BindScene(scene);
-        State& state = PreviewState();
-        DestroyEntityIfAlive(scene, state.BuildingEntity);
-        state.BuildingModelHandle = 0;
+        if (PreviewState* state = FindState(scene))
+            ClearSlot(scene, state->Building);
     }
 
     i32 ShowLift(Scene& scene, ContentRef type, std::span<const LiftSupport> supports, bool valid, bool loadModels)
     {
-        BindScene(scene);
         if (supports.size() < 2)
         {
             HideLift(scene);
@@ -363,8 +367,9 @@ namespace Kestrel::BuildPreview
         }
 
         const LiftVisuals::SupportParts parts = LiftVisuals::SupportPartsFor(*machine);
-        State& state = PreviewState();
+        PreviewState& state = EnsureState(scene);
 
+        std::set<std::pair<u64, i32>> usedTowerKeys;
         i32 activeParts = 0;
         const sizet last = supports.size() - 1;
         for (sizet i = 0; i < supports.size(); ++i)
@@ -376,11 +381,11 @@ namespace Kestrel::BuildPreview
 
             Ref<MeshSource> mesh;
             if (i == 0)
-                mesh = TryAcquireModel(parts.StationAsset[0], loadModels);
+                mesh = TryAcquireModel(state, parts.StationAsset[0], loadModels);
             else if (i == last)
-                mesh = TryAcquireModel(parts.StationAsset[1], loadModels);
+                mesh = TryAcquireModel(state, parts.StationAsset[1], loadModels);
             else
-                mesh = TryAcquireFittedTower(parts.TowerAsset, parts.TowerNominalHeight, support.Height, loadModels);
+                mesh = TryAcquireFittedTower(state, parts.TowerAsset, parts.TowerNominalHeight, support.Height, loadModels, usedTowerKeys);
 
             if (!mesh)
                 continue;
@@ -388,10 +393,16 @@ namespace Kestrel::BuildPreview
             if (activeParts >= state.LiftParts.Num())
                 state.LiftParts.Add(PartSlot{});
             SyncPartSlot(scene, state.LiftParts[activeParts], "Lift preview", mesh,
-                         scene.AbsoluteToRebased(support.Pivot), { 0.0f, support.Heading, 0.0f }, glm::vec3(1.0f), valid);
+                         scene.AbsoluteToRebased(support.Pivot), { 0.0f, support.Heading, 0.0f }, glm::vec3(1.0f), valid, true);
             ++activeParts;
         }
         TrimSlots(scene, state.LiftParts, activeParts);
+
+        if (state.FittedTowers.size() > kMaxCachedTowers)
+        {
+            std::erase_if(state.FittedTowers, [&](const auto& entry)
+                          { return !usedTowerKeys.contains(entry.first); });
+        }
 
         // Rope as straight line pieces between consecutive support tops.
         const Ref<MeshSource> ropeCube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube)->GetMeshSource();
@@ -409,7 +420,7 @@ namespace Kestrel::BuildPreview
             if (activeRopes >= state.RopeParts.Num())
                 state.RopeParts.Add(PartSlot{});
             SyncPartSlot(scene, state.RopeParts[activeRopes], "Lift preview", ropeCube,
-                         0.5f * (from + to), rotation, { 0.15f, 0.15f, length }, valid);
+                         0.5f * (from + to), rotation, { 0.15f, 0.15f, length }, valid, false);
             ++activeRopes;
         }
         TrimSlots(scene, state.RopeParts, activeRopes);
@@ -419,11 +430,13 @@ namespace Kestrel::BuildPreview
 
     void HideLift(Scene& scene)
     {
-        BindScene(scene);
-        State& state = PreviewState();
-        TrimSlots(scene, state.LiftParts, 0);
-        TrimSlots(scene, state.RopeParts, 0);
-        state.StagedSupports.Reset();
+        if (PreviewState* state = FindState(scene))
+        {
+            TrimSlots(scene, state->LiftParts, 0);
+            TrimSlots(scene, state->RopeParts, 0);
+            state->StagedSupports.Reset();
+            state->FittedTowers.clear();
+        }
     }
 
     void Hide(Scene& scene)
@@ -434,8 +447,8 @@ namespace Kestrel::BuildPreview
 
     void OnWorldRebase(Scene& scene, const glm::vec3& shift)
     {
-        State& state = PreviewState();
-        if (state.ActiveScene != &scene)
+        PreviewState* state = FindState(scene);
+        if (!state)
             return;
         const auto move = [&](u64 id)
         {
@@ -444,46 +457,53 @@ namespace Kestrel::BuildPreview
             if (auto entity = scene.TryGetEntityWithUUID(UUID(id)))
                 entity->GetComponent<TransformComponent>().Translation -= shift;
         };
-        move(state.BuildingEntity);
-        for (const auto& slot : state.LiftParts)
+        const auto moveSlot = [&](const PartSlot& slot)
+        {
             move(slot.EntityId);
-        for (const auto& slot : state.RopeParts)
-            move(slot.EntityId);
+            move(slot.CoveredEntityId);
+        };
+        moveSlot(state->Building);
+        for (const auto& slot : state->LiftParts)
+            moveSlot(slot);
+        for (const auto& slot : state->RopeParts)
+            moveSlot(slot);
     }
 
-    void CacheModelForTest(u64 handle, const Ref<MeshSource>& model)
+    void CacheModelForTest(Scene& scene, u64 handle, const Ref<MeshSource>& model)
     {
         if (handle == 0 || !model)
             return;
-        State& state = PreviewState();
+        PreviewState& state = EnsureState(scene);
         state.Models[handle] = model;
         state.LoggedPending.erase(handle);
     }
 
-    void ClearCache()
+    sizet FittedTowerCacheSize(const Scene& scene)
     {
-        State& state = PreviewState();
-        state.ActiveScene = nullptr;
-        state.BuildingEntity = 0;
-        state.BuildingModelHandle = 0;
-        state.LiftParts.Reset();
-        state.RopeParts.Reset();
-        state.StagedSupports.Reset();
-        state.Models.clear();
-        state.FittedTowers.clear();
-        state.LoggedPending.clear();
+        const PreviewState* state = FindState(scene);
+        return state ? state->FittedTowers.size() : 0u;
+    }
+
+    void ClearCache(Scene& scene)
+    {
+        if (PreviewState* state = FindState(scene))
+        {
+            Hide(scene);
+            state->Models.clear();
+            state->FittedTowers.clear();
+            state->LoggedPending.clear();
+        }
     }
 
     void Register(GameModuleRegistry& registry)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetBuilding", reinterpret_cast<const void*>(&ScriptShowBuilding));
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetHideBuilding", reinterpret_cast<const void*>(&ScriptHideBuilding));
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetBeginLift", reinterpret_cast<const void*>(&ScriptBeginLift));
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetAddLiftSupport", reinterpret_cast<const void*>(&ScriptAddLiftSupport));
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetCommitLift", reinterpret_cast<const void*>(&ScriptCommitLift));
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetHideLift", reinterpret_cast<const void*>(&ScriptHideLift));
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetHide", reinterpret_cast<const void*>(&ScriptHide));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_ShowBuilding", reinterpret_cast<const void*>(&ScriptShowBuilding));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_HideBuilding", reinterpret_cast<const void*>(&ScriptHideBuilding));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_BeginLift", reinterpret_cast<const void*>(&ScriptBeginLift));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_AddLiftSupport", reinterpret_cast<const void*>(&ScriptAddLiftSupport));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_CommitLift", reinterpret_cast<const void*>(&ScriptCommitLift));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_HideLift", reinterpret_cast<const void*>(&ScriptHideLift));
 #else
         (void)registry;
 #endif

@@ -9,6 +9,10 @@
 // destroyed when the tool closes. Models load asynchronously without freezing; while
 // a model is not ready, no mesh is spawned (the pad outline remains visible) and
 // the wait is logged once per asset handle.
+//
+// Covered parts (buried in a slope, behind grass, or overlapping an existing
+// building) are drawn faintly by a second pass without depth test at low alpha so
+// the player always sees the full silhouette and exact placement.
 
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Core/Base.h"
@@ -30,8 +34,16 @@ namespace OloEngine
 namespace Kestrel::BuildPreview
 {
     // Transparent grey when the placement is valid, transparent red when refused.
-    inline constexpr glm::vec4 kValidColor{ 0.62f, 0.64f, 0.68f, 0.45f };
-    inline constexpr glm::vec4 kInvalidColor{ 0.92f, 0.16f, 0.08f, 0.48f };
+    // Primary pass (depth-tested) plus faint covered pass (depth test off).
+    inline constexpr glm::vec4 kValidColor{ 0.62f, 0.64f, 0.68f, 0.38f };
+    inline constexpr glm::vec4 kInvalidColor{ 0.92f, 0.16f, 0.08f, 0.44f };
+    inline constexpr glm::vec4 kValidCoveredColor{ 0.62f, 0.64f, 0.68f, 0.16f };
+    inline constexpr glm::vec4 kInvalidCoveredColor{ 0.96f, 0.18f, 0.08f, 0.24f };
+
+    // Tower preview heights are quantized to this step (metres) so dragging does not
+    // rebuild a new mesh every centimetre; the cache is capped at kMaxCachedTowers.
+    inline constexpr f32 kTowerHeightStepMetres = 0.25f;
+    inline constexpr sizet kMaxCachedTowers = 64;
 
     // Pure placement plan for a building, matching KestrelConstruction::PlanVisual:
     // base down at the footprint (absoluteBase), scaled from authored Size, with
@@ -46,8 +58,9 @@ namespace Kestrel::BuildPreview
     };
 
     // Configures `material` for a see-through placement preview on Forward, Forward+
-    // and Deferred (OpenGL and Vulkan): alpha-blended, depth-tested, no shadow casting.
-    void ConfigureMaterial(OloEngine::Material& material, bool valid);
+    // and Deferred (OpenGL and Vulkan): alpha-blended, no shadow casting.
+    // `coveredPass` disables depth test and uses low alpha for parts behind terrain/buildings.
+    void ConfigureMaterial(OloEngine::Material& material, bool valid, bool coveredPass = false);
 
     // Parses a Mesh / SnowMesh handle field from a Building definition; 0 for "0" or absent.
     [[nodiscard]] u64 ParseMeshHandle(const OloEngine::ContentDefinition& definition, std::string_view field);
@@ -71,7 +84,7 @@ namespace Kestrel::BuildPreview
         f32 Heading = 0.0f;
     };
 
-    // Destroys the building preview entity in `scene`.
+    // Destroys the building preview entities in `scene`.
     void HideBuilding(OloEngine::Scene& scene);
 
     // Shows or updates the lift preview (real station and fitted tower models in transparent
@@ -80,7 +93,7 @@ namespace Kestrel::BuildPreview
     i32 ShowLift(OloEngine::Scene& scene, OloEngine::ContentRef type,
                  std::span<const LiftSupport> supports, bool valid, bool loadModels = true);
 
-    // Destroys all lift preview entities (stations, towers, rope) in `scene`.
+    // Destroys all lift preview entities (stations, towers, rope) in `scene` and drops the fitted-tower cache.
     void HideLift(OloEngine::Scene& scene);
 
     // Destroys all preview entities in `scene` and clears active preview state.
@@ -89,11 +102,14 @@ namespace Kestrel::BuildPreview
     // Shifts live preview entities when the scene rebases its world origin.
     void OnWorldRebase(OloEngine::Scene& scene, const glm::vec3& shift);
 
-    // Injects an in-memory mesh into the preview cache (for headless tests without an AssetManager).
-    void CacheModelForTest(u64 handle, const OloEngine::Ref<OloEngine::MeshSource>& model);
+    // Injects an in-memory mesh into `scene`'s preview cache (for headless tests without an AssetManager).
+    void CacheModelForTest(OloEngine::Scene& scene, u64 handle, const OloEngine::Ref<OloEngine::MeshSource>& model);
 
-    // Clears cached models and pending log tracking (for tests or shutdown).
-    void ClearCache();
+    // Number of height-fitted tower meshes currently cached in `scene` (for tests).
+    [[nodiscard]] sizet FittedTowerCacheSize(const OloEngine::Scene& scene);
+
+    // Clears cached models and pending log tracking owned by `scene`.
+    void ClearCache(OloEngine::Scene& scene);
 
     // Registers script internal calls for the C# build tools.
     void Register(OloEngine::GameModuleRegistry& registry);

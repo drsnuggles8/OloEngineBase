@@ -794,7 +794,7 @@ namespace Kestrel
             m_ClickRefused = refusal != null;
             float baseY = refusal == null ? quote.CenterY - definition.Size.Y * 0.5f : absoluteHit.Y;
             var absoluteBase = new Vector3(absoluteHit.X, baseY, absoluteHit.Z);
-            bool shown = InternalCalls.BuildPreview_GetBuilding(definition.Reference, ref absoluteBase, 0.0f, refusal == null);
+            bool shown = InternalCalls.BuildPreview_ShowBuilding(definition.Reference, ref absoluteBase, 0.0f, refusal == null);
             Vector4 outlineColor = refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid;
             m_Pad.Show(worldOrigin, outlineColor);
             if (!shown && m_Pad.Boxes == 0)
@@ -875,7 +875,7 @@ namespace Kestrel
 
         private void HideGhost()
         {
-            InternalCalls.BuildPreview_GetHideBuilding();
+            InternalCalls.BuildPreview_HideBuilding();
             m_Pad.Hide();
         }
 

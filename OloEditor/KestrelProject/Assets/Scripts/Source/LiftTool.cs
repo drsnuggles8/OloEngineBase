@@ -22,13 +22,13 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetLiftPreviewSupport(int index, out Vector3 pivot, out float height, out float heading);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern void BuildPreview_GetBeginLift(ulong type, bool valid);
+        internal static extern void BuildPreview_BeginLift(ulong type, bool valid);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern void BuildPreview_GetAddLiftSupport(ref Vector3 pivot, float height, float heading);
+        internal static extern void BuildPreview_AddLiftSupport(ref Vector3 pivot, float height, float heading);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern int BuildPreview_GetCommitLift();
+        internal static extern int BuildPreview_CommitLift();
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern void BuildPreview_GetHideLift();
+        internal static extern void BuildPreview_HideLift();
     }
 
     /// <summary>One lift type the lift tool can build: a LiftType content definition (#1843).</summary>
@@ -390,10 +390,10 @@ namespace Kestrel
         // with the rope as a line between consecutive support tops.
         private void ShowGhosts(LiftTypeDefinition type, bool valid)
         {
-            InternalCalls.BuildPreview_GetBeginLift(type.Reference, valid);
+            InternalCalls.BuildPreview_BeginLift(type.Reference, valid);
             for (int i = 0; InternalCalls.Construction_GetLiftPreviewSupport(i, out Vector3 pivot, out float height, out float heading); ++i)
-                InternalCalls.BuildPreview_GetAddLiftSupport(ref pivot, height, heading);
-            m_PreviewParts = InternalCalls.BuildPreview_GetCommitLift();
+                InternalCalls.BuildPreview_AddLiftSupport(ref pivot, height, heading);
+            m_PreviewParts = InternalCalls.BuildPreview_CommitLift();
         }
 
         /// <summary>Removes the preview and forgets the quote it showed, so the next frame quotes and
@@ -402,7 +402,7 @@ namespace Kestrel
         {
             m_PreviewParts = 0;
             m_QuotedFor = null;
-            InternalCalls.BuildPreview_GetHideLift();
+            InternalCalls.BuildPreview_HideLift();
             m_Pads.Hide();
         }
     }

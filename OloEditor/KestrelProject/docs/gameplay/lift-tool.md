@@ -200,7 +200,7 @@ submits, and every 30 frames otherwise, since the engineering samples the whole 
 A second click on a valid line submits `Kestrel.BuildLift`; an invalid one is never sent. **Shift+click** fixes the top station instead; then each Shift+click pins a
 tower where the cursor meets the line (up to four), and a plain click builds. **]** and **[** raise
 and lower every tower by a metre (Page Up and Page Down zoom the camera); **Backspace** takes back the latest pin, then the fixed top station, then
-the bottom station; **Escape** puts the tool away. The preview shows the lift's real station and tower models in transparent grey (or red when refused), sharing `LiftVisuals`'s part selection and tower-height fitting, with the rope as a line between support tops and only the pad outlines while models load (#2287).
+the bottom station; **Escape** puts the tool away. The preview shows the lift's real station and tower models in transparent grey (or red when refused), sharing `LiftVisuals`'s part selection and tower-height fitting (quantized to 0.25 m), with a faint depth-test-off pass for slope-covered parts, the rope as a line between support tops, and only the pad outlines while models load (#2287).
 
 In the start valley guests come by coach and walk to the bottom station of any lift within
 [15 minutes](guests.md#the-way-in-and-out) of the coach stop. A lift may start anywhere, and the tool says what that
