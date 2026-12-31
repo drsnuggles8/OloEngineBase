@@ -304,8 +304,6 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*scene));
         apply(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut"));
         const u64 hut = Construction::Find(*scene)->Records.Last().Id;
-        apply(Construction::kTest, Construction::ObjectCommand{ hut });
-        advanceTo((Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds + 59) / 60 * 60);
         apply(Construction::kOpen, Construction::ObjectCommand{ hut });
         log.Frame(*scene, 16.0f, true);
         EXPECT_EQ(lines.Count("goal reached: Give your guests something to eat, after "), 1u) << lines.All();
