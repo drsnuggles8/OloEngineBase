@@ -741,16 +741,6 @@ namespace OloEngine
         // OLO_FOREST_MAP_SIZE in TerrainLayerSampling.glsl.
         constexpr u32 kCentreMapSize = 4096;
 
-        // Whether a clearing leaves the terrain, and so shows on the tiles around it.
-        bool ReachesHorizon(std::span<const ForestCorridor> clearings, glm::vec3 dimensions)
-        {
-            return std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
-                                       {
-                const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
-                const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
-                return lo.x < 0 || lo.y < 0 || hi.x > dimensions.x || hi.y > dimensions.y; });
-        }
-
         ForestImage EmptyImage(u32 size)
         {
             ForestImage image;
@@ -1535,7 +1525,7 @@ namespace OloEngine
             m_CentreId = 0;
             m_HeightRevision = 0;
             m_ClearingRevision = 0;
-            m_ClearsHorizon = false;
+            m_Clearings.Reset();
             m_Start = m_End = 0.0f;
             return true;
         }
@@ -1586,12 +1576,13 @@ namespace OloEngine
         const auto clearings = terrain.GetForestClearings();
         const bool clearingChanged = m_ClearingRevision != terrain.GetClearingRevision();
         // Interior construction changes only the central map. Keep all
-        // horizon uploads unless either projection crosses the rim, the
-        // habitat changes, or a resolved foliage crown texture changes. A
-        // grade that moved a post a tile shares changes that tile's stamp.
+        // horizon uploads unless the habitat or a resolved foliage crown texture
+        // changes; when clearings change, repaint only the surrounding tiles
+        // that a changed clearing can reach (even if an unchanged clearing such
+        // as an access road already crosses the terrain edge). A grade that
+        // moved a post a tile shares changes that tile's stamp.
         const ForestLand land(terrain, dimensions, layers, trees, tiles);
-        const bool exterior = ReachesHorizon(clearings, dimensions);
-        if (!m_Maps.contains(centreId) || (clearingChanged && (exterior || m_ClearsHorizon)) ||
+        if (!m_Maps.contains(centreId) ||
             !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers) || !SameCrownColors(resolvedColors, m_ResolvedCrownColors) ||
             !(*recipe->Forest == m_Mask))
         {
@@ -1599,12 +1590,20 @@ namespace OloEngine
         }
         else
         {
+            const TArray<ForestCorridor> changed = clearingChanged
+                                                       ? ChangedClearings({ m_Clearings.GetData(), static_cast<sizet>(m_Clearings.Num()) }, clearings)
+                                                       : TArray<ForestCorridor>{};
+            const std::span<const ForestCorridor> changedSpan(changed.GetData(), static_cast<sizet>(changed.Num()));
+            const f32 crownReach = CrownReach(layers);
             std::unordered_map<u64, u64> active;
             active.reserve(static_cast<sizet>(tiles.Num()));
             for (const auto& tile : tiles)
             {
                 if (const auto data = tile ? tile->GetTerrainData() : nullptr)
-                    active.emplace(data->GetRuntimeId(), land.StampOf(*tile));
+                {
+                    if (!ClearingReachesTile(changedSpan, land.SquareOf(*tile), dimensions, crownReach))
+                        active.emplace(data->GetRuntimeId(), land.StampOf(*tile));
+                }
             }
             std::erase_if(m_Maps, [this, &active](const auto& entry)
                           {
@@ -1624,7 +1623,10 @@ namespace OloEngine
         m_Dimensions = dimensions;
         m_HeightRevision = terrain.GetHeightRevision();
         m_ClearingRevision = terrain.GetClearingRevision();
-        m_ClearsHorizon = exterior;
+        m_Clearings.Reset();
+        m_Clearings.Reserve(static_cast<i32>(clearings.size()));
+        for (const auto& cut : clearings)
+            m_Clearings.Add(cut);
         const glm::vec2 handover = FitHandover(layers, 0.0f);
         m_Start = handover.x;
         m_End = handover.y;
@@ -1688,15 +1690,59 @@ namespace OloEngine
         return true;
     }
 
-    bool ForestCanopy::CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const
+    TArray<ForestCorridor> ForestCanopy::ChangedClearings(std::span<const ForestCorridor> before,
+                                                          std::span<const ForestCorridor> after)
+    {
+        TArray<ForestCorridor> changed;
+        const auto appendDiff = [&changed](std::span<const ForestCorridor> in, std::span<const ForestCorridor> notIn)
+        {
+            for (const ForestCorridor& cut : in)
+            {
+                const bool kept = std::ranges::any_of(notIn, [&cut](const ForestCorridor& other)
+                                                      { return Math::BitwiseEqual(cut, other); });
+                if (!kept)
+                    changed.Add(cut);
+            }
+        };
+        appendDiff(before, after);
+        appendDiff(after, before);
+        return changed;
+    }
+
+    bool ForestCanopy::ClearingReachesHorizon(std::span<const ForestCorridor> clearings, glm::vec3 dimensions)
+    {
+        return std::ranges::any_of(clearings, [dimensions](const ForestCorridor& cut)
+                                   {
+            const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
+            const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
+            return lo.x < 0.0f || lo.y < 0.0f || hi.x > dimensions.x || hi.y > dimensions.y; });
+    }
+
+    bool ForestCanopy::ClearingReachesTile(std::span<const ForestCorridor> clearings, glm::ivec2 square,
+                                           glm::vec3 dimensions, f32 crownReach)
+    {
+        if (clearings.empty())
+            return false;
+        const glm::vec2 extent(dimensions);
+        const glm::vec2 origin = glm::vec2(square) * extent;
+        const glm::vec2 half = 0.5f * extent;
+        const f32 halfSize = std::max(half.x, half.y) + std::max(crownReach, 0.0f);
+        return std::ranges::any_of(clearings, [&](const ForestCorridor& cut)
+                                   { return MayReach(cut, origin + half, halfSize); });
+    }
+
+    bool ForestCanopy::CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit) const
     {
         const auto map = m_Maps.find(m_CentreId);
         if (map == m_Maps.end() || !map->second || m_CentreId != terrain.GetRuntimeId() ||
-            m_HeightRevision != terrain.GetHeightRevision() || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
+            (!allowHeightEdit && m_HeightRevision != terrain.GetHeightRevision()) || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
             map->second->GetWidth() != kCentreMapSize || map->second->GetHeight() != kCentreMapSize)
             return false;
-        return m_ClearingRevision == terrain.GetClearingRevision() ||
-               (!m_ClearsHorizon && !ReachesHorizon(terrain.GetForestClearings(), dimensions));
+        if (m_ClearingRevision == terrain.GetClearingRevision())
+            return true;
+        const TArray<ForestCorridor> changed =
+            ChangedClearings({ m_Clearings.GetData(), static_cast<sizet>(m_Clearings.Num()) }, terrain.GetForestClearings());
+        return !ClearingReachesHorizon({ changed.GetData(), static_cast<sizet>(changed.Num()) }, dimensions);
     }
 
     f32 ForestCanopy::CrownReach(const TArray<FoliageLayer>& layers)
@@ -1718,7 +1764,13 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         const auto map = m_Maps.find(m_CentreId);
+        m_HeightRevision = terrain.GetHeightRevision();
         m_ClearingRevision = terrain.GetClearingRevision();
+        const auto clearings = terrain.GetForestClearings();
+        m_Clearings.Reset();
+        m_Clearings.Reserve(static_cast<i32>(clearings.size()));
+        for (const auto& cut : clearings)
+            m_Clearings.Add(cut);
         if (map == m_Maps.end())
             return;
         const auto upload = [&map](const glm::ivec4& texels, const TArray<u8>& piece)

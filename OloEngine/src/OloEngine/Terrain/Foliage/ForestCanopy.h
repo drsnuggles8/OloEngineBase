@@ -130,9 +130,18 @@ namespace OloEngine
         // The published map after a construction edit (#2092): every texel the edit can have changed,
         // painted again exactly as Prepare paints it, in the texture the terrain already has.
         //
-        // CanRepaint says whether that covers the edit: not when it changes a clearing on the horizon,
-        // which is painted from the habitat, or when anything but the clearings changed.
-        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const;
+        // CanRepaint says whether that covers the edit: not when a clearing that changed reaches the
+        // horizon, which is painted from the habitat, or when anything else changed (unless
+        // `allowHeightEdit` permits a local height edit on the central terrain).
+        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit = false) const;
+        // Corridors present in one list and not the other (symmetric difference).
+        [[nodiscard]] static TArray<ForestCorridor> ChangedClearings(std::span<const ForestCorridor> before,
+                                                                     std::span<const ForestCorridor> after);
+        // Whether any corridor extends outside the central terrain [0, dimensions.xy].
+        [[nodiscard]] static bool ClearingReachesHorizon(std::span<const ForestCorridor> clearings, glm::vec3 dimensions);
+        // Whether any corridor can affect the surrounding tile at `square`, including its crown-reach border.
+        [[nodiscard]] static bool ClearingReachesTile(std::span<const ForestCorridor> clearings, glm::ivec2 square,
+                                                      glm::vec3 dimensions, f32 crownReach);
         // The farthest a crown of these layers paints from its tree, in metres.
         // A tree this close to the border, in the play area, can also stand in the map of the tile
         // beyond it. An edit inside the play area leaves that sliver of crown.
@@ -232,7 +241,7 @@ namespace OloEngine
         u64 m_CentreId = 0;
         u64 m_HeightRevision = 0;
         u64 m_ClearingRevision = 0;
-        bool m_ClearsHorizon = false;
+        TArray<ForestCorridor> m_Clearings;
         f32 m_Start = 0.0f; // the hand-over of a view without a pixel scale
         f32 m_End = 0.0f;
         // The last view's, because a frame asks once for every terrain tile.
