@@ -546,7 +546,7 @@ namespace Kestrel::Tests
             const u64 tow = site->Records[0].Id;
             const u64 tBar = site->Records[1].Id;
             const u64 trail = site->Records[2].Id;
-            for (const u64 object : { tow, tBar, hut, school })
+            for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
             node(10, 20'000, 10'000, NodeKind::LiftStation);
@@ -1207,7 +1207,7 @@ namespace Kestrel::Tests
             const u64 tow = site->Records[0].Id;
             const u64 tBar = site->Records[1].Id;
             const u64 hut = site->Records[2].Id;
-            for (const u64 object : { tow, tBar, hut })
+            for (const u64 object : { tow, tBar })
                 Submit(*scene, Construction::kTest, Construction::ObjectCommand{ object });
             node(1, 0, 0, NodeKind::Access);
             node(10, 20'000, 10'000, NodeKind::LiftStation);

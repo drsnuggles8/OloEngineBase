@@ -244,8 +244,7 @@ namespace Kestrel::Tests
         const u64 longRun = site->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene)));
         const u64 restaurant = site->Records.Last().Id;
-        for (const u64 id : { built->Record, restaurant })
-            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ id }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ built->Record }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + site->TestDurationSeconds, 0));
         for (const u64 id : { built->Record, restaurant, meadowRun, longRun }) // the short run stays closed
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ id }));

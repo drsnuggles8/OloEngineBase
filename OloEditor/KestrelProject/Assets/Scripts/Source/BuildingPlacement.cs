@@ -1,9 +1,17 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using OloEngine;
 
 namespace Kestrel
 {
+    internal static partial class InternalCalls
+    {
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool BuildPreview_ShowBuilding(ulong definition, ref Vector3 absoluteBase, float heading, bool valid);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void BuildPreview_HideBuilding();
+    }
     /// <summary>One building the build mode can place: a Building content definition
     /// (Assets/Content/Buildings.olocontent), read through <see cref="BuildingCatalog"/>.</summary>
     internal sealed class BuildingDefinition

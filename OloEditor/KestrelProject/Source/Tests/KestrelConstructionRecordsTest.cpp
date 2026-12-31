@@ -149,8 +149,11 @@ namespace Kestrel::Tests
                 return;
             }
             const u64 id = C::Find(scene)->Records.Last().Id;
-            Apply(scene, C::kTest, C::ObjectCommand{ id });
-            AdvanceTo(scene, Clock::Now(scene) + C::Find(scene)->TestDurationSeconds);
+            if (static_cast<C::Kind>(command.Kind) == C::Kind::Lift)
+            {
+                Apply(scene, C::kTest, C::ObjectCommand{ id });
+                AdvanceTo(scene, Clock::Now(scene) + C::Find(scene)->TestDurationSeconds);
+            }
             Apply(scene, C::kOpen, C::ObjectCommand{ id });
         }
     } // namespace
@@ -331,6 +334,37 @@ namespace Kestrel::Tests
         EXPECT_NE(refusal.Reason.find("not on the site"), std::string::npos) << refusal.Reason;
         Apply(*m_Scene, kEditLift, Link{ 11, 3, 4, 60, 50, liftId });
         EXPECT_EQ(MakeAvailabilitySnapshot(*m_Scene, *network)(ElementKind::Segment, 11).State, Availability::Open);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    TEST_F(KestrelConstruction, BuildingOpensDirectlyAndRefusesTest)
+    {
+        SetupConstructionSite(*m_Scene);
+        ASSERT_EQ(Cash(*m_Scene), 1'000'000);
+        Apply(*m_Scene, C::kPlace, Request());
+        ASSERT_TRUE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
+
+        ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
+        EXPECT_EQ(Cash(*m_Scene), 975'000) << "no test cost is charged for a building";
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
+
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        const auto open = C::QueryAvailability(*m_Scene, 1);
+        ASSERT_TRUE(open);
+        EXPECT_EQ(open->Status, C::Lifecycle::Green);
+        EXPECT_TRUE(open->EverOpened);
+        EXPECT_TRUE(open->AcceptsOrdinaryGuests());
+        EXPECT_EQ(Cash(*m_Scene), 975'000) << "opening a building charges no test cost";
+        ExpectRefusal(*m_Scene, C::kOpen, 1, "already open");
+
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ 1 });
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "has been open");
+        ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -649,8 +683,7 @@ namespace Kestrel::Tests
             hut.Points[0].y = 60.0f;
             hut.Uses = C::QuotePlacement(*scene, hut).Required;
             Apply(*scene, C::kPlace, hut); // 5
-            for (u64 id : { 1u, 2u, 4u, 5u })
-                Apply(*scene, C::kTest, C::ObjectCommand{ id });
+            Apply(*scene, C::kTest, C::ObjectCommand{ 4 });
             if (speed == 0)
                 AdvanceTo(*scene, 60);
             else

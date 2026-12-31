@@ -96,6 +96,8 @@ namespace OloEngine
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int StrategyCamera_GetGesture();
         [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool StrategyCamera_HoldsPointer();
+        [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Input_ShowPointer(int shape);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern void Input_SetCursorMode(int mode);

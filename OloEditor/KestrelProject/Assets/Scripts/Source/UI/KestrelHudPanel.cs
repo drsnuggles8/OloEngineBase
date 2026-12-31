@@ -65,7 +65,7 @@ namespace Kestrel.UI
             else
                 content = InfoPanel.ForBuilding(building);
             bool plant = building != null && m_BuildMode?.Construction.Snow.IsPlant(building.Id) == true;
-            // Every placed building is tested and opened from its panel, like a lift.
+            // Every placed building opens directly from its panel; only lifts are tested.
             bool operable = building != null && m_BuildMode?.Construction.IsBuilding(building.Id) == true;
             bool food = operable && BuildingService.ServesFood(m_BuildMode.Construction.DefinitionOf(building.Id));
             bool school = operable && m_BuildMode.Construction.SkiSchool.Has(building.Id);
@@ -73,9 +73,8 @@ namespace Kestrel.UI
                 content = m_BuildMode.Construction.Snow.Describe(building, content);
             else if (operable)
             {
-                InternalCalls.Construction_GetOperation(building.Id, out ulong left, out _, out _, out long testCost);
-                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, left, testCost, FoodStop.At(building.Center))
-                    : BuildingService.Describe(building, content, left, testCost, food ? FoodStop.At(building.Center) : (FoodStop?)null,
+                content = school ? m_BuildMode.Construction.SkiSchool.Describe(building, content, FoodStop.At(building.Center))
+                    : BuildingService.Describe(building, content, food ? FoodStop.At(building.Center) : (FoodStop?)null,
                                                m_Resort.MealsToday, m_Resort.FoodIncomeToday, food ? Seating.Of(building.Id) : null);
             }
             // A lift or piste has it from RoutePanel.

@@ -55,6 +55,11 @@ namespace OloEngine
         {
             return m_IsTurning;
         }
+        // The pointer is held by a right-drag camera turn (past StrategyCameraControls' click threshold).
+        [[nodiscard]] bool HoldsPointer() const
+        {
+            return m_Controls.HoldsPointer();
+        }
         [[nodiscard]] const StrategyCameraRig& GetRig() const
         {
             return m_Rig;

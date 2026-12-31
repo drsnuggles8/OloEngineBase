@@ -821,8 +821,6 @@ namespace Kestrel::Tests
         Signs::Layout signs;
         ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
         EXPECT_FALSE(Texts(signs).contains("Hut")) << "it has not opened yet";
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kTest, C::ObjectCommand{ id }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + site.TestDurationSeconds));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ id }));
         ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
         ExpectSoundPlaces(*m_Scene, signs, "beside a hut");

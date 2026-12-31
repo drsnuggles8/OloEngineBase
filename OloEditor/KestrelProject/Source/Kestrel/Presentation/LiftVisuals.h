@@ -3,13 +3,21 @@
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
-#include <functional>
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+
+namespace OloEngine
+{
+    class MeshSource;
+    struct Vertex;
+} // namespace OloEngine
 
 namespace Kestrel::LiftVisuals
 {
@@ -253,6 +261,24 @@ namespace Kestrel::LiftVisuals
         OloEngine::TArray<SymbolSlot> SymbolCandidates;
         OloEngine::TArray<SymbolSlot> PlacedSymbols; // on screen this frame
     };
+
+    // Shared part selection and placement between built lifts (LiftVisuals) and the
+    // placement preview (BuildPreview), so preview and built geometry cannot diverge.
+    struct SupportParts
+    {
+        std::string_view Tower;
+        u64 TowerAsset = 0;
+        f32 TowerNominalHeight = 0.0f;
+        std::array<std::string_view, 2> Station{};
+        std::array<u64, 2> StationAsset{};
+        f32 StationRopeHeight = 0.0f;
+        f32 Gauge = 0.0f;
+    };
+
+    [[nodiscard]] SupportParts SupportPartsFor(const Lifts::Machine& machine);
+    [[nodiscard]] glm::mat4 SupportFrame(const LiftLine::Layout& layout, const LiftLine::Support& support);
+    void FitTowerVertices(OloEngine::TArray<OloEngine::Vertex>& vertices, f32 nominal, f32 height);
+    [[nodiscard]] OloEngine::Ref<OloEngine::MeshSource> BuildFittedTowerMesh(const OloEngine::MeshSource& source, f32 nominal, f32 height);
 
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.

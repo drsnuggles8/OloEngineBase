@@ -139,6 +139,10 @@ namespace Kestrel
         public void SideHandle(Vector3 at, Vector4 color) =>
             Add(at, HandleRadius(at) * 0.65f, With(color, 1), new Vector4(1, 1, 1, 0.95f), 0.3f, HandleOrder);
 
+        /// <summary>Width grip on one edge of the selected point: yellow with a dark rim (#2287).</summary>
+        public void WidthGrip(Vector3 at, bool dragging) =>
+            Add(at, HandleRadius(at) * (dragging ? 1.0f : 0.85f), KestrelStyle.Selected, new Vector4(0.08f, 0.10f, 0.12f, 0.95f), 0.35f, HandleOrder);
+
         /// <summary>Round a station: the pointer has caught it, or F leads there.</summary>
         public void Ring(Vector3 at, bool caught) =>
             Add(at, Math.Max(12, HandleRadius(at) * 2), With(KestrelStyle.Selected, caught ? 0.25f : 0), With(KestrelStyle.Selected, caught ? 1 : 0.7f), 0.14f, RingOrder);

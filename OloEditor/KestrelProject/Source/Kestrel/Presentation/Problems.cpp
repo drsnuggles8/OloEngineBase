@@ -774,13 +774,15 @@ namespace Kestrel::Problems
 
     std::optional<Problem> Of(Construction::Lifecycle status, Construction::Kind kind, bool everOpened, bool testDone)
     {
-        const bool tested = kind != Construction::Kind::Trail;
+        const bool tested = kind == Construction::Kind::Lift;
         switch (status)
         {
             case Construction::Lifecycle::Red:
                 // One the player opened before and closed is as they left it.
                 return Make(Cause::NotOpen, everOpened ? Level::Expected : Level::Note, Construction::Describe(status),
-                            tested ? "Test it, then open it." : "Open it: a piste needs no test.");
+                            tested                              ? "Test it, then open it."
+                            : kind == Construction::Kind::Trail ? "Open it: a piste needs no test."
+                                                                : "Open it.");
             case Construction::Lifecycle::Yellow:
                 return Make(Cause::TestRun, testDone ? Level::Note : Level::Expected, Construction::Describe(status),
                             testDone ? "The test is done: open it." : "Open it when the test is done.");
@@ -973,7 +975,7 @@ namespace Kestrel::Problems
             case SkiSchool::Status::Teaching:
                 return std::nullopt;
             case SkiSchool::Status::NotOpen:
-                return Make(Cause::NotOpen, Level::Expected, why, "Test it, then open it.");
+                return Make(Cause::NotOpen, Level::Expected, why, "Open it.");
             case SkiSchool::Status::NoInstructors:
                 return Make(Cause::NoLessons, Level::Warning, why, "Hire an instructor in its panel.");
             case SkiSchool::Status::NoSnow:
