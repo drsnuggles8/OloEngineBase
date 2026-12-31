@@ -611,4 +611,93 @@ namespace Kestrel::Tests
         // startDay == freshDay in the same winter, so startDay was written once in step 1 and once in step 4 = 2 total.
         EXPECT_EQ(completedCount(freshDay), 2u) << lines.All();
     }
+
+    TEST(KestrelPlayLog, MidnightWakeRecoveryIsNotDoubleCounted)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0));
+        // Use a quiet off-season day at 23:00 so only our two synthetic guests are present.
+        const u64 targetDay = 5;
+        const u64 midnight = (targetDay + 1) * kSecondsPerDay;
+        resort.AdvanceTo(targetDay * kSecondsPerDay + 23 * 3'600);
+
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*resort.Valley, "a new game");
+
+        auto& guests = Guests::Ensure(*resort.Valley);
+        // Guest 1: wakes at exact midnight on a missing node (Spot == 0), so WakeOne recovers it into LeftToday.
+        Guests::Guest wakeGuest;
+        wakeGuest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+        wakeGuest.Home = 999'999'999;
+        wakeGuest.Where = 999'999'999;
+        wakeGuest.Act = Guests::Activity::Deciding;
+        wakeGuest.WakeAt = midnight;
+        wakeGuest.Mood = 700;
+        guests.Present.Add(wakeGuest);
+        guests.Wakes.Add({ midnight, wakeGuest.Id });
+
+        // Guest 2: still active past midnight, recovered by the midnight loop (not in LeftToday).
+        Guests::Guest loopGuest;
+        loopGuest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+        loopGuest.Home = 999'999'999;
+        loopGuest.Where = 999'999'999;
+        loopGuest.Act = Guests::Activity::Deciding;
+        loopGuest.WakeAt = midnight + 600;
+        loopGuest.Mood = 700;
+        guests.Present.Add(loopGuest);
+        guests.Wakes.Add({ midnight + 600, loopGuest.Id });
+
+        guests.ArrivedToday = 2;
+        guests.PeakToday = 2;
+        Guests::Recount(guests);
+
+        resort.AdvanceTo(midnight);
+        EXPECT_EQ(lines.Count("went home: 2 stranded"), 1u) << "midnight WakeOne recovery must not be counted twice:\n"
+                                                            << lines.All();
+    }
+
+    TEST(KestrelPlayLog, NoGuestReasonTracksArrivalWindowAndLongestCause)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0));
+        resort.AdvanceToFirstOpenDay();
+        const auto config = Clock::ConfigOf(*Clock::Find(*resort.Valley));
+        const auto dayPrefix = [&](u64 day)
+        {
+            const auto date = Calendar::DateOf(day * kSecondsPerDay, config);
+            return std::format("The day {:04}-{:02}-{:02} had no guests:", date.Year, date.Month, date.Day);
+        };
+
+        // Day A: pass too dear during arrival window (08:30..11:30), lift closed in the evening (18:00).
+        const u64 dayA = resort.Day + 1;
+        resort.AdvanceTo(dayA * kSecondsPerDay);
+        resort.Apply(Guests::kSetDayPassPriceCommand, Guests::SetDayPassPriceCommand{ 50'000 });
+
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*resort.Valley, "a new game");
+
+        resort.AdvanceTo(dayA * kSecondsPerDay + 18 * 3'600);
+        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Tows[0] });
+        resort.AdvanceTo((dayA + 1) * kSecondsPerDay);
+
+        const auto dayALines = lines.Matching(dayPrefix(dayA));
+        ASSERT_EQ(dayALines.size(), 1u) << lines.All();
+        EXPECT_TRUE(dayALines[0].contains("day pass costs")) << "expected morning price reason, got: " << dayALines[0];
+        EXPECT_FALSE(dayALines[0].contains("no open lift")) << "evening lift close must not overwrite morning reason: " << dayALines[0];
+
+        // Day B: lift closed for first 30 min of arrival window (08:30..09:00), then opened so pass price
+        // holds for the remaining ~2h29m (09:01..11:30), then lift closed again at 18:00.
+        const u64 dayB = dayA + 1;
+        resort.AdvanceTo(dayB * kSecondsPerDay + 9 * 3'600);
+        resort.Apply(Construction::kTest, Construction::ObjectCommand{ resort.Tows[0] });
+        resort.AdvanceTo(Clock::Now(*resort.Valley) + Construction::Find(*resort.Valley)->TestDurationSeconds);
+        resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Tows[0] });
+        resort.AdvanceTo(dayB * kSecondsPerDay + 18 * 3'600);
+        resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Tows[0] });
+        resort.AdvanceTo((dayB + 1) * kSecondsPerDay);
+
+        const auto dayBLines = lines.Matching(dayPrefix(dayB));
+        ASSERT_EQ(dayBLines.size(), 1u) << lines.All();
+        EXPECT_TRUE(dayBLines[0].contains("day pass costs")) << "expected longest arrival-window reason, got: " << dayBLines[0];
+    }
 } // namespace Kestrel::Tests

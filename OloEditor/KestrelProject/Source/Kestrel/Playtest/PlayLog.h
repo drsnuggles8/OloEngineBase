@@ -24,6 +24,8 @@ namespace OloEngine
 
 namespace Kestrel
 {
+    struct CalendarConfig;
+
     class PlayLog
     {
       public:
@@ -76,7 +78,9 @@ namespace Kestrel
         void RememberNames(const OloEngine::Scene& scene);
         void WriteStatus(const OloEngine::Scene& scene);
         void WriteDay(const Day& day, bool over) const;
-        void OnDayEnded(const OloEngine::Scene& scene, u64 midnight);
+        void OnDayEnded(const OloEngine::Scene& scene, u64 midnight, u64 recoveredAtMidnight);
+        void OnTick(const OloEngine::Scene& scene, const CalendarConfig& config, u64 start, u32 seconds);
+        void ResetArrivalReasons();
         void Unregister();
 
         // A demolished thing has no name any more when its command is reported.
@@ -85,8 +89,14 @@ namespace Kestrel
         u64 m_NamesGiven = ~0ull;
         Day m_Day;
         u64 m_DayEndHandle = 0;
+        u64 m_TickHandle = 0;
         std::optional<u64> m_LastWrittenDay;
         std::optional<Goals::Step> m_GoalStep;
+        u64 m_ArrivalReasonDay = ~0ull;
+        u64 m_ArrivalReasonLastSecond = 0;
+        std::array<u64, 4> m_ArrivalReasonKey{ ~0ull, ~0ull, ~0ull, ~0ull };
+        std::string m_ArrivalReasonCurrent;
+        std::vector<std::pair<std::string, u64>> m_ArrivalReasons;
         bool m_Running = false;
         bool m_HadGuests = false;
         bool m_HadRides = false;

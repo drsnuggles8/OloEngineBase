@@ -17,6 +17,7 @@
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -279,10 +280,21 @@ namespace Kestrel
         Unregister();
     }
 
+    void PlayLog::ResetArrivalReasons()
+    {
+        m_ArrivalReasonDay = ~0ull;
+        m_ArrivalReasonLastSecond = 0;
+        m_ArrivalReasonKey = { ~0ull, ~0ull, ~0ull, ~0ull };
+        m_ArrivalReasonCurrent.clear();
+        m_ArrivalReasons.clear();
+    }
+
     void PlayLog::Unregister()
     {
         if (m_DayEndHandle != 0)
             Guests::RemoveDayEndObserver(std::exchange(m_DayEndHandle, 0));
+        if (m_TickHandle != 0)
+            Clock::RemoveTickObserver(std::exchange(m_TickHandle, 0));
     }
 
     std::string PlayDate(const Scene& scene)
@@ -300,14 +312,17 @@ namespace Kestrel
         m_Day = {};
         m_LastWrittenDay.reset();
         m_GoalStep.reset();
+        ResetArrivalReasons();
         m_HadGuests = false;
         m_HadRides = false;
         m_Played = 0.0;
         m_SinceStatus = 0.0;
         m_Frames.clear();
         m_Running = true;
-        m_DayEndHandle = Guests::AddDayEndObserver(scene, [this](const Scene& s, u64 midnight)
-                                                   { OnDayEnded(s, midnight); });
+        m_DayEndHandle = Guests::AddDayEndObserver(scene, [this](const Scene& s, u64 midnight, u64 recoveredAtMidnight)
+                                                   { OnDayEnded(s, midnight, recoveredAtMidnight); });
+        m_TickHandle = Clock::AddTickObserver(scene, [this](const Scene& s, const CalendarConfig& config, u64 start, u32 seconds)
+                                              { OnTick(s, config, start, seconds); });
         RememberNames(scene);
         if (const auto* goals = Goals::Find(scene))
             m_GoalStep = goals->Step;
@@ -573,7 +588,52 @@ namespace Kestrel
         OLO_INFO("[Play] The day {} had {}{}", day.Date, over ? "" : "so far ", text);
     }
 
-    void PlayLog::OnDayEnded(const Scene& scene, u64 midnight)
+    void PlayLog::OnTick(const Scene& scene, const CalendarConfig& config, u64 start, u32 seconds)
+    {
+        if (!m_Running || seconds == 0)
+            return;
+        const u64 dayStart = start - start % kSecondsPerDay;
+        const u64 windowStart = dayStart + config.LiftsOpenSecond;
+        const u64 windowEnd = windowStart + Guests::Tuning::kArrivalWindowSeconds;
+        const u64 from = std::max(start, windowStart);
+        const u64 to = std::min(start + seconds, windowEnd);
+        if (from >= to)
+            return;
+        const CalendarDate date = Calendar::DateOf(dayStart, config);
+        if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
+            return;
+        if (const auto* guests = Guests::Find(scene); guests && guests->ArrivedToday > 0)
+            return;
+        const u64 dayNumber = dayStart / kSecondsPerDay;
+        if (m_ArrivalReasonDay != dayNumber || start < m_ArrivalReasonLastSecond)
+        {
+            ResetArrivalReasons();
+            m_ArrivalReasonDay = dayNumber;
+        }
+        m_ArrivalReasonLastSecond = start;
+
+        const auto* site = Construction::Find(scene);
+        const auto* economy = Economy::Find(scene);
+        const auto* snow = Snow::Find(scene);
+        const std::array<u64, 4> key{ site ? site->Revision : 0, economy ? economy->Revision : 0, snow ? snow->Revision : 0, to / 600 };
+        if (m_ArrivalReasonCurrent.empty() || key != m_ArrivalReasonKey)
+        {
+            m_ArrivalReasonKey = key;
+            m_ArrivalReasonCurrent = WhyNoGuests(scene, dayStart);
+        }
+        const u64 duration = to - from;
+        for (auto& [reason, held] : m_ArrivalReasons)
+        {
+            if (reason == m_ArrivalReasonCurrent)
+            {
+                held += duration;
+                return;
+            }
+        }
+        m_ArrivalReasons.emplace_back(m_ArrivalReasonCurrent, duration);
+    }
+
+    void PlayLog::OnDayEnded(const Scene& scene, u64 midnight, u64 recoveredAtMidnight)
     {
         if (!m_Running || midnight < kSecondsPerDay)
             return;
@@ -621,14 +681,25 @@ namespace Kestrel
                 day.Costs = closedDay.Flows.Costs();
             }
             day.Left = guests->LeftToday;
-            day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
+            day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += recoveredAtMidnight;
             day.Complaints = guests->Day.Complaints;
             WriteDay(day, true);
         }
         else if (Calendar::IsSkiSeasonDay(ended.Month, ended.Day, config))
         {
-            OLO_INFO("[Play] The day {} had no guests: {}", date, WhyNoGuests(scene, dayStart));
+            std::string reason;
+            if (m_ArrivalReasonDay == dayNumber && !m_ArrivalReasons.empty())
+            {
+                const auto longest = std::ranges::max_element(m_ArrivalReasons, {}, &std::pair<std::string, u64>::second);
+                reason = longest->first;
+            }
+            else
+            {
+                reason = WhyNoGuests(scene, dayStart);
+            }
+            OLO_INFO("[Play] The day {} had no guests: {}", date, reason);
         }
+        ResetArrivalReasons();
         m_LastWrittenDay = dayNumber;
         m_Day = {};
         m_Day.Number = midnight / kSecondsPerDay;
@@ -674,6 +745,7 @@ namespace Kestrel
                 m_Day = {};
                 m_Day.Number = day;
                 m_Day.Date = PlayDate(scene).substr(0, 10);
+                ResetArrivalReasons();
                 if (m_LastWrittenDay && *m_LastWrittenDay >= day)
                     m_LastWrittenDay.reset();
             }

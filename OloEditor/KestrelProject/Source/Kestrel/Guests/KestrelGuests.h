@@ -393,9 +393,10 @@ namespace Kestrel::Guests
     [[nodiscard]] Clock::SceneListener ClockListener();
 
     // Read-only hook called at midnight before the ended day's guest counters reset.
-    // Observers must not mutate simulation state. AddDayEndObserver returns the handle
-    // RemoveDayEndObserver takes.
-    using DayEndObserver = std::function<void(const OloEngine::Scene& scene, u64 midnight)>;
+    // `recoveredAtMidnight` is the count recovered by the midnight sweep itself (not yet in
+    // LeftToday[Recovered]). Observers must not mutate simulation state. AddDayEndObserver returns
+    // the handle RemoveDayEndObserver takes.
+    using DayEndObserver = std::function<void(const OloEngine::Scene& scene, u64 midnight, u64 recoveredAtMidnight)>;
     [[nodiscard]] u64 AddDayEndObserver(const OloEngine::Scene& scene, DayEndObserver observer);
     void RemoveDayEndObserver(u64 handle);
 

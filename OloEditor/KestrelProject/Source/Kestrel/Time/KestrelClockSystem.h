@@ -21,6 +21,7 @@
 
 #include "OloEngine/Core/Base.h"
 
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -70,6 +71,13 @@ namespace Kestrel
             const CalendarConfig& m_Config;
             std::span<const SceneListener> m_Listeners;
         };
+
+        // Read-only observer called after each simulated tick [start, start + seconds).
+        // Observers must not mutate simulation state. AddTickObserver returns the handle
+        // RemoveTickObserver takes.
+        using TickObserver = std::function<void(const OloEngine::Scene& scene, const CalendarConfig& config, u64 start, u32 seconds)>;
+        [[nodiscard]] u64 AddTickObserver(const OloEngine::Scene& scene, TickObserver observer);
+        void RemoveTickObserver(u64 handle);
 
         // Scheduler systems and channels.
         inline constexpr std::string_view kClockSystem = "Kestrel.Clock";
