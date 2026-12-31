@@ -694,21 +694,21 @@ namespace OloEngine
         OLO_CORE_TRACE("TerrainGenerator: Auto-assigned splatmap ({}x{}, {} rules)", res, res, rules.Num());
     }
 
-    void TerrainGenerator::RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
+    bool TerrainGenerator::RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
                                                  const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds,
                                                  const TerrainFormLayers& formLayers)
     {
         const u32 res = material.GetSplatmapResolution();
         const u32 n = data.GetResolution();
         if (n < 2 || res < 2 || bounds.x >= bounds.z || bounds.y >= bounds.w || bounds.z > n || bounds.w > n)
-            return;
+            return false;
 
         TArray<u8>& splat0 = material.GetSplatmapData(0);
         TArray<u8>& splat1 = material.GetSplatmapData(1);
         if (splat0.Num() != static_cast<sizet>(res) * res * 4 || splat1.Num() != static_cast<sizet>(res) * res * 4)
         {
             OLO_CORE_ERROR("TerrainGenerator::GenerateSplatmap - splatmap buffers not allocated");
-            return;
+            return false;
         }
 
         // Expand in height samples before mapping to the splat grid. A
@@ -728,10 +728,14 @@ namespace OloEngine
         const bool noisy = std::ranges::any_of(rules, [](const TerrainLayerRule& rule)
                                                { return rule.SlopeNoiseDeg > 0.0f; });
         const TerrainForm* const form = data.GetForm().get();
+        std::atomic<bool> plane0Changed{ false };
+        std::atomic<bool> plane1Changed{ false };
         ParallelFor("TerrainSplatRows", static_cast<i32>(z1 - z0), 16, [&](i32 row)
                     {
             const u32 z = z0 + static_cast<u32>(row);
             std::array<f32, MAX_TERRAIN_LAYERS> weights{};
+            bool row0Changed = false;
+            bool row1Changed = false;
             for (u32 x = x0; x < x1; ++x)
             {
                 const f32 nx = static_cast<f32>(x) * invRes;
@@ -760,11 +764,32 @@ namespace OloEngine
                     TerrainForm::Apply(form->SharesAt(nx, nz), formLayers, weights);
 
                 const sizet idx = (static_cast<sizet>(z) * res + x) * 4;
-                PackLayerWeights(weights, &splat0[idx], &splat1[idx]);
-            } });
+                std::array<u8, 4> packed0{};
+                std::array<u8, 4> packed1{};
+                PackLayerWeights(weights, packed0.data(), packed1.data());
+                if (std::memcmp(&splat0[idx], packed0.data(), 4) != 0)
+                {
+                    std::memcpy(&splat0[idx], packed0.data(), 4);
+                    row0Changed = true;
+                }
+                if (std::memcmp(&splat1[idx], packed1.data(), 4) != 0)
+                {
+                    std::memcpy(&splat1[idx], packed1.data(), 4);
+                    row1Changed = true;
+                }
+            }
+            if (row0Changed)
+                plane0Changed.store(true, std::memory_order_relaxed);
+            if (row1Changed)
+                plane1Changed.store(true, std::memory_order_relaxed); });
 
-        material.UploadSplatmapRegion(0, x0, z0, x1 - x0, z1 - z0);
-        material.UploadSplatmapRegion(1, x0, z0, x1 - x0, z1 - z0);
+        const bool changed0 = plane0Changed.load(std::memory_order_relaxed);
+        const bool changed1 = plane1Changed.load(std::memory_order_relaxed);
+        if (changed0)
+            material.UploadSplatmapRegion(0, x0, z0, x1 - x0, z1 - z0);
+        if (changed1)
+            material.UploadSplatmapRegion(1, x0, z0, x1 - x0, z1 - z0);
+        return changed0 || changed1;
     }
 
     TArray<TerrainLayer> TerrainGenerator::MakeDefaultLayers()

@@ -692,6 +692,13 @@ namespace OloEngine
         {
             return m_ClearingEdits;
         }
+        // Whether a local foliage edit changed visible plants or canopy and must therefore
+        // invalidate world temporal histories (TAA, FSR2, ray-traced shadows).
+        [[nodiscard]] static constexpr bool ShouldInvalidateTemporalHistoriesForLocalEdit(bool chunksChanged,
+                                                                                          bool canopyRepainted) noexcept
+        {
+            return chunksChanged || canopyRepainted;
+        }
 
         // Warm authored edits retain the complete published generation until
         // CPU preparation and staged uploads finish. Cold/source-height changes

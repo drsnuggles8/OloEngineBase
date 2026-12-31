@@ -12,9 +12,11 @@
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliageKinds.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainQuadtree.h"
 #include "OloEngine/Terrain/TerrainTile.h"
@@ -1406,5 +1408,57 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_LE(maxYDrift, 0.005f) << "200 small Y widenings must not accumulate quantization drift";
+    }
+
+    TEST(KestrelForestEdit, TemporalHistoryInvalidationPolicyTriggersWhenVisibleFoliageChanges)
+    {
+        EXPECT_FALSE(FoliageRenderer::ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/false, /*canopyRepainted=*/false));
+        EXPECT_TRUE(FoliageRenderer::ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/true, /*canopyRepainted=*/false));
+        EXPECT_TRUE(FoliageRenderer::ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/false, /*canopyRepainted=*/true));
+        EXPECT_TRUE(FoliageRenderer::ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/true, /*canopyRepainted=*/true));
+    }
+
+    TEST(KestrelForestEdit, RefreshSplatmapRegionDoesNotChangeOrBumpWhenNoTexelChanges)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        auto terrain = TerrainData::FromCPUHeights(kResolution, baseHeights);
+        ASSERT_TRUE(terrain);
+
+        TArray<TerrainLayerRule> rules;
+        TerrainLayerRule meadow;
+        meadow.LayerIndex = 0;
+        meadow.MinHeight = 0.0f;
+        meadow.MaxHeight = 1.0f;
+        meadow.MinSlope = 0.0f;
+        meadow.MaxSlope = 30.0f;
+        rules.Add(meadow);
+        TerrainLayerRule cliff;
+        cliff.LayerIndex = 1;
+        cliff.MinHeight = 0.0f;
+        cliff.MaxHeight = 1.0f;
+        cliff.MinSlope = 30.0f;
+        cliff.MaxSlope = 90.0f;
+        rules.Add(cliff);
+
+        TerrainMaterial material;
+        TerrainGenerator::GenerateSplatmap(material, *terrain, rules, kExtent, kExtent, kHeightScale, 64u);
+        const u64 revBefore = material.GetSplatmapRevision();
+
+        // Refreshing an unchanged region must report false and leave revision unchanged.
+        const bool unchanged = TerrainGenerator::RefreshSplatmapRegion(
+            material, *terrain, rules, { kExtent, kExtent, kHeightScale }, { 40u, 40u, 48u, 48u });
+        EXPECT_FALSE(unchanged);
+        EXPECT_EQ(material.GetSplatmapRevision(), revBefore);
+
+        // Creating a steep cliff (> 30 deg) inside [40..48] must change splatmap texels and return true.
+        TArray<f32> cliffPatch;
+        cliffPatch.SetNumUninitialized(8 * 8);
+        for (u32 z = 0; z < 8; ++z)
+            for (u32 x = 0; x < 8; ++x)
+                cliffPatch[static_cast<i32>(z * 8 + x)] = (x % 2 == 0) ? 0.0f : 1.0f;
+        ASSERT_TRUE(terrain->ReplaceRegion(40u, 40u, 8u, 8u, { cliffPatch.GetData(), static_cast<sizet>(cliffPatch.Num()) }));
+        const bool changed = TerrainGenerator::RefreshSplatmapRegion(
+            material, *terrain, rules, { kExtent, kExtent, kHeightScale }, { 40u, 40u, 48u, 48u });
+        EXPECT_TRUE(changed);
     }
 } // namespace Kestrel::Tests

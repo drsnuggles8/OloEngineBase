@@ -609,4 +609,174 @@ namespace Kestrel::Tests
                                      100.0 * static_cast<f64>(d.DifferOver8) / static_cast<f64>(std::max<u64>(d.TotalPixels, 1)));
         }
     }
+
+    TEST(KestrelForestEditVisualEvidence, TaaRemovalLeavesNoGhostOnFrames1_2_5)
+    {
+        const std::optional<std::string> requested = OloEngine::Env::Get("OLO_KESTREL_FOREST_EDIT_VISUAL");
+        if (!requested || requested->empty())
+            GTEST_SKIP() << "set OLO_KESTREL_FOREST_EDIT_VISUAL=vulkan or gl to run GPU evidence";
+        ASSERT_TRUE(*requested == "vulkan" || *requested == "gl")
+            << "OLO_KESTREL_FOREST_EDIT_VISUAL must be 'vulkan' or 'gl', got '" << *requested << "'";
+        const bool vulkan = (*requested == "vulkan");
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL forest edit TAA check", kCaptureWidth, kCaptureHeight));
+        const std::filesystem::path directory = editorRoot / "assets" / "tests" / "visual";
+        std::filesystem::create_directories(directory);
+
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        for (const auto entity : scene->GetAllEntitiesWith<ScriptComponent>())
+            scene->GetAllEntitiesWith<ScriptComponent>().get<ScriptComponent>(entity).ClassName.clear();
+        std::vector<Entity> canvases;
+        for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+            canvases.emplace_back(entity, scene.get());
+        for (Entity canvas : canvases)
+            canvas.RemoveComponent<UICanvasComponent>();
+
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->PinGameContent();
+        auto startData = World::MidwinterStart();
+        startData["opening_capital_minor"] = 50'000'000;
+        scene->PrepareNewGameWorld({ .Seed = 1, .Data = startData });
+        scene->OnRuntimeStart();
+        struct StopRuntimeOnExit
+        {
+            Ref<Scene>& Target;
+            ~StopRuntimeOnExit()
+            {
+                Target->OnRuntimeStop();
+            }
+        } stopRuntime{ scene };
+
+        auto* clock = Clock::Find(*scene);
+        ASSERT_NE(clock, nullptr);
+        clock->StepBudgetMicroseconds = 0;
+        clock->Pacing.Speed = 0;
+        const auto tick = [&](f32 dt = 1.0f / 60.0f)
+        { scene->OnUpdateRuntime(Timestep{ dt }); };
+        const auto renderOneFrame = [&](f32 dt = 1.0f / 60.0f)
+        {
+            scene->SetRenderingEnabled(true);
+            device.Frame([&]
+                         {
+                             WinterLook::Present(*scene, dt);
+                             tick(dt); });
+            RenderCommand::WaitForDeviceIdle();
+            scene->SetRenderingEnabled(false);
+        };
+        const auto apply = [&](std::string_view command, const auto& payload)
+        {
+            const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+            tick();
+            const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+        };
+
+        constexpr u64 kNoonSecond = 12 * 3600;
+        if (Clock::Now(*scene) < kNoonSecond)
+        {
+            ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ kNoonSecond, 0, 0 }));
+            for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < kNoonSecond; ++i)
+                tick();
+            ASSERT_EQ(Clock::Now(*scene), kNoonSecond);
+        }
+        for (u32 i = 0; i < 64; ++i)
+            tick(0.25f);
+
+        SceneTransition::ApplyQualityTier(GetPresetSettings(QualityPreset::High));
+        auto& post = Renderer3D::GetPostProcessSettings();
+        post.AutoExposureEnabled = false;
+        post.BloomEnabled = false;
+        post.TAAEnabled = true;
+        post.TAAFeedback = 0.9f;
+
+        Entity terrain = *scene->TryGetEntityWithUUID(OloEngine::UUID(FirstDescent::kParcel));
+        Entity camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(terrain && camera);
+        const auto& surface = terrain.GetComponent<TerrainComponent>();
+        const auto longerLift = FindLongerLift(*scene);
+        ASSERT_TRUE(longerLift.has_value() && longerLift->PointCount >= 2u);
+        const glm::vec2 liftMid = 0.5f * (longerLift->Points[0] + longerLift->Points[longerLift->PointCount - 1u]);
+        const glm::vec3 origin = scene->RebasedToAbsolute(terrain.GetComponent<TransformComponent>().Translation);
+        const glm::vec2 at = (liftMid - glm::vec2(origin.x, origin.z)) / glm::vec2(surface.m_WorldSizeX, surface.m_WorldSizeZ);
+        const f32 groundY = origin.y + surface.m_TerrainData->GetHeightAt(at.x, at.y) * surface.m_HeightScale;
+        const glm::vec3 target(liftMid.x, groundY + 4.0f, liftMid.y);
+        auto& camTransform = camera.GetComponent<TransformComponent>();
+        camTransform.Translation = scene->AbsoluteToRebased(target + 220.0f * glm::vec3(0.0f, std::sin(0.55f), std::cos(0.55f)));
+        camTransform.SetRotationEuler({ -0.55f, 0.0f, 0.0f });
+
+        // Settle forest, canopy, and TAA history before removal.
+        for (u32 i = 0; i < 60; ++i)
+        {
+            renderOneFrame();
+            const auto& foliage = terrain.GetComponent<FoliageComponent>();
+            if (i >= 20 && foliage.m_Renderer && foliage.m_Renderer->GetTotalInstanceCount() > 0 &&
+                !foliage.m_Renderer->IsRebuilding() && !foliage.m_Renderer->NeedsCanopyResync() &&
+                !foliage.m_Renderer->GetCanopy().IsEmpty())
+                break;
+        }
+        for (u32 i = 0; i < 10; ++i)
+            renderOneFrame();
+
+        const u64 beforeFrame = Renderer3D::GetFrameGraphDeclarationStats().Frames;
+        const auto beforePixels = CaptureUIComposite(directory / std::format("KestrelForestEdit_{}_TAA_Before.png", backend));
+        ASSERT_FALSE(beforePixels.empty());
+
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, *longerLift));
+
+        std::array<std::vector<u8>, 3> taaPixels;
+        std::array<u64, 3> taaFrames{};
+        constexpr std::array<u32, 3> kCaptureFrames = { 0u, 1u, 4u }; // frames 1, 2, 5
+        for (u32 f = 0; f < 5; ++f)
+        {
+            renderOneFrame();
+            for (sizet idx = 0; idx < kCaptureFrames.size(); ++idx)
+            {
+                if (f == kCaptureFrames[idx])
+                {
+                    taaFrames[idx] = Renderer3D::GetFrameGraphDeclarationStats().Frames;
+                    taaPixels[idx] = CaptureUIComposite(directory / std::format("KestrelForestEdit_{}_TAA_f{}.png", backend, f + 1u));
+                    ASSERT_FALSE(taaPixels[idx].empty());
+                }
+            }
+        }
+
+        EXPECT_LT(beforeFrame, taaFrames[0]);
+        EXPECT_LT(taaFrames[0], taaFrames[1]);
+        EXPECT_LT(taaFrames[1], taaFrames[2]);
+        const DiffStats beforeVsF1 = CompareImages(beforePixels, taaPixels[0]);
+        const DiffStats f1VsF2 = CompareImages(taaPixels[0], taaPixels[1]);
+        const DiffStats f1VsF5 = CompareImages(taaPixels[0], taaPixels[2]);
+        std::cout << std::format("TAA ({}) Before (rf={}) vs f1 (rf={}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                 backend, beforeFrame, taaFrames[0], beforeVsF1.MeanChannelDiff, beforeVsF1.MaxChannelDiff,
+                                 beforeVsF1.DifferOver8, beforeVsF1.TotalPixels,
+                                 100.0 * static_cast<f64>(beforeVsF1.DifferOver8) / static_cast<f64>(std::max<u64>(beforeVsF1.TotalPixels, 1)));
+        std::cout << std::format("TAA ({}) f1 (rf={}) vs f2 (rf={}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                 backend, taaFrames[0], taaFrames[1], f1VsF2.MeanChannelDiff, f1VsF2.MaxChannelDiff,
+                                 f1VsF2.DifferOver8, f1VsF2.TotalPixels,
+                                 100.0 * static_cast<f64>(f1VsF2.DifferOver8) / static_cast<f64>(std::max<u64>(f1VsF2.TotalPixels, 1)));
+        std::cout << std::format("TAA ({}) f1 (rf={}) vs f5 (rf={}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                 backend, taaFrames[0], taaFrames[2], f1VsF5.MeanChannelDiff, f1VsF5.MaxChannelDiff,
+                                 f1VsF5.DifferOver8, f1VsF5.TotalPixels,
+                                 100.0 * static_cast<f64>(f1VsF5.DifferOver8) / static_cast<f64>(std::max<u64>(f1VsF5.TotalPixels, 1)));
+        EXPECT_GT(beforeVsF1.DifferOver8, 0u) << "TAA frame 1 must show removed trees immediately";
+    }
 } // namespace Kestrel::Tests

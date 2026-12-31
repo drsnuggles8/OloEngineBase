@@ -3718,13 +3718,19 @@ namespace OloEngine
         edit->Apply(layers, { profiles.GetData(), static_cast<sizet>(profiles.Num()) }, *source, m_Canonical->Registry);
         const auto afterApply = std::chrono::steady_clock::now();
         const bool clearingChanged = m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision();
+        bool canopyRepainted = false;
         if (paintsCanopy)
         {
             if (ForestCanopy::NeedsRepaintForEdit(layers, edit->GetTrees(), edit->GetChange(), extent,
                                                   !edit->GetChunks().IsEmpty(), clearingChanged))
+            {
                 m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
+                canopyRepainted = true;
+            }
             else
+            {
                 m_Canopy.SyncEditRevisions(terrainData);
+            }
         }
         const auto afterCanopy = std::chrono::steady_clock::now();
         if (hasHeightEdit)
@@ -3796,6 +3802,8 @@ namespace OloEngine
         ++m_ClearingEdits;
         if (edit->GetChunks().IsEmpty())
         {
+            if (ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/false, canopyRepainted))
+                Renderer3D::InvalidateWorldTemporalHistories();
             const auto ms = [](auto a, auto b)
             { return std::chrono::duration<f64, std::milli>(b - a).count(); };
             m_RebuildLatencyMs = ms(started, afterCanopy);
@@ -3853,8 +3861,11 @@ namespace OloEngine
         m_LastStagedPublication = m_PublishedRebuildSerial;
         m_WindHistory.Reset();
         m_ReflectionSplit.Valid = false;
-        // Local clearing edits change a small footprint (like building placement or grading)
-        // and do not reset world temporal histories or trigger a full frame-graph recompile.
+        // Mark temporal histories invalid in m_TemporalHistoryRegistry (and request FSR2 history
+        // reset) whenever visible foliage changed so TAA, FSR2, and ray-traced shadows do not ghost
+        // removed or moved trees.
+        if (ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/true, canopyRepainted))
+            Renderer3D::InvalidateWorldTemporalHistories();
         const auto ms = [](auto a, auto b)
         { return std::chrono::duration<f64, std::milli>(b - a).count(); };
         m_RebuildLatencyMs = ms(started, std::chrono::steady_clock::now());
