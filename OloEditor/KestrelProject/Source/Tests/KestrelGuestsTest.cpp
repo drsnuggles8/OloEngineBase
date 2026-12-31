@@ -2080,4 +2080,42 @@ namespace Kestrel::Tests
         EXPECT_TRUE(fallen->Act == G::Activity::WithLift || fallen->Act == G::Activity::Skiing || fallen->Act == G::Activity::Deciding);
         ExpectConserved(*m_Scene);
     }
+
+    // Finding 6: hungry guests on another lift area must find an open hut they can reach by lift and piste.
+    TEST_F(KestrelGuests, HungryGuestsReachAnOpenHutOnAnotherLiftAreaByLiftAndPiste)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        // Lift A: bottom 10 (200 m, 100 m) -> top 11 (200 m, 300 m), run 11 -> 10, kHome <-> 10.
+        // Open hut at node 10 (200 m, 100 m).
+        mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
+        mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
+        (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
+        mountain.Run(209, kHome, 10, 30, 1);
+        mountain.Run(210, 11, 10, 60, 1);
+        mountain.Run(214, 10, kHome, 30, 1);
+        // Lift B (the other side): bottom 20 (600 m, 100 m) -> top 21 (600 m, 300 m),
+        // loop run 21 -> 20, connector 11 -> 20, and return run 21 -> 10.
+        mountain.Node(20, 60'000, 10'000, N::NodeKind::LiftStation);
+        mountain.Node(21, 60'000, 30'000, N::NodeKind::LiftStation);
+        (void)mountain.Lift(302, 20, 21, "kestrel.lift.t_bar", 200);
+        mountain.Run(211, 21, 20, 60, 1);
+        mountain.Run(212, 11, 20, 90, 1);
+        mountain.Run(213, 21, 10, 90, 1);
+
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+
+        // Hungry guests standing at Lift B's bottom (node 20): no ski run leads from 20 to the hut at node 10;
+        // they must ride Lift B (20 -> 21) and ski 21 -> 10.
+        HungryVisitors(*m_Scene, 20, 20);
+        RunUntil(*m_Scene, At(11, 30));
+
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guests.Day.Meals, 20u) << "all 20 hungry guests on Lift B should ride up and ski over to eat";
+        EXPECT_EQ(guests.Day.Complaints[static_cast<u32>(G::Reason::Hunger)], 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Unhappy)], 0u);
+        ExpectConserved(*m_Scene);
+    }
 } // namespace Kestrel::Tests

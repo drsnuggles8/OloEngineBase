@@ -1172,11 +1172,14 @@ namespace Kestrel::Guests
 
         // The shared shortest route can end beyond this guest's last
         // lift home, or have no seat left. Only then search the other safe branches for a node
-        // `serves` admits, to spend `stay` seconds at. The first feasible stop popped is the
-        // earliest one at this skier's speed.
+        // `serves` admits, to spend `stay` seconds at. With `allowLifts`, guests may also ride
+        // running lifts to reach a food stop on another lift area. The first feasible stop popped
+        // is the earliest one at this skier's speed.
         template<typename Serves>
-        const RoutingSegment* AlternativeStop(const RoutingCache& cache, Serves&& serves, u32 stay, const Guest& guest, u32 node, u32 home, u64 at, u64 close)
+        const RoutingSegment* AlternativeStop(Context& context, Serves&& serves, u32 stay, const Guest& guest, u32 node, u32 home, u64 at, u64 close,
+                                              bool allowLifts = false)
         {
+            const RoutingCache& cache = context.Guests.Routing;
             const u32 tier = TierOf(guest.Skill);
             TArray<u64> best(cache.NodeIds.Num(), close);
             using Visit = std::tuple<u64, u32, u32>; // arrival second, node, first segment
@@ -1195,9 +1198,27 @@ namespace Kestrel::Guests
                 {
                     const u32 index = cache.OutSegments[static_cast<i32>(i)];
                     const auto& segment = cache.Segments[static_cast<i32>(index)];
-                    if (!segment.Ski || segment.Rank > tier)
+                    if (segment.Ski)
+                    {
+                        if (segment.Rank > tier)
+                            continue;
+                    }
+                    else if (!allowLifts)
                         continue;
-                    const u64 arrived = when + SpeedTravel(guest, segment.Travel);
+                    u64 arrived = when;
+                    if (segment.Ski)
+                        arrived += SpeedTravel(guest, segment.Travel);
+                    else
+                    {
+                        const Lifts::Lift* record = LiftRecord(context, segment.Id);
+                        if (!record)
+                            continue;
+                        const u64 wait = here == node ? Lifts::WaitEstimateSeconds(context.World, *record)
+                                                      : Lifts::AverageWaitSecondsToday(*record);
+                        if (when + wait >= close)
+                            continue;
+                        arrived += wait + segment.Travel;
+                    }
                     auto& earliest = best[static_cast<i32>(segment.To)];
                     if (arrived >= earliest || arrived + stay >= close ||
                         !GetsHome(cache, tier, home, segment.To, arrived, close, Tuning::kReturnMarginSeconds))
@@ -1229,19 +1250,23 @@ namespace Kestrel::Guests
             }
         }
 
-        // To the nearest place with a free seat that the guest reaches and gets home from (#2318). The
+        // To the nearest place with a free seat that the guest reaches and gets home from (#2318),
+        // skiing directly when possible and riding lifts + pistes to another area otherwise. The
         // boards say where there is room, and it can be gone on arrival: then it goes on to one more
         // place, and not to a third. Nobody goes to and fro between full huts.
         bool SeekService(Context& context, Guest& guest, u64 at, u32 node, u32 home, bool buy)
         {
             const auto& cache = context.Guests.Routing;
             const u32 tier = TierOf(guest.Skill);
-            const auto& route = cache.Service[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
+            const i32 cell = static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node);
+            const auto& route = cache.Service[cell];
+            const auto& anyRoute = cache.ServiceAny.IsEmpty() ? route : cache.ServiceAny[cell];
             const u64 close = CloseOf(context.Config, at);
-            if (!route.Building || at + Tuning::kBreak >= close)
+            if ((!route.Building && !anyRoute.Building) || at + Tuning::kBreak >= close)
                 return false;
             const bool cold = guest.Day.Cold >= Tuning::kChilled;
-            const bool here = route.Travel == 0 && GetsHome(cache, tier, home, node, at + Tuning::kBreak, close, Tuning::kReturnMarginSeconds);
+            const bool here = route.Building != 0 && route.Travel == 0 &&
+                              GetsHome(cache, tier, home, node, at + Tuning::kBreak, close, Tuning::kReturnMarginSeconds);
             if (here)
             {
                 if (const auto seat = FreeSeat(context, node, at, cold))
@@ -1270,7 +1295,7 @@ namespace Kestrel::Guests
                 return false;
             };
             const RoutingSegment* way = nullptr;
-            if (route.Travel != 0)
+            if (route.Building != 0 && route.Travel != 0)
             {
                 // Rounding down per leg can save seconds, but the one-second
                 // minimum can cost a fast skier seconds on short connectors.
@@ -1283,14 +1308,21 @@ namespace Kestrel::Guests
                     GetsHome(cache, tier, home, next.To, at + SpeedTravel(guest, next.Travel), close, Tuning::kReturnMarginSeconds) && hasSeat(route.Stop))
                     way = &next;
             }
-            if (!way)
-                way = AlternativeStop(cache, hasSeat, Tuning::kBreak, guest, node, home, at, close);
+            if (!way && route.Building != 0)
+                way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, false);
+            if (!way && anyRoute.Building != 0 && anyRoute.Travel != 0)
+                way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, true);
             if (way)
             {
                 if (here)
                     guest.Day.SentOn = 1;
-                StartSkiing(context, guest, *way, at);
-                return true;
+                if (way->Ski)
+                {
+                    StartSkiing(context, guest, *way, at);
+                    return true;
+                }
+                if (Join(context, guest, way->Id, at))
+                    return true;
             }
             if (full != kUnreachable)
                 FindNoSeat(context, guest, at, full);
@@ -1374,7 +1406,7 @@ namespace Kestrel::Guests
             // A closure on the way must still leave a way home.
             if (!endsInTime(route.Stop, at + std::max<u64>(route.Travel, SpeedTravel(guest, route.Travel))) ||
                 !GetsHome(cache, tier, home, next->To, at + SpeedTravel(guest, next->Travel), close, Tuning::kReturnMarginSeconds))
-                next = AlternativeStop(cache, [&](u32 where)
+                next = AlternativeStop(context, [&](u32 where)
                                        { return std::ranges::contains(cache.LessonStops, where, &LessonStop::Node); }, terms.Seconds, guest, node, home, at, close);
             if (!next)
                 return false;

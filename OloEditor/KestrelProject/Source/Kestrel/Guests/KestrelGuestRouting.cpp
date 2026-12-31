@@ -197,11 +197,16 @@ namespace Kestrel::Guests
                         continue;
                     cache.SeatStops.Add({ record.Id, stop, seats("SeatsInside"), seats("SeatsTerrace") });
                     if (cache.Service.IsEmpty())
+                    {
                         cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
+                        cache.ServiceAny.SetNum(nodes * static_cast<i32>(kTiers));
+                    }
                     for (i32 i = static_cast<i32>(stop); i < nodes * static_cast<i32>(kTiers); i += nodes)
                     {
                         if (cache.Service[i].Building == 0)
                             cache.Service[i] = { record.Id, stop, 0, kUnreachable };
+                        if (cache.ServiceAny[i].Building == 0)
+                            cache.ServiceAny[i] = { record.Id, stop, 0, kUnreachable };
                     }
                 }
             }
@@ -374,6 +379,7 @@ namespace Kestrel::Guests
             cache.Homes.Reset();
             cache.SeatStops.Reset();
             cache.Service.Reset();
+            cache.ServiceAny.Reset();
             cache.LessonStops.Reset();
             cache.Lesson.Reset();
             cache.SkiToLift.Reset();
@@ -555,6 +561,13 @@ namespace Kestrel::Guests
                 }
                 const auto any = [tier](const RoutingSegment& segment)
                 { return !segment.Ski || segment.Rank <= tier; };
+                if (!cache.ServiceAny.IsEmpty())
+                {
+                    TArray<u32> distances;
+                    distances.SetNumUninitialized(static_cast<i32>(nodes));
+                    ReverseDijkstra(cache, inStart, inSegments, {}, distances.GetData(), any,
+                                    &cache.ServiceAny[static_cast<i32>((tier - 1) * nodes)]);
+                }
                 for (u32 lift = 0; lift < liftCount; ++lift)
                     ReverseDijkstra(cache, inStart, inSegments, std::span(&cache.Lifts[static_cast<i32>(lift)].Bottom, 1),
                                     &cache.SkiToLift[static_cast<i32>(((tier - 1) * liftCount + lift) * nodes)], ski);

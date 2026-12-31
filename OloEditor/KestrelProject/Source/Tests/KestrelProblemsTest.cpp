@@ -1073,4 +1073,35 @@ namespace Kestrel::Tests
         ResetWaterSystems();
         EXPECT_EQ(day(*other, false), open) << "the list open all day, or closed";
     }
+
+    // Finding 6: if no open hut can be reached from a lift area, the problem list names the lift area
+    // and notes that a built hut stands closed there.
+    TEST_F(KestrelProblems, LiftAreaWithClosedHutAndNoOpenFoodIsNamedInProblemList)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        Open(scene, mountain);
+        // Place a hut beside the lift's bottom station and leave it closed.
+        const auto& net = *N::Find(scene);
+        const auto& bottom = net.GetNodes().at(net.GetGraph().Segments.at(mountain.Line).From).Position;
+        auto place = C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0,
+                                   static_cast<f32>(bottom.X) / 100.0f + 15.0f, static_cast<f32>(bottom.Z) / 100.0f);
+        place.QuotedCost = C::QuotePlacement(scene, place).Cost;
+        ApplyNow(scene, C::kPlace, place);
+        const u64 hut = C::Find(scene)->Records.Last().Id;
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ hut }); // ensure closed even after Finding 13 auto-open
+
+        const auto list = Problems::Collect(scene);
+        const Problem* noFood = FindCause(list, Cause::NoFoodInReach);
+        ASSERT_NE(noFood, nullptr);
+        EXPECT_EQ(noFood->Level, Level::Warning);
+        EXPECT_NE(noFood->What.ToView().find("Lift"), std::string_view::npos) << noFood->What.ToView();
+        EXPECT_NE(noFood->Why.ToView().find("closed"), std::string_view::npos) << noFood->Why.ToView();
+        EXPECT_NE(noFood->Helps.ToView().find("Open"), std::string_view::npos) << noFood->Helps.ToView();
+
+        // Opening the hut clears the problem.
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ hut });
+        EXPECT_EQ(FindCause(Problems::Collect(scene), Cause::NoFoodInReach), nullptr);
+    }
 } // namespace Kestrel::Tests

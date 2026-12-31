@@ -293,10 +293,12 @@ namespace Kestrel::Guests
         // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
         // on runs the tier may ski, kUnreachable when none.
         OloEngine::TArray<u32> SkiToLift;
-        // The open restaurants and huts a guest can walk to, in the order they were built, and
-        // the way to the nearest by safe runs, [tier][node]. Both empty without one.
+        // The open restaurants and huts a guest can walk to, in the order they were built,
+        // the way to the nearest by safe runs only, and the way over safe runs and running
+        // lifts, [tier][node]. All empty without an open food stop.
         OloEngine::TArray<SeatStop> SeatStops;
         OloEngine::TArray<ServiceRoute> Service;
+        OloEngine::TArray<ServiceRoute> ServiceAny;
         // The ski schools that can teach and a guest can walk to, and the way to the
         // nearest by safe runs, [tier][node] (#1859). Both empty without one.
         OloEngine::TArray<LessonStop> LessonStops;

@@ -113,6 +113,8 @@ namespace Kestrel::Problems
                     return { "is full at noon", "are full at noon" };
                 case Cause::FullToday:
                     return { "was full today", "were full today" };
+                case Cause::NoFoodInReach:
+                    return { "has no open hut or restaurant", "have no open hut or restaurant" };
                 case Cause::Count:
                     break;
             }
@@ -422,6 +424,93 @@ namespace Kestrel::Problems
                 Add(out, std::move(place.Lacks));
             if (!lift)
                 return;
+            // Check whether guests in this lift's area can reach any open food building over open lifts and pistes.
+            if (reading.Phase != OperatingPhase::OffSeason && reading.Site && reading.Ways && !place.Lacks)
+            {
+                const auto& graph = reading.Ways->GetGraph();
+                const auto& nodes = reading.Ways->GetNodes();
+                if (const auto segIt = graph.Segments.find(lift->Id); segIt != graph.Segments.end())
+                {
+                    // Collect nodes reachable forward from this lift's bottom and top over usable (open, snow-covered) segments.
+                    std::set<PisteNetwork::Id> area{ segIt->second.From, segIt->second.To };
+                    TArray<PisteNetwork::Id> pending;
+                    pending.Add(segIt->second.From);
+                    if (segIt->second.To != segIt->second.From)
+                        pending.Add(segIt->second.To);
+                    std::map<u64, bool> ownerUsable;
+                    const auto usableOwner = [&](u64 owner)
+                    {
+                        if (owner == 0)
+                            return true;
+                        const auto [entry, added] = ownerUsable.try_emplace(owner, false);
+                        if (added)
+                        {
+                            const auto st = Construction::QueryAvailability(reading.World, owner);
+                            entry->second = st && st->Status == Construction::Lifecycle::Green &&
+                                            (st->Closures & ~static_cast<u32>(Construction::Daily)) == 0 &&
+                                            !Snow::IsRunClosedForSnow(reading.World, owner);
+                        }
+                        return entry->second;
+                    };
+                    for (i32 i = 0; i < pending.Num(); ++i)
+                    {
+                        const auto nodeIt = graph.Nodes.find(pending[i]);
+                        if (nodeIt == graph.Nodes.end())
+                            continue;
+                        for (const PisteNetwork::Id segId : nodeIt->second.Outgoing)
+                        {
+                            const auto& seg = graph.Segments.at(segId);
+                            if (!usableOwner(seg.ConstructionObject) || !usableOwner(nodes.at(seg.To).ConstructionObject))
+                                continue;
+                            if (area.insert(seg.To).second)
+                                pending.Add(seg.To);
+                        }
+                    }
+                    constexpr f64 kSqWalk = static_cast<f64>(Guests::Tuning::kWalkMetres) * Guests::Tuning::kWalkMetres;
+                    const auto nearArea = [&](const Record& building)
+                    {
+                        for (const PisteNetwork::Id nid : area)
+                        {
+                            const auto& pos = nodes.at(nid).Position;
+                            const f64 dx = pos.X / 100.0 - building.Center.x;
+                            const f64 dz = pos.Z / 100.0 - building.Center.z;
+                            if (dx * dx + dz * dz <= kSqWalk)
+                                return true;
+                        }
+                        return false;
+                    };
+                    bool openFoodInArea = false;
+                    bool openFoodElsewhere = false;
+                    std::string closedFoodName;
+                    for (const Record& other : reading.Site->Records)
+                    {
+                        if (!other.Present || other.Kind != Construction::Kind::Building || !Guests::ServesFood(other.Definition.ToView()))
+                            continue;
+                        const bool isOpenFood = other.Status == Construction::Lifecycle::Green &&
+                                                (other.Closures & ~static_cast<u32>(Construction::Daily)) == 0;
+                        if (nearArea(other))
+                        {
+                            if (isOpenFood)
+                                openFoodInArea = true;
+                            else if (closedFoodName.empty())
+                                closedFoodName = NameOf(reading, other);
+                        }
+                        else if (isOpenFood)
+                        {
+                            openFoodElsewhere = true;
+                        }
+                    }
+                    if (!openFoodInArea)
+                    {
+                        const auto* guests = Guests::Find(reading.World);
+                        const bool anyHungry = guests && guests->Day.Complaints[static_cast<sizet>(Guests::Reason::Hunger)] > 0;
+                        if (!closedFoodName.empty())
+                            out.Add(OfNoFoodArea(true, closedFoodName));
+                        else if (openFoodElsewhere || anyHungry)
+                            out.Add(OfNoFoodArea(false));
+                    }
+                }
+            }
             // A queue is a problem while something shortens it: the queue's own sentence and remedy. The lift that holds
             // everything up today is one all day and in the evening, when the player plans; with a queue it is the same row.
             const GuestFlow::LiftFlow queue = GuestFlow::ReadQueue(reading.World, *lift);
@@ -1022,6 +1111,24 @@ namespace Kestrel::Problems
                             "Build another hut where they pass, or a restaurant.");
         full.Weight = std::min<u64>(missed, 1'000);
         return full;
+    }
+
+    Problem OfNoFoodArea(bool closedFood, std::string_view closedName)
+    {
+        if (closedFood)
+        {
+            const std::string why = closedName.empty()
+                                        ? "A built hut stands closed there, and hungry guests cannot reach any open one."
+                                        : std::format("{} stands closed there, and hungry guests cannot reach any open one.", closedName);
+            const std::string helps = closedName.empty() ? "Open the closed hut there." : std::format("Open {}.", closedName);
+            Problem problem = Make(Cause::NoFoodInReach, Level::Warning, why, helps);
+            problem.Weight = 220;
+            return problem;
+        }
+        Problem problem = Make(Cause::NoFoodInReach, Level::Warning, "Hungry guests here cannot reach any open hut or restaurant.",
+                               "Build a hut or restaurant beside this lift, or connect it to one.");
+        problem.Weight = 180;
+        return problem;
     }
 
     std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen)
