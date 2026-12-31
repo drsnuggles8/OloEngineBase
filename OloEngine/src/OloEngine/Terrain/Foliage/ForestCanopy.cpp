@@ -1777,6 +1777,43 @@ namespace OloEngine
         return std::isfinite(reach) ? reach : 0.0f;
     }
 
+    bool ForestCanopy::NeedsRepaintForEdit(const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
+                                           const FoliagePlacement::ClearingChange& change, glm::vec2 extent,
+                                           bool chunksChanged, bool clearingsChanged)
+    {
+        if (chunksChanged)
+            return true;
+        if (!clearingsChanged || change.IsEmpty())
+            return false;
+        const i32 count = std::min(layers.Num(), trees.Num());
+        for (i32 i = 0; i < count; ++i)
+        {
+            if (MakesForest(layers[i]) && !trees[i].IsEmpty())
+                return true;
+        }
+        const f32 reach = CrownReach(layers);
+        if (reach > 0.0f)
+        {
+            if (change.Touches({ 0.0f, 0.0f }, { reach, extent.y }) ||
+                change.Touches({ extent.x - reach, 0.0f }, { extent.x, extent.y }) ||
+                change.Touches({ 0.0f, 0.0f }, { extent.x, reach }) ||
+                change.Touches({ 0.0f, extent.y - reach }, { extent.x, extent.y }))
+                return true;
+        }
+        return false;
+    }
+
+    void ForestCanopy::SyncEditRevisions(const TerrainData& terrain)
+    {
+        m_HeightRevision = terrain.GetHeightRevision();
+        m_ClearingRevision = terrain.GetClearingRevision();
+        const auto clearings = terrain.GetForestClearings();
+        m_Clearings.Reset();
+        m_Clearings.Reserve(static_cast<i32>(clearings.size()));
+        for (const auto& cut : clearings)
+            m_Clearings.Add(cut);
+    }
+
     void ForestCanopy::Repaint(const TerrainData& terrain, const ForestPlacements& trees,
                                const FoliagePlacement::ClearingChange& change, i32 squares)
     {

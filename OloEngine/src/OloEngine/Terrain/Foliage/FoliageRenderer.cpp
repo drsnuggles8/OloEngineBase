@@ -3632,15 +3632,14 @@ namespace OloEngine
         Ref<FFoliageTreeTable> source = m_Table.GetSource();
         edit->Apply(layers, { profiles.GetData(), static_cast<sizet>(profiles.Num()) }, *source, m_Canonical->Registry);
         const auto afterApply = std::chrono::steady_clock::now();
-        const bool clearingOrExclusionChanged =
-            m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision() ||
-            m_RequestedSource.ExclusionRevision != m_ExclusionRevision;
+        const bool clearingChanged = m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision();
         if (paintsCanopy)
         {
-            if (clearingOrExclusionChanged || !edit->GetChunks().IsEmpty())
+            if (ForestCanopy::NeedsRepaintForEdit(layers, edit->GetTrees(), edit->GetChange(), extent,
+                                                  !edit->GetChunks().IsEmpty(), clearingChanged))
                 m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
             else
-                m_Canopy.SyncHeightRevision(terrainData.GetHeightRevision());
+                m_Canopy.SyncEditRevisions(terrainData);
         }
         const auto afterCanopy = std::chrono::steady_clock::now();
         if (hasHeightEdit)
@@ -3765,7 +3764,8 @@ namespace OloEngine
         m_LastStagedPublication = m_PublishedRebuildSerial;
         m_WindHistory.Reset();
         m_ReflectionSplit.Valid = false;
-        Renderer3D::InvalidateWorldTemporalHistories();
+        // Local clearing edits change a small footprint (like building placement or grading)
+        // and do not reset world temporal histories or trigger a full frame-graph recompile.
         const auto ms = [](auto a, auto b)
         { return std::chrono::duration<f64, std::milli>(b - a).count(); };
         m_RebuildLatencyMs = ms(started, std::chrono::steady_clock::now());

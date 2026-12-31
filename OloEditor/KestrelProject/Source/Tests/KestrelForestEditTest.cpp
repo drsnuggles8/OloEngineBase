@@ -954,4 +954,37 @@ namespace Kestrel::Tests
             current = std::move(next);
         }
     }
+
+    TEST(KestrelForestEdit, CanopySkipsNoOpRepaintWhenEditTouchesNoForestTrees)
+    {
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        ForestPlacements emptyTrees;
+        emptyTrees.SetNum(layers.Num());
+
+        FoliagePlacement::ClearingChange interiorChange(extent);
+        interiorChange.Mark({ 220.0f, 220.0f }, { 260.0f, 260.0f });
+
+        // Height/exclusion edit with zero changed chunks and unchanged clearings -> skip repaint.
+        EXPECT_FALSE(ForestCanopy::NeedsRepaintForEdit(layers, emptyTrees, interiorChange, extent,
+                                                       /*chunksChanged=*/false, /*clearingsChanged=*/false));
+        // Interior clearing with zero changed chunks and zero nearby forest trees -> skip repaint.
+        EXPECT_FALSE(ForestCanopy::NeedsRepaintForEdit(layers, emptyTrees, interiorChange, extent,
+                                                       /*chunksChanged=*/false, /*clearingsChanged=*/true));
+        // Any changed chunk -> must repaint.
+        EXPECT_TRUE(ForestCanopy::NeedsRepaintForEdit(layers, emptyTrees, interiorChange, extent,
+                                                      /*chunksChanged=*/true, /*clearingsChanged=*/false));
+
+        // Interior clearing with a nearby surviving forest tree (crown may overhang) -> must repaint.
+        ForestPlacements oneNearbyTree = emptyTrees;
+        oneNearbyTree[0].Add(FoliagePlacement::Placement{});
+        EXPECT_TRUE(ForestCanopy::NeedsRepaintForEdit(layers, oneNearbyTree, interiorChange, extent,
+                                                      /*chunksChanged=*/false, /*clearingsChanged=*/true));
+
+        // Border-reaching clearing with zero interior trees (may clip beyond-border crowns) -> must repaint.
+        FoliagePlacement::ClearingChange borderChange(extent);
+        borderChange.Mark({ 0.0f, 200.0f }, { 10.0f, 240.0f });
+        EXPECT_TRUE(ForestCanopy::NeedsRepaintForEdit(layers, emptyTrees, borderChange, extent,
+                                                      /*chunksChanged=*/false, /*clearingsChanged=*/true));
+    }
 } // namespace Kestrel::Tests
