@@ -31,7 +31,6 @@
 #include <cstring>
 #include <format>
 #include <limits>
-#include <mutex>
 #include <optional>
 #include <utility>
 
@@ -273,9 +272,6 @@ namespace Kestrel
                 return "no demand";
             return "no way up and down was open this morning";
         }
-
-        std::mutex s_ActiveMutex;
-        std::vector<PlayLog*> s_ActiveLogs;
     } // namespace
 
     PlayLog::~PlayLog()
@@ -285,24 +281,8 @@ namespace Kestrel
 
     void PlayLog::Unregister()
     {
-        std::lock_guard lock(s_ActiveMutex);
-        std::erase(s_ActiveLogs, this);
-        m_Scene = nullptr;
-    }
-
-    void PlayLog::DayEnded(const Scene& scene, u64 midnight)
-    {
-        std::vector<PlayLog*> matching;
-        {
-            std::lock_guard lock(s_ActiveMutex);
-            for (PlayLog* log : s_ActiveLogs)
-            {
-                if (log && log->m_Scene == &scene)
-                    matching.push_back(log);
-            }
-        }
-        for (PlayLog* log : matching)
-            log->OnDayEnded(scene, midnight);
+        if (m_DayEndHandle != 0)
+            Guests::RemoveDayEndObserver(std::exchange(m_DayEndHandle, 0));
     }
 
     std::string PlayDate(const Scene& scene)
@@ -318,6 +298,7 @@ namespace Kestrel
         m_NamesRevision = ~0ull;
         m_NamesGiven = ~0ull;
         m_Day = {};
+        m_LastWrittenDay.reset();
         m_GoalStep.reset();
         m_HadGuests = false;
         m_HadRides = false;
@@ -325,11 +306,8 @@ namespace Kestrel
         m_SinceStatus = 0.0;
         m_Frames.clear();
         m_Running = true;
-        m_Scene = &scene;
-        {
-            std::lock_guard lock(s_ActiveMutex);
-            s_ActiveLogs.push_back(this);
-        }
+        m_DayEndHandle = Guests::AddDayEndObserver(scene, [this](const Scene& s, u64 midnight)
+                                                   { OnDayEnded(s, midnight); });
         RememberNames(scene);
         if (const auto* goals = Goals::Find(scene))
             m_GoalStep = goals->Step;
@@ -573,8 +551,16 @@ namespace Kestrel
     {
         if (day.Arrived == 0)
             return;
-        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}, food {}, satisfaction {}", day.Arrived, day.Peak,
-                                       day.Rides, day.Runs, Money(day.Revenue), Money(day.Food), day.Satisfaction);
+        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}", day.Arrived, day.Peak,
+                                       day.Rides, day.Runs, Money(day.Revenue));
+        if (day.SeasonPasses > 0 || day.SeasonRevenue != 0)
+            text += std::format(", season passes {} ({})", day.SeasonPasses, Money(day.SeasonRevenue));
+        text += std::format(", food {}", Money(day.Food));
+        if (day.OtherIncome != 0)
+            text += std::format(", other income {}", Money(day.OtherIncome));
+        if (day.Costs != 0)
+            text += std::format(", costs {}", Money(day.Costs));
+        text += std::format(", satisfaction {}", day.Satisfaction);
         // While the clock advances, one frame can hold hours.
         if (over && day.Second < 22 * 3'600)
             text += std::format("; last seen at {:02}:{:02}", day.Second / 3'600, day.Second / 60 % 60);
@@ -596,6 +582,9 @@ namespace Kestrel
             return;
         const CalendarConfig config = Clock::ConfigOf(*clock);
         const u64 dayStart = midnight - kSecondsPerDay;
+        const u64 dayNumber = dayStart / kSecondsPerDay;
+        if (m_LastWrittenDay && *m_LastWrittenDay == dayNumber)
+            return;
         const CalendarDate ended = Calendar::DateOf(dayStart, config);
         const std::string date = std::format("{:04}-{:02}-{:02}", ended.Year, ended.Month, ended.Day);
         if (const auto* guests = Guests::Find(scene); guests && guests->ArrivedToday > 0)
@@ -611,7 +600,7 @@ namespace Kestrel
                 OLO_INFO("[Play] {}: the first ride is over", DateText(dayStart + config.LiftsOpenSecond, config));
             }
             Day day;
-            day.Number = dayStart / kSecondsPerDay;
+            day.Number = dayNumber;
             day.Date = date;
             day.Second = kSecondsPerDay;
             day.Arrived = guests->ArrivedToday;
@@ -622,6 +611,15 @@ namespace Kestrel
             day.Satisfaction = Guests::Satisfaction(*guests);
             day.Revenue = guests->RevenueToday;
             day.Food = guests->Day.FoodRevenue;
+            if (const auto* economy = Economy::Find(scene); economy && !economy->Days.IsEmpty() && economy->Days.Last().DayStart == dayStart)
+            {
+                const auto& closedDay = economy->Days.Last();
+                day.SeasonPasses = closedDay.SeasonPassesSold;
+                day.SeasonRevenue = closedDay.Flows.Passes - day.Revenue;
+                day.Food = closedDay.Flows.Food;
+                day.OtherIncome = closedDay.Flows.OtherIncome;
+                day.Costs = closedDay.Flows.Costs();
+            }
             day.Left = guests->LeftToday;
             day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
             day.Complaints = guests->Day.Complaints;
@@ -631,6 +629,7 @@ namespace Kestrel
         {
             OLO_INFO("[Play] The day {} had no guests: {}", date, WhyNoGuests(scene, dayStart));
         }
+        m_LastWrittenDay = dayNumber;
         m_Day = {};
         m_Day.Number = midnight / kSecondsPerDay;
         m_Day.Date = DateText(midnight, config).substr(0, 10);
@@ -669,12 +668,25 @@ namespace Kestrel
         if (const auto* guests = Guests::Find(scene); guests && clock)
         {
             const u64 day = clock->State.Now / kSecondsPerDay;
-            if (day != m_Day.Number || m_Day.Date.empty())
+            if (day < m_Day.Number)
             {
-                // Those still out at midnight are brought home in the step that starts the new day.
-                if (day == m_Day.Number + 1)
-                    m_Day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
-                WriteDay(m_Day, true);
+                // The clock went backwards (e.g. an in-place save restore): discard the aborted day.
+                m_Day = {};
+                m_Day.Number = day;
+                m_Day.Date = PlayDate(scene).substr(0, 10);
+                if (m_LastWrittenDay && *m_LastWrittenDay >= day)
+                    m_LastWrittenDay.reset();
+            }
+            else if (day > m_Day.Number || m_Day.Date.empty())
+            {
+                // Fallback if the clock jumped past midnight without firing ClockEventClass::Day.
+                if (day > m_Day.Number && !m_Day.Date.empty() && (!m_LastWrittenDay || *m_LastWrittenDay != m_Day.Number))
+                {
+                    if (day == m_Day.Number + 1)
+                        m_Day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
+                    WriteDay(m_Day, true);
+                    m_LastWrittenDay = m_Day.Number;
+                }
                 m_Day = {};
                 m_Day.Number = day;
                 m_Day.Date = PlayDate(scene).substr(0, 10);
@@ -687,7 +699,19 @@ namespace Kestrel
             m_Day.Peak = guests->PeakToday;
             m_Day.Satisfaction = Guests::Satisfaction(*guests);
             m_Day.Revenue = guests->RevenueToday;
+            m_Day.SeasonPasses = 0;
+            m_Day.SeasonRevenue = 0;
             m_Day.Food = guests->Day.FoodRevenue;
+            m_Day.OtherIncome = 0;
+            m_Day.Costs = 0;
+            if (const auto current = Economy::CurrentBusinessDay(scene))
+            {
+                m_Day.SeasonPasses = current->SeasonPassesSold;
+                m_Day.SeasonRevenue = current->Flows.Passes - m_Day.Revenue;
+                m_Day.Food = current->Flows.Food;
+                m_Day.OtherIncome = current->Flows.OtherIncome;
+                m_Day.Costs = current->Flows.Costs();
+            }
             m_Day.Left = guests->LeftToday;
             m_Day.Complaints = guests->Day.Complaints;
             if (!m_HadGuests && guests->ArrivedToday > 0)

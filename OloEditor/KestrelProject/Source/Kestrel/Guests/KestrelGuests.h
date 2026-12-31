@@ -39,6 +39,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <limits>
 #include <optional>
 #include <string>
@@ -390,6 +391,13 @@ namespace Kestrel::Guests
 
     // The clock listener that runs the guests tick by tick, after the lifts.
     [[nodiscard]] Clock::SceneListener ClockListener();
+
+    // Read-only hook called at midnight before the ended day's guest counters reset.
+    // Observers must not mutate simulation state. AddDayEndObserver returns the handle
+    // RemoveDayEndObserver takes.
+    using DayEndObserver = std::function<void(const OloEngine::Scene& scene, u64 midnight)>;
+    [[nodiscard]] u64 AddDayEndObserver(const OloEngine::Scene& scene, DayEndObserver observer);
+    void RemoveDayEndObserver(u64 handle);
 
     // The save-game serializer, the commands, the publisher and the view.
     void Register(OloEngine::GameModuleRegistry& registry);

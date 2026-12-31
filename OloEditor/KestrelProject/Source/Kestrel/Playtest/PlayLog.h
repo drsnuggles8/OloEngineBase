@@ -48,8 +48,6 @@ namespace Kestrel
         void Command(const OloEngine::Scene& scene, const OloEngine::GameCommandRecord& record);
         // Once a frame. `played`: the frame counts as play, not as time in a menu.
         void Frame(const OloEngine::Scene& scene, f32 frameMs, bool played);
-        // Called at midnight before the ended day's guest counters reset. Reads the world only.
-        static void DayEnded(const OloEngine::Scene& scene, u64 midnight);
 
       private:
         // A day's guests as last seen: the counts start again at midnight.
@@ -65,7 +63,11 @@ namespace Kestrel
             u32 Peak = 0;
             u32 Satisfaction = 0;
             i64 Revenue = 0;
+            u64 SeasonPasses = 0;
+            i64 SeasonRevenue = 0;
             i64 Food = 0;
+            i64 OtherIncome = 0;
+            i64 Costs = 0;
             std::array<u64, 8> Left{};       // by Guests::Departure
             std::array<u64, 9> Complaints{}; // by Guests::Reason
         };
@@ -82,7 +84,8 @@ namespace Kestrel
         u64 m_NamesRevision = ~0ull;
         u64 m_NamesGiven = ~0ull;
         Day m_Day;
-        const OloEngine::Scene* m_Scene = nullptr;
+        u64 m_DayEndHandle = 0;
+        std::optional<u64> m_LastWrittenDay;
         std::optional<Goals::Step> m_GoalStep;
         bool m_Running = false;
         bool m_HadGuests = false;

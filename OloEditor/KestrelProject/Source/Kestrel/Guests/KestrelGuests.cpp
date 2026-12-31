@@ -12,7 +12,6 @@
 #include "Kestrel/Lifts/KestrelLiftWind.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
-#include "Kestrel/Playtest/PlayLog.h"
 #include "Kestrel/Reputation/KestrelReputationInputs.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
@@ -38,6 +37,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <mutex>
 #include <numeric>
 #include <optional>
 #include <queue>
@@ -1805,6 +1805,32 @@ namespace Kestrel::Guests
             ++guests->Revision;
         }
 
+        struct DayEndEntry
+        {
+            u64 Handle = 0;
+            const Scene* Target = nullptr;
+            DayEndObserver Callback;
+        };
+
+        std::mutex s_DayEndMutex;
+        std::vector<DayEndEntry> s_DayEndObservers;
+        u64 s_NextDayEndHandle = 1;
+
+        void NotifyDayEnd(const Scene& scene, u64 midnight)
+        {
+            std::vector<DayEndObserver> callbacks;
+            {
+                std::lock_guard lock(s_DayEndMutex);
+                for (const auto& entry : s_DayEndObservers)
+                {
+                    if (entry.Target == &scene && entry.Callback)
+                        callbacks.push_back(entry.Callback);
+                }
+            }
+            for (const auto& callback : callbacks)
+                callback(scene, midnight);
+        }
+
         void OnEvent(Scene& scene, const CalendarConfig& config, ClockState& state, const ClockEvent& event)
         {
             if (event.Class != ClockEventClass::Day || event.Sequence != 0)
@@ -1812,7 +1838,7 @@ namespace Kestrel::Guests
             Component* guests = FindWritable(scene);
             if (!guests)
             {
-                PlayLog::DayEnded(scene, state.Now);
+                NotifyDayEnd(scene, state.Now);
                 return;
             }
             // A run or a decision due at midnight itself happens first: the tick
@@ -1864,7 +1890,7 @@ namespace Kestrel::Guests
             guests->RecoveredOvernight = recovered;
             if (recovered > 0)
                 OLO_WARN("[Kestrel.Guests] {} guests were still out at midnight and were brought back by staff.", recovered);
-            PlayLog::DayEnded(scene, state.Now);
+            NotifyDayEnd(scene, state.Now);
             guests->Day = {};
             guests->FoodPlaces.Reset();
             guests->ArrivedToday = 0;
@@ -3147,5 +3173,24 @@ namespace Kestrel::Guests
                                   { "QueueBreaksToday", GameViewColumnType::U64 },
                                   { "RecoveredLastNight", GameViewColumnType::U64 },
                                   { "OnTheWay", GameViewColumnType::U32 } } });
+    }
+
+    u64 AddDayEndObserver(const Scene& scene, DayEndObserver observer)
+    {
+        if (!observer)
+            return 0;
+        std::lock_guard lock(s_DayEndMutex);
+        const u64 handle = s_NextDayEndHandle++;
+        s_DayEndObservers.push_back({ handle, &scene, std::move(observer) });
+        return handle;
+    }
+
+    void RemoveDayEndObserver(u64 handle)
+    {
+        if (handle == 0)
+            return;
+        std::lock_guard lock(s_DayEndMutex);
+        std::erase_if(s_DayEndObservers, [handle](const DayEndEntry& entry)
+                      { return entry.Handle == handle; });
     }
 } // namespace Kestrel::Guests

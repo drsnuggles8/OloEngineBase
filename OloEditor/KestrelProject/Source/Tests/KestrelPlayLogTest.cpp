@@ -14,12 +14,15 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 #include <gtest/gtest.h>
 #include <spdlog/sinks/callback_sink.h>
 
 #include <algorithm>
+#include <cmath>
 #include <mutex>
+#include <regex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -66,6 +69,17 @@ namespace Kestrel::Tests
                 for (const auto& line : m_Lines)
                     all += line + '\n';
                 return all;
+            }
+            [[nodiscard]] std::vector<std::string> Matching(std::string_view part) const
+            {
+                std::lock_guard lock(m_Mutex);
+                std::vector<std::string> out;
+                for (const auto& line : m_Lines)
+                {
+                    if (line.contains(part))
+                        out.push_back(line);
+                }
+                return out;
             }
 
           private:
@@ -439,5 +453,162 @@ namespace Kestrel::Tests
             << " sumDayPasses=" << sumDayPasses
             << " sumSeasonPasses=" << sumSeasonPasses;
         EXPECT_GT(sumSeasonPasses, 0u) << "season passes contribute to cash beyond day-pass revenue";
+    }
+
+    TEST(KestrelPlayLog, DayLineListsSeasonPassesAndCashAddsUp)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 1, 5'000'000);
+        resort.OpenRestaurant("kestrel.building.restaurant");
+        resort.Apply(Construction::kPlace, FirstDescent::Restaurant(*resort.Valley, "kestrel.building.ticket_office"));
+        resort.AdvanceToFirstOpenDay();
+
+        // Start cleanly at 00:00 of the next open day so no partial-day flows precede openingCash.
+        const u64 targetDay = resort.Day + 1;
+        resort.AdvanceTo(targetDay * kSecondsPerDay);
+        const Ledger::Money openingCash = resort.Cash();
+
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*resort.Valley, "a new game");
+        resort.AdvanceTo((targetDay + 1) * kSecondsPerDay);
+        const Ledger::Money closingCash = resort.Cash();
+
+        const auto config = Clock::ConfigOf(*Clock::Find(*resort.Valley));
+        const auto date = Calendar::DateOf(targetDay * kSecondsPerDay, config);
+        const std::string prefix = std::format("The day {:04}-{:02}-{:02} had ", date.Year, date.Month, date.Day);
+        const auto matched = lines.Matching(prefix);
+        ASSERT_EQ(matched.size(), 1u) << lines.All();
+        const std::string& line = matched[0];
+
+        const auto parseMoney = [](const std::string& s) -> Ledger::Money
+        {
+            return static_cast<Ledger::Money>(std::llround(std::stod(s) * static_cast<f64>(Ledger::kMinorUnitsPerWhole)));
+        };
+        const auto findField = [&](const std::string& pattern) -> std::optional<Ledger::Money>
+        {
+            std::smatch m;
+            if (std::regex_search(line, m, std::regex(pattern)))
+                return parseMoney(m[1].str());
+            return std::nullopt;
+        };
+
+        const auto passes = findField(R"(, passes (-?[0-9]+\.[0-9]{2}))");
+        const auto food = findField(R"(, food (-?[0-9]+\.[0-9]{2}))");
+        const auto otherIncome = findField(R"(, other income (-?[0-9]+\.[0-9]{2}))");
+        const auto costs = findField(R"(, costs (-?[0-9]+\.[0-9]{2}))");
+        std::smatch seasonMatch;
+        const bool hasSeason = std::regex_search(line, seasonMatch, std::regex(R"(, season passes ([0-9]+) \((-?[0-9]+\.[0-9]{2})\))"));
+
+        ASSERT_TRUE(passes.has_value()) << line;
+        ASSERT_TRUE(food.has_value()) << line;
+        EXPECT_TRUE(hasSeason) << "day line should list season passes count and income:\n"
+                               << line;
+        const u64 seasonCount = hasSeason ? std::stoull(seasonMatch[1].str()) : 0u;
+        const Ledger::Money seasonIncome = hasSeason ? parseMoney(seasonMatch[2].str()) : 0;
+        EXPECT_GT(seasonCount, 0u) << line;
+        EXPECT_GT(seasonIncome, 0) << line;
+
+        const Ledger::Money listedNet = *passes + seasonIncome + *food + otherIncome.value_or(0) - costs.value_or(0);
+        EXPECT_EQ(openingCash + listedNet, closingCash) << "line: " << line;
+    }
+
+    TEST(KestrelPlayLog, NeverWritesTheSameDayTwiceOverMidnightLoadAndNewGame)
+    {
+        const u64 winter = OfferedWinters(1).at(0);
+        OpeningResort resort(winter);
+        resort.AdvanceToFirstOpenDay();
+        const u64 startDay = resort.Day;
+        const auto config = Clock::ConfigOf(*Clock::Find(*resort.Valley));
+        const auto dayPrefix = [&](u64 day)
+        {
+            const auto date = Calendar::DateOf(day * kSecondsPerDay, config);
+            return std::format("The day {:04}-{:02}-{:02} had ", date.Year, date.Month, date.Day);
+        };
+
+        PlayLines lines;
+        const auto completedCount = [&](u64 day)
+        {
+            u32 count = 0;
+            for (const auto& line : lines.Matching(dayPrefix(day)))
+            {
+                if (!line.contains("had so far "))
+                    ++count;
+            }
+            return count;
+        };
+
+        PlayLog log;
+        log.Start(*resort.Valley, "a new game");
+
+        // 1. Frame mid-day, then cross midnight at speed 3600 (multiple days in one burst) and Frame again.
+        resort.AdvanceTo(startDay * kSecondsPerDay + 12 * 3'600);
+        log.Frame(*resort.Valley, 16.0f, true);
+        resort.Apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kMaxSpeed, 0 });
+        for (u32 i = 0; i < 6'000 && Clock::Now(*resort.Valley) < (startDay + 3) * kSecondsPerDay + 10 * 3'600; ++i)
+        {
+            resort.Valley->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+            if (i % 60 == 0)
+                log.Frame(*resort.Valley, 16.0f, true);
+        }
+        log.Frame(*resort.Valley, 16.0f, true);
+        ASSERT_GE(Clock::Now(*resort.Valley), (startDay + 3) * kSecondsPerDay);
+        for (u64 d = 0; d < 3; ++d)
+            EXPECT_EQ(completedCount(startDay + d), 1u) << "day " << (startDay + d) << " written wrong number of times:\n"
+                                                        << lines.All();
+
+        // 2. Save mid-day on day + 3, load into a new scene, and switch PlayLog to the loaded scene.
+        const u64 loadDay = startDay + 3;
+        const auto save = SaveGameSerializer::CaptureSceneState(*resort.Valley);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(loaded).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+        Clock::Ensure(*loaded).StepBudgetMicroseconds = 0;
+        loaded->OnUpdateRuntime(Timestep{ 0.0f });
+
+        log.Stop();
+        log.Start(*loaded, "continues");
+
+        // Advancing the old scene past midnight must NOT write anything to log.
+        const u32 countBeforeOld = lines.Count("");
+        resort.AdvanceTo((loadDay + 1) * kSecondsPerDay + 8 * 3'600);
+        EXPECT_EQ(lines.Count(""), countBeforeOld) << "old scene must not trigger PlayLog after Stop/Start:\n"
+                                                   << lines.All();
+
+        // Advancing the loaded scene past midnight must write loadDay as a completed day exactly once.
+        const u64 loadedTarget = (loadDay + 1) * kSecondsPerDay + 8 * 3'600;
+        const auto receipt = loaded->GetGameState().Commands.Submit(*loaded, Clock::kAdvanceToCommand, AdvanceToCommand{ loadedTarget, 0, 0 });
+        ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+        for (u32 i = 0; i < 10'000 && Clock::Now(*loaded) < loadedTarget; ++i)
+            loaded->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        log.Frame(*loaded, 16.0f, true);
+        EXPECT_EQ(completedCount(loadDay), 1u) << lines.All();
+
+        // 3. Starting a new game directly (without Stop) detaches the loaded scene and logs the new one once.
+        OpeningResort fresh(winter);
+        fresh.AdvanceToFirstOpenDay();
+        log.Start(*fresh.Valley, "a new game");
+        const u64 nextLoadedTarget = (loadDay + 2) * kSecondsPerDay + 8 * 3'600;
+        const auto receipt2 = loaded->GetGameState().Commands.Submit(*loaded, Clock::kAdvanceToCommand, AdvanceToCommand{ nextLoadedTarget, 0, 0 });
+        ASSERT_TRUE(receipt2.Accepted) << receipt2.Reason;
+        for (u32 i = 0; i < 10'000 && Clock::Now(*loaded) < nextLoadedTarget; ++i)
+            loaded->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        EXPECT_EQ(completedCount(loadDay + 1), 0u) << "previous loaded scene leaked after new game Start:\n"
+                                                   << lines.All();
+
+        // 4. In-place restore moving the clock backwards must not falsely write the aborted day.
+        const u64 freshDay = fresh.Day;
+        const auto morningSave = SaveGameSerializer::CaptureSceneState(*fresh.Valley);
+        fresh.AdvanceTo(freshDay * kSecondsPerDay + 14 * 3'600);
+        log.Frame(*fresh.Valley, 16.0f, true);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*fresh.Valley, morningSave));
+        Clock::Ensure(*fresh.Valley).StepBudgetMicroseconds = 0;
+        // Re-running Frame after the clock moved backwards inside the same day must not double-write.
+        log.Frame(*fresh.Valley, 16.0f, true);
+        fresh.AdvanceTo((freshDay + 1) * kSecondsPerDay + 8 * 3'600);
+        log.Frame(*fresh.Valley, 16.0f, true);
+        // startDay == freshDay in the same winter, so startDay was written once in step 1 and once in step 4 = 2 total.
+        EXPECT_EQ(completedCount(freshDay), 2u) << lines.All();
     }
 } // namespace Kestrel::Tests

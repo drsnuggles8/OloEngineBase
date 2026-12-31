@@ -531,9 +531,9 @@ Lines that start with `[Play]` tell the game that was played, each with the game
   turn came;
 - each goal step reached (and when all are done), the first guest and the first ride;
 - once a minute of play: speed, cash, lifts, runs, buildings, guests and frame rate;
-- every day with guests (including days that pass inside one frame): how many came, rode and paid,
-  why they went home and what they complained about; and every day in the season without guests,
-  with the reason.
+- every day with guests (including days that pass inside one frame): how many came, rode and paid
+  (day passes, season passes, food, other income and operating costs), why they went home and what
+  they complained about; and every day in the season without guests, with the reason.
 
 `PlayLog.cpp` writes them. A new command appears under its own name until it gets words there. The
 file leaves out trace messages; start the game with `--log-trace` to have them.
