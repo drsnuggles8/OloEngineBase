@@ -1221,8 +1221,9 @@ namespace Kestrel::LiftLine
         // crossing is not allowed.
         if ((!line.Type->Aerial || !other.Type->Aerial) && !breaks)
             return std::format("How close the line comes to {} cannot be measured. Keep at least {:.1f} m between the two lines.", otherName, reach);
-        const Overlap overA = OverlapOf(line, other, reach, ground, breaks);
-        const Overlap overB = OverlapOf(other, line, reach, ground, breaks);
+        const f64 crossingReach = bandA + bandB;
+        const Overlap overA = OverlapOf(line, other, crossingReach, ground, breaks);
+        const Overlap overB = OverlapOf(other, line, crossingReach, ground, breaks);
         if (overA.Unreadable || overB.Unreadable)
             return std::format("How close the line comes to {} cannot be measured. Keep at least {:.1f} m between the two lines.", otherName, reach);
         // The bands come within reach, but no interval of one lies in the other's:
