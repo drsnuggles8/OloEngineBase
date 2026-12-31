@@ -546,6 +546,11 @@ namespace OloEngine
             return m_RecordsEpoch;
         }
 
+        // Testing hook: forces EndEdit() onto the full-scan slow path so randomized
+        // parity tests can compare fast-path and slow-path states directly.
+        static void SetForceSlowEndEditForTesting(bool force) noexcept;
+        [[nodiscard]] static bool IsForceSlowEndEditForTesting() noexcept;
+
       private:
         // A spatial group's identity. A STRUCT rather than bits packed into a
         // u64: the packed form overlapped its own fields (a 32-bit cell index

@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <random>
 #include <set>
 #include <tuple>
 #include <vector>
@@ -629,6 +630,162 @@ namespace Kestrel::Tests
         {
             ASSERT_NE(reg.Find(rec.m_Id), nullptr);
             EXPECT_EQ(reg.FindByPlacement(rec.m_Key), rec.m_Id);
+        }
+    }
+
+    TEST(KestrelForestEdit, RegistryFastPathMatchesSlowPathOverRandomizedEditsAndUndos)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const FoliageBoundsProfile profile = DefaultProfile();
+
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = ForestMask{};
+        auto fastForest = BuildFullForest(layers, baseHeights, kResolution, masks);
+        auto slowForest = BuildFullForest(layers, baseHeights, kResolution, masks);
+        ASSERT_TRUE(fastForest && slowForest && fastForest->Canonical && slowForest->Canonical);
+
+        auto& fastReg = fastForest->Canonical->Registry;
+        auto& slowReg = slowForest->Canonical->Registry;
+        ASSERT_GT(fastReg.GetRecords().Num(), 50);
+
+        struct ScopedSlowMode
+        {
+            bool Previous = FoliageInstanceRegistry::IsForceSlowEndEditForTesting();
+            ~ScopedSlowMode()
+            {
+                FoliageInstanceRegistry::SetForceSlowEndEditForTesting(Previous);
+            }
+        } guard;
+
+        auto makeRow = [](u32 cellX, u32 cellZ, f32 yOffset) -> FoliageInstanceData
+        {
+            FoliageInstanceData row{};
+            row.PositionScale = glm::vec4(static_cast<f32>(cellX) * 6.0f + 1.0f, 10.0f + yOffset,
+                                          static_cast<f32>(cellZ) * 6.0f + 1.0f, 1.0f);
+            row.RotationHeight = glm::vec4(0.5f, 12.0f, 0.0f, 0.0f);
+            row.ColorAlpha = glm::vec4(0.3f, 0.5f, 0.25f, 1.0f);
+            return row;
+        };
+
+        std::mt19937 rng(0x2233C0DEu);
+        u32 nextCellX = 50000u;
+        std::vector<std::pair<u32, u32>> retiredCells;
+
+        for (i32 round = 0; round < 300; ++round)
+        {
+            const i32 count = fastReg.GetRecords().Num();
+            ASSERT_EQ(count, slowReg.GetRecords().Num());
+            ASSERT_GT(count, 5);
+
+            const i32 maxRemove = std::min(12, count - 2);
+            const i32 numRemove = static_cast<i32>(rng() % static_cast<u32>(maxRemove + 1));
+            const i32 numAdd = static_cast<i32>(rng() % 13u);
+            const i32 numUpdate = static_cast<i32>(rng() % 9u);
+
+            std::vector<FoliageInstanceId> toRemove;
+            std::set<FoliageInstanceId> chosen;
+            for (i32 r = 0; r < numRemove; ++r)
+            {
+                // Include tail records frequently to exercise swap-remove edge cases.
+                const i32 idx = (r == 0 && (rng() & 1u) != 0u) ? (count - 1) : static_cast<i32>(rng() % static_cast<u32>(count));
+                const FoliageInstanceId id = fastReg.GetRecords()[idx].m_Id;
+                if (chosen.insert(id).second)
+                    toRemove.push_back(id);
+            }
+
+            std::vector<std::pair<u32, u32>> toAdd;
+            for (i32 a = 0; a < numAdd; ++a)
+            {
+                if (!retiredCells.empty() && (rng() & 1u) != 0u)
+                {
+                    // Undo: re-add a previously retired cell.
+                    const sizet pick = rng() % retiredCells.size();
+                    const auto cell = retiredCells[pick];
+                    retiredCells.erase(retiredCells.begin() + static_cast<std::ptrdiff_t>(pick));
+                    if (fastReg.FindByPlacement({ fastReg.GetRecords()[0].m_Key.m_LayerKey, cell.first, cell.second }) == kInvalidFoliageInstanceId)
+                        toAdd.push_back(cell);
+                }
+                else
+                {
+                    toAdd.emplace_back(nextCellX++, static_cast<u32>(round & 31));
+                }
+            }
+
+            std::vector<std::pair<FoliageInstanceId, f32>> toUpdate;
+            for (i32 u = 0; u < numUpdate; ++u)
+            {
+                const i32 idx = static_cast<i32>(rng() % static_cast<u32>(count));
+                const FoliageInstanceId id = fastReg.GetRecords()[idx].m_Id;
+                if (!chosen.contains(id))
+                    toUpdate.emplace_back(id, static_cast<f32>((round % 17) + 1) * 0.25f);
+            }
+
+            const FoliageInstanceId siblingId = fastReg.GetRecords()[0].m_Id;
+            // Ensure sibling is not removed before AddPlant.
+            auto runEdit = [&](FoliageInstanceRegistry& reg, bool forceSlow)
+            {
+                FoliageInstanceRegistry::SetForceSlowEndEditForTesting(forceSlow);
+                reg.BeginEdit();
+                std::vector<FoliageInstanceId> newlyAdded;
+                for (const auto& [cx, cz] : toAdd)
+                {
+                    const FoliageInstanceId addedId = reg.AddPlant(siblingId, layers[0], profile, cx, cz, makeRow(cx, cz, 0.0f));
+                    if (addedId != kInvalidFoliageInstanceId)
+                        newlyAdded.push_back(addedId);
+                }
+                for (const FoliageInstanceId id : toRemove)
+                    reg.RemovePlant(id);
+                // Occasionally remove a newly added plant within the same edit.
+                if (!newlyAdded.empty() && (round % 7 == 0))
+                    reg.RemovePlant(newlyAdded.back());
+                for (const auto& [id, dy] : toUpdate)
+                {
+                    if (const auto* rec = reg.Find(id))
+                        reg.UpdatePlant(id, layers[0], profile, makeRow(rec->m_Key.m_CellX, rec->m_Key.m_CellZ, dy));
+                }
+                reg.EndEdit();
+            };
+
+            for (const FoliageInstanceId id : toRemove)
+                if (const auto* rec = fastReg.Find(id))
+                    retiredCells.emplace_back(rec->m_Key.m_CellX, rec->m_Key.m_CellZ);
+
+            runEdit(fastReg, /*forceSlow=*/false);
+            runEdit(slowReg, /*forceSlow=*/true);
+
+            ASSERT_EQ(fastReg.GetGeneration(), slowReg.GetGeneration()) << "round " << round;
+            ASSERT_EQ(fastReg.GetRecordsEpoch(), slowReg.GetRecordsEpoch()) << "round " << round;
+            ASSERT_EQ(fastReg.GetRecords().Num(), slowReg.GetRecords().Num()) << "round " << round;
+            ASSERT_EQ(fastReg.GetGroups().Num(), slowReg.GetGroups().Num()) << "round " << round;
+            ASSERT_EQ(fastReg.GetLastDelta().m_Added.Num(), slowReg.GetLastDelta().m_Added.Num()) << "round " << round;
+            ASSERT_EQ(fastReg.GetLastDelta().m_Retired.Num(), slowReg.GetLastDelta().m_Retired.Num()) << "round " << round;
+            ASSERT_EQ(fastReg.GetLastDelta().m_Survived, slowReg.GetLastDelta().m_Survived) << "round " << round;
+            ASSERT_EQ(fastReg.GetLastDelta().m_Updated, slowReg.GetLastDelta().m_Updated) << "round " << round;
+
+            for (i32 i = 0; i < fastReg.GetRecords().Num(); ++i)
+            {
+                const auto& a = fastReg.GetRecords()[i];
+                const auto& b = slowReg.GetRecords()[i];
+                ASSERT_EQ(a.m_Id, b.m_Id) << "round " << round << " record " << i;
+                ASSERT_EQ(a.m_Key, b.m_Key) << "round " << round << " record " << i;
+                ASSERT_EQ(a.m_GroupIndex, b.m_GroupIndex) << "round " << round << " record " << i;
+                ASSERT_EQ(a.m_StateHash, b.m_StateHash) << "round " << round << " record " << i;
+                ASSERT_EQ(fastReg.Find(a.m_Id), &a);
+                ASSERT_EQ(fastReg.FindByPlacement(a.m_Key), a.m_Id);
+            }
+            // Verify incremental m_GroupMemberBytes matches the full sum.
+            u64 expectedGroupBytes = 0;
+            for (const auto& g : fastReg.GetGroups())
+                expectedGroupBytes += g.m_Instances.GetAllocatedSize() + g.m_RecordIndices.GetAllocatedSize();
+            const u64 slowExpectedGroupBytes = [&]()
+            {
+                u64 sum = 0;
+                for (const auto& g : slowReg.GetGroups())
+                    sum += g.m_Instances.GetAllocatedSize() + g.m_RecordIndices.GetAllocatedSize();
+                return sum;
+            }();
+            EXPECT_EQ(expectedGroupBytes, slowExpectedGroupBytes) << "round " << round;
         }
     }
 } // namespace Kestrel::Tests

@@ -527,7 +527,24 @@ namespace OloEngine
             const FoliageInstanceId* first = group.m_Instances.GetData();
             return static_cast<i32>(std::lower_bound(first, first + group.m_Instances.Num(), plant) - first);
         }
+
+        [[nodiscard]] u64 GroupMemberBytes(const FoliageSpatialGroup& group)
+        {
+            return group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
+        }
+
+        std::atomic<bool> s_ForceSlowEndEditForTesting{ false };
     } // namespace
+
+    void FoliageInstanceRegistry::SetForceSlowEndEditForTesting(bool force) noexcept
+    {
+        s_ForceSlowEndEditForTesting.store(force, std::memory_order_relaxed);
+    }
+
+    bool FoliageInstanceRegistry::IsForceSlowEndEditForTesting() noexcept
+    {
+        return s_ForceSlowEndEditForTesting.load(std::memory_order_relaxed);
+    }
 
     FoliageInstanceRegistry::GroupKey FoliageInstanceRegistry::GroupOf(const FoliageInstanceRecord& record)
     {
@@ -583,6 +600,7 @@ namespace OloEngine
         m_LastDelta.m_Retired.Add(id);
 
         FoliageSpatialGroup& group = m_Groups[static_cast<i32>(record.m_GroupIndex)];
+        const u64 prevGroupBytes = GroupMemberBytes(group);
         const i32 member = PlaceInGroup(group, id);
         group.m_Instances.RemoveAt(member);
         group.m_RecordIndices.RemoveAt(member);
@@ -590,6 +608,7 @@ namespace OloEngine
 
         if (!group.m_Instances.IsEmpty())
         {
+            m_GroupMemberBytes = m_GroupMemberBytes - prevGroupBytes + GroupMemberBytes(group);
             BoundingBox bounds = m_Records[static_cast<i32>(group.m_RecordIndices[0])].m_LocalBounds;
             for (const u32 left : group.m_RecordIndices)
                 bounds = bounds.Union(m_Records[static_cast<i32>(left)].m_LocalBounds);
@@ -597,6 +616,7 @@ namespace OloEngine
             group.m_WorldBounds = bounds.Transform(m_TerrainTransform);
             return;
         }
+        m_GroupMemberBytes -= prevGroupBytes;
         // An empty group goes the same way.
         const u32 emptied = record.m_GroupIndex;
         const auto lastGroup = static_cast<u32>(m_Groups.Num()) - 1u;
@@ -610,7 +630,7 @@ namespace OloEngine
             if (!m_EditGroups.empty())
                 m_EditGroups[GroupKey{ moved.m_LayerIndex, moved.m_Cell.x, moved.m_Cell.y }] = emptied;
         }
-        m_Groups.RemoveAt(static_cast<i32>(lastGroup));
+        m_Groups.RemoveAt(static_cast<i32>(lastGroup), 1, EAllowShrinking::No);
     }
 
     FoliageInstanceId FoliageInstanceRegistry::AddPlant(FoliageInstanceId sibling, const FoliageLayer& layer,
@@ -652,10 +672,12 @@ namespace OloEngine
         }
         record.m_GroupIndex = at->second;
         FoliageSpatialGroup& group = m_Groups[static_cast<i32>(at->second)];
+        const u64 prevGroupBytes = isNew ? 0u : GroupMemberBytes(group);
         const auto index = static_cast<u32>(m_Records.Num());
         // The newest id is the largest, so the group stays sorted.
         group.m_Instances.Add(record.m_Id);
         group.m_RecordIndices.Add(index);
+        m_GroupMemberBytes = m_GroupMemberBytes - prevGroupBytes + GroupMemberBytes(group);
         ++(record.m_Representation == FoliageRepresentation::Unsupported ? group.m_UnsupportedCount : group.m_RepresentedCount);
         group.m_LocalBounds = group.m_LocalBounds.Union(record.m_LocalBounds);
         group.m_WorldBounds = group.m_LocalBounds.Transform(m_TerrainTransform);
@@ -712,14 +734,15 @@ namespace OloEngine
         const i32 removedCount = m_EditRemoved.Num();
         const i32 addedCount = m_Records.Num() - m_EditFirstAdded;
 
+        constexpr i32 kSmallEditThreshold = 256;
         if (removedCount == 0 && addedCount == 0)
         {
             // Update-only edit: record indices, m_ById, and m_ByPlacement did not change.
         }
-        else if (removedCount <= 32 && addedCount <= 32)
+        else if (!IsForceSlowEndEditForTesting() && removedCount <= kSmallEditThreshold && addedCount <= kSmallEditThreshold)
         {
-            // Small-edit fast path: update sorted indices in O((R + A) log N) instead of
-            // allocating and scanning the full million-record arrays.
+            // Small-edit fast path: locate affected entries in O((R + A) log N) and compact/merge
+            // each sorted index in a single in-place pass without shrinking or reallocating.
             const auto findById = [this](FoliageInstanceId id) -> i32
             {
                 const auto it = std::lower_bound(m_ById.begin(), m_ById.end(), id, [this](u32 entry, FoliageInstanceId target)
@@ -737,6 +760,26 @@ namespace OloEngine
                            ? static_cast<i32>(it - m_ByPlacement.begin())
                            : -1;
             };
+            const auto compactSortedPositions = [](TArray<u32>& arr, TArray<i32>& positions)
+            {
+                if (positions.IsEmpty())
+                    return;
+                std::sort(positions.begin(), positions.end());
+                u32* data = arr.GetData();
+                i32 write = positions[0];
+                for (i32 k = 0; k < positions.Num(); ++k)
+                {
+                    const i32 runBegin = positions[k] + 1;
+                    const i32 runEnd = (k + 1 < positions.Num()) ? positions[k + 1] : arr.Num();
+                    const i32 runLen = runEnd - runBegin;
+                    if (runLen > 0)
+                    {
+                        std::memmove(data + write, data + runBegin, static_cast<sizet>(runLen) * sizeof(u32));
+                        write += runLen;
+                    }
+                }
+                arr.SetNum(write, EAllowShrinking::No);
+            };
 
             // 1. Remove deleted records from m_ById and m_ByPlacement while m_Records is untouched.
             TArray<i32> removeIdPos;
@@ -753,12 +796,8 @@ namespace OloEngine
                         removeKeyPos.Add(p);
                 }
             }
-            std::sort(removeIdPos.begin(), removeIdPos.end(), std::greater<i32>{});
-            for (const i32 p : removeIdPos)
-                m_ById.RemoveAt(p);
-            std::sort(removeKeyPos.begin(), removeKeyPos.end(), std::greater<i32>{});
-            for (const i32 p : removeKeyPos)
-                m_ByPlacement.RemoveAt(p);
+            compactSortedPositions(m_ById, removeIdPos);
+            compactSortedPositions(m_ByPlacement, removeKeyPos);
 
             // Track indices of newly added records (which are not in m_ByPlacement yet).
             TArray<u32> addedIndices;
@@ -778,31 +817,66 @@ namespace OloEngine
                 {
                     const FoliageInstanceRecord moved = m_Records[static_cast<i32>(last)];
                     const i32 idPos = findById(moved.m_Id);
-                    const i32 keyPos = findByKey(moved.m_Key);
+                    bool movedWasAdded = false;
+                    for (u32& addedIdx : addedIndices)
+                    {
+                        if (addedIdx == last)
+                        {
+                            addedIdx = index;
+                            movedWasAdded = true;
+                            break;
+                        }
+                    }
+                    const i32 keyPos = movedWasAdded ? -1 : findByKey(moved.m_Key);
                     m_Records[static_cast<i32>(index)] = moved;
                     if (idPos >= 0)
                         m_ById[idPos] = index;
                     if (keyPos >= 0)
                         m_ByPlacement[keyPos] = index;
-                    for (u32& addedIdx : addedIndices)
-                        if (addedIdx == last)
-                            addedIdx = index;
                     FoliageSpatialGroup& owner = m_Groups[static_cast<i32>(moved.m_GroupIndex)];
                     owner.m_RecordIndices[PlaceInGroup(owner, moved.m_Id)] = index;
                 }
-                m_Records.RemoveAt(static_cast<i32>(last));
+                m_Records.RemoveAt(static_cast<i32>(last), 1, EAllowShrinking::No);
             }
 
-            // 3. Insert newly added records into m_ByPlacement in sorted order.
-            for (const u32 idx : addedIndices)
+            // 3. Insert newly added records into m_ByPlacement in one in-place backward merge.
+            if (!addedIndices.IsEmpty())
             {
-                const FoliagePlacementKey& key = m_Records[static_cast<i32>(idx)].m_Key;
-                const auto it = std::lower_bound(m_ByPlacement.begin(), m_ByPlacement.end(), key,
-                                                 [this](u32 entry, const FoliagePlacementKey& target)
-                                                 { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(entry)].m_Key, target); });
-                OLO_CORE_ASSERT(it == m_ByPlacement.end() || !(m_Records[static_cast<i32>(*it)].m_Key == key),
+                const auto precedes = [this](u32 a, u32 b)
+                { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(a)].m_Key, m_Records[static_cast<i32>(b)].m_Key); };
+                std::sort(addedIndices.GetData(), addedIndices.GetData() + addedIndices.Num(), precedes);
+                OLO_CORE_ASSERT(std::adjacent_find(addedIndices.GetData(), addedIndices.GetData() + addedIndices.Num(),
+                                                   [&precedes](u32 a, u32 b)
+                                                   { return !precedes(a, b); }) == addedIndices.GetData() + addedIndices.Num(),
                                 "FoliageInstanceRegistry: an edit put two plants in one cell");
-                m_ByPlacement.Insert(idx, static_cast<i32>(it - m_ByPlacement.begin()));
+
+                const i32 insertCount = addedIndices.Num();
+                TArray<i32> insertPos;
+                insertPos.SetNumUninitialized(insertCount);
+                for (i32 k = 0; k < insertCount; ++k)
+                {
+                    const FoliagePlacementKey& key = m_Records[static_cast<i32>(addedIndices[k])].m_Key;
+                    const auto it = std::lower_bound(m_ByPlacement.begin(), m_ByPlacement.end(), key,
+                                                     [this](u32 entry, const FoliagePlacementKey& target)
+                                                     { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(entry)].m_Key, target); });
+                    OLO_CORE_ASSERT(it == m_ByPlacement.end() || !(m_Records[static_cast<i32>(*it)].m_Key == key),
+                                    "FoliageInstanceRegistry: an edit put two plants in one cell");
+                    insertPos[k] = static_cast<i32>(it - m_ByPlacement.begin());
+                }
+
+                const i32 oldNum = m_ByPlacement.Num();
+                m_ByPlacement.SetNumUninitialized(oldNum + insertCount);
+                u32* data = m_ByPlacement.GetData();
+                i32 tailEnd = oldNum;
+                for (i32 k = insertCount - 1; k >= 0; --k)
+                {
+                    const i32 pos = insertPos[k];
+                    const i32 runLen = tailEnd - pos;
+                    if (runLen > 0)
+                        std::memmove(data + pos + k + 1, data + pos, static_cast<sizet>(runLen) * sizeof(u32));
+                    data[pos + k] = addedIndices[k];
+                    tailEnd = pos;
+                }
             }
         }
         else
@@ -830,7 +904,7 @@ namespace OloEngine
                     FoliageSpatialGroup& owner = m_Groups[static_cast<i32>(moved.m_GroupIndex)];
                     owner.m_RecordIndices[PlaceInGroup(owner, moved.m_Id)] = index;
                 }
-                m_Records.RemoveAt(static_cast<i32>(last));
+                m_Records.RemoveAt(static_cast<i32>(last), 1, EAllowShrinking::No);
             }
             // Dropping and renaming entries keeps both indices in order; the plants that came back join
             // the placement index by a merge.
@@ -866,9 +940,6 @@ namespace OloEngine
         m_EditRemoved.Reset();
         m_EditFirstAdded = -1;
 
-        m_GroupMemberBytes = 0;
-        for (const auto& group : m_Groups)
-            m_GroupMemberBytes += group.m_Instances.GetAllocatedSize() + group.m_RecordIndices.GetAllocatedSize();
         m_Census.m_SpatialGroups = static_cast<u32>(m_Groups.Num());
         std::ranges::sort(std::span(m_LastDelta.m_Retired.GetData(), static_cast<sizet>(m_LastDelta.m_Retired.Num())));
         m_LastDelta.m_Survived = static_cast<u32>(m_Records.Num() - m_LastDelta.m_Added.Num());
