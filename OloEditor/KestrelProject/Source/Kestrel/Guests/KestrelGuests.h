@@ -310,6 +310,8 @@ namespace Kestrel::Guests
 
     // How far down its run, per mille, an injured guest falls.
     [[nodiscard]] u32 FallPermille(const Guest& guest);
+    // How far down its run, per mille (250..750), a guest stops for a mid-run breather (#2358).
+    [[nodiscard]] u32 BreatherPermille(const Guest& guest);
     // The ski patrol (#1857) has brought an injured guest (kDown) down, who lay
     // `waited` seconds before anybody came: from `at` on it goes home, unbilled (G-14),
     // in the start valley by sled to the coach stop. False when the guest is no longer there.

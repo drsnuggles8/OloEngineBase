@@ -346,9 +346,18 @@ namespace Kestrel::Guests
             auto& day = guest.Day;
             const auto seconds = static_cast<u32>(std::min<u64>(at - std::min(at, guest.Since), kSecondsPerDay));
             day.Hunger += seconds;
-            const bool rests = day.Standing == Halt::Looking || day.Standing == Halt::Queue;
-            day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : rests ? 0u
-                                                                                 : 1u);
+            const bool breather = day.Standing == Halt::Breather;
+            const bool rests = day.Standing == Halt::Looking || day.Standing == Halt::Queue || breather || guest.Act == Activity::WithLift;
+            if (breather)
+            {
+                const u32 recover = seconds * 2u;
+                day.Fatigue = day.Fatigue > recover ? day.Fatigue - recover : 0u;
+            }
+            else
+            {
+                day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : rests ? 0u
+                                                                                     : 1u);
+            }
             const u32 before = day.Cold;
             for (u64 from = at - seconds; from < at;)
             {
@@ -749,9 +758,11 @@ namespace Kestrel::Guests
             if (const auto* end = context.Valley ? PlaceOf(context.Network, guest.Destination) : nullptr)
                 guest.Spot = Arrival::Pack(*end);
             guest.Since = at;
+            guest.Day.Standing = Halt::None;
             const Snow::Quality surface = SkiSurface(context, segment, guest.Id);
             const auto snow = static_cast<sizet>(surface);
-            guest.WakeAt = at + std::max<u64>(1, SpeedTravel(guest, segment.Travel) * Tuning::kSurfaceTravel[snow] / 1'000);
+            const u64 runSeconds = std::max<u64>(1, SpeedTravel(guest, segment.Travel) * Tuning::kSurfaceTravel[snow] / 1'000);
+            guest.WakeAt = at + runSeconds;
             const u32 occupancy = ++context.Guests.Occupancy[segment.Id];
             if (context.Watch && !(guest.Day.Complaints & ReasonBit(Reason::Crash)) && Patrol::HasUnattendedCasualty(*context.Watch, segment.Id, at))
                 Complain(context.Guests, guest, Reason::Crash, Tuning::kUnattendedMood);
@@ -795,6 +806,32 @@ namespace Kestrel::Guests
                     // The patrol comes to where it falls, so it falls there.
                     guest.Day.Injured = kFallsAtWake;
                     guest.WakeAt = at + std::max<u64>(1, (guest.WakeAt - at) * FallPermille(guest) / 1'000);
+                }
+            }
+            // Mid-run breather (#2358 point 2): tired and less-skilled guests stop at the edge of long/steep
+            // runs; strong skiers rarely, and nobody stops on a very short run or on the way to a hut.
+            if (guest.Day.Injured == 0 && guest.Leaving == Departure::None && guest.Day.SentOn == 0 && segment.Travel >= 20)
+            {
+                const u32 fatigueShare = static_cast<u32>(std::min<u64>(
+                    1'000ull, static_cast<u64>(guest.Day.Fatigue) * 1'000ull / std::max<u64>(6ull * guest.StaminaSeconds, 1ull)));
+                const u32 weakness = 1'000u - std::min<u32>(guest.Skill, 1'000u);
+                const u32 weakCurve = weakness * weakness / 1'000u; // experts stop rarely; beginners/intermediates stop clearly more often
+                const u32 lengthFactor = std::min<u32>(1'000u, (segment.Travel - 15u) * 1'000u / 60u);
+                const u32 steepPercent = segment.AssessedRank >= 3 ? 130u : segment.AssessedRank == 2 ? 100u : 75u;
+                const u32 rawChance = (20u + fatigueShare * 260u / 1'000u + weakCurve * 340u / 1'000u) * lengthFactor / 1'000u * steepPercent / 100u;
+                const u32 chance = std::min<u32>(450u, guest.Skill >= 650u && fatigueShare < 500u ? rawChance / 3u : rawChance);
+                auto breatherRng = KestrelRng::FromSeed(context.Rng.State ^ guest.Id, at ^ segment.Id ^ 0xB4EA7E4ull);
+                if (breatherRng.UniformU32(1'000u) < chance)
+                {
+                    const u32 place = BreatherPermille(guest);
+                    const u64 pause = 25u + (place % 55u) + (fatigueShare + weakness) * 45u / 2'000u;
+                    const u64 close = CloseOf(context.Config, at);
+                    if (at + runSeconds + pause + Tuning::kReturnMarginSeconds < close)
+                    {
+                        // Mark with Halt::OffLift while skiing leg 1 toward the breather spot.
+                        guest.Day.Standing = Halt::OffLift;
+                        guest.WakeAt = at + std::max<u64>(1, runSeconds * place / 1'000u);
+                    }
                 }
             }
             PushWake(context.Guests, guest);
@@ -908,11 +945,22 @@ namespace Kestrel::Guests
             return true;
         }
 
-        // Just off a lift: a stop at the top before it goes on (#2293).
+        // Just off a lift: most guests (~70%) ski off at once; a smaller share stops beside the start
+        // of the run (#2358, #2293), preserving the overall break budget so #2293 queue targets hold.
         bool LookRound(Context& context, Guest& guest, u64 at, u32 node, u32 home)
         {
-            const u32 seconds = context.Rng.UniformU32(2 * MeanLookSeconds(guest) + 1);
-            return seconds >= Tuning::kLookLeast && StandAbout(context, guest, at, node, home, Halt::Looking, seconds);
+            const u32 mean = MeanLookSeconds(guest);
+            const u32 fatigueShare = static_cast<u32>(std::min<u64>(
+                1'000ull, static_cast<u64>(guest.Day.Fatigue) * 1'000ull / std::max<u64>(6ull * guest.StaminaSeconds, 1ull)));
+            // Most ski off at once (~65%); a smaller share stops beside the start of the run (#2358, #2293).
+            const u32 stopPermille = 260u + (mean - std::min(mean, Tuning::kLookMin)) * 120u / std::max(Tuning::kLookMax - Tuning::kLookMin, 1u) +
+                                     fatigueShare * 80u / 1'000u;
+            if (context.Rng.UniformU32(1'000u) >= stopPermille)
+                return false;
+            const u32 minPause = std::max(Tuning::kLookLeast, mean * 3u / 5u);
+            const u32 maxPause = std::min(2u * Tuning::kLookMax, mean * 8u / 5u);
+            const u32 seconds = minPause + context.Rng.UniformU32(maxPause - minPause + 1u);
+            return StandAbout(context, guest, at, node, home, Halt::Looking, seconds);
         }
 
         void Serve(Context& context, Guest& guest, Seat seat, u64 at, bool buy);
@@ -1461,10 +1509,55 @@ namespace Kestrel::Guests
                 return onward && onward->Kind == PisteNetwork::SegmentKind::Ski && onward->ConstructionObject == segment->ConstructionObject; });
         }
 
-        // A run's end: the guest is at the segment's end node and acts there.
+        // A run's end (or mid-run breather transition): the guest is on the segment and acts.
         void FinishRun(Context& context, Guest& guest, u64 at)
         {
             AccrueNeeds(context, guest, at);
+            if (guest.Day.Injured == 0 && (guest.Day.Standing == Halt::OffLift || guest.Day.Standing == Halt::Breather))
+            {
+                const auto openSeg = std::ranges::find(context.Guests.Routing.Segments, guest.Where, &RoutingSegment::Id);
+                const bool stillOpen = openSeg != context.Guests.Routing.Segments.end();
+                if (guest.Day.Standing == Halt::OffLift)
+                {
+                    // Reached the breather spot: pause at the edge of the run while staying in its occupancy
+                    // (skip the pause if the run closed while the skier was on it).
+                    guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
+                    if (stillOpen)
+                    {
+                        const u32 fatigueShare = static_cast<u32>(std::min<u64>(
+                            1'000ull, static_cast<u64>(guest.Day.Fatigue) * 1'000ull / std::max<u64>(6ull * guest.StaminaSeconds, 1ull)));
+                        const u32 weakness = 1'000u - std::min<u32>(guest.Skill, 1'000u);
+                        const u64 pause = 25u + (BreatherPermille(guest) % 55u) + (fatigueShare + weakness) * 45u / 2'000u;
+                        guest.Day.Standing = Halt::Breather;
+                        guest.Since = at;
+                        guest.WakeAt = at + pause;
+                        PushWake(context.Guests, guest);
+                        return;
+                    }
+                    // Closed mid-run: finish skiing without stopping or updating Since.
+                    guest.Day.Standing = Halt::AfterBreather;
+                    const auto* seg = SegmentOf(context, guest.Where);
+                    const u64 fullTravel = seg ? SpeedTravel(guest, seg->TravelSeconds) : 30ull;
+                    const u64 rem = std::max<u64>(1, fullTravel * (1'000u - BreatherPermille(guest)) / 1'000u);
+                    guest.WakeAt = at + rem;
+                    PushWake(context.Guests, guest);
+                    return;
+                }
+                if (guest.Day.Standing == Halt::Breather)
+                {
+                    // Breather finished: resume skiing the remainder of the segment.
+                    guest.Day.Standing = Halt::AfterBreather;
+                    const auto* seg = SegmentOf(context, guest.Where);
+                    const u64 fullTravel = seg ? SpeedTravel(guest, seg->TravelSeconds) : 30ull;
+                    const u64 rem = std::max<u64>(1, fullTravel * (1'000u - BreatherPermille(guest)) / 1'000u);
+                    if (stillOpen)
+                        guest.Since = at;
+                    guest.WakeAt = at + rem;
+                    PushWake(context.Guests, guest);
+                    return;
+                }
+            }
+            guest.Day.Standing = Halt::None;
             if (guest.Day.Injured == kFallsAtWake &&
                 Patrol::ReportCrash(context.World, { guest.Id, guest.Where, FallPermille(guest), guest.Destination, at }))
             {
@@ -1503,6 +1596,23 @@ namespace Kestrel::Guests
                 const PisteNetwork::Segment* line = SegmentOf(context, handoff.Lift);
                 const u64 joined = guest->Since;
                 AccrueNeeds(context, *guest, handoff.At);
+                // Seated aerial lifts (chairlifts) actively let guests rest during the ride;
+                // surface lifts (drag lifts / rope tows) add no fatigue (AccrueNeeds).
+                if (handoff.Kind == Lifts::HandoffKind::Delivered)
+                {
+                    if (const Lifts::Lift* record = LiftRecord(context, handoff.Lift))
+                    {
+                        const auto content = Content::ForScene(context.World);
+                        const ContentDefinition* def = content ? content->Find(record->Type.ToView()) : nullptr;
+                        const auto machine = def ? Lifts::MachineOf(*def) : std::nullopt;
+                        if (machine && machine->Aerial)
+                        {
+                            const u32 rideSec = static_cast<u32>(std::min<u64>(handoff.At - std::min(handoff.At, handoff.Boarded), kSecondsPerDay));
+                            const u32 recover = rideSec * 2u;
+                            guest->Day.Fatigue = guest->Day.Fatigue > recover ? guest->Day.Fatigue - recover : 0u;
+                        }
+                    }
+                }
                 SetActivity(context.Guests, *guest, Activity::Deciding);
                 guest->Since = handoff.At;
                 guest->WakeAt = handoff.At;
@@ -2478,6 +2588,15 @@ namespace Kestrel::Guests
         value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
         value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
         return 300 + static_cast<u32>((value ^ (value >> 31)) % 401);
+    }
+
+    u32 BreatherPermille(const Guest& guest)
+    {
+        // Between 25 and 75 % of the way, fixed by the guest, segment and run count.
+        u64 value = (guest.Id ^ (guest.Where * 0xD6E8FEB86659FD93ull) ^ (static_cast<u64>(guest.Runs) << 32)) + 0x9E3779B97F4A7C15ull;
+        value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
+        value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
+        return 250u + static_cast<u32>((value ^ (value >> 31)) % 501u);
     }
 
     bool EvacuateInjured(Scene& scene, u64 id, u64 waited, u64 at)

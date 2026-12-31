@@ -62,9 +62,11 @@ namespace Kestrel::Guests
     enum class Halt : u8
     {
         None,
-        OffLift, // has just come off a lift, and may stop there before it goes on
-        Looking, // stops at the top: gets its breath back, looks round, waits for friends
-        Queue,   // takes a break until the queue is shorter
+        OffLift,       // has just come off a lift, and may stop there before it goes on
+        Looking,       // stops at the top: gets its breath back, looks round, waits for friends
+        Queue,         // takes a break until the queue is shorter
+        Breather,      // takes a breather at the edge of a run (#2358)
+        AfterBreather, // skiing the remainder of the run after a mid-run breather (#2358)
         Count
     };
 

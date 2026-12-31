@@ -119,8 +119,9 @@ namespace Kestrel::GuestCrowd
     // What stands by a node, for the people who wait there.
     struct Surroundings
     {
-        OloEngine::TArray<LiftBoarding::Area> Areas; // ground kept free: stations, queues, tracks
-        std::optional<glm::vec2> Stop;               // where people who ski there stop before it (#2377)
+        OloEngine::TArray<LiftBoarding::Area> Areas;       // ground kept free: stations, queues, tracks
+        OloEngine::TArray<LiftBoarding::KeepOut> KeepOut;  // nearby roads and pistes within 35 m of this node
+        std::optional<glm::vec2> Stop;                     // where people who ski there stop before it (#2377)
         u64 Record = 0;                              // a built line whose station's snow they stand on, or 0
         i32 End = 0;                                 // that station: 0 the valley's, 1 the top one
         // Everybody who sets off from here came up that one lift, so a guest who
@@ -194,6 +195,8 @@ namespace Kestrel::GuestCrowd
         // empties it with Nodes and Places. Empty, as in a world made by hand, everything is worked out each time.
         mutable std::vector<Settled> Standing;
         SkiClass::World Classes; // the ski schools and their pupils (#1859)
+        // Roads and pistes nobody waits, queues, rests or takes lessons on (rebuilt with network/ground).
+        OloEngine::TArray<LiftBoarding::KeepOut> KeepOut;
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
@@ -294,7 +297,7 @@ namespace Kestrel::GuestCrowd
     // three centimetres under the snow are gone (LiftVisuals::StandOn). In the picture `ground` is the
     // ground as it is drawn (Construction::WithDrawnHeights).
     using GroundHeight = std::function<std::optional<f32>(glm::vec2)>;
-    void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy);
+    void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy, const ValleyVisuals::World* valley = nullptr);
     // Where a point of the clip's own space is in the world on somebody drawn like that (not rolled).
     [[nodiscard]] glm::vec3 BodyPoint(const Proxy& proxy, const glm::vec3& local);
 

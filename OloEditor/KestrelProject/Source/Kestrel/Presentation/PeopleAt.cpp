@@ -148,7 +148,7 @@ namespace Kestrel::PeopleAt
             if (guest.Leaving != Guests::Departure::None)
                 return GoesHome(guest.Leaving);
             if (guest.Act == Guests::Activity::Skiing)
-                return "Skis down";
+                return guest.Day.Standing == Guests::Halt::Breather ? "Takes a breather beside the run" : "Skis down";
             // Why it stands there (#2293).
             switch (guest.Day.Standing)
             {
