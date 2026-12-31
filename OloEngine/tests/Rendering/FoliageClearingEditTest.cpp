@@ -471,7 +471,8 @@ namespace OloEngine::Tests
         ASSERT_TRUE(built && built->Table);
         const auto before = ByCell(built->Canonical->Registry);
 
-        TArray<f32> editedHeights = forest.Heights();
+        const TArray<f32> oldHeights = forest.Heights();
+        TArray<f32> editedHeights = oldHeights;
         constexpr u32 kRes = TreeTableForest::kResolution;
         for (u32 z = 40; z < 48; ++z)
             for (u32 x = 40; x < 48; ++x)
@@ -491,7 +492,7 @@ namespace OloEngine::Tests
             .Table = *built->Table,
             .Registry = built->Canonical->Registry,
             .ExtraChangedRegion = region,
-            .OldHeights = &forest.Heights(),
+            .OldHeights = &oldHeights,
         });
         ASSERT_TRUE(edit.has_value());
         EXPECT_GT(edit->GetUpdated(), 0u);
