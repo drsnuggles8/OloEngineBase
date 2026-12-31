@@ -42,6 +42,7 @@ namespace OloEngine
         // read once per terrain per frame, so the ordering buys nothing
         // measurable and the explicit argument is only a thing to get wrong.
         std::atomic<bool> s_GpuDrivenLODEnabled{ GpuDrivenLODDefault() };
+        std::atomic<bool> s_ForceFullRebuildForTesting{ false };
     } // namespace
 
     void TerrainChunkManager::SetGpuDrivenLODEnabled(bool enabled)
@@ -52,6 +53,16 @@ namespace OloEngine
     bool TerrainChunkManager::IsGpuDrivenLODEnabled()
     {
         return s_GpuDrivenLODEnabled.load();
+    }
+
+    void TerrainChunkManager::SetForceFullRebuildForTesting(bool force)
+    {
+        s_ForceFullRebuildForTesting.store(force);
+    }
+
+    bool TerrainChunkManager::IsForceFullRebuildForTesting()
+    {
+        return s_ForceFullRebuildForTesting.load();
     }
 
     void TerrainChunkManager::GenerateHorizonChunk(const TerrainData& data, glm::vec2 extent, f32 heightScale,
@@ -153,7 +164,10 @@ namespace OloEngine
 
         // The whole-tile shadow grid stores only UVs. The picker shares
         // the GPU pyramid, so it sees the new bounds with the next view.
-        RefreshTreesForRegion(data, extent.x, extent.y, heightScale, bounds);
+        if (IsForceFullRebuildForTesting())
+            RefreshTrees(data, extent.x, extent.y, heightScale);
+        else
+            RefreshTreesForRegion(data, extent.x, extent.y, heightScale, bounds);
         const auto finished = std::chrono::steady_clock::now();
         const auto ms = [](auto a, auto b)
         { return std::chrono::duration<f64, std::milli>(b - a).count(); };

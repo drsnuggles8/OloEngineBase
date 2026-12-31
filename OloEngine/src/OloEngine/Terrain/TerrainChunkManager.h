@@ -103,6 +103,9 @@ namespace OloEngine
         // without a rebuild.
         static void SetGpuDrivenLODEnabled(bool enabled);
         [[nodiscard]] static bool IsGpuDrivenLODEnabled();
+        // Test-only lever (#2233): forces full quadtree rebuilds on height edits as an A/B control.
+        static void SetForceFullRebuildForTesting(bool force);
+        [[nodiscard]] static bool IsForceFullRebuildForTesting();
 
         // Get chunks visible to the given frustum (Phase 1 compat — flat culling)
         void GetVisibleChunks(const Frustum& frustum,

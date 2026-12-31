@@ -1,0 +1,441 @@
+// OLO_TEST_LAYER: L6
+//
+// GPU timing and visual parity evidence for incremental forest & terrain edits (#2233):
+// loads KestrelStart at 1920x1080 on Vulkan or OpenGL (gated by OLO_KESTREL_FOREST_EDIT_VISUAL=vulkan|gl),
+// waits for the forest to settle (with the start-valley access road already crossing the terrain edge),
+// then places: ticket office, rope tow, longer lift, piste, restaurant, undo, and removal — once
+// incrementally and once with the pre-#2233 full-rebuild control lever. Records the longest wall-clock
+// frame (waiting for the GPU) of the next 120 frames for every step, prints both columns, and captures
+// Near and Strategy PNGs of incremental vs full rebuild with pixel-difference stats.
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+#include "KestrelVisualCapture.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Core/Environment.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/QualityTiering.h"
+#include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/Foliage/ForestCanopy.h"
+#include "OloEngine/Terrain/TerrainChunkManager.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <iostream>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    namespace
+    {
+        using namespace OloEngine;
+
+        struct ScopedForceFullRebuild
+        {
+            explicit ScopedForceFullRebuild(bool force)
+            {
+                ForestCanopy::SetForceFullRebuildForTesting(force);
+                TerrainChunkManager::SetForceFullRebuildForTesting(force);
+            }
+            ~ScopedForceFullRebuild()
+            {
+                ForestCanopy::SetForceFullRebuildForTesting(false);
+                TerrainChunkManager::SetForceFullRebuildForTesting(false);
+            }
+        };
+
+        struct StepMeasurement
+        {
+            std::string Name;
+            f64 MaxFrameMs = 0.0;
+            f64 FirstFrameMs = 0.0;
+            f64 MedianFrameMs = 0.0;
+            u64 ClearingEditsDelta = 0;
+        };
+
+        struct DiffStats
+        {
+            u64 TotalPixels = 0;
+            u64 DifferOver8 = 0;
+            u32 MaxChannelDiff = 0;
+            f64 MeanChannelDiff = 0.0;
+        };
+
+        DiffStats CompareImages(const std::vector<u8>& a, const std::vector<u8>& b)
+        {
+            DiffStats stats;
+            if (a.size() != b.size() || a.empty())
+                return stats;
+            stats.TotalPixels = a.size() / 4;
+            u64 sumDiff = 0;
+            for (sizet i = 0; i < a.size(); i += 4)
+            {
+                u32 maxC = 0;
+                for (sizet c = 0; c < 3; ++c)
+                {
+                    const u32 d = static_cast<u32>(std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
+                    maxC = std::max(maxC, d);
+                    sumDiff += d;
+                }
+                stats.MaxChannelDiff = std::max(stats.MaxChannelDiff, maxC);
+                if (maxC > 8)
+                    ++stats.DifferOver8;
+            }
+            stats.MeanChannelDiff = static_cast<f64>(sumDiff) / static_cast<f64>(stats.TotalPixels * 3);
+            return stats;
+        }
+
+        // Place a building near kBase on the clear side away from FirstDescent::kRun.
+        Construction::PlacementCommand PlaceBuildingNearBase(const Scene& scene, std::string_view building)
+        {
+            const auto definition = ContentRef::FromId(building);
+            const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+            std::string reason;
+            for (const f32 z : { 35.0f, 50.0f, 65.0f, 20.0f, -20.0f, 80.0f })
+            {
+                for (const f32 x : { 35.0f, 55.0f, 75.0f, 95.0f, 115.0f, -80.0f, -100.0f })
+                {
+                    auto cmd = Construction::BuildingAt(definition, 0, base.x + x, base.y + z);
+                    const auto quote = Construction::QuotePlacement(scene, cmd);
+                    if (!quote.Verdict.Accepted)
+                    {
+                        reason = quote.Verdict.Reason;
+                        continue;
+                    }
+                    cmd.QuotedCost = quote.Cost;
+                    cmd.Uses = quote.Required;
+                    return cmd;
+                }
+            }
+            throw std::runtime_error(std::format("no ground near kBase for {}: {}", building, reason));
+        }
+
+        // Find a valid longer lift (T-bar, else single chair, else longer rope tow) near the valley slope.
+        std::optional<Construction::PlacementCommand> FindLongerLift(const Scene& scene)
+        {
+            struct Candidate
+            {
+                std::string_view Type;
+                f32 HalfWidth;
+                f32 Length;
+            };
+            constexpr std::array<Candidate, 3> kCandidates{ {
+                { "kestrel.lift.t_bar", 3.0f, 380.0f },
+                { "kestrel.lift.single_chair", 3.0f, 450.0f },
+                { "kestrel.lift.rope_tow", 2.0f, 240.0f },
+            } };
+            const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+            const glm::vec2 top = FirstDescent::Metres(FirstDescent::kTowTop);
+            const glm::vec2 up = glm::normalize(top - base);
+            const glm::vec2 right(up.y, -up.x);
+            for (const auto& c : kCandidates)
+            {
+                for (f32 offset = 120.0f; offset <= 420.0f; offset += 25.0f)
+                {
+                    for (const f32 sign : { 1.0f, -1.0f })
+                    {
+                        const glm::vec2 p0 = base + sign * offset * right;
+                        const glm::vec2 p1 = p0 + c.Length * up;
+                        const std::array line{ p0, p1 };
+                        auto cmd = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(c.Type), 0, line, c.HalfWidth);
+                        const auto quote = Construction::QuotePlacement(scene, cmd);
+                        if (quote.Verdict.Accepted)
+                        {
+                            cmd.QuotedCost = quote.Cost;
+                            cmd.Uses = quote.Required;
+                            return cmd;
+                        }
+                    }
+                }
+            }
+            return std::nullopt;
+        }
+
+        struct RunResult
+        {
+            std::vector<StepMeasurement> Steps;
+            std::vector<u8> NearPixels;
+            std::vector<u8> StrategyPixels;
+        };
+
+        void RunScenario(VisualCaptureDevice& device, const std::filesystem::path& directory,
+                         std::string_view backend, bool forceFullControl, RunResult& out)
+        {
+            ScopedForceFullRebuild control(forceFullControl);
+            const std::string tag = forceFullControl ? "Full" : "Incremental";
+
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+            for (const auto entity : scene->GetAllEntitiesWith<ScriptComponent>())
+                scene->GetAllEntitiesWith<ScriptComponent>().get<ScriptComponent>(entity).ClassName.clear();
+            std::vector<Entity> canvases;
+            for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+                canvases.emplace_back(entity, scene.get());
+            for (Entity canvas : canvases)
+                canvas.RemoveComponent<UICanvasComponent>();
+
+            scene->SetIs3DModeEnabled(true);
+            scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+            Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+            SceneTransition::ApplySceneRenderSettings(*scene);
+            scene->PinGameContent();
+            auto startData = World::MidwinterStart();
+            startData["opening_capital_minor"] = 50'000'000; // generous capital so every building/lift quotes cleanly
+            scene->PrepareNewGameWorld({ .Seed = 1, .Data = startData });
+            scene->OnRuntimeStart();
+            struct StopRuntimeOnExit
+            {
+                Ref<Scene>& Target;
+                ~StopRuntimeOnExit()
+                {
+                    Target->OnRuntimeStop();
+                }
+            } stopRuntime{ scene };
+
+            auto* clock = Clock::Find(*scene);
+            ASSERT_NE(clock, nullptr);
+            clock->StepBudgetMicroseconds = 0;
+            clock->Pacing.Speed = 0;
+
+            const auto tick = [&](f32 dt = 1.0f / 60.0f)
+            { scene->OnUpdateRuntime(Timestep{ dt }); };
+
+            const auto renderOneFrameMs = [&](f32 dt = 1.0f / 60.0f) -> f64
+            {
+                scene->SetRenderingEnabled(true);
+                const auto t0 = std::chrono::steady_clock::now();
+                device.Frame([&]
+                             {
+                                 WinterLook::Present(*scene, dt);
+                                 tick(dt); });
+                RenderCommand::WaitForDeviceIdle();
+                const auto t1 = std::chrono::steady_clock::now();
+                scene->SetRenderingEnabled(false);
+                return std::chrono::duration<f64, std::milli>(t1 - t0).count();
+            };
+
+            const auto apply = [&](std::string_view command, const auto& payload)
+            {
+                const auto receipt = scene->GetGameState().Commands.Submit(*scene, command, payload);
+                ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+                tick();
+                const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+                ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
+            };
+
+            // Advance sun to mid-morning so scenes are well lit and identical.
+            for (u32 i = 0; i < 64; ++i)
+                tick(0.25f);
+
+            SceneTransition::ApplyQualityTier(GetPresetSettings(QualityPreset::High));
+            auto& post = Renderer3D::GetPostProcessSettings();
+            post.AutoExposureEnabled = false;
+            post.BloomEnabled = false;
+
+            Entity terrain = *scene->TryGetEntityWithUUID(OloEngine::UUID(FirstDescent::kParcel));
+            ASSERT_TRUE(terrain.HasComponent<TerrainComponent>());
+            ASSERT_TRUE(terrain.HasComponent<FoliageComponent>());
+            Entity camera = scene->GetPrimaryCameraEntity();
+            ASSERT_TRUE(camera);
+
+            const auto groundAt = [&](glm::vec2 xz) -> f32
+            {
+                const auto& surface = terrain.GetComponent<TerrainComponent>();
+                if (!surface.m_TerrainData)
+                    return FirstDescent::kOverlook.y - 100.0f;
+                const glm::vec3 origin = scene->RebasedToAbsolute(terrain.GetComponent<TransformComponent>().Translation);
+                const glm::vec2 at = (xz - glm::vec2(origin.x, origin.z)) / glm::vec2(surface.m_WorldSizeX, surface.m_WorldSizeZ);
+                return origin.y + surface.m_TerrainData->GetHeightAt(at.x, at.y) * surface.m_HeightScale;
+            };
+            const auto lookAt = [&](glm::vec2 focus, f32 distance, f32 pitch = 0.65f)
+            {
+                const glm::vec3 target(focus.x, groundAt(focus) + 4.0f, focus.y);
+                auto& transform = camera.GetComponent<TransformComponent>();
+                transform.Translation = scene->AbsoluteToRebased(target + distance * glm::vec3(0.0f, std::sin(pitch), std::cos(pitch)));
+                transform.SetRotationEuler({ -pitch, 0.0f, 0.0f });
+            };
+
+            const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+            lookAt(base, 260.0f, 0.60f);
+
+            // Settle initial forest, canopy, and horizon tiles before measuring any edit.
+            for (u32 i = 0; i < 60; ++i)
+            {
+                (void)renderOneFrameMs();
+                const auto& foliage = terrain.GetComponent<FoliageComponent>();
+                if (i >= 15 && foliage.m_Renderer && foliage.m_Renderer->GetTotalInstanceCount() > 0 &&
+                    !foliage.m_Renderer->IsRebuilding() && !foliage.m_Renderer->GetCanopy().IsEmpty())
+                    break;
+            }
+            for (u32 i = 0; i < 10; ++i)
+                (void)renderOneFrameMs();
+
+            // Verify KestrelStart already has the access road clearing crossing the terrain edge.
+            const auto& surface = terrain.GetComponent<TerrainComponent>();
+            ASSERT_TRUE(surface.m_TerrainData);
+            const glm::vec3 dims(surface.m_WorldSizeX, surface.m_WorldSizeZ, surface.m_HeightScale);
+            ASSERT_TRUE(ForestCanopy::ClearingReachesHorizon(surface.m_TerrainData->GetForestClearings(), dims))
+                << "KestrelStart must have an existing exterior clearing (valley road) crossing the terrain edge";
+
+            auto measureStep = [&](std::string_view name, auto&& action)
+            {
+                const auto& foliage = terrain.GetComponent<FoliageComponent>();
+                const u64 editsBefore = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
+                OLO_CORE_INFO("[ForestEditEvidence:{}:{}] === Step: {} ===", backend, tag, name);
+                action();
+                std::vector<f64> times;
+                times.reserve(120);
+                for (u32 f = 0; f < 120; ++f)
+                    times.push_back(renderOneFrameMs());
+                const f64 firstMs = times.front();
+                std::sort(times.begin(), times.end());
+                const f64 maxMs = times.back();
+                const f64 medMs = times[times.size() / 2];
+                const u64 editsAfter = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
+                out.Steps.push_back(StepMeasurement{ std::string(name), maxMs, firstMs, medMs, editsAfter - editsBefore });
+            };
+
+            u64 ticketOfficeId = 0;
+            u64 towId = 0;
+            u64 restaurantId = 0;
+
+            // 1. Ticket office
+            measureStep("Ticket office", [&]
+                        {
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kPlace, PlaceBuildingNearBase(*scene, "kestrel.building.ticket_office")));
+                ticketOfficeId = Construction::Find(*scene)->Records.Last().Id; });
+
+            // 2. Rope tow
+            measureStep("Rope tow", [&]
+                        {
+                ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+                towId = Construction::Find(*scene)->Records.Last().Id; });
+
+            // 3. Longer lift
+            const auto longerLift = FindLongerLift(*scene);
+            ASSERT_TRUE(longerLift.has_value()) << "could not find a valid longer lift placement on KestrelStart";
+            measureStep("Longer lift", [&]
+                        { ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, *longerLift)); });
+
+            // 4. Piste
+            const auto builtTow = LiftTool::FindBuilt(*scene, towId);
+            ASSERT_TRUE(builtTow.has_value());
+            measureStep("Piste", [&]
+                        { ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *builtTow))); });
+
+            // 5. Restaurant
+            measureStep("Restaurant", [&]
+                        {
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kPlace, PlaceBuildingNearBase(*scene, "kestrel.building.restaurant")));
+                restaurantId = Construction::Find(*scene)->Records.Last().Id; });
+
+            // 6. Undo (restaurant)
+            measureStep("Undo", [&]
+                        { ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ restaurantId })); });
+
+            // 7. Removal (open the ticket office first, then demolish it)
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ ticketOfficeId }));
+            const u64 readyAt = Clock::Now(*scene) + Construction::Find(*scene)->TestDurationSeconds;
+            ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ readyAt, 0, 0 }));
+            for (u32 i = 0; i < 10'000 && Clock::Now(*scene) < readyAt; ++i)
+                tick();
+            ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ ticketOfficeId }));
+            measureStep("Removal", [&]
+                        { ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ ticketOfficeId })); });
+
+            // Capture Near view (close-up of tow + piste + forest edge)
+            const glm::vec2 nearFocus = 0.5f * (base + FirstDescent::Metres(FirstDescent::kTowTop));
+            lookAt(nearFocus, 140.0f, 0.52f);
+            for (u32 i = 0; i < 12; ++i)
+                (void)renderOneFrameMs();
+            out.NearPixels = CaptureUIComposite(directory / std::format("KestrelForestEdit_{}_Near_{}.png", backend, tag));
+            ASSERT_FALSE(out.NearPixels.empty());
+
+            // Capture Strategy view (high overlook showing central valley + horizon)
+            lookAt(nearFocus, 1400.0f, 0.72f);
+            for (u32 i = 0; i < 12; ++i)
+                (void)renderOneFrameMs();
+            out.StrategyPixels = CaptureUIComposite(directory / std::format("KestrelForestEdit_{}_Strategy_{}.png", backend, tag));
+            ASSERT_FALSE(out.StrategyPixels.empty());
+        }
+    } // namespace
+
+    TEST(KestrelForestEditVisualEvidence, IncrementalVsFullRebuildOnKestrelStart)
+    {
+        const std::optional<std::string> requested = OloEngine::Env::Get("OLO_KESTREL_FOREST_EDIT_VISUAL");
+        if (!requested || requested->empty())
+            GTEST_SKIP() << "set OLO_KESTREL_FOREST_EDIT_VISUAL=vulkan or gl to run GPU evidence";
+
+        const bool vulkan = (*requested == "vulkan");
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL forest edit evidence", kCaptureWidth, kCaptureHeight));
+
+        const std::filesystem::path directory = editorRoot / "assets" / "tests" / "visual";
+        std::filesystem::create_directories(directory);
+
+        RunResult incremental;
+        RunResult fullControl;
+        ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/false, incremental));
+        ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/true, fullControl));
+
+        ASSERT_EQ(incremental.Steps.size(), fullControl.Steps.size());
+        std::cout << "\n=== KestrelForestEditVisualEvidence (" << backend << ", 1920x1080) ===\n";
+        std::cout << "| Step | Incremental max (ms) | Incremental 1st (ms) | Control full max (ms) | Local edits |\n";
+        std::cout << "|---|---:|---:|---:|---:|\n";
+        for (sizet i = 0; i < incremental.Steps.size(); ++i)
+        {
+            const auto& inc = incremental.Steps[i];
+            const auto& ctl = fullControl.Steps[i];
+            std::cout << std::format("| {} | {:.2f} | {:.2f} | {:.2f} | {} |\n",
+                                     inc.Name, inc.MaxFrameMs, inc.FirstFrameMs, ctl.MaxFrameMs, inc.ClearingEditsDelta);
+        }
+
+        const DiffStats nearDiff = CompareImages(incremental.NearPixels, fullControl.NearPixels);
+        const DiffStats stratDiff = CompareImages(incremental.StrategyPixels, fullControl.StrategyPixels);
+        std::cout << std::format("\nPixel diff Near ({}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                 backend, nearDiff.MeanChannelDiff, nearDiff.MaxChannelDiff,
+                                 nearDiff.DifferOver8, nearDiff.TotalPixels,
+                                 100.0 * static_cast<f64>(nearDiff.DifferOver8) / static_cast<f64>(std::max<u64>(nearDiff.TotalPixels, 1)));
+        std::cout << std::format("Pixel diff Strategy ({}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                 backend, stratDiff.MeanChannelDiff, stratDiff.MaxChannelDiff,
+                                 stratDiff.DifferOver8, stratDiff.TotalPixels,
+                                 100.0 * static_cast<f64>(stratDiff.DifferOver8) / static_cast<f64>(std::max<u64>(stratDiff.TotalPixels, 1)));
+    }
+} // namespace Kestrel::Tests

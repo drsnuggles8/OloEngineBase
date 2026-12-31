@@ -168,6 +168,9 @@ namespace OloEngine
         // is `textureFileName` fail as a GPU readback can. Count 0 disarms it.
         static void FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count);
         [[nodiscard]] static u32 GetPendingFailedResidentReadbacksForTesting();
+        // Test-only lever (#2233): forces the pre-#2233 full rebuild path as an A/B control.
+        static void SetForceFullRebuildForTesting(bool force);
+        [[nodiscard]] static bool IsForceFullRebuildForTesting();
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);

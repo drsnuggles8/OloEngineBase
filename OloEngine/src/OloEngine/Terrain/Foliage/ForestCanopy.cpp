@@ -1381,6 +1381,8 @@ namespace OloEngine
             u32 Remaining = 0;
         };
 
+        std::atomic<bool> s_ForceFullRebuildForTesting{ false };
+
         FailedResidentReadbacks& GetFailedResidentReadbacks()
         {
             static FailedResidentReadbacks s_Failures;
@@ -1397,6 +1399,16 @@ namespace OloEngine
             return true;
         }
     } // namespace
+
+    void ForestCanopy::SetForceFullRebuildForTesting(bool force)
+    {
+        s_ForceFullRebuildForTesting.store(force);
+    }
+
+    bool ForestCanopy::IsForceFullRebuildForTesting()
+    {
+        return s_ForceFullRebuildForTesting.load();
+    }
 
     void ForestCanopy::FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count)
     {
@@ -1581,8 +1593,12 @@ namespace OloEngine
         // that a changed clearing can reach (even if an unchanged clearing such
         // as an access road already crosses the terrain edge). A grade that
         // moved a post a tile shares changes that tile's stamp.
+        const bool forceFull = IsForceFullRebuildForTesting();
+        const bool oldHorizon = forceFull && clearingChanged &&
+                                (ClearingReachesHorizon(clearings, dimensions) ||
+                                 ClearingReachesHorizon({ m_Clearings.GetData(), static_cast<sizet>(m_Clearings.Num()) }, dimensions));
         const ForestLand land(terrain, dimensions, layers, trees, tiles);
-        if (!m_Maps.contains(centreId) ||
+        if (!m_Maps.contains(centreId) || oldHorizon ||
             !Math::BitwiseEqual(m_Dimensions, dimensions) || !(layers == m_Layers) || !SameCrownColors(resolvedColors, m_ResolvedCrownColors) ||
             !(*recipe->Forest == m_Mask))
         {
@@ -1733,6 +1749,8 @@ namespace OloEngine
 
     bool ForestCanopy::CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit) const
     {
+        if (IsForceFullRebuildForTesting())
+            return false;
         const auto map = m_Maps.find(m_CentreId);
         if (map == m_Maps.end() || !map->second || m_CentreId != terrain.GetRuntimeId() ||
             (!allowHeightEdit && m_HeightRevision != terrain.GetHeightRevision()) || !Math::BitwiseEqual(m_Dimensions, dimensions) ||

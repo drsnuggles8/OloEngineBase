@@ -3556,7 +3556,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         // A rebuild on its way was started for the ground as it was; the next request replaces it.
-        if (m_Rebuild || !m_Table.GetSource())
+        if (ForestCanopy::IsForceFullRebuildForTesting() || m_Rebuild || !m_Table.GetSource())
             return false;
         const TArray<FoliageLayer>& layers = WithKinds(authored);
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
