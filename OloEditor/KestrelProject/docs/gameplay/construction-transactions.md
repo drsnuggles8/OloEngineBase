@@ -265,7 +265,7 @@ The trail preview draws both corridor edges. The Runs overlay shows named pistes
 
 ## State, saves and the digest
 
-Construction block 9 rejects yellow non-lift records on save (on load, a building saved in a test run in an older save is turned into closed with its test timer cleared if the save is otherwise valid) and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, undo and redo stacks and
+Construction block 9 rejects yellow non-lift records on save and load, and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, undo and redo stacks and
 pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
 The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
 covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes

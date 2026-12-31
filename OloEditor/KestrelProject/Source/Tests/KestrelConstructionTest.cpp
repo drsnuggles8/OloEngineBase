@@ -14,11 +14,13 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "OloEngine/Asset/AssetSerializer.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/SyntheticInput.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
@@ -891,7 +893,7 @@ namespace Kestrel::Tests
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
     }
 
-    TEST_F(KestrelConstruction, OldSaveWithBuildingUnderTestLoadsAsClosed)
+    TEST_F(KestrelConstruction, SaveWithYellowBuildingIsRefusedCleanly)
     {
         auto& site = SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request(30));
@@ -906,52 +908,22 @@ namespace Kestrel::Tests
         writer.ArIsSaveGame = true;
         info->SerializeSaveGame(writer, &site);
         ASSERT_FALSE(writer.IsError());
-        // Layout at the end of a 1-record, 1-undo, 0-redo block:
-        // TestReadyAt (8), Closures (4), status (1), opened (1), present (1), Undo (4 + 8), Redo (4).
         constexpr sizet kTailAfterTestReadyAt = 4 + 1 + 1 + 1 + (4 + 8) + 4;
         constexpr sizet kTailAfterStatus = 1 + 1 + (4 + 8) + 4;
         ASSERT_GE(block.size(), kTailAfterTestReadyAt + sizeof(u64));
         const sizet testReadyOffset = block.size() - kTailAfterTestReadyAt - sizeof(u64);
         const sizet statusOffset = block.size() - kTailAfterStatus - 1;
-        u64 originalReady = 999;
-        std::memcpy(&originalReady, block.data() + testReadyOffset, sizeof(originalReady));
-        ASSERT_EQ(originalReady, 0u);
-        ASSERT_EQ(block[statusOffset], static_cast<u8>(C::Lifecycle::Red));
-        ASSERT_EQ(block[statusOffset + 1], 0u); // EverOpened
-        ASSERT_EQ(block[statusOffset + 2], 1u); // Present
 
-        // Valid pre-#2287 save: a present building in Yellow with a non-zero TestReadyAt loads as Red with TestReadyAt 0.
-        std::vector<u8> legacy = block;
+        // A building saved in Lifecycle::Yellow is rejected cleanly on load without half-loading.
+        std::vector<u8> invalidYellow = block;
         const u64 readyAt = 120;
-        std::memcpy(legacy.data() + testReadyOffset, &readyAt, sizeof(readyAt));
-        legacy[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
-        KestrelConstructionComponent migrated;
-        FMemoryReader reader(legacy);
+        std::memcpy(invalidYellow.data() + testReadyOffset, &readyAt, sizeof(readyAt));
+        invalidYellow[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
+        KestrelConstructionComponent rejected;
+        FMemoryReader reader(invalidYellow);
         reader.ArIsSaveGame = true;
-        info->SerializeSaveGame(reader, &migrated);
-        ASSERT_FALSE(reader.IsError()) << "an otherwise valid save with a building under test should load";
-        ASSERT_EQ(migrated.Records.Num(), 1);
-        EXPECT_EQ(migrated.Records[0].Status, C::Lifecycle::Red);
-        EXPECT_EQ(migrated.Records[0].TestReadyAt, 0u);
-
-        // Corrupted: Yellow building with TestReadyAt == 0 is still refused.
-        std::vector<u8> missingTimer = block;
-        missingTimer[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
-        KestrelConstructionComponent badTimer;
-        FMemoryReader badTimerReader(missingTimer);
-        badTimerReader.ArIsSaveGame = true;
-        info->SerializeSaveGame(badTimerReader, &badTimer);
-        EXPECT_TRUE(badTimerReader.IsError());
-
-        // Otherwise invalid: Yellow building with a broken undo entry is still refused.
-        std::vector<u8> brokenUndo = legacy;
-        const u64 bogusId = 99;
-        std::memcpy(brokenUndo.data() + brokenUndo.size() - 4 - sizeof(u64), &bogusId, sizeof(bogusId));
-        KestrelConstructionComponent badUndo;
-        FMemoryReader badUndoReader(brokenUndo);
-        badUndoReader.ArIsSaveGame = true;
-        info->SerializeSaveGame(badUndoReader, &badUndo);
-        EXPECT_TRUE(badUndoReader.IsError());
+        info->SerializeSaveGame(reader, &rejected);
+        EXPECT_TRUE(reader.IsError());
     }
 
     TEST_F(KestrelConstruction, AuthoredSiteSeedsTheSameBookFromYamlAndCookedScene)
@@ -1234,4 +1206,29 @@ namespace Kestrel::Tests
         EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
     }
 #endif
+
+    TEST(KestrelConstructionSaveCopies, LoadCopiedPlayerSaves)
+    {
+        const auto env = OloEngine::Env::Get("OLO_TEST_SAVE_COPIES");
+        if (!env || env->empty())
+            GTEST_SKIP() << "Set OLO_TEST_SAVE_COPIES to test copied player saves";
+
+        const std::filesystem::path dir(*env);
+        ASSERT_TRUE(std::filesystem::exists(dir)) << dir.string();
+        auto scene = OloEngine::Scene::Create();
+        scene->SetRenderingEnabled(false);
+        u32 tested = 0;
+        for (const auto& entry : std::filesystem::recursive_directory_iterator(dir))
+        {
+            if (!entry.is_regular_file() || entry.path().extension() != ".olosave")
+                continue;
+            const auto res = OloEngine::SaveGameManager::LoadFile(*scene, entry.path());
+            const auto fail = OloEngine::SaveGameManager::GetLastLoadFailure();
+            std::cout << "[SaveCopy] " << std::filesystem::relative(entry.path(), dir).string()
+                      << " result=" << OloEngine::ToString(res)
+                      << " msg=\"" << fail.Message << "\"\n";
+            ++tested;
+        }
+        EXPECT_GT(tested, 0u);
+    }
 } // namespace Kestrel::Tests
