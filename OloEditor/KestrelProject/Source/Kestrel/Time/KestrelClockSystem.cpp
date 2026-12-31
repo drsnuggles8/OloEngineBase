@@ -27,9 +27,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <format>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -833,6 +835,33 @@ namespace Kestrel
             return next;
         }
 
+        struct TickObserverEntry
+        {
+            u64 Handle = 0;
+            const Scene* Target = nullptr;
+            Clock::TickObserver Callback;
+        };
+
+        std::atomic<u32> s_TickObserverCount{ 0 };
+        std::mutex s_TickObserverMutex;
+        std::vector<TickObserverEntry> s_TickObservers;
+        u64 s_NextTickObserverHandle = 1;
+
+        void NotifyTickObservers(const Scene& scene, const CalendarConfig& config, u64 start, u32 seconds)
+        {
+            std::vector<Clock::TickObserver> callbacks;
+            {
+                std::lock_guard lock(s_TickObserverMutex);
+                for (const auto& entry : s_TickObservers)
+                {
+                    if (entry.Target == &scene && entry.Callback)
+                        callbacks.push_back(entry.Callback);
+                }
+            }
+            for (const auto& callback : callbacks)
+                callback(scene, config, start, seconds);
+        }
+
         void SceneListeners::OnTick(ClockState& state, u64 start, u32 seconds)
         {
             for (const SceneListener& listener : m_Listeners)
@@ -840,6 +869,29 @@ namespace Kestrel
                 if (listener.NextTick && listener.Tick && listener.NextTick(m_Scene, m_Config, state, start) <= start)
                     listener.Tick(m_Scene, m_Config, state, start, seconds);
             }
+            if (s_TickObserverCount.load(std::memory_order_relaxed) != 0)
+                NotifyTickObservers(m_Scene, m_Config, start, seconds);
+        }
+
+        u64 AddTickObserver(const Scene& scene, TickObserver observer)
+        {
+            if (!observer)
+                return 0;
+            std::lock_guard lock(s_TickObserverMutex);
+            const u64 handle = s_NextTickObserverHandle++;
+            s_TickObservers.push_back({ handle, &scene, std::move(observer) });
+            s_TickObserverCount.store(static_cast<u32>(s_TickObservers.size()), std::memory_order_relaxed);
+            return handle;
+        }
+
+        void RemoveTickObserver(u64 handle)
+        {
+            if (handle == 0)
+                return;
+            std::lock_guard lock(s_TickObserverMutex);
+            std::erase_if(s_TickObservers, [handle](const TickObserverEntry& entry)
+                          { return entry.Handle == handle; });
+            s_TickObserverCount.store(static_cast<u32>(s_TickObservers.size()), std::memory_order_relaxed);
         }
 
         void SceneListeners::OnEvent(ClockState& state, const ClockEvent& event)
