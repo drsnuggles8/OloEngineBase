@@ -50,6 +50,16 @@ namespace OloEngine
         std::unordered_map<u64, FSquare> squares;
         TArray<FoliagePlacement::Placement> placed;
         const u32 most = table.GetHeader().PlantCount / kMostOfPlants;
+        const i32 pad = std::max(input.TreesAround, 0);
+        const TArray<glm::ivec4> changeRects = edit.m_Change.Rectangles(pad);
+        const glm::vec2 squareSize = edit.m_Change.GetSquare();
+        glm::vec2 changeLow(std::numeric_limits<f32>::max());
+        glm::vec2 changeHigh(std::numeric_limits<f32>::lowest());
+        for (const glm::ivec4& rect : changeRects)
+        {
+            changeLow = glm::min(changeLow, glm::vec2(static_cast<f32>(rect.x), static_cast<f32>(rect.y)) * squareSize);
+            changeHigh = glm::max(changeHigh, glm::vec2(static_cast<f32>(rect.z), static_cast<f32>(rect.w)) * squareSize);
+        }
         u32 generated = 0;
         for (i32 parent = 0; parent < input.Layers.Num(); ++parent)
         {
@@ -59,15 +69,23 @@ namespace OloEngine
             const f32 spacing = FoliagePlacement::SpacingForDensity(layer.Density);
             const f32 size = spacing * static_cast<f32>(kChunkCells);
             const glm::uvec2 across(glm::ceil(input.Extent / size));
+            if (changeRects.IsEmpty())
+                continue;
+            const i32 xFloor = static_cast<i32>(std::floor(changeLow.x / size));
+            const i32 zFloor = static_cast<i32>(std::floor(changeLow.y / size));
+            const u32 xBegin = xFloor > 1 ? static_cast<u32>(xFloor - 1) : 0u;
+            const u32 zBegin = zFloor > 1 ? static_cast<u32>(zFloor - 1) : 0u;
+            const u32 xEnd = std::min(across.x, static_cast<u32>(std::max(0.0f, std::ceil(changeHigh.x / size))) + 1u);
+            const u32 zEnd = std::min(across.y, static_cast<u32>(std::max(0.0f, std::ceil(changeHigh.y / size))) + 1u);
             // Row by row of chunks and, inside one, row by row of cells: a run of chunks is one range,
             // so the plants come in the order of a whole build within every row of chunks.
             TArray<FoliagePlacement::CellWindow> cells;
-            for (u32 z = 0; z < across.y; ++z)
+            for (u32 z = zBegin; z < zEnd; ++z)
             {
-                for (u32 x = 0; x < across.x; ++x)
+                for (u32 x = xBegin; x < xEnd; ++x)
                 {
                     const glm::vec2 low = glm::vec2(x, z) * size;
-                    if (!edit.m_Change.Touches(low, low + size, std::max(input.TreesAround, 0)))
+                    if (!edit.m_Change.Touches(low, low + size, pad))
                         continue;
                     const u32 x0 = x * kChunkCells;
                     const u32 z0 = z * kChunkCells;

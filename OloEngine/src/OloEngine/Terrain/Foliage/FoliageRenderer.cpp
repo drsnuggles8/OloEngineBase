@@ -3577,8 +3577,12 @@ namespace OloEngine
             return false;
 
         const auto started = std::chrono::steady_clock::now();
+        const bool exclusionChanged = m_RequestedSource.ExclusionRevision != m_ExclusionRevision;
         auto masks = FoliagePlacement::BorrowMasks(material, &terrainData);
-        FoliagePlacement::ApplyExclusionView(masks, m_ExclusionChannel, m_ExclusionWeights);
+        if (!exclusionChanged && !m_PublishedMasks.Construction.IsEmpty())
+            FoliagePlacement::ApplyExclusionView(masks, m_PublishedMasks.ConstructionChannel, m_PublishedMasks.Construction);
+        else
+            FoliagePlacement::ApplyExclusionView(masks, m_ExclusionChannel, m_ExclusionWeights);
         const auto afterSnapshot = std::chrono::steady_clock::now();
         const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
         if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions, hasHeightEdit))
@@ -3656,7 +3660,6 @@ namespace OloEngine
             }
             m_PendingHeightEdit.reset();
         }
-        const bool exclusionChanged = m_RequestedSource.ExclusionRevision != m_ExclusionRevision;
         m_PublishedMasks.Clearings = std::move(masks.Clearings);
         m_PublishedMasks.Resolution = masks.Resolution;
         m_PublishedMasks.ConstructionChannel = masks.ConstructionChannel;

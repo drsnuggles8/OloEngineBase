@@ -911,6 +911,8 @@ namespace OloEngine::FoliagePlacement
             change.MarkAll();
             return change;
         }
+        if (wasBuilt && isBuilt && beforeConstruction.data() == afterConstruction.data())
+            return change;
         const glm::vec2 texel = extent / static_cast<f32>(resolution);
         for (u32 z = 0; z < resolution; ++z)
         {

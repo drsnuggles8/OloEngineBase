@@ -788,4 +788,170 @@ namespace Kestrel::Tests
             EXPECT_EQ(expectedGroupBytes, slowExpectedGroupBytes) << "round " << round;
         }
     }
+
+    TEST(KestrelForestEdit, BorrowMasksDoesNotAliasSubsequentMutationsOverManyEditsAndUndos)
+    {
+        const TArray<f32> heights = MakeSlopedHeights(kResolution);
+        auto terrain = TerrainData::FromCPUHeights(kResolution, heights);
+        ASSERT_TRUE(terrain);
+        TerrainMaterial material;
+        constexpr u32 kSplatRes = 64;
+        material.InitializeCPUSplatmaps(kSplatRes);
+        auto& splat0 = material.GetSplatmapData(0);
+        for (i32 i = 0; i < splat0.Num(); i += 4)
+            splat0[i] = 255u;
+
+        const glm::vec2 extent(kExtent, kExtent);
+        TArray<u8> liveExclusion;
+        liveExclusion.Init(0u, static_cast<i32>(kSplatRes * kSplatRes));
+
+        // Kept published snapshot (mirrors FoliageRenderer::m_PublishedMasks): owns Construction,
+        // clears all non-owning views so subsequent mutations to live buffers never alias it.
+        FoliagePlacement::MaskSnapshot kept = FoliagePlacement::SnapshotMasks(&material, terrain.get());
+        for (auto& p : kept.Planes)
+            p.Empty();
+        FoliagePlacement::MaskSnapshot fullRef = FoliagePlacement::SnapshotMasks(&material, terrain.get());
+
+        auto paintRect = [&](TArray<u8>& buf, u32 x0, u32 z0, u32 x1, u32 z1, u8 val)
+        {
+            for (u32 z = z0; z < z1; ++z)
+                for (u32 x = x0; x < x1; ++x)
+                    buf[static_cast<i32>(z * kSplatRes + x)] = val;
+        };
+
+        std::mt19937 rng(0x5A11A5u);
+        std::vector<std::tuple<u32, u32, u32, u32>> undoStack;
+        for (i32 step = 0; step < 30; ++step)
+        {
+            const bool doUndo = !undoStack.empty() && (step % 3 == 2);
+            if (doUndo)
+            {
+                const auto [x0, z0, x1, z1] = undoStack.back();
+                undoStack.pop_back();
+                paintRect(liveExclusion, x0, z0, x1, z1, 0u);
+            }
+            else
+            {
+                const u32 x0 = static_cast<u32>(rng() % (kSplatRes - 8));
+                const u32 z0 = static_cast<u32>(rng() % (kSplatRes - 8));
+                const u32 x1 = x0 + 2u + static_cast<u32>(rng() % 6u);
+                const u32 z1 = z0 + 2u + static_cast<u32>(rng() % 6u);
+                paintRect(liveExclusion, x0, z0, x1, z1, 255u);
+                undoStack.emplace_back(x0, z0, x1, z1);
+            }
+
+            auto borrowed = FoliagePlacement::BorrowMasks(&material, terrain.get());
+            FoliagePlacement::ApplyExclusionView(borrowed, 4u, liveExclusion);
+            auto snapshot = FoliagePlacement::SnapshotMasks(&material, terrain.get());
+            FoliagePlacement::ApplyExclusion(snapshot, 4u, liveExclusion);
+
+            const auto changeBorrowed = FoliagePlacement::CompareClearings(kept, borrowed, extent);
+            const auto changeFull = FoliagePlacement::CompareClearings(fullRef, snapshot, extent);
+            EXPECT_EQ(changeBorrowed.Rectangles(0), changeFull.Rectangles(0)) << "step " << step;
+
+            // Publish into kept (owning Construction copy, views cleared).
+            kept.Clearings = std::move(borrowed.Clearings);
+            kept.Resolution = borrowed.Resolution;
+            kept.ConstructionChannel = borrowed.ConstructionChannel;
+            kept.PlaneViews = {};
+            kept.ConstructionView = {};
+            kept.GroundView = {};
+            kept.Construction.Reset();
+            const auto src = borrowed.ConstructionSpan();
+            if (!src.empty())
+                kept.Construction.Append(src.data(), static_cast<i32>(src.size()));
+            fullRef = std::move(snapshot);
+
+            // Mutate liveExclusion in place right after publishing: kept must remain byte-identical
+            // to fullRef and must NOT alias liveExclusion.
+            const TArray<u8> savedLive = liveExclusion;
+            for (u8& b : liveExclusion)
+                b ^= 0xFFu;
+            ASSERT_EQ(kept.Construction.Num(), fullRef.Construction.Num()) << "step " << step;
+            EXPECT_EQ(std::memcmp(kept.Construction.GetData(), fullRef.Construction.GetData(),
+                                  static_cast<sizet>(kept.Construction.Num())),
+                      0)
+                << "kept published Construction aliased liveExclusion at step " << step;
+            liveExclusion = savedLive;
+
+            // When exclusion did not change, borrowing kept.Construction skips the full scan and matches.
+            auto sameBorrowed = FoliagePlacement::BorrowMasks(&material, terrain.get());
+            FoliagePlacement::ApplyExclusionView(sameBorrowed, kept.ConstructionChannel, kept.Construction);
+            const auto emptyChange = FoliagePlacement::CompareClearings(kept, sameBorrowed, extent);
+            EXPECT_TRUE(emptyChange.IsEmpty()) << "step " << step;
+        }
+    }
+
+    TEST(KestrelForestEdit, TerrainRimTileBorderAndForestEdgeEditsMatchFullRebuild)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        const std::vector<FoliageBoundsProfile> profiles(static_cast<sizet>(layers.Num()), DefaultProfile());
+
+        // Add a forest opening so there is a genuine forest-edge boundary inside the terrain.
+        ForestMask forest;
+        forest.Openings.Add(ForestOpening{ { 260.0f, 260.0f }, 80.0f });
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = forest;
+
+        auto incremental = BuildFullForest(layers, baseHeights, kResolution, masks);
+        ASSERT_TRUE(incremental && incremental->Canonical && incremental->Table);
+
+        // 1. Terrain-rim clearing along x = 0 and z = 0 edges.
+        // 2. Tile-border clearing crossing the middle of the terrain (x = 256 m).
+        // 3. Forest-edge clearing crossing the opening boundary (around 260 + 80 = 340 m).
+        const std::vector<ForestCorridor> edits = {
+            { { 0.0f, 40.0f }, { 30.0f, 80.0f }, 22.0f },
+            { { 240.0f, 120.0f }, { 275.0f, 140.0f }, 20.0f },
+            { { 320.0f, 240.0f }, { 365.0f, 280.0f }, 24.0f },
+            { { kExtent - 25.0f, kExtent - 40.0f }, { kExtent, kExtent - 10.0f }, 20.0f },
+        };
+
+        FoliagePlacement::MaskSnapshot current = masks;
+        for (sizet i = 0; i < edits.size(); ++i)
+        {
+            FoliagePlacement::MaskSnapshot next = current;
+            next.Clearings.Add(edits[i]);
+            auto prepared = FFoliageClearingEdit::Prepare({
+                .Layers = layers,
+                .Heights = baseHeights,
+                .Resolution = kResolution,
+                .Extent = extent,
+                .HeightScale = kHeightScale,
+                .Before = current,
+                .After = next,
+                .Edge = incremental->Edge,
+                .Table = *incremental->Table,
+                .Registry = incremental->Canonical->Registry,
+            });
+            ASSERT_TRUE(prepared.has_value()) << "edit " << i;
+            prepared->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+            ExpectSameForest(*incremental, *BuildFullForest(layers, baseHeights, kResolution, next));
+            current = std::move(next);
+        }
+
+        // Undo all four edits in reverse order and confirm full-rebuild parity at every step.
+        for (i32 i = static_cast<i32>(edits.size()) - 1; i >= 0; --i)
+        {
+            FoliagePlacement::MaskSnapshot next = current;
+            next.Clearings.Pop();
+            auto prepared = FFoliageClearingEdit::Prepare({
+                .Layers = layers,
+                .Heights = baseHeights,
+                .Resolution = kResolution,
+                .Extent = extent,
+                .HeightScale = kHeightScale,
+                .Before = current,
+                .After = next,
+                .Edge = incremental->Edge,
+                .Table = *incremental->Table,
+                .Registry = incremental->Canonical->Registry,
+            });
+            ASSERT_TRUE(prepared.has_value()) << "undo " << i;
+            prepared->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+            ExpectSameForest(*incremental, *BuildFullForest(layers, baseHeights, kResolution, next));
+            current = std::move(next);
+        }
+    }
 } // namespace Kestrel::Tests
