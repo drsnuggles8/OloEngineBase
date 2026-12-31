@@ -1,0 +1,29 @@
+Scene: WindFuzz
+Version: 3
+Entit(ies:
+  - Enztity:cene: WindFuzz
+Version: 2
+Entities:
+  - Ey: 1236
+    TilPointLightComponent////leCo¹mponent:
+    AnimalPathComponent:
+  - Entitty 12sneiodEndDistanc//////lPathComponent:
+  - Entity: 1236
+    Tilem/////leComponent:
+    AnimalPathComponent:
+  - Entity: 2472
+    TilemapCom{ponent:////tUent:
+    PlayerRigComponent:
+  - Entity: 4944
+    Tile/////////////////////////leComponent:
+    Anim*athComponent:
+  - E//leComponent:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponVideoSurfaceComponentent:
+    AnimalPathComponentalPathComponent:
+  - Entity: 1236
+    TerrainComponent:
+     ty 12sneiodEndDistanceiptComponent:
+      ÿÿÿScene: WindFuzz
+Version: ÿÿÿÿÿÿÿÿÿ3

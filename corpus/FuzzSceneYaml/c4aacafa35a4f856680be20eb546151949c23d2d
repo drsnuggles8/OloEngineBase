@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 3
+Entities:
+  - onent: 0678
+ 
+    CameraRig:
+  - Entity: 1236
+ 
+    UISliderComponent: ClothComponS
