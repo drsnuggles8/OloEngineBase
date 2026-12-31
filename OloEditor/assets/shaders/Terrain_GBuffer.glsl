@@ -537,13 +537,15 @@ void main()
                               albedo, N, ao);
     }
 
-    // Where on a slope the snow stays; open ground adds its own small shapes to it.
-    OloSnowPlace snowPlace = OloSnowPlace(geometricN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy), 0.0);
+    // Where on a slope the snow stays: seeded from the heightmap's own normal `layerN`,
+    // not the view-distance-dependent relief or open-ground normals, so snow cover stays
+    // consistent across camera distances while real steep rock faces still shed snow.
+    OloSnowPlace snowPlace = OloSnowPlace(layerN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy), 0.0);
     // Past a hundred metres the open ground takes the layers' place (issue #2173),
     // whichever way they were resolved. The forest and the snow lie on top of it.
     oloTerrainApplyOpenGround(worldPosAbs, placeDx, placeDy, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
                               distance(u_CameraPosition, v_WorldPos), surveyedNormal, terrainNormalMatrix, albedo, N,
-                              roughness, metallic, ao, snowPlace.Footing, snowPlace.Stand);
+                              roughness, metallic, ao);
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place

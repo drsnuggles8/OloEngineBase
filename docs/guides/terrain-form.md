@@ -82,8 +82,9 @@ The snow surface reads it as `OloSnowPlace` (`include/SnowSurface.glsl`), in bot
 
 - The depth is multiplied by `exp2(4.6 * (drift - 0.5))`: a full gully holds five times what fell, a scoured rib a fifth. A bare
   cell stays bare, and a groomed run keeps the simulated depth.
-- Snow slides off by the normal with relief and open ground in it, not by the height map's.
-- Things that stand out of the ground (turf 5 cm, blocks up to a metre) need more snow to vanish. This comes in with open ground.
+- Snow slides off by the height map's own normal (`layerN`), not by the view-distance-dependent relief or open-ground normals, and
+  open ground does not raise `Stand`: otherwise rocks and dirt punch out of snow past 40–120 m and disappear when zooming in.
+  The snow's lighting still takes the surveyed normal (`geometricN`) so far slopes stay readable.
 
 Its twin is `snow_cover` in `tools/kestrel-terrain/preview_form.py`. The procedural snow layer without a published map ignores all three.
 
