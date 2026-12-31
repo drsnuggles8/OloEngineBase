@@ -184,8 +184,10 @@ namespace OloEngine
                                      f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                      const TerrainFormLayers& formLayers = {});
 
-        // Refresh existing maps after a half-open height-sample edit.
-        static void RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
+        // Refresh existing maps after a half-open height-sample edit. Returns true if any
+        // packed splatmap texel in the refreshed region changed (only changed planes upload
+        // and bump the splatmap revision).
+        static bool RefreshSplatmapRegion(TerrainMaterial& material, const TerrainData& data,
                                           const TArray<TerrainLayerRule>& rules, glm::vec3 extent, glm::uvec4 bounds,
                                           const TerrainFormLayers& formLayers = {});
 

@@ -51,13 +51,41 @@ namespace OloEngine::FoliagePlacement
         glm::vec2 Origin{ 0.0f };
         // Takes the place of Ground when it is filled, for a map of a tile.
         ForestBroadField Broad;
+        // Non-owning views used by synchronous game-thread local edits (BorrowMasks) to avoid
+        // copying full splatmap planes and forest ground. Empty = read the owning arrays above.
+        std::array<std::span<const u8>, 2> PlaneViews{};
+        std::span<const u8> ConstructionView{};
+        std::span<const f32> GroundView{};
+
+        [[nodiscard]] std::span<const u8> PlaneSpan(u32 plane) const
+        {
+            return !PlaneViews[plane].empty()
+                       ? PlaneViews[plane]
+                       : std::span<const u8>(Planes[plane].GetData(), static_cast<sizet>(Planes[plane].Num()));
+        }
+        [[nodiscard]] std::span<const u8> ConstructionSpan() const
+        {
+            return !ConstructionView.empty()
+                       ? ConstructionView
+                       : std::span<const u8>(Construction.GetData(), static_cast<sizet>(Construction.Num()));
+        }
+        [[nodiscard]] std::span<const f32> GroundSpan() const
+        {
+            return !GroundView.empty()
+                       ? GroundView
+                       : std::span<const f32>(Ground.GetData(), static_cast<sizet>(Ground.Num()));
+        }
     };
 
     [[nodiscard]] MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);
+    // Zero-copy view for synchronous game-thread edits. Borrows `material` and `terrain` buffers
+    // and must not outlive them or cross to a worker thread.
+    [[nodiscard]] MaskSnapshot BorrowMasks(const TerrainMaterial* material, const TerrainData* terrain = nullptr);
     // Add a runtime exclusion field to the snapshot. A layer that reads `channel` as its
     // exclusion channel sees the larger of the painted and the runtime weight. The
     // terrain material can be shared with another scene, so it is never written.
     void ApplyExclusion(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights);
+    void ApplyExclusionView(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights);
     struct Placement
     {
         // The generator grid cell this plant came from. Together with the

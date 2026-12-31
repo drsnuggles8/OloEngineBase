@@ -3538,12 +3538,49 @@ namespace OloEngine
             plane.Empty();
     }
 
+    void FoliageRenderer::QueueHeightEdit(glm::uvec4 bounds, u64 revisionBefore, u64 revisionAfter)
+    {
+        if (bounds.x >= bounds.z || bounds.y >= bounds.w)
+            return;
+        if (!m_PendingHeightEdit)
+            m_PendingHeightEdit = bounds;
+        else
+            m_PendingHeightEdit = glm::uvec4(std::min(m_PendingHeightEdit->x, bounds.x),
+                                             std::min(m_PendingHeightEdit->y, bounds.y),
+                                             std::max(m_PendingHeightEdit->z, bounds.z),
+                                             std::max(m_PendingHeightEdit->w, bounds.w));
+        if (revisionAfter > revisionBefore)
+        {
+            if (m_HeightEditRevisionBroken)
+                return;
+            if (!m_HeightEditRevisionChange)
+                m_HeightEditRevisionChange = { revisionBefore, revisionAfter };
+            else if (m_HeightEditRevisionChange->second == revisionBefore)
+                m_HeightEditRevisionChange->second = revisionAfter;
+            else
+            {
+                m_HeightEditRevisionChange.reset();
+                m_HeightEditRevisionBroken = true;
+            }
+        }
+    }
+
+    void FoliageRenderer::RecordHeightEditSplatmapChange(u64 revisionBefore, u64 revisionAfter)
+    {
+        if (!m_HeightEditSplatmapChange)
+            m_HeightEditSplatmapChange = { revisionBefore, revisionAfter };
+        else if (m_HeightEditSplatmapChange->second == revisionBefore)
+            m_HeightEditSplatmapChange->second = revisionAfter;
+        else
+            m_HeightEditSplatmapChange.reset();
+    }
+
     bool FoliageRenderer::TryEditClearings(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
         OLO_PROFILE_FUNCTION();
         // A rebuild on its way was started for the ground as it was; the next request replaces it.
-        if (m_Rebuild || !m_Table.GetSource())
+        if (ForestCanopy::IsForceFullRebuildForTesting() || m_Rebuild || !m_Table.GetSource())
             return false;
         const TArray<FoliageLayer>& layers = WithKinds(authored);
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
@@ -3551,18 +3588,104 @@ namespace OloEngine
         TerrainSource published = m_RequestedSource;
         if (published == now)
             return false;
+        const bool hasHeightEdit = m_PendingHeightEdit.has_value() && m_PublishedResolution == terrainData.GetResolution() &&
+                                   terrainData.GetResolution() >= 2u;
         published.ClearingRevision = now.ClearingRevision;
         published.ExclusionRevision = now.ExclusionRevision;
+        bool splatmapChanged = false;
+        if (hasHeightEdit)
+        {
+            // Strict rule: adopt the new height revision ONLY when every height change since
+            // published is proven to lie inside m_PendingHeightEdit (either by exact revision
+            // chaining from EditTerrainHeights, or by verifying untouched posts against m_PublishedHeights).
+            bool heightsVerified = false;
+            if (published.HeightRevision == now.HeightRevision)
+            {
+                heightsVerified = true;
+            }
+            else if (!m_HeightEditRevisionBroken && m_HeightEditRevisionChange &&
+                     published.HeightRevision == m_HeightEditRevisionChange->first &&
+                     now.HeightRevision == m_HeightEditRevisionChange->second)
+            {
+                heightsVerified = true;
+            }
+            else if (!m_HeightEditRevisionBroken && !m_HeightEditRevisionChange &&
+                     m_PublishedHeights.Num() == terrainData.GetHeightData().Num())
+            {
+                const auto& heights = terrainData.GetHeightData();
+                const u32 res = terrainData.GetResolution();
+                const glm::uvec4& r = *m_PendingHeightEdit;
+                const u32 rx0 = std::min(r.x, res);
+                const u32 rz0 = std::min(r.y, res);
+                const u32 rx1 = std::min(r.z, res);
+                const u32 rz1 = std::min(r.w, res);
+                heightsVerified = true;
+                for (u32 z = 0; z < res && heightsVerified; ++z)
+                {
+                    const f32* cur = heights.GetData() + static_cast<sizet>(z) * res;
+                    const f32* prev = m_PublishedHeights.GetData() + static_cast<sizet>(z) * res;
+                    if (z < rz0 || z >= rz1)
+                    {
+                        if (std::memcmp(cur, prev, static_cast<sizet>(res) * sizeof(f32)) != 0)
+                            heightsVerified = false;
+                    }
+                    else
+                    {
+                        if (rx0 > 0u && std::memcmp(cur, prev, static_cast<sizet>(rx0) * sizeof(f32)) != 0)
+                            heightsVerified = false;
+                        if (rx1 < res && std::memcmp(cur + rx1, prev + rx1, static_cast<sizet>(res - rx1) * sizeof(f32)) != 0)
+                            heightsVerified = false;
+                    }
+                }
+            }
+            if (heightsVerified)
+                published.HeightRevision = now.HeightRevision;
+            if (m_HeightEditSplatmapChange && published.SplatmapRevision == m_HeightEditSplatmapChange->first &&
+                now.SplatmapRevision == m_HeightEditSplatmapChange->second)
+            {
+                splatmapChanged = (published.SplatmapRevision != now.SplatmapRevision);
+                published.SplatmapRevision = now.SplatmapRevision;
+            }
+        }
         if (!(published == now) || m_PublishedLayers != layers || m_Layers.Num() != layers.Num())
             return false;
 
         const auto started = std::chrono::steady_clock::now();
-        auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
-        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
-        const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
-        if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions))
-            return false;
+        const bool exclusionChanged = m_RequestedSource.ExclusionRevision != m_ExclusionRevision;
+        auto masks = FoliagePlacement::BorrowMasks(material, &terrainData);
+        if (!exclusionChanged && !m_PublishedMasks.Construction.IsEmpty())
+            FoliagePlacement::ApplyExclusionView(masks, m_PublishedMasks.ConstructionChannel, m_PublishedMasks.Construction);
+        else
+            FoliagePlacement::ApplyExclusionView(masks, m_ExclusionChannel, m_ExclusionWeights);
+        const auto afterSnapshot = std::chrono::steady_clock::now();
         const glm::vec2 extent(worldSizeX, worldSizeZ);
+        std::optional<glm::vec4> extraRegion;
+        if (hasHeightEdit)
+        {
+            const u32 last = terrainData.GetResolution() - 1u;
+            const glm::uvec4& r = *m_PendingHeightEdit;
+            // Expand by 2 posts on every side to cover the normal stencil and splatmap refresh margin.
+            const u32 bx0 = r.x > 2u ? r.x - 2u : 0u;
+            const u32 bz0 = r.y > 2u ? r.y - 2u : 0u;
+            const u32 bx1 = std::min(last, r.z + 1u);
+            const u32 bz1 = std::min(last, r.w + 1u);
+            const glm::vec2 step = extent / static_cast<f32>(last);
+            extraRegion = glm::vec4(static_cast<f32>(bx0) * step.x, static_cast<f32>(bz0) * step.y,
+                                    static_cast<f32>(bx1) * step.x, static_cast<f32>(bz1) * step.y);
+            // When the splatmap is coarser than the heightmap, expand extraRegion to cover the
+            // full footprint of every refreshed splatmap texel (plus 1-texel filter margin).
+            if (splatmapChanged && material && material->HasCPUSplatmaps() && material->GetSplatmapResolution() > 0u)
+            {
+                const glm::vec2 splatTexel = extent / static_cast<f32>(material->GetSplatmapResolution());
+                extraRegion->x = std::max(0.0f, (std::floor(extraRegion->x / splatTexel.x) - 1.0f) * splatTexel.x);
+                extraRegion->y = std::max(0.0f, (std::floor(extraRegion->y / splatTexel.y) - 1.0f) * splatTexel.y);
+                extraRegion->z = std::min(extent.x, (std::ceil(extraRegion->z / splatTexel.x) + 1.0f) * splatTexel.x);
+                extraRegion->w = std::min(extent.y, (std::ceil(extraRegion->w / splatTexel.y) + 1.0f) * splatTexel.y);
+            }
+        }
+        const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
+        if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions, hasHeightEdit, extraRegion))
+            return false;
         const glm::vec2 square = FoliagePlacement::ClearingChange(extent).GetSquare();
         const i32 crownSquares = static_cast<i32>(std::ceil(ForestCanopy::CrownReach(layers) / std::min(square.x, square.y)));
 
@@ -3578,9 +3701,13 @@ namespace OloEngine
             .Table = *m_Table.GetSource(),
             .Registry = m_Canonical->Registry,
             .TreesAround = paintsCanopy ? 2 * crownSquares : -1,
+            .ExtraChangedRegion = extraRegion,
+            .OldHeights = hasHeightEdit && m_PublishedHeights.Num() == terrainData.GetHeightData().Num() ? &m_PublishedHeights : nullptr,
+            .SplatmapChanged = splatmapChanged,
         });
         if (!edit)
             return false;
+        const auto afterPrepare = std::chrono::steady_clock::now();
 
         const RendererMemoryOwnerScope memoryOwner("Foliage pinned representations", MemoryLifetime::Asset);
         FenceIdentityReaders();
@@ -3589,13 +3716,101 @@ namespace OloEngine
             profiles.Add(layer.BoundsProfile);
         Ref<FFoliageTreeTable> source = m_Table.GetSource();
         edit->Apply(layers, { profiles.GetData(), static_cast<sizet>(profiles.Num()) }, *source, m_Canonical->Registry);
+        const auto afterApply = std::chrono::steady_clock::now();
+        const bool clearingChanged = m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision();
+        bool canopyRepainted = false;
         if (paintsCanopy)
-            m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
-        KeepPublishedMasks(masks);
+        {
+            if (ForestCanopy::NeedsRepaintForEdit(layers, edit->GetTrees(), edit->GetChange(), extent,
+                                                  !edit->GetChunks().IsEmpty(), clearingChanged))
+            {
+                m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
+                canopyRepainted = true;
+            }
+            else
+            {
+                m_Canopy.SyncEditRevisions(terrainData);
+            }
+        }
+        const auto afterCanopy = std::chrono::steady_clock::now();
+        if (hasHeightEdit)
+        {
+            const auto& heights = terrainData.GetHeightData();
+            const u32 res = terrainData.GetResolution();
+            if (m_PublishedHeights.Num() == heights.Num() && res > 0u)
+            {
+                const glm::uvec4& r = *m_PendingHeightEdit;
+                const u32 rx0 = std::min(r.x, res);
+                const u32 rz0 = std::min(r.y, res);
+                const u32 rx1 = std::min(r.z, res);
+                const u32 rz1 = std::min(r.w, res);
+                for (u32 z = rz0; z < rz1; ++z)
+                    std::copy_n(heights.GetData() + static_cast<sizet>(z) * res + rx0, rx1 - rx0,
+                                m_PublishedHeights.GetData() + static_cast<sizet>(z) * res + rx0);
+            }
+            m_PendingHeightEdit.reset();
+        }
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
+        m_HeightEditSplatmapChange.reset();
+        m_PublishedMasks.Clearings = std::move(masks.Clearings);
+        m_PublishedMasks.Resolution = masks.Resolution;
+        m_PublishedMasks.ConstructionChannel = masks.ConstructionChannel;
+        m_PublishedMasks.PlaneViews = {};
+        m_PublishedMasks.ConstructionView = {};
+        m_PublishedMasks.GroundView = {};
+        if (exclusionChanged)
+        {
+            m_PublishedMasks.Construction.Reset();
+            const auto src = masks.ConstructionSpan();
+            if (!src.empty())
+                m_PublishedMasks.Construction.Append(src.data(), static_cast<i32>(src.size()));
+        }
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
+        // Invalidate only the ground-cover tiles overlapping the local edit so UpdateGroundCover
+        // does not wipe and regenerate every grass/heath/flower tile around the camera.
+        if (!m_Cover.empty() && m_CoverLayers == layers)
+        {
+            TerrainSource coverNow = m_CoverSource;
+            coverNow.ClearingRevision = now.ClearingRevision;
+            coverNow.ExclusionRevision = now.ExclusionRevision;
+            if (hasHeightEdit)
+            {
+                coverNow.HeightRevision = now.HeightRevision;
+                coverNow.SplatmapRevision = now.SplatmapRevision;
+            }
+            if (coverNow == now)
+            {
+                for (auto& [index, cover] : m_Cover)
+                {
+                    if (index >= layers.Num() || !(layers[index].CoverRadius > 0.0f) || !(layers[index].Density > 0.0f))
+                        continue;
+                    const f32 spacing = FoliagePlacement::SpacingForDensity(layers[index].Density);
+                    const i32 cells = std::max(1, static_cast<i32>(std::lround(8.0f / spacing)));
+                    const f32 tile = spacing * static_cast<f32>(cells);
+                    const sizet erased = std::erase_if(cover.Tiles, [&](const auto& entry)
+                                                       {
+                        const glm::vec2 low(static_cast<f32>(entry.first.first) * tile,
+                                            static_cast<f32>(entry.first.second) * tile);
+                        return edit->GetChange().Touches(low, low + tile); });
+                    if (erased > 0u)
+                        cover.Shown = ~0u;
+                }
+                m_CoverSource = now;
+            }
+        }
         ++m_ClearingEdits;
         if (edit->GetChunks().IsEmpty())
+        {
+            if (ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/false, canopyRepainted))
+                Renderer3D::InvalidateWorldTemporalHistories();
+            const auto ms = [](auto a, auto b)
+            { return std::chrono::duration<f64, std::milli>(b - a).count(); };
+            m_RebuildLatencyMs = ms(started, afterCanopy);
+            OLO_CORE_INFO("Foliage: local edit touched 0 chunks in {:.2f} ms (snapshot {:.2f}, prepare {:.2f}, canopy {:.2f})",
+                          m_RebuildLatencyMs, ms(started, afterSnapshot), ms(afterSnapshot, afterPrepare), ms(afterApply, afterCanopy));
             return true;
+        }
 
         const auto& registry = m_Canonical->Registry;
         for (const FoliageInstanceId id : registry.GetLastDelta().m_Added)
@@ -3605,6 +3820,15 @@ namespace OloEngine
             layer.Bounds = layer.Bounds.Union(record.m_LocalBounds);
             const auto reach = glm::max(record.m_LocalBounds.Max - record.m_Position, record.m_Position - record.m_LocalBounds.Min);
             layer.PlantReach = std::max({ layer.PlantReach, reach.x, reach.y, reach.z });
+        }
+        if (edit->GetUpdated() > 0u)
+        {
+            for (const u32 chunkIndex : edit->GetChunks())
+            {
+                const u32 layerIdx = source->GetChunks()[static_cast<i32>(chunkIndex)].Layer();
+                m_Layers[static_cast<i32>(layerIdx)].Bounds =
+                    m_Layers[static_cast<i32>(layerIdx)].Bounds.Union(source->GetChunkBounds(chunkIndex));
+            }
         }
         for (i32 i = 0; i < m_Layers.Num(); ++i)
         {
@@ -3621,7 +3845,9 @@ namespace OloEngine
         }
         // A failure leaves no buffer, and the next view writes the whole table.
         if (m_Table.IsValid())
-            (void)m_Table.WriteChunks({ edit->GetChunks().GetData(), static_cast<sizet>(edit->GetChunks().Num()) });
+            (void)m_Table.WriteChunks({ edit->GetChunks().GetData(), static_cast<sizet>(edit->GetChunks().Num()) },
+                                      edit->GetTileBoundsExpanded());
+        const auto afterUpload = std::chrono::steady_clock::now();
         // No slot's refs outlive the plants they were taken from.
         for (auto& slot : m_CullSlots)
             slot.Active = false;
@@ -3635,10 +3861,18 @@ namespace OloEngine
         m_LastStagedPublication = m_PublishedRebuildSerial;
         m_WindHistory.Reset();
         m_ReflectionSplit.Valid = false;
-        Renderer3D::InvalidateWorldTemporalHistories();
-        m_RebuildLatencyMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - started).count();
-        OLO_CORE_TRACE("Foliage: a construction edit removed {} and gave back {} plants in {} chunks in {:.2f} ms", edit->GetRemoved(),
-                       edit->GetAdded(), edit->GetChunks().Num(), m_RebuildLatencyMs);
+        // Mark temporal histories invalid in m_TemporalHistoryRegistry (and request FSR2 history
+        // reset) whenever visible foliage changed so TAA, FSR2, and ray-traced shadows do not ghost
+        // removed or moved trees.
+        if (ShouldInvalidateTemporalHistoriesForLocalEdit(/*chunksChanged=*/true, canopyRepainted))
+            Renderer3D::InvalidateWorldTemporalHistories();
+        const auto ms = [](auto a, auto b)
+        { return std::chrono::duration<f64, std::milli>(b - a).count(); };
+        m_RebuildLatencyMs = ms(started, std::chrono::steady_clock::now());
+        OLO_CORE_INFO("Foliage: local edit removed {}, added {} and updated {} plants in {} chunks in {:.2f} ms (snapshot {:.2f}, prepare {:.2f}, apply {:.2f}, canopy {:.2f}, upload {:.2f})",
+                      edit->GetRemoved(), edit->GetAdded(), edit->GetUpdated(), edit->GetChunks().Num(), m_RebuildLatencyMs,
+                      ms(started, afterSnapshot), ms(afterSnapshot, afterPrepare), ms(afterPrepare, afterApply),
+                      ms(afterApply, afterCanopy), ms(afterCanopy, afterUpload));
         return true;
     }
 
@@ -3805,6 +4039,10 @@ namespace OloEngine
                                          const TerrainStreamer* streamer, bool synchronous)
     {
         const TArray<FoliageLayer>& layers = WithKinds(authored);
+        m_PendingHeightEdit.reset();
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
+        m_HeightEditSplatmapChange.reset();
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
@@ -3815,6 +4053,10 @@ namespace OloEngine
             return false;
         }
         m_CanopyRetryFrames = 0;
+        m_PendingHeightEdit.reset();
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
+        m_HeightEditSplatmapChange.reset();
         m_RetryLayers.Reset();
         const auto started = std::chrono::steady_clock::now();
         CancelRebuild();
@@ -4556,6 +4798,10 @@ namespace OloEngine
         m_CanopyResyncRetryFrames = 0;
         m_CasterDistance = 0.0f;
         m_CanopyRetryFrames = 0;
+        m_PendingHeightEdit.reset();
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
+        m_HeightEditSplatmapChange.reset();
         m_RetryLayers.Reset();
         m_CanopyReadbackRefusals = 0;
         // Nothing retries a pending atlas mean until the next rebuild: measure it
