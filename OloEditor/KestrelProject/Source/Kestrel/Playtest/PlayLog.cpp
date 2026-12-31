@@ -3,6 +3,7 @@
 #include "Kestrel/Playtest/PlayLog.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Goals/KestrelGoals.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -12,9 +13,11 @@
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Playtest/FrameTrace.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
+#include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -28,6 +31,7 @@
 #include <cmath>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <optional>
 #include <utility>
 
@@ -101,7 +105,197 @@ namespace Kestrel
             }
             return text;
         }
+
+        std::string_view GoalName(Goals::Step step)
+        {
+            switch (step)
+            {
+                case Goals::Step::BuildLift:
+                    return "Build a lift";
+                case Goals::Step::OpenLiftAndPiste:
+                    return "Open a lift and a piste";
+                case Goals::Step::TicketOffice:
+                    return "Build a ticket office";
+                case Goals::Step::SeasonStart:
+                    return "Advance to the start of the season";
+                case Goals::Step::FeedGuests:
+                    return "Give your guests something to eat";
+                case Goals::Step::Done:
+                case Goals::Step::Count:
+                    break;
+            }
+            return {};
+        }
+
+        const Problems::Problem* FindCause(const TArray<Problems::Problem>& problems, Problems::Cause cause)
+        {
+            const auto found = std::ranges::find(problems, cause, &Problems::Problem::Cause);
+            return found != problems.end() ? &*found : nullptr;
+        }
+
+        std::string FormatProblem(const Problems::Problem& problem)
+        {
+            if (problem.Why.IsEmpty())
+                return std::string(problem.What.ToView());
+            return std::format("{} ({})", problem.What.ToView(), problem.Why.ToView());
+        }
+
+        // Why nobody came on a ski-season day, using the module's own reasons (Problems.cpp and
+        // Economy/demand, mirroring NobodyComes in ResortNeeds.cs).
+        std::string WhyNoGuests(const Scene& scene, u64 dayStart)
+        {
+            using Problems::Cause;
+            using Problems::Level;
+            using Problems::Problem;
+
+            const auto* site = Construction::Find(scene);
+            const Construction::Record* bestLift = nullptr;
+            std::optional<Problem> lacks;
+            std::optional<Problem> stands;
+            std::optional<Problem> dry;
+            std::optional<Problem> held;
+            i32 bestRank = std::numeric_limits<i32>::max();
+            bool free = false;
+            bool parted = false;
+            bool idle = false;
+
+            if (site)
+            {
+                for (const auto& record : site->Records)
+                {
+                    if (!record.Present || record.Status != Construction::Lifecycle::Green ||
+                        (record.Closures & ~static_cast<u32>(Construction::Daily)) != 0)
+                        continue;
+
+                    if (record.Kind == Construction::Kind::Trail)
+                    {
+                        const auto run = Problems::About(scene, record.Id);
+                        const bool cutOff = FindCause(run, Cause::NoAccess) || FindCause(run, Cause::NoReturn) ||
+                                            FindCause(run, Cause::ReturnClosed) || FindCause(run, Cause::LiftStopped);
+                        if (cutOff)
+                        {
+                            parted |= FindCause(run, Cause::LiftStopped) != nullptr;
+                            continue;
+                        }
+                        const auto* snow = FindCause(run, Cause::NoSnow);
+                        const auto* sweep = FindCause(run, Cause::SweepPending);
+                        if (snow && snow->Level > Level::Expected && (!dry || snow->Weight < dry->Weight))
+                            dry = *snow;
+                        if (!held && sweep)
+                            held = *sweep;
+                        free |= !snow && !sweep && !FindCause(run, Cause::WayHeld);
+                    }
+                    else if (record.Kind == Construction::Kind::Lift)
+                    {
+                        const auto about = Problems::About(scene, record.Id);
+                        const auto* way = FindCause(about, Cause::ReturnClosed);
+                        if (!way)
+                            way = FindCause(about, Cause::NoReturn);
+                        if (!way)
+                            way = FindCause(about, Cause::NoAccess);
+
+                        const Problem* still = nullptr;
+                        for (const auto& problem : about)
+                        {
+                            if (problem.Cause == Cause::NoLine || problem.Cause == Cause::UnknownType ||
+                                problem.Cause == Cause::NoOperator || problem.Cause == Cause::WindStop ||
+                                problem.Cause == Cause::ClosedForNow)
+                            {
+                                still = &problem;
+                                break;
+                            }
+                        }
+                        idle |= still != nullptr;
+
+                        const i32 wayRank = !way ? 0 : way->Cause == Cause::ReturnClosed ? 1
+                                                   : way->Cause == Cause::NoReturn       ? 2
+                                                                                         : 3;
+                        const i32 rank = 2 * wayRank + (still ? 1 : 0);
+                        if (rank < bestRank)
+                        {
+                            bestRank = rank;
+                            bestLift = &record;
+                            lacks = way ? std::optional<Problem>(*way) : std::nullopt;
+                            stands = still ? std::optional<Problem>(*still) : std::nullopt;
+                        }
+                    }
+                }
+            }
+
+            if (!bestLift)
+                return "no open lift";
+
+            const bool closed = lacks && lacks->Cause == Cause::ReturnClosed;
+            if (lacks && !closed)
+                return FormatProblem(*lacks);
+            if (closed && lacks->Level == Level::Expected && dry)
+                return FormatProblem(*dry);
+            if (closed)
+                return FormatProblem(*lacks);
+            if (!free && held)
+                return FormatProblem(*held);
+            const bool stopped = stands.has_value() || (!free && parted && idle);
+            if (!free && dry)
+                return FormatProblem(*dry);
+            if (stopped && stands)
+                return FormatProblem(*stands);
+
+            const auto* economy = Economy::Find(scene);
+            const auto* guests = Guests::Find(scene);
+            const Economy::BusinessDay* closedDay = nullptr;
+            if (economy && !economy->Days.IsEmpty() && economy->Days.Last().DayStart == dayStart)
+                closedDay = &economy->Days.Last();
+
+            Ledger::Money dayPrice = closedDay ? closedDay->DayPassPrice : Economy::PrimaryDayPassPrice(scene).value_or(guests ? guests->DayPassPrice : 0);
+            Ledger::Money usualPrice = 0;
+            if (const auto content = Content::ForScene(scene))
+            {
+                for (const ContentDefinition* def : content->GetDefinitions(Content::kPassProduct))
+                {
+                    if (def && def->GetString("Kind").value_or("") == "Day")
+                    {
+                        const Ledger::Money defaultPrice = def->GetInteger("DefaultPrice").value_or(0);
+                        usualPrice = def->GetInteger("ReferencePrice").value_or(defaultPrice);
+                        break;
+                    }
+                }
+            }
+            if ((guests && guests->DeclinedToday > 0) || (usualPrice > 0 && dayPrice > usualPrice))
+            {
+                std::string reason = usualPrice > 0
+                                         ? std::format("day pass costs {} (usual {})", Money(dayPrice), Money(usualPrice))
+                                         : std::format("day pass costs {}", Money(dayPrice));
+                if (guests && guests->DeclinedToday > 0)
+                    reason += std::format("; {} found the pass too dear", guests->DeclinedToday);
+                return reason;
+            }
+            if (closedDay && closedDay->Candidates == 0)
+                return "no demand";
+            return "no way up and down was open this morning";
+        }
     } // namespace
+
+    PlayLog::~PlayLog()
+    {
+        Unregister();
+    }
+
+    void PlayLog::ResetArrivalReasons()
+    {
+        m_ArrivalReasonDay = ~0ull;
+        m_ArrivalReasonLastSecond = 0;
+        m_ArrivalReasonKey = { ~0ull, ~0ull, ~0ull, ~0ull };
+        m_ArrivalReasonCurrent.clear();
+        m_ArrivalReasons.clear();
+    }
+
+    void PlayLog::Unregister()
+    {
+        if (m_DayEndHandle != 0)
+            Guests::RemoveDayEndObserver(std::exchange(m_DayEndHandle, 0));
+        if (m_TickHandle != 0)
+            Clock::RemoveTickObserver(std::exchange(m_TickHandle, 0));
+    }
 
     std::string PlayDate(const Scene& scene)
     {
@@ -111,9 +305,32 @@ namespace Kestrel
 
     void PlayLog::Start(const Scene& scene, std::string_view how)
     {
-        *this = {};
+        Unregister();
+        m_Names.clear();
+        m_NamesRevision = ~0ull;
+        m_NamesGiven = ~0ull;
+        m_Day = {};
+        m_LastWrittenDay.reset();
+        m_GoalStep.reset();
+        ResetArrivalReasons();
+        m_HadGuests = false;
+        m_HadRides = false;
+        m_Played = 0.0;
+        m_SinceStatus = 0.0;
+        m_Frames.clear();
         m_Running = true;
+        m_DayEndHandle = Guests::AddDayEndObserver(scene, [this](const Scene& s, u64 midnight, u64 recoveredAtMidnight)
+                                                   { OnDayEnded(s, midnight, recoveredAtMidnight); });
+        m_TickHandle = Clock::AddTickObserver(scene, [this](const Scene& s, const CalendarConfig& config, u64 start, u32 seconds)
+                                              { OnTick(s, config, start, seconds); });
         RememberNames(scene);
+        if (const auto* goals = Goals::Find(scene))
+            m_GoalStep = goals->Step;
+        if (const auto* clock = Clock::Find(scene))
+        {
+            m_Day.Number = clock->State.Now / kSecondsPerDay;
+            m_Day.Date = PlayDate(scene).substr(0, 10);
+        }
         // A loaded game may have had both. Rides are counted for today only; of the days before, the
         // reputation remembers whether anybody skied a run, and that never fades to nothing.
         if (const auto* guests = Guests::Find(scene))
@@ -130,9 +347,10 @@ namespace Kestrel
     {
         if (!m_Running)
             return;
-        WriteDay(false);
+        WriteDay(m_Day, false);
         OLO_INFO("[Play] The game is left after {:.0f} minutes of play", m_Played / 60.0);
         m_Running = false;
+        Unregister();
     }
 
     void PlayLog::RememberNames(const Scene& scene)
@@ -169,8 +387,7 @@ namespace Kestrel
 
     void PlayLog::Command(const Scene& scene, const GameCommandRecord& record)
     {
-        // Folding the goals away is no event of the game.
-        if (!m_Running || record.Name == Goals::kFoldCommand)
+        if (!m_Running)
             return;
         std::string_view name = record.Name;
         if (name.starts_with("Kestrel."))
@@ -280,6 +497,11 @@ namespace Kestrel
             if (const auto command = Read<Research::ResearchCommand>(record))
                 text = std::format("researched {} for {}", ContentName(scene, command->Node), Money(command->QuotedCost));
         }
+        else if (record.Name == Goals::kFoldCommand)
+        {
+            if (const auto command = Read<Goals::FoldCommand>(record))
+                text = command->Folded ? "folded the goals" : "showed the goals";
+        }
         OLO_INFO("[Play] {}: {}", PlayDate(scene), text);
         RememberNames(scene);
     }
@@ -340,22 +562,148 @@ namespace Kestrel
         OLO_INFO("[Play] {}: {}", PlayDate(scene), text);
     }
 
-    void PlayLog::WriteDay(bool over) const
+    void PlayLog::WriteDay(const Day& day, bool over) const
     {
-        if (m_Day.Arrived == 0)
+        if (day.Arrived == 0)
             return;
-        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}, food {}, satisfaction {}", m_Day.Arrived, m_Day.Peak,
-                                       m_Day.Rides, m_Day.Runs, Money(m_Day.Revenue), Money(m_Day.Food), m_Day.Satisfaction);
+        std::string text = std::format("{} guests, at most {} at once, {} rides, {} runs, passes {}", day.Arrived, day.Peak,
+                                       day.Rides, day.Runs, Money(day.Revenue));
+        if (day.SeasonPasses > 0 || day.SeasonRevenue != 0)
+            text += std::format(", season passes {} ({})", day.SeasonPasses, Money(day.SeasonRevenue));
+        text += std::format(", food {}", Money(day.Food));
+        if (day.OtherIncome != 0)
+            text += std::format(", other income {}", Money(day.OtherIncome));
+        if (day.Costs != 0)
+            text += std::format(", costs {}", Money(day.Costs));
+        text += std::format(", satisfaction {}", day.Satisfaction);
         // While the clock advances, one frame can hold hours.
-        if (over && m_Day.Second < 22 * 3'600)
-            text += std::format("; last seen at {:02}:{:02}", m_Day.Second / 3'600, m_Day.Second / 60 % 60);
-        if (m_Day.Declined)
-            text += std::format("; {} found the pass too dear", m_Day.Declined);
-        if (const auto left = Counts(m_Day.Left, kLeft); !left.empty())
+        if (over && day.Second < 22 * 3'600)
+            text += std::format("; last seen at {:02}:{:02}", day.Second / 3'600, day.Second / 60 % 60);
+        if (day.Declined)
+            text += std::format("; {} found the pass too dear", day.Declined);
+        if (const auto left = Counts(day.Left, kLeft); !left.empty())
             text += "; went home: " + left;
-        if (const auto complaints = Counts(m_Day.Complaints, kComplaints); !complaints.empty())
+        if (const auto complaints = Counts(day.Complaints, kComplaints); !complaints.empty())
             text += "; complaints: " + complaints;
-        OLO_INFO("[Play] The day {} had {}{}", m_Day.Date, over ? "" : "so far ", text);
+        OLO_INFO("[Play] The day {} had {}{}", day.Date, over ? "" : "so far ", text);
+    }
+
+    void PlayLog::OnTick(const Scene& scene, const CalendarConfig& config, u64 start, u32 seconds)
+    {
+        if (!m_Running || seconds == 0)
+            return;
+        const u64 dayStart = start - start % kSecondsPerDay;
+        const u64 windowStart = dayStart + config.LiftsOpenSecond;
+        const u64 windowEnd = windowStart + Guests::Tuning::kArrivalWindowSeconds;
+        const u64 from = std::max(start, windowStart);
+        const u64 to = std::min(start + seconds, windowEnd);
+        if (from >= to)
+            return;
+        const CalendarDate date = Calendar::DateOf(dayStart, config);
+        if (!Calendar::IsSkiSeasonDay(date.Month, date.Day, config))
+            return;
+        if (const auto* guests = Guests::Find(scene); guests && guests->ArrivedToday > 0)
+            return;
+        const u64 dayNumber = dayStart / kSecondsPerDay;
+        if (m_ArrivalReasonDay != dayNumber || start < m_ArrivalReasonLastSecond)
+        {
+            ResetArrivalReasons();
+            m_ArrivalReasonDay = dayNumber;
+        }
+        m_ArrivalReasonLastSecond = start;
+
+        const auto* site = Construction::Find(scene);
+        const auto* economy = Economy::Find(scene);
+        const auto* snow = Snow::Find(scene);
+        const std::array<u64, 4> key{ site ? site->Revision : 0, economy ? economy->Revision : 0, snow ? snow->Revision : 0, to / 600 };
+        if (m_ArrivalReasonCurrent.empty() || key != m_ArrivalReasonKey)
+        {
+            m_ArrivalReasonKey = key;
+            m_ArrivalReasonCurrent = WhyNoGuests(scene, dayStart);
+        }
+        const u64 duration = to - from;
+        for (auto& [reason, held] : m_ArrivalReasons)
+        {
+            if (reason == m_ArrivalReasonCurrent)
+            {
+                held += duration;
+                return;
+            }
+        }
+        m_ArrivalReasons.emplace_back(m_ArrivalReasonCurrent, duration);
+    }
+
+    void PlayLog::OnDayEnded(const Scene& scene, u64 midnight, u64 recoveredAtMidnight)
+    {
+        if (!m_Running || midnight < kSecondsPerDay)
+            return;
+        const auto* clock = Clock::Find(scene);
+        if (!clock)
+            return;
+        const CalendarConfig config = Clock::ConfigOf(*clock);
+        const u64 dayStart = midnight - kSecondsPerDay;
+        const u64 dayNumber = dayStart / kSecondsPerDay;
+        if (m_LastWrittenDay && *m_LastWrittenDay == dayNumber)
+            return;
+        const CalendarDate ended = Calendar::DateOf(dayStart, config);
+        const std::string date = std::format("{:04}-{:02}-{:02}", ended.Year, ended.Month, ended.Day);
+        if (const auto* guests = Guests::Find(scene); guests && guests->ArrivedToday > 0)
+        {
+            if (!m_HadGuests)
+            {
+                m_HadGuests = true;
+                OLO_INFO("[Play] {}: the first guest is here, after {:.0f} minutes of play", DateText(dayStart + config.LiftsOpenSecond, config), m_Played / 60.0);
+            }
+            if (!m_HadRides && guests->RidesToday > 0)
+            {
+                m_HadRides = true;
+                OLO_INFO("[Play] {}: the first ride is over", DateText(dayStart + config.LiftsOpenSecond, config));
+            }
+            Day day;
+            day.Number = dayNumber;
+            day.Date = date;
+            day.Second = kSecondsPerDay;
+            day.Arrived = guests->ArrivedToday;
+            day.Declined = guests->DeclinedToday;
+            day.Rides = guests->RidesToday;
+            day.Runs = guests->RunsToday;
+            day.Peak = guests->PeakToday;
+            day.Satisfaction = Guests::Satisfaction(*guests);
+            day.Revenue = guests->RevenueToday;
+            day.Food = guests->Day.FoodRevenue;
+            if (const auto* economy = Economy::Find(scene); economy && !economy->Days.IsEmpty() && economy->Days.Last().DayStart == dayStart)
+            {
+                const auto& closedDay = economy->Days.Last();
+                day.SeasonPasses = closedDay.SeasonPassesSold;
+                day.SeasonRevenue = closedDay.Flows.Passes - day.Revenue;
+                day.Food = closedDay.Flows.Food;
+                day.OtherIncome = closedDay.Flows.OtherIncome;
+                day.Costs = closedDay.Flows.Costs();
+            }
+            day.Left = guests->LeftToday;
+            day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += recoveredAtMidnight;
+            day.Complaints = guests->Day.Complaints;
+            WriteDay(day, true);
+        }
+        else if (Calendar::IsSkiSeasonDay(ended.Month, ended.Day, config))
+        {
+            std::string reason;
+            if (m_ArrivalReasonDay == dayNumber && !m_ArrivalReasons.empty())
+            {
+                const auto longest = std::ranges::max_element(m_ArrivalReasons, {}, &std::pair<std::string, u64>::second);
+                reason = longest->first;
+            }
+            else
+            {
+                reason = WhyNoGuests(scene, dayStart);
+            }
+            OLO_INFO("[Play] The day {} had no guests: {}", date, reason);
+        }
+        ResetArrivalReasons();
+        m_LastWrittenDay = dayNumber;
+        m_Day = {};
+        m_Day.Number = midnight / kSecondsPerDay;
+        m_Day.Date = DateText(midnight, config).substr(0, 10);
     }
 
     void PlayLog::Frame(const Scene& scene, f32 frameMs, bool played)
@@ -364,16 +712,53 @@ namespace Kestrel
         static_assert(std::tuple_size_v<decltype(Day::Complaints)> == Guests::kReasons);
         if (!m_Running)
             return;
+        if (const auto* goals = Goals::Find(scene))
+        {
+            if (!m_GoalStep)
+            {
+                m_GoalStep = goals->Step;
+            }
+            else if (goals->Step > *m_GoalStep)
+            {
+                for (u32 step = static_cast<u32>(*m_GoalStep); step < static_cast<u32>(goals->Step); ++step)
+                {
+                    const auto name = GoalName(static_cast<Goals::Step>(step));
+                    if (!name.empty())
+                        OLO_INFO("[Play] {}: goal reached: {}, after {:.0f} minutes of play", PlayDate(scene), name, m_Played / 60.0);
+                }
+                if (goals->Step == Goals::Step::Done)
+                    OLO_INFO("[Play] {}: all goals reached, after {:.0f} minutes of play", PlayDate(scene), m_Played / 60.0);
+                m_GoalStep = goals->Step;
+            }
+            else if (goals->Step < *m_GoalStep)
+            {
+                m_GoalStep = goals->Step;
+            }
+        }
         const auto* clock = Clock::Find(scene);
         if (const auto* guests = Guests::Find(scene); guests && clock)
         {
             const u64 day = clock->State.Now / kSecondsPerDay;
-            if (day != m_Day.Number || m_Day.Date.empty())
+            if (day < m_Day.Number)
             {
-                // Those still out at midnight are brought home in the step that starts the new day.
-                if (day == m_Day.Number + 1)
-                    m_Day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
-                WriteDay(true);
+                // The clock went backwards (e.g. an in-place save restore): discard the aborted day.
+                m_Day = {};
+                m_Day.Number = day;
+                m_Day.Date = PlayDate(scene).substr(0, 10);
+                ResetArrivalReasons();
+                if (m_LastWrittenDay && *m_LastWrittenDay >= day)
+                    m_LastWrittenDay.reset();
+            }
+            else if (day > m_Day.Number || m_Day.Date.empty())
+            {
+                // Fallback if the clock jumped past midnight without firing ClockEventClass::Day.
+                if (day > m_Day.Number && !m_Day.Date.empty() && (!m_LastWrittenDay || *m_LastWrittenDay != m_Day.Number))
+                {
+                    if (day == m_Day.Number + 1)
+                        m_Day.Left[static_cast<sizet>(Guests::Departure::Recovered)] += guests->RecoveredOvernight;
+                    WriteDay(m_Day, true);
+                    m_LastWrittenDay = m_Day.Number;
+                }
                 m_Day = {};
                 m_Day.Number = day;
                 m_Day.Date = PlayDate(scene).substr(0, 10);
@@ -386,7 +771,19 @@ namespace Kestrel
             m_Day.Peak = guests->PeakToday;
             m_Day.Satisfaction = Guests::Satisfaction(*guests);
             m_Day.Revenue = guests->RevenueToday;
+            m_Day.SeasonPasses = 0;
+            m_Day.SeasonRevenue = 0;
             m_Day.Food = guests->Day.FoodRevenue;
+            m_Day.OtherIncome = 0;
+            m_Day.Costs = 0;
+            if (const auto current = Economy::CurrentBusinessDay(scene))
+            {
+                m_Day.SeasonPasses = current->SeasonPassesSold;
+                m_Day.SeasonRevenue = current->Flows.Passes - m_Day.Revenue;
+                m_Day.Food = current->Flows.Food;
+                m_Day.OtherIncome = current->Flows.OtherIncome;
+                m_Day.Costs = current->Flows.Costs();
+            }
             m_Day.Left = guests->LeftToday;
             m_Day.Complaints = guests->Day.Complaints;
             if (!m_HadGuests && guests->ArrivedToday > 0)
