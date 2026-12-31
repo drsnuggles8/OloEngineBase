@@ -345,6 +345,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp
         Tests/KestrelSkiSchoolVisualEvidenceTest.cpp
+        Tests/KestrelStandingVisualEvidenceTest.cpp
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp

@@ -100,12 +100,20 @@ namespace Kestrel::ValleyVisuals
         const Arrival::Valley* Valley = nullptr;
         u64 GroundKey = ~0ull;
 
-        Track Road;        // its middle, from the valley's lower edge upwards
-        f32 StopAlong = 0; // where the coaches' part of it ends
+        Track Road;                // its middle, from the valley's lower edge upwards
+        f32 StopAlong = 0;         // where the coaches' part of it ends
         glm::vec2 RoadMin{ 0.0f }; // XZ bounds of Road + Circle + Yard for fast rejection
         glm::vec2 RoadMax{ 0.0f };
-        Track Drive;       // a coach's way: in on the right, round the circle, out on the right
-        f32 StandsAt = 0;  // along Drive, at the stop
+        // Those bounds in squares: which stretches of Road reach into each. Everybody is asked for every frame.
+        struct RoadCell
+        {
+            i32 First = 0, Last = 0; // Road.Points [First, Last): the ends of those stretches
+            bool Reached = false;    // by one of them, the circle or the yard
+        };
+        OloEngine::TArray<RoadCell> RoadCells;
+        i32 RoadColumns = 0;
+        Track Drive;      // a coach's way: in on the right, round the circle, out on the right
+        f32 StandsAt = 0; // along Drive, at the stop
         glm::vec3 Circle{ 0.0f };
         Spot Platform;                   // the middle of the people waiting, looking at the coach
         glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
@@ -175,10 +183,8 @@ namespace Kestrel::ValleyVisuals
     // height `rawHeight` at `point` (0 far from the road). Fast-skips outside the road's bounds.
     [[nodiscard]] f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight);
 
-    // Appends 2D keep-out capsules for the valley road (including banks), turning circle and yard.
-    void CollectRoadKeepOuts(const World& world, OloEngine::TArray<LiftBoarding::KeepOut>& out);
-    // Appends keep-out capsules for the valley road (if `valley` is given, or from Arrival::Places::kRoad)
-    // and all ski pistes in the scene's piste network.
+    // Appends where nobody waits, rests or has a lesson: the road with its banks, the turning circle and the yard as
+    // `valley` has laid them (null: by the line they follow), and every piste but its last metres at a station.
     void CollectKeepOuts(const OloEngine::Scene& scene, const World* valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
 
     // How somebody on the way in or out is drawn.

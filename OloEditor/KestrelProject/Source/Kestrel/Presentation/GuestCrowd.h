@@ -119,11 +119,11 @@ namespace Kestrel::GuestCrowd
     // What stands by a node, for the people who wait there.
     struct Surroundings
     {
-        OloEngine::TArray<LiftBoarding::Area> Areas;       // ground kept free: stations, queues, tracks
-        OloEngine::TArray<LiftBoarding::KeepOut> KeepOut;  // nearby roads and pistes within 35 m of this node
-        std::optional<glm::vec2> Stop;                     // where people who ski there stop before it (#2377)
-        u64 Record = 0;                              // a built line whose station's snow they stand on, or 0
-        i32 End = 0;                                 // that station: 0 the valley's, 1 the top one
+        OloEngine::TArray<LiftBoarding::Area> Areas;      // ground kept free: stations, queues, tracks
+        OloEngine::TArray<LiftBoarding::KeepOut> KeepOut; // nearby roads and pistes within 35 m of this node
+        std::optional<glm::vec2> Stop;                    // where people who ski there stop before it (#2377)
+        u64 Record = 0;                                   // a built line whose station's snow they stand on, or 0
+        i32 End = 0;                                      // that station: 0 the valley's, 1 the top one
         // Everybody who sets off from here came up that one lift, so a guest who
         // was handed back a moment ago is still on its way out of it.
         bool ByLift = false;
@@ -154,6 +154,30 @@ namespace Kestrel::GuestCrowd
         f32 Slower = 1.0f; // on the line: how many times longer its lift takes now than its type does
     };
 
+    // Who stands with whom beside the start of a run (#2358). A picture only: the simulation knows nobody's company.
+    struct Companies
+    {
+        struct Company
+        {
+            u64 Id = 0;
+            glm::vec2 Heart{ 0.0f };
+            u32 Size = 1;                 // how many it has room for
+            std::array<u64, 4> Members{}; // 0: gone, or not here yet
+        };
+        struct Seat
+        {
+            u64 Node = 0;
+            u64 Company = 0; // 0: no room there
+            u32 Index = 0;
+            glm::vec2 Heart{ 0.0f };
+            bool Left = false; // it has skied off since
+        };
+        std::unordered_map<u64, std::vector<Company>> ByNode;
+        std::unordered_map<u64, Seat> Seats; // by guest; kept after it has skied off, since its run begins there
+        u64 Last = 0;
+        u64 ReadAt = ~0ull; // the tick those who left were last looked for
+    };
+
     // Everything MapGuest reads besides the guest: derived from the piste
     // network, the lifts and the content, rebuilt when they change, never saved
     // or digested. Riders are re-read every frame (queues move every tick).
@@ -165,6 +189,7 @@ namespace Kestrel::GuestCrowd
         bool Known = false;
         std::optional<glm::vec2> Stop; // its own, short of a station (#2377)
         LiftBoarding::Place Beside;
+        Companies::Seat Company; // at the top of a lift: instead of Beside
     };
 
     struct ProxyWorld
@@ -194,9 +219,12 @@ namespace Kestrel::GuestCrowd
         // Looked up by node and guest; whoever lands on a taken one replaces it. Refresh sizes it for the guests present and
         // empties it with Nodes and Places. Empty, as in a world made by hand, everything is worked out each time.
         mutable std::vector<Settled> Standing;
+        mutable Companies Together;
         SkiClass::World Classes; // the ski schools and their pupils (#1859)
-        // Roads and pistes nobody waits, queues, rests or takes lessons on (rebuilt with network/ground).
+        // Roads and pistes: nobody waits, queues, rests or has a lesson there. A key of what is in it, and of what it was read from.
         OloEngine::TArray<LiftBoarding::KeepOut> KeepOut;
+        u64 KeepOutKey = 0;
+        u64 KeepOutRead = ~0ull;
         u64 NetworkRevision = ~0ull;
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;

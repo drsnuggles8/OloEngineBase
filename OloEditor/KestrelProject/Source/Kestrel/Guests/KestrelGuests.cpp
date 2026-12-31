@@ -715,7 +715,8 @@ namespace Kestrel::Guests
             Bring(context, guest, at, Departure::Injured);
         }
 
-        Snow::Quality SkiSurface(Context& context, const RoutingSegment& segment, u64 guestId)
+        // `passes`: the guest skis over it now, which wears it.
+        Snow::Quality SkiSurface(Context& context, const RoutingSegment& segment, u64 guestId, bool passes = true)
         {
             // Flat headless networks need no terrain or snow field. A real
             // bare cell is a distinct quality, even at the edge of the map.
@@ -731,7 +732,8 @@ namespace Kestrel::Guests
             const auto surface = Snow::Classify(field.Grid[index].Snow, field.Wear[index]);
             // One pass at the same sample the guest judged. Alternate banks
             // by stable identity without consuming any route or incident draws.
-            Snow::RecordTraffic(*context.Snowpack, { cell(uv->x), cell(uv->y), 1, segment.SnowWidthMetres, (guestId & 1) ? 1 : -1 });
+            if (passes)
+                Snow::RecordTraffic(*context.Snowpack, { cell(uv->x), cell(uv->y), 1, segment.SnowWidthMetres, (guestId & 1) ? 1 : -1 });
             return surface;
         }
 
@@ -817,7 +819,8 @@ namespace Kestrel::Guests
                 const u32 weakness = 1'000u - std::min<u32>(guest.Skill, 1'000u);
                 const u32 weakCurve = weakness * weakness / 1'000u; // experts stop rarely; beginners/intermediates stop clearly more often
                 const u32 lengthFactor = std::min<u32>(1'000u, (segment.Travel - 15u) * 1'000u / 60u);
-                const u32 steepPercent = segment.AssessedRank >= 3 ? 130u : segment.AssessedRank == 2 ? 100u : 75u;
+                const u32 steepPercent = segment.AssessedRank >= 3 ? 130u : segment.AssessedRank == 2 ? 100u
+                                                                                                      : 75u;
                 const u32 rawChance = (20u + fatigueShare * 260u / 1'000u + weakCurve * 340u / 1'000u) * lengthFactor / 1'000u * steepPercent / 100u;
                 const u32 chance = std::min<u32>(450u, guest.Skill >= 650u && fatigueShare < 500u ? rawChance / 3u : rawChance);
                 auto breatherRng = KestrelRng::FromSeed(context.Rng.State ^ guest.Id, at ^ segment.Id ^ 0xB4EA7E4ull);
@@ -1509,6 +1512,18 @@ namespace Kestrel::Guests
                 return onward && onward->Kind == PisteNetwork::SegmentKind::Ski && onward->ConstructionObject == segment->ConstructionObject; });
         }
 
+        // Seconds from where it takes a breather to the end of its run, at the pace it came down to there.
+        u64 AfterBreather(Context& context, const Guest& guest)
+        {
+            const auto* segment = SegmentOf(context, guest.Where);
+            const auto open = std::ranges::find(context.Guests.Routing.Segments, guest.Where, &RoutingSegment::Id);
+            const u64 slower = open != context.Guests.Routing.Segments.end()
+                                   ? Tuning::kSurfaceTravel[static_cast<sizet>(SkiSurface(context, *open, guest.Id, false))]
+                                   : 1'000;
+            const u64 whole = segment ? SpeedTravel(guest, segment->TravelSeconds) * slower / 1'000 : 30;
+            return std::max<u64>(1, whole * (1'000 - BreatherPermille(guest)) / 1'000);
+        }
+
         // A run's end (or mid-run breather transition): the guest is on the segment and acts.
         void FinishRun(Context& context, Guest& guest, u64 at)
         {
@@ -1536,9 +1551,7 @@ namespace Kestrel::Guests
                     }
                     // Closed mid-run: finish skiing without stopping or updating Since.
                     guest.Day.Standing = Halt::AfterBreather;
-                    const auto* seg = SegmentOf(context, guest.Where);
-                    const u64 fullTravel = seg ? SpeedTravel(guest, seg->TravelSeconds) : 30ull;
-                    const u64 rem = std::max<u64>(1, fullTravel * (1'000u - BreatherPermille(guest)) / 1'000u);
+                    const u64 rem = AfterBreather(context, guest);
                     guest.WakeAt = at + rem;
                     PushWake(context.Guests, guest);
                     return;
@@ -1547,9 +1560,7 @@ namespace Kestrel::Guests
                 {
                     // Breather finished: resume skiing the remainder of the segment.
                     guest.Day.Standing = Halt::AfterBreather;
-                    const auto* seg = SegmentOf(context, guest.Where);
-                    const u64 fullTravel = seg ? SpeedTravel(guest, seg->TravelSeconds) : 30ull;
-                    const u64 rem = std::max<u64>(1, fullTravel * (1'000u - BreatherPermille(guest)) / 1'000u);
+                    const u64 rem = AfterBreather(context, guest);
                     if (stillOpen)
                         guest.Since = at;
                     guest.WakeAt = at + rem;

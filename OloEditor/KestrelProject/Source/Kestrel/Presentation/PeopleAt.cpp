@@ -145,10 +145,13 @@ namespace Kestrel::PeopleAt
                 case Guests::Activity::Deciding:
                     break;
             }
+            // Also on the way home.
+            if (guest.Act == Guests::Activity::Skiing && guest.Day.Standing == Guests::Halt::Breather)
+                return "Takes a breather beside the run";
             if (guest.Leaving != Guests::Departure::None)
                 return GoesHome(guest.Leaving);
             if (guest.Act == Guests::Activity::Skiing)
-                return guest.Day.Standing == Guests::Halt::Breather ? "Takes a breather beside the run" : "Skis down";
+                return "Skis down";
             // Why it stands there (#2293).
             switch (guest.Day.Standing)
             {

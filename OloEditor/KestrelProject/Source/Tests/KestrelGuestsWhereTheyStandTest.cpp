@@ -38,8 +38,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <map>
@@ -212,7 +214,8 @@ namespace Kestrel::Tests
         f64 now = GuestCrowd::PresentationSeconds(*scene);
         f32 minClearance = std::numeric_limits<f32>::max();
         bool sawCoach = false;
-        for (u32 step = 0; step < 600; ++step)
+        // Until one has come right up to that person, and long enough after for it to drive on if it did not stop.
+        for (u32 step = 0, after = 0; step < 4'000 && after < 80; ++step, after += minClearance < 6.0f)
         {
             now += 0.25;
             GuestCrowd::BuildMembers(*scene, world, now, static_cast<f32>(step) * 0.25f, clips, prev, cur);
@@ -245,6 +248,7 @@ namespace Kestrel::Tests
         }
         EXPECT_TRUE(sawCoach) << "control: a coach drove along the road";
         std::cout << "[CoachSafety] minClearance=" << minClearance << " m\n";
+        EXPECT_LT(minClearance, 6.0f) << "control: a coach came up to that person";
         EXPECT_GT(minClearance, 0.2f) << "coach drove through the guest on the road!";
     }
 
@@ -282,6 +286,103 @@ namespace Kestrel::Tests
         }
     }
 
+    // Points 15 and 12: whoever stands still, in a queue or on a break, stands neither on the road nor on a piste.
+    TEST(KestrelGuestsWhereTheyStand, NobodyStandsOnARoadOrAPiste)
+    {
+        auto scene = LoadOwnerSaveCopy();
+        if (!scene)
+            GTEST_SKIP() << "owner playtest save not present";
+        TArray<LiftBoarding::KeepOut> keepOut;
+        {
+            ValleyVisuals::World valley;
+            ValleyVisuals::Refresh(*scene, valley);
+            ValleyVisuals::CollectKeepOuts(*scene, &valley, keepOut);
+        }
+        ASSERT_GT(keepOut.Num(), 0);
+        const auto positions = [&]
+        {
+            std::map<u64, glm::vec3> at;
+            for (const auto& body : GuestCrowd::Members(*scene))
+            {
+                for (const auto& member : body)
+                    at[member.StableID] = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+            }
+            return at;
+        };
+        u32 stood = 0, queued = 0, onRoad = 0, onPiste = 0, longest = 0;
+        std::map<std::string, u32> who;
+        const char* map = std::getenv("OLO_KESTREL_STANDING_MAP");
+        for (u32 round = 0; round < 12; ++round)
+        {
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 900));
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+            for (u32 i = 0; i < 8; ++i)
+            {
+                scene->OnUpdateRuntime(Timestep{ 0.25f });
+                GuestCrowd::Present(*scene, 0.25f, false);
+            }
+            const auto before = positions();
+            const f64 then = GuestCrowd::PresentationSeconds(*scene);
+            for (u32 i = 0; i < 8; ++i)
+            {
+                scene->OnUpdateRuntime(Timestep{ 0.25f });
+                GuestCrowd::Present(*scene, 0.25f, false);
+            }
+            const f64 passed = GuestCrowd::PresentationSeconds(*scene) - then;
+            ASSERT_GT(passed, 0.0);
+            std::ofstream file;
+            if (map)
+            {
+                file.open(std::format("{}-{}.csv", map, round));
+                for (const auto& one : keepOut)
+                    file << std::format("keep,{},{},{},{},{},{}\n", one.A.x, one.A.y, one.B.x, one.B.y, one.HalfWidth, one.Road ? 1 : 0);
+                for (const auto& [id, line] : GuestCrowd::LiftFrame(*scene)->Lines)
+                {
+                    longest = std::max(longest, line.Queue);
+                    for (const auto& point : std::span(line.Bottom.Queue.Points).first(line.Bottom.Queue.Count))
+                    {
+                        const auto at = line.Stations[0].PointAt({ point.At }, line.Yaw);
+                        file << std::format("queue,{},{},{},{},{}\n", id, at.x, at.z, line.Queue, line.Bottom.Cramped ? 1 : 0);
+                    }
+                }
+            }
+            for (const auto& [stable, at] : positions())
+            {
+                const auto was = before.find(stable);
+                const auto* guest = GuestCrowd::GuestShown(*scene, Lifts::kGuestRiderBit | stable);
+                if (was == before.end() || !guest || glm::distance(was->second, at) > 0.2 * passed)
+                    continue;
+                if (guest->Act != Guests::Activity::WithLift && guest->Act != Guests::Activity::Deciding)
+                    continue;
+                // Whoever's run has just ended is still on its way from there to the queue.
+                if (guest->Act == Guests::Activity::WithLift && GuestCrowd::PresentationSeconds(*scene) < static_cast<f64>(guest->Since) + 30.0)
+                    continue;
+                ++stood;
+                queued += guest->Act == Guests::Activity::WithLift;
+                const glm::vec2 here(at.x, at.z);
+                bool road = false, piste = false;
+                for (const auto& one : keepOut)
+                {
+                    // On the road itself, or on the prepared snow: a ski's width over the edge is not in the way.
+                    if (one.Contains(here, one.Road ? -1.5f : -0.8f))
+                        (one.Road ? road : piste) = true;
+                }
+                if (file.is_open())
+                    file << std::format("guest,{},{},{},{},{},{}\n", stable, at.x, at.z, static_cast<u32>(guest->Act), static_cast<u32>(guest->Day.Standing), road || piste ? 1 : 0);
+                onRoad += road;
+                onPiste += piste;
+                if (road || piste)
+                    ++who[std::format("{} act {} halt {} at {} guest {}", road ? "road" : "piste", static_cast<u32>(guest->Act), static_cast<u32>(guest->Day.Standing), guest->Where, stable)];
+            }
+        }
+        std::cout << "[Standing] stood=" << stood << " queued=" << queued << " longest queue=" << longest << " onRoad=" << onRoad << " onPiste=" << onPiste << "\n";
+        for (const auto& [what, count] : who)
+            std::cout << "  " << what << ": " << count << "\n";
+        EXPECT_GT(queued, 100u) << "control: there were queues";
+        EXPECT_EQ(onRoad, 0u);
+        EXPECT_EQ(onPiste, 0u);
+    }
+
     // Point 7: follow every drawn guest over several hours at watch speed and all other speeds
     // and report any move faster than physically possible.
     TEST(KestrelGuestsWhereTheyStand, NoGuestTeleportsFromPisteToLiftAtAnySpeed)
@@ -305,12 +406,16 @@ namespace Kestrel::Tests
             f32 worstSpeed = 0.0f;
             std::string worstReport;
             u32 totalSamples = 0;
+            f32 fastestToLift = 0.0f;
+            std::array<u32, 12> toLift{}; // steps by speed, two metres a second each
 
             for (u32 step = 0; step < steps; ++step)
             {
                 scene->OnUpdateRuntime(Timestep{ realDt });
                 GuestCrowd::Present(*scene, realDt, false);
                 const f64 simNow = GuestCrowd::PresentationSeconds(*scene);
+                const auto* frame = GuestCrowd::LiftFrame(*scene);
+                const auto* riders = frame ? &frame->Riders : nullptr;
                 for (const auto& body : GuestCrowd::Members(*scene))
                 {
                     for (const auto& m : body)
@@ -331,6 +436,12 @@ namespace Kestrel::Tests
                                 const f32 dist = glm::distance(pos, it->second.Pos);
                                 const f32 speedMps = dist / static_cast<f32>(dt);
                                 ++totalSamples;
+                                // On its own skis from the end of a run into the queue: at a glide, not at the speed of a run.
+                                if (act == Guests::Activity::WithLift && it->second.Act == Guests::Activity::WithLift && riders && !riders->contains(gid) && speedMps > 0.5f)
+                                {
+                                    fastestToLift = std::max(fastestToLift, speedMps);
+                                    ++toLift[std::min<sizet>(static_cast<sizet>(speedMps / 2.0f), toLift.size() - 1)];
+                                }
                                 // Fastest skiing is ~14.5 m/s; anything > 22 m/s over > 2m is a jump/teleport.
                                 if (dist > 2.0f && speedMps > 22.0f)
                                 {
@@ -358,6 +469,9 @@ namespace Kestrel::Tests
                       << " jumps=" << jumps << " worstSpeed=" << worstSpeed << " m/s";
             if (!worstReport.empty())
                 std::cout << " | " << worstReport;
+            std::cout << " | to the lift, fastest " << fastestToLift << " m/s, by speed";
+            for (const u32 count : toLift)
+                std::cout << " " << count;
             std::cout << "\n";
             EXPECT_GT(totalSamples, 100u) << "control: guests were followed";
             EXPECT_EQ(jumps, 0u) << worstReport;
@@ -497,12 +611,12 @@ namespace Kestrel::Tests
         if (!scene)
             GTEST_SKIP() << "owner playtest save not present";
 
-        // Advance 2 hours into the busy morning so guests are skiing runs and taking breathers.
+        // Five hours, so that enough of them stop to compare: guests are skiing runs and taking breathers.
         u32 breatherEvents = 0;
-        u32 weakBreathers = 0, strongBreathers = 0;
+        u32 weakBreathers = 0, strongBreathers = 0, weakSkiers = 0, strongSkiers = 0;
         u32 panelMatched = 0;
         u32 edgeVerified = 0;
-        const u64 end = Clock::Now(*scene) + 2 * 3'600;
+        const u64 end = Clock::Now(*scene) + 5 * 3'600;
         while (Clock::Now(*scene) < end)
         {
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + 60));
@@ -513,8 +627,15 @@ namespace Kestrel::Tests
             ASSERT_NE(net, nullptr);
             for (const auto& g : guests->Present)
             {
-                if (g.Act == Guests::Activity::Skiing && g.Day.Standing == Guests::Halt::Breather)
+                if (g.Act != Guests::Activity::Skiing)
+                    continue;
+                weakSkiers += g.Skill < 450;
+                strongSkiers += g.Skill >= 650;
+                if (g.Day.Standing == Guests::Halt::Breather)
                 {
+                    // The picture may be ahead of the record: it is over there already.
+                    if (const auto* shown = GuestCrowd::GuestShown(*scene, g.Id); !shown || shown->Day.Standing != Guests::Halt::Breather)
+                        continue;
                     ++breatherEvents;
                     if (g.Skill < 450)
                         ++weakBreathers;
@@ -523,6 +644,8 @@ namespace Kestrel::Tests
                     const u64 stable = g.Id & ~Lifts::kGuestRiderBit;
                     if (PeopleAt::Describe(*scene, stable).ends_with("\nTakes a breather beside the run"))
                         ++panelMatched;
+                    else
+                        std::cout << "[MidRunBreathers] guest " << stable << ": " << PeopleAt::Describe(*scene, stable) << "\n";
                     // Verify drawn position is near the edge of the run, never the middle.
                     const auto corIt = net->GetCorridors().find(g.Where);
                     if (corIt != net->GetCorridors().end() && corIt->second.Samples.Num() >= 2)
@@ -558,9 +681,11 @@ namespace Kestrel::Tests
             }
         }
         std::cout << "[MidRunBreathers] events=" << breatherEvents << " weak=" << weakBreathers
-                  << " strong=" << strongBreathers << " panelMatched=" << panelMatched << " edgeVerified=" << edgeVerified << "\n";
+                  << " of " << weakSkiers << " strong=" << strongBreathers << " of " << strongSkiers << " panelMatched=" << panelMatched << " edgeVerified=" << edgeVerified << "\n";
         EXPECT_GT(breatherEvents, 5u) << "some guests take mid-run breathers on long runs";
         EXPECT_EQ(panelMatched, breatherEvents) << "panel says 'Takes a breather beside the run'";
-        EXPECT_GT(weakBreathers, strongBreathers) << "less-skilled/weaker guests stop more often than experts";
+        ASSERT_GT(strongSkiers, 200u) << "control: strong skiers were out";
+        // Of those on a run at any moment.
+        EXPECT_GT(static_cast<f64>(weakBreathers) * strongSkiers, 1.5 * static_cast<f64>(strongBreathers) * weakSkiers) << "less-skilled/weaker guests stop more often than experts";
     }
 } // namespace Kestrel::Tests
