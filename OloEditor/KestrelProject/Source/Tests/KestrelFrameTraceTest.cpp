@@ -9,12 +9,6 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
-#include "OloEngine/Core/DebugLevers.h"
-#include "OloEngine/Math/Math.h"
-#include "OloEngine/Renderer/Shadow/ShadowMap.h"
-
-#include <glm/gtc/matrix_transform.hpp>
-
 #include <gtest/gtest.h>
 
 #include <limits>
@@ -252,53 +246,5 @@ namespace Kestrel::Tests
         EXPECT_NE(text.find("shadow cache: 1.0/3 rebuilt a frame ("), std::string::npos) << text;
         EXPECT_NE(text.find("cascade moved (sun, camera cell or settings) 10"), std::string::npos) << text;
         EXPECT_NE(text.find("static foliage changed 10"), std::string::npos) << text;
-    }
-
-    TEST(KestrelFrameTrace, FarCachedCascadesHoldAcrossSmallSunDriftThatUpdatesNearOnes)
-    {
-        const OloEngine::Levers::Tristate leverWas = OloEngine::Levers::CsmStaticCache();
-        OloEngine::Levers::SetCsmStaticCache(OloEngine::Levers::Tristate::Unset);
-
-        OloEngine::ShadowSettings settings;
-        settings.Resolution = 4096;
-        settings.MaxShadowDistance = 1800.0f;
-        settings.FirstCascadeDistance = 25.0f;
-        settings.CascadeCache.Enabled = true;
-        settings.CascadeCache.FirstCachedCascade = 1;
-        settings.CascadeCache.SunAngleThresholdDegrees = 0.1f;
-
-        OloEngine::ShadowMap shadowMap;
-        shadowMap.SetSettings(settings);
-
-        const glm::mat4 view = glm::lookAt(glm::vec3(0.0f, 20.0f, 0.0f), glm::vec3(0.0f, 0.0f, -50.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        const glm::mat4 proj = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.5f, 50000.0f);
-        const glm::vec3 sun0 = glm::normalize(glm::vec3(0.35f, -0.8f, 0.45f));
-        const glm::vec3 sunDrift = glm::vec3(glm::rotate(glm::mat4(1.0f), glm::radians(0.25f), glm::vec3(0.0f, 1.0f, 0.0f)) *
-                                             glm::vec4(sun0, 0.0f));
-        const glm::vec3 sunStep = glm::vec3(glm::rotate(glm::mat4(1.0f), glm::radians(1.0f), glm::vec3(0.0f, 1.0f, 0.0f)) *
-                                            glm::vec4(sun0, 0.0f));
-
-        shadowMap.ComputeCSMCascades(sun0, view, proj, 0.5f, 50000.0f, 20.0f);
-        const glm::mat4 c1Before = shadowMap.GetCSMMatrix(1);
-        const glm::mat4 c3Before = shadowMap.GetCSMMatrix(3);
-
-        // 0.25 degrees is past cascade 1's 0.1 degree threshold, but well under cascade 3's
-        // texel-scaled threshold (~0.9 degrees at 1 m/texel).
-        shadowMap.ComputeCSMCascades(sunDrift, view, proj, 0.5f, 50000.0f, 20.0f);
-        EXPECT_FALSE(OloEngine::Math::BitwiseEqual(c1Before, shadowMap.GetCSMMatrix(1)));
-        EXPECT_TRUE(OloEngine::Math::BitwiseEqual(c3Before, shadowMap.GetCSMMatrix(3)));
-
-        // A 1.0 degree step crosses every cascade's threshold.
-        shadowMap.ComputeCSMCascades(sunStep, view, proj, 0.5f, 50000.0f, 20.0f);
-        EXPECT_FALSE(OloEngine::Math::BitwiseEqual(c3Before, shadowMap.GetCSMMatrix(3)));
-
-        EXPECT_FLOAT_EQ(OloEngine::CascadeShadowCache::SunThresholdForCascade(0.0f, 1.0f), 0.0f);
-        EXPECT_FLOAT_EQ(OloEngine::CascadeShadowCache::SunThresholdForCascade(0.1f, 0.02f), 0.1f);
-        EXPECT_GT(OloEngine::CascadeShadowCache::SunThresholdForCascade(0.1f, 0.5f), 0.4f);
-        EXPECT_FLOAT_EQ(OloEngine::CascadeShadowCache::SunThresholdForCascade(0.1f, 2.0f),
-                        OloEngine::CascadeShadowCache::kMaxScaledSunThresholdDegrees);
-        EXPECT_FLOAT_EQ(OloEngine::CascadeShadowCache::SunThresholdForCascade(2.0f, 0.1f), 2.0f);
-
-        OloEngine::Levers::SetCsmStaticCache(leverWas);
     }
 } // namespace Kestrel::Tests

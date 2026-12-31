@@ -154,19 +154,6 @@ namespace OloEngine
             bool m_Valid = false;
         };
 
-        // Reference caster height (metres) used to scale SunAngleThresholdDegrees
-        // with a cascade's texel size: half a texel of shadow movement on a 30 m
-        // caster keeps far cascades from rebuilding at the near cascade's rate
-        // while staying sub-texel, capped at kMaxScaledSunThresholdDegrees.
-        inline constexpr f32 kSunThresholdReferenceHeight = 30.0f;
-        inline constexpr f32 kSunThresholdHalfTexels = 0.5f;
-        inline constexpr f32 kMaxScaledSunThresholdDegrees = 0.5f;
-
-        // Sun-angle threshold (degrees) for a cached cascade whose texel covers
-        // `texelWorldSize` metres. Zero or non-finite `baseThresholdDegrees`
-        // stays 0; otherwise clamped to [base, max(base, kMaxScaledSunThresholdDegrees)].
-        [[nodiscard]] f32 SunThresholdForCascade(f32 baseThresholdDegrees, f32 texelWorldSize);
-
         // Which submitted mesh casters are static: a caster is identified by
         // what it draws and where (geometry, index range, two-sidedness,
         // transform), and it is static once that identity has been submitted
