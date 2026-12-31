@@ -280,8 +280,34 @@ namespace OloEngine
             bool Invalid = false;       // matrix, resources, a static change, a forced rebuild
             bool LiveDirty = false;     // last frame drew moving casters over the static copy
             bool HoldThisFrame = false; // rate limit: not this cascade's frame
+            bool Still = false;         // nothing in this cascade moved since last frame: reuse live layer whole
         };
         [[nodiscard]] Action Decide(const DecisionInputs& inputs);
+
+        // Conditions for reusing a cascade's live depth layer whole (cascade 0
+        // included) when nothing drawn into it has changed since the last frame
+        // (e.g. paused with a still camera and frozen wind time).
+        struct StillCascadeInputs
+        {
+            bool PreviouslyValid = false;
+            bool ConsecutiveFrame = false;
+            bool ResourcesUnchanged = false;
+            bool MatrixUnchanged = false;
+            bool OriginUnchanged = false;
+            bool ProgramsUnchanged = false;
+            bool NoStaticEdits = false;
+            bool MeshesUnchanged = false;
+            bool NoMovingFamilies = false;
+            bool FoliageUnchanged = false;
+            bool NotForced = false;
+        };
+        [[nodiscard]] inline bool CanReuseStillCascade(const StillCascadeInputs& inputs)
+        {
+            return inputs.PreviouslyValid && inputs.ConsecutiveFrame && inputs.ResourcesUnchanged &&
+                   inputs.MatrixUnchanged && inputs.OriginUnchanged && inputs.ProgramsUnchanged &&
+                   inputs.NoStaticEdits && inputs.MeshesUnchanged && inputs.NoMovingFamilies &&
+                   inputs.FoliageUnchanged && inputs.NotForced;
+        }
 
         // The cascade RefreshPeriodFrames forces this frame among `cachedMask`
         // (bit c = cascade c cached), or -1. One cascade per period, in turn.
@@ -348,6 +374,9 @@ namespace OloEngine
             // a draw or an item: RendererAPI::GetRecordingFaultCount). It is
             // invalidated, so the next frame rebuilds it even on a hold frame.
             u32 MovingLostMask = 0;
+            // Bit c: cascade c's live depth layer was reused whole (cascade 0
+            // included) because nothing drawn into it changed since last frame.
+            u32 StillReusedMask = 0;
         };
     } // namespace CascadeShadowCache
 } // namespace OloEngine

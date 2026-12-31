@@ -260,4 +260,51 @@ namespace Kestrel::Tests
         EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(3), "Cascade3");
         EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(9), "CascadeN");
     }
+
+    TEST(KestrelFrameTrace, StillCascadeReusesLiveLayerWholeOnlyWhenNothingChanges)
+    {
+        namespace CSC = OloEngine::CascadeShadowCache;
+        CSC::StillCascadeInputs still;
+        still.PreviouslyValid = true;
+        still.ConsecutiveFrame = true;
+        still.ResourcesUnchanged = true;
+        still.MatrixUnchanged = true;
+        still.OriginUnchanged = true;
+        still.ProgramsUnchanged = true;
+        still.NoStaticEdits = true;
+        still.MeshesUnchanged = true;
+        still.NoMovingFamilies = true;
+        still.FoliageUnchanged = true;
+        still.NotForced = true;
+
+        EXPECT_TRUE(CSC::CanReuseStillCascade(still));
+        // Even with LiveDirty=true (foliage drew last frame), a still frame reuses without CacheCopy.
+        EXPECT_EQ(CSC::Decide({ .Invalid = false, .LiveDirty = true, .HoldThisFrame = false, .Still = true }),
+                  CSC::Action::Reuse);
+        // Unpausing (Still=false) immediately restores the static cache under last frame's moving foliage.
+        EXPECT_EQ(CSC::Decide({ .Invalid = false, .LiveDirty = true, .HoldThisFrame = false, .Still = false }),
+                  CSC::Action::Restore);
+        // Invalid always wins over Still.
+        EXPECT_EQ(CSC::Decide({ .Invalid = true, .LiveDirty = true, .HoldThisFrame = false, .Still = true }),
+                  CSC::Action::Rebuild);
+
+        // Dropping any single condition prevents still reuse.
+        auto without = [still](auto member)
+        {
+            CSC::StillCascadeInputs copy = still;
+            copy.*member = false;
+            return CSC::CanReuseStillCascade(copy);
+        };
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::PreviouslyValid));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::ConsecutiveFrame));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::ResourcesUnchanged));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::MatrixUnchanged));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::OriginUnchanged));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::ProgramsUnchanged));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::NoStaticEdits));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::MeshesUnchanged));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::NoMovingFamilies));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::FoliageUnchanged));
+        EXPECT_FALSE(without(&CSC::StillCascadeInputs::NotForced));
+    }
 } // namespace Kestrel::Tests

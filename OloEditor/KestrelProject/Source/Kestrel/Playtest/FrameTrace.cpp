@@ -94,6 +94,8 @@ namespace Kestrel
             return "off";
         std::string text = std::format("{}/{} rest={} reuse={} hold={} tx_rest={}", stats.Rebuilt, stats.CachedCascades,
                                        stats.Restored, stats.Reused, stats.Held, stats.TexelsRestored);
+        if (stats.StillReusedMask != 0u)
+            text += std::format(" still={:#x}", stats.StillReusedMask);
         if (stats.RebuiltMask != 0u)
         {
             text += " why=";

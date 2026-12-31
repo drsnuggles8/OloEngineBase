@@ -678,7 +678,7 @@ namespace OloEngine
         // selected, or a draw or item the backend threw away). Its live layer
         // then holds neither last frame's moving casters, which the restore
         // removed, nor this frame's, so the cascade is invalidated.
-        void FinishCachedCascades(u32 lostMask);
+        void FinishCachedCascades(u32 lostMask, u32 stillLostMask = 0u);
         // The texel rect of `cascade` this frame's moving casters can touch;
         // false when none reaches it. `whole` when one has no bounds.
         [[nodiscard]] bool DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const;
@@ -731,6 +731,27 @@ namespace OloEngine
         // renderers, their silhouette revisions and slot grows, and the eye
         // their LOD follows. A change redraws the cascade.
         [[nodiscard]] u64 FoliageStaticSignature(u32 cascade) const;
+        // Full identity of all foliage casters this frame (including wind time,
+        // wind field parameters, pixels-per-metre reach, and eyes). Returns
+        // false when live foliage interactions are active.
+        [[nodiscard]] bool FoliageStillSignature(u64& outSignature) const;
+        // True when any skinned, crowd, groom, or dynamic terrain/voxel caster
+        // reaches `view` this frame.
+        [[nodiscard]] bool HasMovingFamiliesInCascade(const ActiveShadowView& view) const;
+        struct StillCascadeState
+        {
+            glm::mat4 Matrix{ 1.0f };
+            u64 LastFrame = 0;
+            u64 MeshSignature = 0;
+            u64 FoliageSignature = 0;
+            bool Valid = false;
+        };
+        std::array<StillCascadeState, ShadowMap::MAX_CSM_CASCADES> m_StillCascades{};
+        u32 m_StillReusedMask = 0;
+        u64 m_AllMeshSignature = 0;
+        bool m_AnyDeformingMesh = false;
+        u64 m_StillFoliageSignature = 0;
+        bool m_StillFoliageAvailable = false;
         TArray64<u64> m_FoliageRevisions; // per foliage caster, this frame
         std::array<CachedCascade, ShadowMap::MAX_CSM_CASCADES> m_CachedCascades{};
         u64 m_CsmCacheFrame = 0;
