@@ -182,7 +182,10 @@ namespace Kestrel::Tests
             std::vector<StepMeasurement> Steps;
             std::vector<u8> NearPixels;
             std::vector<u8> StrategyPixels;
+            std::vector<u8> PostEditBeforePixels; // frame right before Longer lift
+            u64 PostEditBeforeFrame = 0;
             std::array<std::vector<u8>, 4> PostEditPixels; // frames 1, 2, 5, 30 after Longer lift
+            std::array<u64, 4> PostEditFrameNumbers{};     // renderer frame numbers for frames 1, 2, 5, 30
             std::vector<u8> PostEditSettledPixels;         // settled frame after Longer lift
         };
 
@@ -356,6 +359,12 @@ namespace Kestrel::Tests
                 const auto& foliage = terrain.GetComponent<FoliageComponent>();
                 const u64 editsBefore = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
                 OLO_CORE_INFO("[ForestEditEvidence:{}:{}] === Step: {} ===", backend, tag, name);
+                if (capturePostEdit && !forceFullControl)
+                {
+                    out.PostEditBeforeFrame = Renderer3D::GetFrameGraphDeclarationStats().Frames;
+                    out.PostEditBeforePixels = CaptureUIComposite(
+                        directory / std::format("KestrelForestEdit_{}_PostEdit_Before_{}.png", backend, tag));
+                }
 
                 // Measure synchronous command submit + applying tick.
                 profiler.EndFrame();
@@ -389,8 +398,11 @@ namespace Kestrel::Tests
                         for (sizet idx = 0; idx < kPostEditFrames.size(); ++idx)
                         {
                             if (f == kPostEditFrames[idx])
+                            {
+                                out.PostEditFrameNumbers[idx] = Renderer3D::GetFrameGraphDeclarationStats().Frames;
                                 out.PostEditPixels[idx] = CaptureUIComposite(
                                     directory / std::format("KestrelForestEdit_{}_PostEdit_f{}_{}.png", backend, f + 1u, tag));
+                            }
                         }
                     }
                     if (!settled && isSettled())
@@ -430,11 +442,21 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
                 towId = Construction::Find(*scene)->Records.Last().Id; });
 
-            // 3. Longer lift (also captures post-edit frames 1, 2, 5, 30 to check for stale shadows, ghosting, or canopy drift)
+            // 3. Longer lift (aim camera at the lift corridor and capture before + frames 1, 2, 5, 30)
             const auto longerLift = FindLongerLift(*scene);
             ASSERT_TRUE(longerLift.has_value()) << "could not find a valid longer lift placement on KestrelStart";
+            if (longerLift->PointCount >= 2u)
+            {
+                const glm::vec2 liftMid = 0.5f * (longerLift->Points[0] + longerLift->Points[longerLift->PointCount - 1u]);
+                lookAt(liftMid, 220.0f, 0.55f);
+                for (u32 i = 0; i < 4; ++i)
+                    (void)renderOneFrameMs();
+            }
             measureStep("Longer lift", [&]
                         { ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, *longerLift)); }, /*capturePostEdit=*/true);
+            lookAt(base, 260.0f, 0.60f);
+            for (u32 i = 0; i < 2; ++i)
+                (void)renderOneFrameMs();
 
             // 4. Piste
             const auto builtTow = LiftTool::FindBuilt(*scene, towId);
@@ -565,13 +587,25 @@ namespace Kestrel::Tests
                                  stratDiff.DifferOver8, stratDiff.TotalPixels,
                                  100.0 * static_cast<f64>(stratDiff.DifferOver8) / static_cast<f64>(std::max<u64>(stratDiff.TotalPixels, 1)));
 
+        const DiffStats beforeVsF1 = CompareImages(incremental.PostEditBeforePixels, incremental.PostEditPixels[0]);
+        std::cout << std::format("Post-edit Longer lift Before (rendererFrame={}) vs frame 1 (rendererFrame={}) ({}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                 incremental.PostEditBeforeFrame, incremental.PostEditFrameNumbers[0], backend,
+                                 beforeVsF1.MeanChannelDiff, beforeVsF1.MaxChannelDiff,
+                                 beforeVsF1.DifferOver8, beforeVsF1.TotalPixels,
+                                 100.0 * static_cast<f64>(beforeVsF1.DifferOver8) / static_cast<f64>(std::max<u64>(beforeVsF1.TotalPixels, 1)));
+        EXPECT_LT(incremental.PostEditBeforeFrame, incremental.PostEditFrameNumbers[0]);
+        EXPECT_LT(incremental.PostEditFrameNumbers[0], incremental.PostEditFrameNumbers[1]);
+        EXPECT_LT(incremental.PostEditFrameNumbers[1], incremental.PostEditFrameNumbers[2]);
+        EXPECT_LT(incremental.PostEditFrameNumbers[2], incremental.PostEditFrameNumbers[3]);
+        EXPECT_GT(beforeVsF1.DifferOver8, 0u) << "frame 1 after Longer lift must differ from the frame before the edit";
+
         constexpr std::array<u32, 4> kPostEditFrameNumbers = { 1u, 2u, 5u, 30u };
         for (sizet k = 0; k < kPostEditFrameNumbers.size(); ++k)
         {
             const DiffStats d = CompareImages(incremental.PostEditPixels[k], fullControl.PostEditSettledPixels);
-            std::cout << std::format("Post-edit Longer lift frame {} vs Full settled ({}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
-                                     kPostEditFrameNumbers[k], backend, d.MeanChannelDiff, d.MaxChannelDiff,
-                                     d.DifferOver8, d.TotalPixels,
+            std::cout << std::format("Post-edit Longer lift frame {} (rendererFrame={}) vs Full settled ({}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                     kPostEditFrameNumbers[k], incremental.PostEditFrameNumbers[k], backend,
+                                     d.MeanChannelDiff, d.MaxChannelDiff, d.DifferOver8, d.TotalPixels,
                                      100.0 * static_cast<f64>(d.DifferOver8) / static_cast<f64>(std::max<u64>(d.TotalPixels, 1)));
         }
     }
