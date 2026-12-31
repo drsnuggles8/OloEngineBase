@@ -1,0 +1,12 @@
+Definitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    n: 1
+    Next: fuzz.node.r
+  - Type: Thing
+    Id: fuz.ihtg.nzlamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    =Scrsion: 1
+    Next: de.rooot2]

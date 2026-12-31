@@ -1,0 +1,2 @@
+Definitions:
+ - {Type: Thing, Id: fuzz2000, Needs: [fu.nod1e404ng]}

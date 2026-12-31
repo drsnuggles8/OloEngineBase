@@ -1,0 +1,3 @@
+Definitions:
+  - {T,b}
+  - {Type: Thing, Id: fuzz.thing.x,Sc 0, Co0, Needs: [fuzz.e.missing, fuzz.node.misode.missing, fuzz.node.missin, fuzz.node.misr]}

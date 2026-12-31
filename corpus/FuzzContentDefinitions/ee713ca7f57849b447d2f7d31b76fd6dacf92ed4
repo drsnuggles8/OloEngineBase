@@ -1,0 +1,23 @@
+Definitions:
+  - Tytersion: 0}
+  - Type: Thing
+    ImaVersion: 0
+    Flag: Lamp
+    Count: 3#
+    Weight: #2.5
+    TyterspeTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTytersion: 0}
+  - Type: Thing
+    ImaVern: 0
+    Flag: Lamp
+    Count: 3#
+    Weight: #2.5   Fon: 0}
+  - Type: Thing
+    ImaVersion: 0
+    Flag: Lamp
+    Count: 3#
+    Weight: #2.5
+    Tyteusion: 0}
+  - Type: Thing
+   #
+    Weight: #2.5
+    Fl  Color: [2]
