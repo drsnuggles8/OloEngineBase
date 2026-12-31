@@ -681,8 +681,9 @@ namespace OloEngine
                                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
         // Records a local heightmap edit rectangle (half-open sample bounds) so the next
         // TryEditClearings can update only the touched chunks and canopy region instead of
-        // rebuilding the entire forest.
-        void QueueHeightEdit(glm::uvec4 bounds);
+        // rebuilding the entire forest. When revisionBefore/revisionAfter are provided, only
+        // matching height-revision transitions are adopted locally (any unseen sculpt falls back).
+        void QueueHeightEdit(glm::uvec4 bounds, u64 revisionBefore = 0u, u64 revisionAfter = 0u);
         // Records the splatmap revision pair (before, after) produced by RefreshSplatmapRegion
         // for a queued height edit, so an unrelated splatmap paint forces a full rebuild.
         void RecordHeightEditSplatmapChange(u64 revisionBefore, u64 revisionAfter);
@@ -1425,6 +1426,8 @@ namespace OloEngine
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;
         std::optional<glm::uvec4> m_PendingHeightEdit;
+        std::optional<std::pair<u64, u64>> m_HeightEditRevisionChange;
+        bool m_HeightEditRevisionBroken = false;
         std::optional<std::pair<u64, u64>> m_HeightEditSplatmapChange;
         TArray<FoliageLayer> m_RetryLayers;
         // The list this renderer works on: `authored` itself, or with one more layer per

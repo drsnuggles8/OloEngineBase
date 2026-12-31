@@ -591,8 +591,10 @@ namespace OloEngine
                 if (from.From >= 0)
                 {
                     FFoliageTreeRow row = m_Rows[static_cast<i32>(chunk.FirstRow) + from.From];
-                    const f32 oldY = oldYMin + static_cast<f32>(row.HeightYaw & 0xffffu) / 65535.0f * oldYRange;
-                    row.HeightYaw = PackUnorm16(Fraction(oldY, chunk.YMin, chunk.YRange)) | (row.HeightYaw & 0xffff0000u);
+                    const f32 canonicalY = from.Record
+                                               ? from.Record->m_Position.y
+                                               : (oldYMin + static_cast<f32>(row.HeightYaw & 0xffffu) / 65535.0f * oldYRange);
+                    row.HeightYaw = PackUnorm16(Fraction(canonicalY, chunk.YMin, chunk.YRange)) | (row.HeightYaw & 0xffff0000u);
                     rows[slot] = row;
                     survived[static_cast<i32>(slot >> 5u)] |= 1u << (slot & 31u);
                 }

@@ -48,6 +48,9 @@ namespace OloEngine
             // changed natural tree presence for a layer with ForestEdgeWidth > 0 (requiring a full
             // rebuild to refresh the ForestEdge field).
             const TArray<f32>* OldHeights = nullptr;
+            // True when the terrain splatmap revision changed in this update (so Before's absent
+            // splatmap planes cannot be assumed identical to After's planes).
+            bool SplatmapChanged = false;
         };
         // Past this share of the plants a rebuild is as cheap, and it runs on a worker.
         static constexpr u32 kMostOfPlants = 4; // a quarter

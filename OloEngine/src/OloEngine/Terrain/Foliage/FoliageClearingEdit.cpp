@@ -50,6 +50,17 @@ namespace OloEngine
         std::unordered_map<u64, FSquare> squares;
         TArray<FoliagePlacement::Placement> placed;
         const u32 most = table.GetHeader().PlantCount / kMostOfPlants;
+        const bool anyEdgeConsumer = [&]()
+        {
+            for (i32 idx = 0; idx < input.Layers.Num(); ++idx)
+            {
+                const FoliageLayer& l = input.Layers[idx];
+                if (l.KindOf < 0 && l.Enabled && l.FollowsForest && l.ForestEdgeWidth > 0.0f &&
+                    FoliageKinds::FirstKind(input.Layers, idx) >= 0)
+                    return true;
+            }
+            return false;
+        }();
         const i32 pad = std::max(input.TreesAround, 0);
         const TArray<glm::ivec4> changeRects = edit.m_Change.Rectangles(pad);
         const glm::vec2 squareSize = edit.m_Change.GetSquare();
@@ -104,15 +115,26 @@ namespace OloEngine
             if (generated > most)
                 return std::nullopt;
             const i32 firstKind = FoliageKinds::FirstKind(input.Layers, parent);
-            // If grading changed natural tree presence for a FollowsForest layer with edge kinds,
-            // the published ForestEdge field is stale: fall back to a full rebuild to recompute it.
-            if (input.ExtraChangedRegion && layer.FollowsForest && layer.ForestEdgeWidth > 0.0f && firstKind >= 0)
+            // If grading changed natural tree presence for ANY FollowsForest contributor when any
+            // layer consumes the shared ForestEdge field, fall back to a full rebuild to recompute it.
+            if (input.ExtraChangedRegion && anyEdgeConsumer && layer.FollowsForest)
             {
                 if (!input.OldHeights || input.OldHeights->Num() != input.Heights.Num())
                     return std::nullopt;
+                const bool readsSplat = layer.SplatmapChannel >= 0 || layer.ExclusionSplatmapChannel >= 0;
+                const bool beforeMissingPlanes = input.Before.PlaneSpan(0).empty() && !input.After.PlaneSpan(0).empty();
+                if (readsSplat && beforeMissingPlanes && input.SplatmapChanged)
+                    return std::nullopt;
+                FoliagePlacement::MaskSnapshot beforeComparable = input.Before;
+                if (readsSplat && beforeMissingPlanes)
+                {
+                    beforeComparable.Resolution = input.After.Resolution;
+                    beforeComparable.PlaneViews[0] = input.After.PlaneSpan(0);
+                    beforeComparable.PlaneViews[1] = input.After.PlaneSpan(1);
+                }
                 TArray<FoliagePlacement::Placement> naturalOld;
                 TArray<FoliagePlacement::Placement> naturalNew;
-                FoliagePlacement::GenerateCells(layer, static_cast<u32>(parent), *input.OldHeights, input.Resolution, input.Before,
+                FoliagePlacement::GenerateCells(layer, static_cast<u32>(parent), *input.OldHeights, input.Resolution, beforeComparable,
                                                 input.Extent.x, input.Extent.y, input.HeightScale, cells, naturalOld, /*keepCleared=*/true);
                 FoliagePlacement::GenerateCells(layer, static_cast<u32>(parent), input.Heights, input.Resolution, input.After,
                                                 input.Extent.x, input.Extent.y, input.HeightScale, cells, naturalNew, /*keepCleared=*/true);
@@ -323,10 +345,10 @@ namespace OloEngine
                 FFoliageTreeTable::FSlot& slot = slots[count];
                 slot = {};
                 slot.From = slotOf[i][cell];
+                slot.Record = registry.Find(plantsOf[i][cell]);
                 registry.SetBufferRow(edit.Layer, firstRow + count, plantsOf[i][cell]);
                 if (slot.From < 0)
                 {
-                    slot.Record = registry.Find(plantsOf[i][cell]);
                     const bool isUpdated = (edit.Updated & (1ull << cell)) != 0u;
                     const auto& sourcePlant = isUpdated ? m_UpdatedPlants[static_cast<i32>(nextUpdated++)]
                                                         : m_AddedPlants[static_cast<i32>(nextAdded++)];

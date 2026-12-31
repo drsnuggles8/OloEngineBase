@@ -10288,8 +10288,10 @@ namespace OloEngine
             return false;
         if (!terrain.m_TerrainData && !terrain.m_HeightmapPath.empty())
             terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+        const u64 heightRevBefore = terrain.m_TerrainData ? terrain.m_TerrainData->GetHeightRevision() : 0u;
         if (!terrain.m_TerrainData || !terrain.m_TerrainData->ReplaceRegion(x, z, width, depth, samples))
             return false;
+        const u64 heightRevAfter = terrain.m_TerrainData->GetHeightRevision();
         // Keep the resident field. A full rebuild would repeat the Jolt
         // update, recreate all chunk buffers and invalidate every tile's
         // material even for a single interior post.
@@ -10308,7 +10310,7 @@ namespace OloEngine
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
         {
             if (foliage->m_Renderer)
-                foliage->m_Renderer->QueueHeightEdit({ x, z, x + width, z + depth });
+                foliage->m_Renderer->QueueHeightEdit({ x, z, x + width, z + depth }, heightRevBefore, heightRevAfter);
             else
                 foliage->m_NeedsRebuild = true;
         }

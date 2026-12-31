@@ -1181,4 +1181,230 @@ namespace Kestrel::Tests
             current = std::move(next);
         }
     }
+
+    TEST(KestrelForestEdit, ContributorWithoutKindsChangingNaturalPresenceFallsBackToRebuild)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        TArray<FoliageLayer> authored;
+        // Layer 0: FollowsForest contributor WITHOUT kinds (max slope 25 deg — steep grade kills its trees).
+        FoliageLayer plainContributor;
+        plainContributor.Name = "PlainPine";
+        plainContributor.Enabled = true;
+        plainContributor.FollowsForest = true;
+        plainContributor.Density = 0.015f;
+        plainContributor.MinScale = 0.8f;
+        plainContributor.MaxScale = 1.2f;
+        plainContributor.MinHeight = 10.0f;
+        plainContributor.MaxHeight = 16.0f;
+        plainContributor.BaseColor = { 0.22f, 0.38f, 0.20f };
+        plainContributor.MaxSlopeAngle = 25.0f;
+        plainContributor.MinAltitude = 0.0f;
+        plainContributor.MaxAltitude = 1000.0f;
+        authored.Add(plainContributor);
+
+        // Layer 1: FollowsForest consumer WITH edge kinds (max slope 89 deg — retains all its trees).
+        FoliageLayer edgeConsumer = plainContributor;
+        edgeConsumer.Name = "EdgeSpruce";
+        edgeConsumer.MaxSlopeAngle = 89.0f;
+        edgeConsumer.ForestEdgeWidth = 30.0f;
+        FoliageTreeKind edgeKind;
+        edgeKind.Name = "Edge";
+        edgeKind.Share = 0.05f;
+        edgeKind.EdgeShare = 0.8f;
+        edgeConsumer.Kinds.Add(edgeKind);
+        authored.Add(edgeConsumer);
+
+        const TArray<FoliageLayer> layers = FoliageKinds::Expand(authored);
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = ForestMask{};
+        auto built = BuildFullForest(layers, baseHeights, kResolution, masks);
+        ASSERT_TRUE(built && built->Canonical && built->Table);
+
+        // Grade a steep patch that removes PlainPine (no kinds) while EdgeSpruce survives.
+        TArray<f32> cliffHeights = baseHeights;
+        for (u32 z = 60; z < 68; ++z)
+            for (u32 x = 60; x < 68; ++x)
+                cliffHeights[static_cast<i32>(z * kResolution + x)] = (x % 2 == 0) ? 0.0f : 1.0f;
+
+        const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
+        const glm::vec4 region(58.0f * step, 58.0f * step, 69.0f * step, 69.0f * step);
+        auto edit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = cliffHeights,
+            .Resolution = kResolution,
+            .Extent = { kExtent, kExtent },
+            .HeightScale = kHeightScale,
+            .Before = masks,
+            .After = masks,
+            .Edge = built->Edge,
+            .Table = *built->Table,
+            .Registry = built->Canonical->Registry,
+            .ExtraChangedRegion = region,
+            .OldHeights = &baseHeights,
+        });
+        EXPECT_FALSE(edit.has_value()) << "loss of natural trees in a kindless FollowsForest contributor must fall back to full rebuild";
+    }
+
+    TEST(KestrelForestEdit, UnchangedSplatmapMaskedPatchUsesComparablePlanesAndAvoidsFalseRebuild)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        TerrainMaterial material;
+        constexpr u32 kSplatRes = 64;
+        material.InitializeCPUSplatmaps(kSplatRes);
+        auto& splat0 = material.GetSplatmapData(0);
+        for (i32 i = 0; i < splat0.Num(); i += 4)
+            splat0[i] = 255u;
+        // Mask out a patch [20..36, 20..36] on channel 0.
+        for (u32 z = 20; z < 36; ++z)
+            for (u32 x = 20; x < 36; ++x)
+                splat0[static_cast<i32>((z * kSplatRes + x) * 4u)] = 0u;
+
+        TArray<FoliageLayer> authored;
+        FoliageLayer spruce;
+        spruce.Name = "Spruce";
+        spruce.Enabled = true;
+        spruce.FollowsForest = true;
+        spruce.SplatmapChannel = 0;
+        spruce.Density = 0.015f;
+        spruce.MinScale = 0.8f;
+        spruce.MaxScale = 1.2f;
+        spruce.MinHeight = 10.0f;
+        spruce.MaxHeight = 16.0f;
+        spruce.BaseColor = { 0.22f, 0.38f, 0.20f };
+        spruce.MaxSlopeAngle = 45.0f;
+        spruce.MinAltitude = 0.0f;
+        spruce.MaxAltitude = 1000.0f;
+        spruce.ForestEdgeWidth = 30.0f;
+        FoliageTreeKind edgeKind;
+        edgeKind.Name = "Edge";
+        edgeKind.Share = 0.05f;
+        edgeKind.EdgeShare = 0.8f;
+        spruce.Kinds.Add(edgeKind);
+        authored.Add(spruce);
+        const TArray<FoliageLayer> layers = FoliageKinds::Expand(authored);
+
+        auto terrain = TerrainData::FromCPUHeights(kResolution, baseHeights);
+        ASSERT_TRUE(terrain);
+        auto fullMasks = FoliagePlacement::SnapshotMasks(&material, terrain.get());
+        fullMasks.Forest = ForestMask{};
+        auto built = BuildFullForest(layers, baseHeights, kResolution, fullMasks);
+        ASSERT_TRUE(built && built->Canonical && built->Table);
+
+        // Mirror KeepPublishedMasks: Before has emptied Planes while After borrows live planes.
+        FoliagePlacement::MaskSnapshot publishedBefore = fullMasks;
+        for (auto& plane : publishedBefore.Planes)
+            plane.Empty();
+        auto borrowedAfter = FoliagePlacement::BorrowMasks(&material, terrain.get());
+        borrowedAfter.Forest = ForestMask{};
+
+        // Small grade strictly inside the masked-out patch (splat [24..30] => height [48..60]).
+        TArray<f32> gradedHeights = baseHeights;
+        for (u32 z = 48; z < 56; ++z)
+            for (u32 x = 48; x < 56; ++x)
+                gradedHeights[static_cast<i32>(z * kResolution + x)] += 0.002f;
+        const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
+        const glm::vec4 region(46.0f * step, 46.0f * step, 57.0f * step, 57.0f * step);
+
+        // With unchanged splatmap, Prepare borrows After's planes for Before -> succeeds (no false full rebuild).
+        auto localOk = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = gradedHeights,
+            .Resolution = kResolution,
+            .Extent = { kExtent, kExtent },
+            .HeightScale = kHeightScale,
+            .Before = publishedBefore,
+            .After = borrowedAfter,
+            .Edge = built->Edge,
+            .Table = *built->Table,
+            .Registry = built->Canonical->Registry,
+            .ExtraChangedRegion = region,
+            .OldHeights = &baseHeights,
+            .SplatmapChanged = false,
+        });
+        EXPECT_TRUE(localOk.has_value()) << "unchanged splatmap in a masked-out patch must not trigger a false full rebuild";
+
+        // With SplatmapChanged = true and Before missing planes, strict rule falls back to full rebuild.
+        auto strictFallback = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = gradedHeights,
+            .Resolution = kResolution,
+            .Extent = { kExtent, kExtent },
+            .HeightScale = kHeightScale,
+            .Before = publishedBefore,
+            .After = borrowedAfter,
+            .Edge = built->Edge,
+            .Table = *built->Table,
+            .Registry = built->Canonical->Registry,
+            .ExtraChangedRegion = region,
+            .OldHeights = &baseHeights,
+            .SplatmapChanged = true,
+        });
+        EXPECT_FALSE(strictFallback.has_value()) << "changed splatmap without previous planes must fall back to full rebuild";
+    }
+
+    TEST(KestrelForestEdit, Repeated200SmallHeightWideningsMatchFullRebuildWithoutDrift)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        const std::vector<FoliageBoundsProfile> profiles(static_cast<sizet>(layers.Num()), DefaultProfile());
+
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = ForestMask{};
+        auto incremental = BuildFullForest(layers, baseHeights, kResolution, masks);
+        ASSERT_TRUE(incremental && incremental->Canonical && incremental->Table);
+
+        // Pick a chunk with >= 2 plants and repeatedly raise one post inside it by a tiny step
+        // 200 times in a row so RewriteChunk widens chunk.YRange 200 times while keeping untouched survivors.
+        TArray<f32> curHeights = baseHeights;
+        const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
+        const glm::vec4 region(58.0f * step, 58.0f * step, 64.0f * step, 64.0f * step);
+        for (i32 iter = 0; iter < 200; ++iter)
+        {
+            TArray<f32> nextHeights = curHeights;
+            nextHeights[static_cast<i32>(60 * kResolution + 60)] += 0.0005f;
+            auto edit = FFoliageClearingEdit::Prepare({
+                .Layers = layers,
+                .Heights = nextHeights,
+                .Resolution = kResolution,
+                .Extent = extent,
+                .HeightScale = kHeightScale,
+                .Before = masks,
+                .After = masks,
+                .Edge = incremental->Edge,
+                .Table = *incremental->Table,
+                .Registry = incremental->Canonical->Registry,
+                .ExtraChangedRegion = region,
+                .OldHeights = &curHeights,
+            });
+            ASSERT_TRUE(edit.has_value()) << "iter " << iter;
+            edit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+            curHeights = std::move(nextHeights);
+        }
+
+        // Compare every row's decoded Y against a fresh full rebuild: canonical-Y re-encoding has zero drift.
+        auto full = BuildFullForest(layers, curHeights, kResolution, masks);
+        ASSERT_TRUE(full && full->Table);
+        ExpectSameForest(*incremental, *full);
+
+        const auto& incTable = *incremental->Table;
+        const auto& fullTable = *full->Table;
+        ASSERT_EQ(incTable.GetChunks().Num(), fullTable.GetChunks().Num());
+        f32 maxYDrift = 0.0f;
+        for (i32 c = 0; c < incTable.GetChunks().Num(); ++c)
+        {
+            const auto& ic = incTable.GetChunks()[c];
+            const auto& fc = fullTable.GetChunks()[c];
+            ASSERT_EQ(ic.Count(), fc.Count());
+            for (u32 s = 0; s < ic.Count(); ++s)
+            {
+                const auto& ir = incTable.GetRows()[static_cast<i32>(ic.FirstRow + s)];
+                const auto& fr = fullTable.GetRows()[static_cast<i32>(fc.FirstRow + s)];
+                const f32 iy = ic.YMin + static_cast<f32>(ir.HeightYaw & 0xffffu) / 65535.0f * ic.YRange;
+                const f32 fy = fc.YMin + static_cast<f32>(fr.HeightYaw & 0xffffu) / 65535.0f * fc.YRange;
+                maxYDrift = std::max(maxYDrift, std::abs(iy - fy));
+            }
+        }
+        EXPECT_LE(maxYDrift, 0.005f) << "200 small Y widenings must not accumulate quantization drift";
+    }
 } // namespace Kestrel::Tests

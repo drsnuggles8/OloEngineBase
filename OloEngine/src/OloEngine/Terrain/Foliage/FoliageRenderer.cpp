@@ -3538,7 +3538,7 @@ namespace OloEngine
             plane.Empty();
     }
 
-    void FoliageRenderer::QueueHeightEdit(glm::uvec4 bounds)
+    void FoliageRenderer::QueueHeightEdit(glm::uvec4 bounds, u64 revisionBefore, u64 revisionAfter)
     {
         if (bounds.x >= bounds.z || bounds.y >= bounds.w)
             return;
@@ -3549,6 +3549,20 @@ namespace OloEngine
                                              std::min(m_PendingHeightEdit->y, bounds.y),
                                              std::max(m_PendingHeightEdit->z, bounds.z),
                                              std::max(m_PendingHeightEdit->w, bounds.w));
+        if (revisionAfter > revisionBefore)
+        {
+            if (m_HeightEditRevisionBroken)
+                return;
+            if (!m_HeightEditRevisionChange)
+                m_HeightEditRevisionChange = { revisionBefore, revisionAfter };
+            else if (m_HeightEditRevisionChange->second == revisionBefore)
+                m_HeightEditRevisionChange->second = revisionAfter;
+            else
+            {
+                m_HeightEditRevisionChange.reset();
+                m_HeightEditRevisionBroken = true;
+            }
+        }
     }
 
     void FoliageRenderer::RecordHeightEditSplatmapChange(u64 revisionBefore, u64 revisionAfter)
@@ -3578,12 +3592,60 @@ namespace OloEngine
                                    terrainData.GetResolution() >= 2u;
         published.ClearingRevision = now.ClearingRevision;
         published.ExclusionRevision = now.ExclusionRevision;
+        bool splatmapChanged = false;
         if (hasHeightEdit)
         {
-            published.HeightRevision = now.HeightRevision;
+            // Strict rule: adopt the new height revision ONLY when every height change since
+            // published is proven to lie inside m_PendingHeightEdit (either by exact revision
+            // chaining from EditTerrainHeights, or by verifying untouched posts against m_PublishedHeights).
+            bool heightsVerified = false;
+            if (published.HeightRevision == now.HeightRevision)
+            {
+                heightsVerified = true;
+            }
+            else if (!m_HeightEditRevisionBroken && m_HeightEditRevisionChange &&
+                     published.HeightRevision == m_HeightEditRevisionChange->first &&
+                     now.HeightRevision == m_HeightEditRevisionChange->second)
+            {
+                heightsVerified = true;
+            }
+            else if (!m_HeightEditRevisionBroken && !m_HeightEditRevisionChange &&
+                     m_PublishedHeights.Num() == terrainData.GetHeightData().Num())
+            {
+                const auto& heights = terrainData.GetHeightData();
+                const u32 res = terrainData.GetResolution();
+                const glm::uvec4& r = *m_PendingHeightEdit;
+                const u32 rx0 = std::min(r.x, res);
+                const u32 rz0 = std::min(r.y, res);
+                const u32 rx1 = std::min(r.z, res);
+                const u32 rz1 = std::min(r.w, res);
+                heightsVerified = true;
+                for (u32 z = 0; z < res && heightsVerified; ++z)
+                {
+                    const f32* cur = heights.GetData() + static_cast<sizet>(z) * res;
+                    const f32* prev = m_PublishedHeights.GetData() + static_cast<sizet>(z) * res;
+                    if (z < rz0 || z >= rz1)
+                    {
+                        if (std::memcmp(cur, prev, static_cast<sizet>(res) * sizeof(f32)) != 0)
+                            heightsVerified = false;
+                    }
+                    else
+                    {
+                        if (rx0 > 0u && std::memcmp(cur, prev, static_cast<sizet>(rx0) * sizeof(f32)) != 0)
+                            heightsVerified = false;
+                        if (rx1 < res && std::memcmp(cur + rx1, prev + rx1, static_cast<sizet>(res - rx1) * sizeof(f32)) != 0)
+                            heightsVerified = false;
+                    }
+                }
+            }
+            if (heightsVerified)
+                published.HeightRevision = now.HeightRevision;
             if (m_HeightEditSplatmapChange && published.SplatmapRevision == m_HeightEditSplatmapChange->first &&
                 now.SplatmapRevision == m_HeightEditSplatmapChange->second)
+            {
+                splatmapChanged = (published.SplatmapRevision != now.SplatmapRevision);
                 published.SplatmapRevision = now.SplatmapRevision;
+            }
         }
         if (!(published == now) || m_PublishedLayers != layers || m_Layers.Num() != layers.Num())
             return false;
@@ -3610,6 +3672,16 @@ namespace OloEngine
             const glm::vec2 step = extent / static_cast<f32>(last);
             extraRegion = glm::vec4(static_cast<f32>(bx0) * step.x, static_cast<f32>(bz0) * step.y,
                                     static_cast<f32>(bx1) * step.x, static_cast<f32>(bz1) * step.y);
+            // When the splatmap is coarser than the heightmap, expand extraRegion to cover the
+            // full footprint of every refreshed splatmap texel (plus 1-texel filter margin).
+            if (splatmapChanged && material && material->HasCPUSplatmaps() && material->GetSplatmapResolution() > 0u)
+            {
+                const glm::vec2 splatTexel = extent / static_cast<f32>(material->GetSplatmapResolution());
+                extraRegion->x = std::max(0.0f, (std::floor(extraRegion->x / splatTexel.x) - 1.0f) * splatTexel.x);
+                extraRegion->y = std::max(0.0f, (std::floor(extraRegion->y / splatTexel.y) - 1.0f) * splatTexel.y);
+                extraRegion->z = std::min(extent.x, (std::ceil(extraRegion->z / splatTexel.x) + 1.0f) * splatTexel.x);
+                extraRegion->w = std::min(extent.y, (std::ceil(extraRegion->w / splatTexel.y) + 1.0f) * splatTexel.y);
+            }
         }
         const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
         if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions, hasHeightEdit, extraRegion))
@@ -3631,6 +3703,7 @@ namespace OloEngine
             .TreesAround = paintsCanopy ? 2 * crownSquares : -1,
             .ExtraChangedRegion = extraRegion,
             .OldHeights = hasHeightEdit && m_PublishedHeights.Num() == terrainData.GetHeightData().Num() ? &m_PublishedHeights : nullptr,
+            .SplatmapChanged = splatmapChanged,
         });
         if (!edit)
             return false;
@@ -3671,6 +3744,8 @@ namespace OloEngine
             }
             m_PendingHeightEdit.reset();
         }
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
         m_HeightEditSplatmapChange.reset();
         m_PublishedMasks.Clearings = std::move(masks.Clearings);
         m_PublishedMasks.Resolution = masks.Resolution;
@@ -3954,6 +4029,8 @@ namespace OloEngine
     {
         const TArray<FoliageLayer>& layers = WithKinds(authored);
         m_PendingHeightEdit.reset();
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
         m_HeightEditSplatmapChange.reset();
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
@@ -3966,6 +4043,8 @@ namespace OloEngine
         }
         m_CanopyRetryFrames = 0;
         m_PendingHeightEdit.reset();
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
         m_HeightEditSplatmapChange.reset();
         m_RetryLayers.Reset();
         const auto started = std::chrono::steady_clock::now();
@@ -4709,6 +4788,8 @@ namespace OloEngine
         m_CasterDistance = 0.0f;
         m_CanopyRetryFrames = 0;
         m_PendingHeightEdit.reset();
+        m_HeightEditRevisionChange.reset();
+        m_HeightEditRevisionBroken = false;
         m_HeightEditSplatmapChange.reset();
         m_RetryLayers.Reset();
         m_CanopyReadbackRefusals = 0;
