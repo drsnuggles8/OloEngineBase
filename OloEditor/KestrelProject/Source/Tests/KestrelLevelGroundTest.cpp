@@ -8,6 +8,7 @@
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Construction/KestrelConstructionShape.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -30,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -410,16 +412,24 @@ namespace Kestrel::Tests
                                   top - glm::vec2(edge("TopClearRightMetres"), edge("TopClearDownhillMetres")) };
             const std::array high{ bottom + glm::vec2(edge("BottomClearLeftMetres"), edge("BottomClearUphillMetres")),
                                    top + glm::vec2(edge("TopClearLeftMetres"), edge("TopClearUphillMetres")) };
+            const auto geometry = LiftLine::GeometryOf(type);
+            ASSERT_TRUE(geometry.has_value());
+            const f32 lineHalfWidth = static_cast<f32>(LiftLine::SweptHalfWidth(*geometry, geometry->CorridorHalfWidth));
+            const glm::vec2 lineLow{ bottom.x - lineHalfWidth, bottom.y + edge("BottomClearUphillMetres") };
+            const glm::vec2 lineHigh{ top.x + lineHalfWidth, top.y - edge("TopClearDownhillMetres") };
             const auto inside = [&](glm::vec2 point, f32 margin)
             {
-                return std::ranges::any_of(std::array{ 0, 1 }, [&](int end)
-                                           { return glm::all(glm::greaterThan(point, low[end] - margin)) && glm::all(glm::lessThan(point, high[end] + margin)); });
+                const bool inStation = std::ranges::any_of(std::array{ 0, 1 }, [&](int end)
+                                                           { return glm::all(glm::greaterThan(point, low[end] - margin)) && glm::all(glm::lessThan(point, high[end] + margin)); });
+                const bool inLine = glm::all(glm::greaterThan(point, lineLow - margin)) && glm::all(glm::lessThan(point, lineHigh + margin));
+                return inStation || inLine;
             };
             const glm::vec2 pad(type.GetNumber("StationPadWidthMetres").value(), type.GetNumber("StationPadLengthMetres").value());
             EXPECT_TRUE(inside(bottom - 0.5f * pad - 0.9f, 0.0f) && inside(top + 0.5f * pad + 0.9f, 0.0f)) << "the level ground is cleared";
             f64 area = 0.0;
             for (const int end : { 0, 1 })
                 area += static_cast<f64>(high[end].x - low[end].x) * (high[end].y - low[end].y);
+            area += static_cast<f64>(lineHigh.x - lineLow.x) * (lineHigh.y - lineLow.y);
 
             const auto cash = Cash(*m_Scene);
             const auto command = Lift(*m_Scene, id, bottom, top);
@@ -427,18 +437,23 @@ namespace Kestrel::Tests
             ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
             EXPECT_NEAR(static_cast<f64>(quote.Clearing), area * static_cast<f64>(perMetre), static_cast<f64>(perMetre));
             EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, 0.5f * (bottom + top)));
             Apply(*m_Scene, LiftTool::kBuildCommand, command);
             EXPECT_EQ(cash - Cash(*m_Scene), quote.Cost) << "the clearing is a part of the price shown before";
-            EXPECT_EQ(site.Records.Last().Forest.Areas.Num(), 2);
+            EXPECT_EQ(site.Records.Last().Forest.Areas.Num(), 3);
             const auto built = TreesOn(*m_Scene);
             for (const glm::vec2 tree : built)
                 ASSERT_FALSE(inside(tree, -0.01f)) << "a tree at " << tree.x << ", " << tree.y;
             for (const int end : { 0, 1 })
             {
                 EXPECT_TRUE(C::IsForestCleared(*m_Scene, low[end] + 0.1f) && C::IsForestCleared(*m_Scene, high[end] - 0.1f));
-                EXPECT_FALSE(C::IsForestCleared(*m_Scene, low[end] - 0.1f) || C::IsForestCleared(*m_Scene, high[end] + 0.1f));
+                EXPECT_FALSE(C::IsForestCleared(*m_Scene, glm::vec2(low[end].x - 0.1f, 0.5f * (low[end].y + high[end].y))));
+                EXPECT_FALSE(C::IsForestCleared(*m_Scene, glm::vec2(high[end].x + 0.1f, 0.5f * (low[end].y + high[end].y))));
             }
-            EXPECT_FALSE(C::IsForestCleared(*m_Scene, 0.5f * (bottom + top))) << "the line itself stays the player's order";
+            const glm::vec2 mid = 0.5f * (bottom + top);
+            EXPECT_TRUE(C::IsForestCleared(*m_Scene, mid)) << "the lift line itself is cleared";
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, mid + glm::vec2(lineHalfWidth + 0.5f, 0.0f))) << "trees untouched by the line stay";
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, mid - glm::vec2(lineHalfWidth + 0.5f, 0.0f))) << "trees untouched by the line stay";
 
             // A world that loads the save shows the same forest.
             auto loaded = Scene::Create();
@@ -447,10 +462,12 @@ namespace Kestrel::Tests
             loaded->OnUpdateRuntime(Timestep{ 0.0f });
             EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
             EXPECT_TRUE(C::IsForestCleared(*loaded, bottom));
+            EXPECT_TRUE(C::IsForestCleared(*loaded, mid));
 
             Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id });
             EXPECT_EQ(Cash(*m_Scene), cash);
             EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, mid));
             const auto restored = TreesOn(*m_Scene);
             const auto standing = [&](const std::vector<glm::vec2>& trees)
             { return std::ranges::count_if(trees, [&](glm::vec2 tree)
@@ -1156,5 +1173,63 @@ namespace Kestrel::Tests
                 EXPECT_NE(tooClose.Verdict.Reason.find(" m"), std::string::npos) << "Refusal must state needed distance in metres: " << tooClose.Verdict.Reason;
             }
         }
+    }
+
+    TEST_F(KestrelLevelGround, ARotatedBuildingLevelsGroundRotatesVisualAndSurvivesSaveAndUndo)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kFine);
+        const auto untouched = GroundOf(*m_Scene);
+        const auto cash = Cash(*m_Scene);
+        const f32 heading = static_cast<f32>(std::numbers::pi_v<f64> / 2.0); // 90 degrees
+
+        auto cmd = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), 0, 120.0f, 120.0f, heading);
+        const auto quote = C::QuotePlacement(*m_Scene, cmd);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        EXPECT_GT(quote.Earthworks, 0);
+        cmd.QuotedCost = quote.Cost;
+        cmd.Uses = quote.Required;
+
+        Apply(*m_Scene, C::kPlace, cmd);
+        ASSERT_EQ(site.Records.Num(), 1);
+        const auto& rec = site.Records[0];
+        EXPECT_NEAR(rec.TargetHeight, heading, 1e-5f);
+        // Ticket office is 10x8: rotated 90 degrees, its footprint spans 8 m in X and 10 m in Z.
+        glm::vec2 low{ 0.0f }, high{ 0.0f };
+        C::Shape::Bounds(rec.Shape, low, high);
+        EXPECT_NEAR(high.x - low.x, 8.0f, 0.05f);
+        EXPECT_NEAR(high.y - low.y, 10.0f, 0.05f);
+
+        // Ground under the rotated 8x10 footprint is level.
+        const auto relief = ReliefIn(*m_Scene, { 120.0f, 120.0f }, { 8.0f, 10.0f });
+        EXPECT_NEAR(relief.High - relief.Low, 0.0f, 0.02f);
+
+        // Drawn visual entity carries the rotated yaw.
+        C::DrawBuildings(*m_Scene);
+        bool foundVisual = false;
+        for (const auto handle : m_Scene->GetAllEntitiesWith<TransformComponent>())
+        {
+            Entity entity(handle, m_Scene.get());
+            if (entity.GetName() == "Ticket office")
+            {
+                EXPECT_NEAR(entity.GetComponent<TransformComponent>().GetRotationEuler().y, heading, 1e-4f);
+                foundVisual = true;
+            }
+        }
+        EXPECT_TRUE(foundVisual);
+
+        // Save/load preserves heading and digest.
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene));
+        loaded->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+        EXPECT_NEAR(C::Find(*loaded)->Records[0].TargetHeight, heading, 1e-5f);
+
+        // Undo restores ground and cash; Redo restores heading.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ rec.Id });
+        EXPECT_EQ(Cash(*m_Scene), cash);
+        EXPECT_EQ(GroundOf(*m_Scene), untouched);
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 });
+        EXPECT_NEAR(site.Records[0].TargetHeight, heading, 1e-5f);
     }
 } // namespace Kestrel::Tests

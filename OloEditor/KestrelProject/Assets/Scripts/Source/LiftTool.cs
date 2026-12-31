@@ -297,13 +297,16 @@ namespace Kestrel
                            (engineered ? $"Towers {towers}   Clearance {least:0.0} m" : "Towers -   Clearance -") + $"{margin}{pinsNote}\n" +
                            // On a line of its own: with the earthworks and the clearing it is as long as the rest.
                            (engineered && cost > 0 ? ConstructionCommands.PriceText(cost, quote.Earthworks, quote.Clearing) : "Cost -");
+            if (engineered && quote.Clearing > 0)
+                stats += $"\nTree clearing: {KestrelMoney.FormatMoney(quote.Clearing)}";
             string walk = ValleyWalk.Note(m_Bottom.X, m_Bottom.Z);
             string wind = WindNote(quote.WindDays, quote.WindMost);
             if (walk.Length > 0)
                 stats += $"\n{walk}";
+            string clearingNote = quote.Clearing > 0 ? $", {KestrelMoney.FormatMoney(quote.Clearing)} of it for clearing trees" : "";
             // The last line is the one that always shows; the rest is under the pointer.
             if (refusal == null)
-                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}{clearingNote}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";
             return $"{stats}{(wind.Length > 0 ? "\n" : "")}{wind}\n{refusal}";
         }
 

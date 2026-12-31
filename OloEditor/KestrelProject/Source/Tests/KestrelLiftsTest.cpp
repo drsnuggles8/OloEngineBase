@@ -505,8 +505,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(line->TowerCount(), 9u);
         EXPECT_EQ(month.Capex, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 800 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre") +
                                    9 * ContentInteger("kestrel.lift.t_bar", "CostPerTower") +
-                                   206 * ContentInteger("kestrel.work.clear", "UnitCost"))
-            << "the lift record's capex, BaseCost, 800 m of line, its towers and 206 square metres of forest at its stations; running cost is never capex";
+                                   (206 + 4746) * ContentInteger("kestrel.work.clear", "UnitCost"))
+            << "the lift record's capex, BaseCost, 800 m of line, its towers and forest at its stations (206 m2) and line (4746 m2); running cost is never capex";
 
         // A whole day: the lift stops at 16:30 and costs nothing after.
         RunUntil(*m_Scene, At(23));

@@ -41,6 +41,7 @@
 #endif
 
 #include <algorithm>
+#include <numbers>
 #include <charconv>
 #include <cmath>
 #include <format>
@@ -369,8 +370,9 @@ namespace Kestrel::Construction
             request.TargetHeight = command.TargetHeight;
             request.Uses = command.Uses;
             const bool building = request.Kind == Kind::Building;
-            if ((building && (command.PointCount != 1 || !Math::BitwiseEqual(command.HalfWidth, 0.0f))) ||
-                (request.Kind != Kind::Grade && request.Kind != Kind::Lift && !Math::BitwiseEqual(command.TargetHeight, 0.0f)) ||
+            constexpr f32 kMaxBuildingHeading = 2.0f * std::numbers::pi_v<f32> + 1.0e-3f;
+            if ((building && (command.PointCount != 1 || !Math::BitwiseEqual(command.HalfWidth, 0.0f) || std::abs(command.TargetHeight) > kMaxBuildingHeading)) ||
+                (request.Kind != Kind::Grade && request.Kind != Kind::Lift && !building && !Math::BitwiseEqual(command.TargetHeight, 0.0f)) ||
                 !std::isfinite(command.TargetHeight) ||
                 (request.Kind == Kind::Lift && (command.TargetHeight < 0.0f || command.TargetHeight > LiftLine::kMaxClearanceMargin)))
                 return Fault("the placement's coordinates or payload are invalid");
@@ -390,7 +392,19 @@ namespace Kestrel::Construction
             {
                 const auto size = glm::vec3(request.Definition->GetVec3("Size").value());
                 quote.Size = size;
-                quote.Shape = Shape::Rectangle(request.Shape.Points[0], { size.x, size.z });
+                if (Math::BitwiseEqual(request.TargetHeight, 0.0f))
+                    quote.Shape = Shape::Rectangle(request.Shape.Points[0], { size.x, size.z });
+                else
+                {
+                    const f64 c = std::cos(static_cast<f64>(request.TargetHeight));
+                    const f64 s = std::sin(static_cast<f64>(request.TargetHeight));
+                    const glm::dvec2 center(request.Shape.Points[0]);
+                    const glm::dvec2 across(c * (0.5 * size.x), -s * (0.5 * size.x));
+                    const glm::dvec2 along(s * (0.5 * size.z), c * (0.5 * size.z));
+                    quote.Shape = {};
+                    for (const glm::dvec2 corner : { center - across - along, center + across - along, center + across + along, center - across + along })
+                        quote.Shape.Points.Add(glm::vec2(corner));
+                }
                 // Far from the origin, f32 can round a small rectangle to a line.
                 if (!Shape::Normalize(quote.Shape).empty())
                     return Fault("the building's rectangle has no area");
@@ -776,9 +790,10 @@ namespace Kestrel::Construction
             return CheckNeighbours(scene, site, { id, &quote.Terrain }, result.Changed, quote.Around);
         }
 
-        // Clears the ground a lift's two stations and their guests use (owner
-        // decision on #2157). The price is the whole ground's, whoever cleared it
-        // before: a discount would outlive the refund of the record that gave it.
+        // Clears the ground a lift's two stations and their guests use (#2157) as
+        // well as the lift line corridor between them. The price is the whole
+        // ground's, whoever cleared it before: a discount would outlive the
+        // refund of the record that gave it.
         Verdict ClearStations(const Scene& scene, const Request& request, Quote& quote)
         {
             const auto content = Content::ForScene(scene);
@@ -790,11 +805,24 @@ namespace Kestrel::Construction
             const ContentDefinition& type = *request.Definition;
             const glm::dvec2 bottom(quote.Shape.Points[0]);
             const glm::dvec2 top(quote.Shape.Points.Last());
-            const glm::dvec2 up = (top - bottom) / glm::length(top - bottom);
+            const f64 horizontal = glm::length(top - bottom);
+            const glm::dvec2 up = (top - bottom) / horizontal;
             // Looking up the line with +Y up, +X east and +Z south, right is up
             // turned a quarter: (-z, x).
             const glm::dvec2 right(-up.y, up.x);
             f64 cleared = 0.0;
+            const auto addRect = [&](const glm::dvec2 low, const glm::dvec2 high, f64 toLeft, f64 toRight) -> Verdict
+            {
+                Footprint area;
+                for (const glm::dvec2 corner : { low - right * toLeft, low + right * toRight, high + right * toRight, high - right * toLeft })
+                    area.Points.Add(glm::vec2(glm::round(corner * 100.0) / 100.0));
+                if (const auto reason = Shape::Normalize(area); !reason.empty())
+                    return Verdict::Refuse(std::string(reason));
+                quote.Forest.Areas.Add(std::move(area));
+                return Verdict::Accept();
+            };
+            const f64 bottomUphill = type.GetNumber("BottomClearUphillMetres").value();
+            const f64 topDownhill = type.GetNumber("TopClearDownhillMetres").value();
             for (const auto& [station, name] : { std::pair{ bottom, std::string_view("Bottom") }, std::pair{ top, std::string_view("Top") } })
             {
                 const auto metres = [&](std::string_view side)
@@ -803,13 +831,21 @@ namespace Kestrel::Construction
                 const glm::dvec2 high = station + up * metres("Uphill");
                 const f64 toLeft = metres("Left");
                 const f64 toRight = metres("Right");
-                Footprint area;
-                for (const glm::dvec2 corner : { low - right * toLeft, low + right * toRight, high + right * toRight, high - right * toLeft })
-                    area.Points.Add(glm::vec2(glm::round(corner * 100.0) / 100.0));
-                if (const auto reason = Shape::Normalize(area); !reason.empty())
-                    return Verdict::Refuse(std::string(reason));
+                if (const auto verdict = addRect(low, high, toLeft, toRight); !verdict.Accepted)
+                    return verdict;
                 cleared += (metres("Downhill") + metres("Uphill")) * (toLeft + toRight);
-                quote.Forest.Areas.Add(std::move(area));
+            }
+            // Clear the lift line corridor between the two station clearings without double-charging overlap.
+            if (const f64 lineLength = horizontal - bottomUphill - topDownhill; lineLength > 0.05)
+            {
+                const auto geometry = LiftLine::GeometryOf(type);
+                const f64 halfWidth = geometry ? LiftLine::SweptHalfWidth(*geometry, geometry->CorridorHalfWidth)
+                                               : static_cast<f64>(quote.Shape.HalfWidth);
+                const glm::dvec2 lineStart = bottom + up * bottomUphill;
+                const glm::dvec2 lineEnd = top - up * topDownhill;
+                if (const auto verdict = addRect(lineStart, lineEnd, halfWidth, halfWidth); !verdict.Accepted)
+                    return verdict;
+                cleared += lineLength * (2.0 * halfWidth);
             }
             const auto price = PriceBySize(0, work->GetInteger("UnitCost").value(), cleared);
             if (!price)
@@ -1567,6 +1603,7 @@ namespace Kestrel::Construction
             Ref<MeshSource> Model;
             glm::vec3 Translation{ 0.0f };
             glm::vec3 Scale{ 1.0f };
+            f32 Heading = 0.0f;
         };
 
         // One of a definition's two models, "Mesh" or "SnowMesh"; none for "0".
@@ -1593,6 +1630,7 @@ namespace Kestrel::Construction
             VisualPlan plan;
             plan.Translation = scene.AbsoluteToRebased(building.Center);
             plan.Scale = building.Size;
+            plan.Heading = building.TargetHeight;
             if (!definition)
                 return plan;
             if (roofSnow)
@@ -1668,7 +1706,8 @@ namespace Kestrel::Construction
                 visual.SnowHours = hours;
                 const VisualPlan plan = building ? PlanVisual(scene, definitionOf(*record), *record, roofSnow) : VisualPlan{};
                 if (!building || roofSnow != visual.RoofSnow || record->Asset != visual.Asset || record->Definition != visual.Definition ||
-                    !Math::BitwiseEqual(plan.Translation, transform.Translation) || !Math::BitwiseEqual(plan.Scale, transform.Scale))
+                    !Math::BitwiseEqual(plan.Translation, transform.Translation) || !Math::BitwiseEqual(plan.Scale, transform.Scale) ||
+                    !Math::BitwiseEqual(plan.Heading, transform.GetRotationEuler().y))
                     obsolete.Add(Entity(handle, &scene));
                 else
                     projected.insert(visual.Id);
@@ -1692,6 +1731,7 @@ namespace Kestrel::Construction
                 auto& transform = entity.GetComponent<TransformComponent>();
                 const VisualPlan plan = PlanVisual(scene, definition, record, roofSnow);
                 transform.Translation = plan.Translation;
+                transform.SetRotationEuler({ 0.0f, plan.Heading, 0.0f });
                 transform.Scale = plan.Scale;
                 if (plan.Model)
                 {
@@ -1860,7 +1900,7 @@ namespace Kestrel::Construction
         // null with the centre height. Either way the price with its earthworks, and
         // the grade and clear it would rely on, which the tool sends as the command's
         // QuotedCost and Uses. The pad is kept for Construction_GetPreviewPad.
-        MonoString* GetPlacementQuote(u64 definition, u64 replacement, f32 x, f32 z, i64* cost, i64* earthworks, f32* centerY, u64* terrainSource, u64* forestSource)
+        MonoString* GetPlacementQuote(u64 definition, u64 replacement, f32 x, f32 z, f32 heading, i64* cost, i64* earthworks, f32* centerY, u64* terrainSource, u64* forestSource)
         {
             *cost = 0;
             *earthworks = 0;
@@ -1870,7 +1910,7 @@ namespace Kestrel::Construction
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return ScriptEngine::CreateString("Nothing can be built here. Start a new game.");
-            auto command = BuildingAt(ContentRef{ definition }, 0, x, z);
+            auto command = BuildingAt(ContentRef{ definition }, 0, x, z, heading);
             command.Object = replacement;
             auto quote = QuotePlacement(*scene, command);
             *cost = quote.Cost;
@@ -1910,13 +1950,14 @@ namespace Kestrel::Construction
         return s_Pads;
     }
 
-    PlacementCommand BuildingAt(ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z)
+    PlacementCommand BuildingAt(ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z, f32 heading)
     {
         PlacementCommand command;
         command.Definition = definition;
         command.QuotedCost = quotedCost;
         command.Kind = static_cast<u32>(Kind::Building);
         command.PointCount = 1;
+        command.TargetHeight = heading;
         command.Points[0] = { x, z };
         return command;
     }

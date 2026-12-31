@@ -9,6 +9,7 @@
 #include "OloEngine/Serialization/ArchiveExtensions.h"
 
 #include <algorithm>
+#include <numbers>
 #include <optional>
 #include <unordered_set>
 
@@ -33,6 +34,8 @@ namespace Kestrel::Construction
         // A lift has one per station.
         constexpr u32 kMaxDeltas = 2;
         constexpr u32 kStationAreas = 2;
+        // Two stations plus the lift line corridor between them.
+        constexpr u32 kMaxLiftClearAreas = 3;
         // A lift line's supports: one per profile sample at most.
         constexpr u32 kMaxSupports = 1u << 14;
         // Fixed fields (including the piste ID) and length prefixes. A named
@@ -85,7 +88,7 @@ namespace Kestrel::Construction
                           { ar << id; });
             SerializeRows(ar, record.Forest.Samples, kMaxDeltaSamples, 4, [&](u32& sample)
                           { ar << sample; });
-            SerializeRows(ar, record.Forest.Areas, kStationAreas, 4 + 4 * 8, [&](Footprint& area)
+            SerializeRows(ar, record.Forest.Areas, kMaxLiftClearAreas, 4 + 4 * 8, [&](Footprint& area)
                           { SerializeRows(ar, area.Points, 4, 8, [&](glm::vec2& point)
                                           { ar << point; }); });
             auto& trail = record.Trail;
@@ -162,9 +165,10 @@ namespace Kestrel::Construction
                     return false; // stored in normalised order
             }
             const bool corridor = record.Shape.IsCorridor();
-            if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4)) ||
+            constexpr f32 kMaxBuildingHeading = 2.0f * std::numbers::pi_v<f32> + 1.0e-3f;
+            if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4 || std::abs(record.TargetHeight) > kMaxBuildingHeading)) ||
                 ((record.Kind == Kind::Lift || record.Kind == Kind::Trail) && !corridor) || !std::isfinite(record.TargetHeight) ||
-                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && !Math::BitwiseEqual(record.TargetHeight, 0.0f) &&
+                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && record.Kind != Kind::Building && !Math::BitwiseEqual(record.TargetHeight, 0.0f) &&
                  !(record.Kind == Kind::Trail && record.Trail.Piste && Math::BitwiseEqual(record.TargetHeight, kSmoothSections))) ||
                 (record.Kind == Kind::Lift && (record.TargetHeight < 0.0f || record.TargetHeight > LiftLine::kMaxClearanceMargin)))
                 return false;
@@ -204,8 +208,9 @@ namespace Kestrel::Construction
             if (!std::is_sorted(record.Forest.Samples.begin(), record.Forest.Samples.end()) ||
                 std::adjacent_find(record.Forest.Samples.begin(), record.Forest.Samples.end()) != record.Forest.Samples.end())
                 return false;
-            // A present lift clears one rectangle at each station, and nothing else does.
-            if (record.Forest.Areas.Num() != (record.Present && record.Kind == Kind::Lift ? static_cast<i32>(kStationAreas) : 0))
+            // A present lift clears its two stations and (when they do not meet) the line between them.
+            const i32 clearAreas = record.Forest.Areas.Num();
+            if (record.Present && record.Kind == Kind::Lift ? (clearAreas < static_cast<i32>(kStationAreas) || clearAreas > static_cast<i32>(kMaxLiftClearAreas)) : clearAreas != 0)
                 return false;
             for (const Footprint& area : record.Forest.Areas)
             {

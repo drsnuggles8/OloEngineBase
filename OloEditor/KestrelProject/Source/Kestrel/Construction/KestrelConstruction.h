@@ -94,7 +94,7 @@ namespace Kestrel::Construction
     static_assert(sizeof(PlacementCommand) == 192);
 
     // A building placement at one anchor point: the build mode's command.
-    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z);
+    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z, f32 heading = 0.0f);
     // A placement of `kind` along or around `points` (at most kMaxShapePoints):
     // a corridor when halfWidth is above zero, a convex polygon otherwise.
     [[nodiscard]] PlacementCommand ShapeAt(Kind kind, OloEngine::ContentRef definition, Ledger::Money quotedCost,

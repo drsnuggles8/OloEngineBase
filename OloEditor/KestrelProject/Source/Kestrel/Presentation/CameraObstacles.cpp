@@ -8,6 +8,7 @@
 #include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
 #include "OloEngine/Scene/Scene.h"
 
+#include <cmath>
 #include <span>
 
 namespace Kestrel::CameraObstacles
@@ -33,7 +34,10 @@ namespace Kestrel::CameraObstacles
                 continue;
             if (record.Kind == Construction::Kind::Building)
             {
-                obstacles.Add({ record.Center, record.Size * 0.5f });
+                const glm::vec3 half = record.Size * 0.5f;
+                const f32 c = std::abs(std::cos(record.TargetHeight));
+                const f32 s = std::abs(std::sin(record.TargetHeight));
+                obstacles.Add({ record.Center, { c * half.x + s * half.z, half.y, s * half.x + c * half.z } });
             }
             else if (record.Kind == Construction::Kind::Lift && record.Supports.Num() >= 2 && record.Shape.Points.Num() >= 2)
             {

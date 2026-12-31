@@ -10,7 +10,7 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Construction_GetPlacementQuote(ulong definition, ulong replacement, float x, float z, out long cost, out long earthworks,
+        internal static extern string Construction_GetPlacementQuote(ulong definition, ulong replacement, float x, float z, float heading, out long cost, out long earthworks,
                                                                      out float centerY, out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetPreviewPad(int index, out Vector3 center, out Vector2 size, out float heading);
@@ -83,10 +83,10 @@ namespace Kestrel
             public Uses Uses;
         }
 
-        public static BuildingQuote QuoteBuilding(BuildingDefinition building, Vector3 hit, ulong replacement = 0)
+        public static BuildingQuote QuoteBuilding(BuildingDefinition building, Vector3 hit, ulong replacement = 0, float heading = 0.0f)
         {
             var quote = new BuildingQuote();
-            quote.Refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, replacement, hit.X, hit.Z, out quote.Cost,
+            quote.Refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, replacement, hit.X, hit.Z, heading, out quote.Cost,
                                                                          out quote.Earthworks, out quote.CenterY, out quote.Uses.TerrainSource, out quote.Uses.ForestSource);
             return quote;
         }
@@ -104,12 +104,13 @@ namespace Kestrel
 
         /// <summary>Places a building at the hit point, or replaces `replacement` with it, at the quoted price
         /// and on the quoted sources, so the module checks both against the ground as it is then.</summary>
-        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, BuildingQuote quote, ulong replacement = 0)
+        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, BuildingQuote quote, ulong replacement = 0, float heading = 0.0f)
         {
             var placement = new Placement
             {
                 Definition = building.Reference, Object = replacement, Support = quote.Uses.Support,
                 TerrainSource = quote.Uses.TerrainSource, ForestSource = quote.Uses.ForestSource, QuotedCost = quote.Cost, Kind = (uint)Kind.Building, PointCount = 1,
+                TargetHeight = heading,
                 Points = new float[MaxShapePoints * 2]
             };
             placement.Points[0] = hit.X;

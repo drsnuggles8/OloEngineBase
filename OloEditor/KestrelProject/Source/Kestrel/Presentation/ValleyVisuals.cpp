@@ -2103,14 +2103,17 @@ namespace Kestrel::ValleyVisuals
                         continue;
                     const glm::vec2 middle(record.Center.x, record.Center.z);
                     const glm::vec2 half = 0.5f * glm::vec2(record.Size.x, record.Size.z) + kAbreast + 0.8f;
-                    const glm::vec2 offset = point - middle;
-                    const glm::vec2 inside = half - glm::abs(offset);
+                    const glm::vec2 worldOffset = point - middle;
+                    const f32 c = std::cos(record.TargetHeight), s = std::sin(record.TargetHeight);
+                    glm::vec2 localOffset(worldOffset.x * c - worldOffset.y * s, worldOffset.x * s + worldOffset.y * c);
+                    const glm::vec2 inside = half - glm::abs(localOffset);
                     if (inside.x <= 0.0f || inside.y <= 0.0f || glm::distance(point, from) < 2.0f || glm::distance(point, to) < 2.0f)
                         continue;
                     if (inside.x < inside.y)
-                        point.x += std::copysign(inside.x, offset.x);
+                        localOffset.x += std::copysign(inside.x, localOffset.x);
                     else
-                        point.y += std::copysign(inside.y, offset.y);
+                        localOffset.y += std::copysign(inside.y, localOffset.y);
+                    point = middle + glm::vec2(localOffset.x * c + localOffset.y * s, -localOffset.x * s + localOffset.y * c);
                 }
                 return point;
             };
