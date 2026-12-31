@@ -1,0 +1,500 @@
+// OLO_TEST_LAYER: L3
+//
+// Incremental forest canopy, foliage clearing/height edits, and terrain quadtree
+// region updates (issue #2233): verifies that interior edits do not repaint
+// surrounding horizon maps even when an old clearing crosses the terrain edge,
+// and that incremental edits match a full rebuild over several edits and undos.
+#include "OloEnginePCH.h"
+
+#include "OloEngine/Math/Math.h"
+#include "OloEngine/Terrain/Foliage/FoliageClearingEdit.h"
+#include "OloEngine/Terrain/Foliage/FoliageGeneration.h"
+#include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
+#include "OloEngine/Terrain/Foliage/FoliageKinds.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
+#include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
+#include "OloEngine/Terrain/Foliage/ForestCanopy.h"
+#include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainQuadtree.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <set>
+#include <tuple>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        constexpr f32 kExtent = 512.0f;
+        constexpr f32 kHeightScale = 120.0f;
+        constexpr u32 kResolution = 129;
+
+        [[nodiscard]] TArray<f32> MakeSlopedHeights(u32 resolution)
+        {
+            TArray<f32> heights;
+            heights.SetNumUninitialized(static_cast<i32>(resolution * resolution));
+            const f32 inv = 1.0f / static_cast<f32>(resolution - 1u);
+            for (u32 z = 0; z < resolution; ++z)
+            {
+                for (u32 x = 0; x < resolution; ++x)
+                {
+                    const f32 u = static_cast<f32>(x) * inv;
+                    const f32 v = static_cast<f32>(z) * inv;
+                    heights[static_cast<i32>(z * resolution + x)] =
+                        0.25f + 0.35f * v + 0.05f * std::sin(u * 6.283185f) * std::cos(v * 6.283185f);
+                }
+            }
+            return heights;
+        }
+
+        [[nodiscard]] TArray<FoliageLayer> MakeForestLayers()
+        {
+            TArray<FoliageLayer> authored;
+            FoliageLayer spruce;
+            spruce.Name = "Spruce";
+            spruce.Enabled = true;
+            spruce.FollowsForest = true;
+            spruce.Density = 0.015f;
+            spruce.MinScale = 0.8f;
+            spruce.MaxScale = 1.2f;
+            spruce.MinHeight = 10.0f;
+            spruce.MaxHeight = 16.0f;
+            spruce.BaseColor = { 0.22f, 0.38f, 0.20f };
+            spruce.MaxSlopeAngle = 60.0f;
+            spruce.MinAltitude = 0.0f;
+            spruce.MaxAltitude = 1000.0f;
+            authored.Add(spruce);
+            return FoliageKinds::Expand(authored);
+        }
+
+        [[nodiscard]] FoliageBoundsProfile DefaultProfile()
+        {
+            FoliageBoundsProfile profile;
+            profile.m_HalfExtentXZ = 0.5f;
+            profile.m_MinY = 0.0f;
+            profile.m_MaxY = 1.0f;
+            return profile;
+        }
+
+        [[nodiscard]] Ref<FFoliageGenerationPayload> BuildFullForest(const TArray<FoliageLayer>& layers, const TArray<f32>& heights,
+                                                                     u32 resolution, const FoliagePlacement::MaskSnapshot& masks)
+        {
+            auto input = Ref<FFoliageGenerationInput>::Create();
+            input->Layers = layers;
+            input->Heights = heights;
+            input->Masks = masks;
+            input->Resolution = resolution;
+            input->WorldSizeX = kExtent;
+            input->WorldSizeZ = kExtent;
+            input->HeightScale = kHeightScale;
+            const FoliageBoundsProfile profile = DefaultProfile();
+            for (i32 i = 0; i < layers.Num(); ++i)
+            {
+                FFoliageGenerationLayerSpec spec;
+                spec.BoundsProfile = profile;
+                spec.Representation = FoliageRepresentation::MeshCard;
+                input->Specs.Add(spec);
+            }
+            auto payload = PrepareFoliageGeneration(input);
+            EXPECT_TRUE(payload && payload->Canonical && payload->Table);
+            return payload;
+        }
+
+        using CellKey = std::tuple<u32, u32, u32>;
+
+        [[nodiscard]] std::map<CellKey, FoliageInstanceRecord> RecordsByCell(const FoliageInstanceRegistry& registry)
+        {
+            std::map<CellKey, FoliageInstanceRecord> map;
+            for (const auto& record : registry.GetRecords())
+                EXPECT_TRUE(map.emplace(CellKey{ record.m_LayerIndex, record.m_Key.m_CellX, record.m_Key.m_CellZ }, record).second);
+            return map;
+        }
+
+        void ExpectSameForest(const FFoliageGenerationPayload& incremental, const FFoliageGenerationPayload& full)
+        {
+            const auto incMap = RecordsByCell(incremental.Canonical->Registry);
+            const auto fullMap = RecordsByCell(full.Canonical->Registry);
+            ASSERT_EQ(incMap.size(), fullMap.size());
+            for (const auto& [cell, expected] : fullMap)
+            {
+                const auto it = incMap.find(cell);
+                ASSERT_NE(it, incMap.end());
+                EXPECT_TRUE(Math::BitwiseEqual(it->second.m_Position, expected.m_Position));
+                EXPECT_TRUE(Math::BitwiseEqual(it->second.m_Scale, expected.m_Scale));
+                EXPECT_TRUE(Math::BitwiseEqual(it->second.m_Height, expected.m_Height));
+                EXPECT_TRUE(Math::BitwiseEqual(it->second.m_Rotation, expected.m_Rotation));
+                EXPECT_EQ(it->second.m_StateHash, expected.m_StateHash);
+            }
+            EXPECT_EQ(incremental.Canonical->Registry.GetCensus(), full.Canonical->Registry.GetCensus());
+            EXPECT_EQ(incremental.Table->GetHeader().PlantCount, full.Table->GetHeader().PlantCount);
+        }
+    } // namespace
+
+    TEST(KestrelForestEdit, InteriorClearingWithOldExteriorRoadReachesNoSurroundingTile)
+    {
+        const glm::vec3 dims(10000.0f, 10000.0f, 1200.0f);
+        const f32 crownReach = 25.0f;
+        const ForestCorridor valleyRoad{ { -400.0f, 5000.0f }, { 1500.0f, 5000.0f }, 30.0f };
+        const ForestCorridor interiorPiste{ { 3000.0f, 3000.0f }, { 4800.0f, 4200.0f }, 40.0f };
+        const ForestCorridor eastEdgeRun{ { 9800.0f, 4000.0f }, { 10300.0f, 4200.0f }, 30.0f };
+
+        const TArray<ForestCorridor> base{ valleyRoad };
+        const TArray<ForestCorridor> withPiste{ valleyRoad, interiorPiste };
+        const TArray<ForestCorridor> withEastRun{ valleyRoad, interiorPiste, eastEdgeRun };
+
+        // Baseline: the old road already crosses the terrain edge.
+        EXPECT_TRUE(ForestCanopy::ClearingReachesHorizon({ base.GetData(), static_cast<sizet>(base.Num()) }, dims));
+
+        // Adding an interior piste changes only interior clearings: no horizon crossing, 0 of 48 tiles reached.
+        const TArray<ForestCorridor> addedPiste =
+            ForestCanopy::ChangedClearings({ base.GetData(), static_cast<sizet>(base.Num()) },
+                                           { withPiste.GetData(), static_cast<sizet>(withPiste.Num()) });
+        ASSERT_EQ(addedPiste.Num(), 1);
+        EXPECT_FALSE(ForestCanopy::ClearingReachesHorizon({ addedPiste.GetData(), static_cast<sizet>(addedPiste.Num()) }, dims));
+
+        u32 reachedOnInterior = 0;
+        for (i32 sz = -3; sz <= 3; ++sz)
+            for (i32 sx = -3; sx <= 3; ++sx)
+                if ((sx != 0 || sz != 0) &&
+                    ForestCanopy::ClearingReachesTile({ addedPiste.GetData(), static_cast<sizet>(addedPiste.Num()) }, { sx, sz }, dims, crownReach))
+                    ++reachedOnInterior;
+        EXPECT_EQ(reachedOnInterior, 0u);
+
+        // Undoing the interior piste also reaches 0 of 48 surrounding tiles.
+        const TArray<ForestCorridor> undonePiste =
+            ForestCanopy::ChangedClearings({ withPiste.GetData(), static_cast<sizet>(withPiste.Num()) },
+                                           { base.GetData(), static_cast<sizet>(base.Num()) });
+        EXPECT_FALSE(ForestCanopy::ClearingReachesHorizon({ undonePiste.GetData(), static_cast<sizet>(undonePiste.Num()) }, dims));
+
+        // Adding a clearing that crosses the east edge reaches ONLY tile (1, 0), not the other 47 tiles.
+        const TArray<ForestCorridor> addedEast =
+            ForestCanopy::ChangedClearings({ withPiste.GetData(), static_cast<sizet>(withPiste.Num()) },
+                                           { withEastRun.GetData(), static_cast<sizet>(withEastRun.Num()) });
+        EXPECT_TRUE(ForestCanopy::ClearingReachesHorizon({ addedEast.GetData(), static_cast<sizet>(addedEast.Num()) }, dims));
+        u32 reachedOnEast = 0;
+        for (i32 sz = -3; sz <= 3; ++sz)
+            for (i32 sx = -3; sx <= 3; ++sx)
+                if ((sx != 0 || sz != 0) &&
+                    ForestCanopy::ClearingReachesTile({ addedEast.GetData(), static_cast<sizet>(addedEast.Num()) }, { sx, sz }, dims, crownReach))
+                {
+                    ++reachedOnEast;
+                    EXPECT_EQ(glm::ivec2(sx, sz), glm::ivec2(1, 0));
+                }
+        EXPECT_EQ(reachedOnEast, 1u);
+    }
+
+    TEST(KestrelForestEdit, CentralCanopyRepaintEqualsFullOverEditsAndUndosWithExteriorRoad)
+    {
+        const TArray<f32> heights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        constexpr u32 kMapSize = 512;
+
+        const ForestCorridor oldRoad{ { -40.0f, 250.0f }, { 80.0f, 250.0f }, 16.0f };
+        const ForestCorridor trailA{ { 140.0f, 120.0f }, { 340.0f, 260.0f }, 22.0f };
+        const ForestCorridor trailB{ { 200.0f, 320.0f }, { 420.0f, 380.0f }, 18.0f };
+
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = ForestMask{};
+        masks.Clearings.Add(oldRoad);
+
+        TArray<TArray<FoliagePlacement::Placement>> placements;
+        FoliageKinds::GenerateLayers(layers, heights, kResolution, masks, kExtent, kExtent, kHeightScale, placements);
+        ForestImage incremental = ForestImage::FromTrees(kMapSize, extent, layers, placements,
+                                                         { masks.Clearings.GetData(), static_cast<sizet>(masks.Clearings.Num()) });
+        ASSERT_FALSE(incremental.Pixels.IsEmpty());
+
+        const glm::vec2 sq = FoliagePlacement::ClearingChange(extent).GetSquare();
+        const i32 crownSquares = static_cast<i32>(std::ceil(ForestCanopy::CrownReach(layers) / std::min(sq.x, sq.y)));
+
+        const std::vector<TArray<ForestCorridor>> sequence = {
+            { oldRoad, trailA },
+            { oldRoad, trailA, trailB },
+            { oldRoad, trailB },
+            { oldRoad },
+        };
+
+        for (const auto& nextClearings : sequence)
+        {
+            FoliagePlacement::MaskSnapshot nextMasks = masks;
+            nextMasks.Clearings = nextClearings;
+            const auto change = FoliagePlacement::CompareClearings(masks, nextMasks, extent);
+            FoliageKinds::GenerateLayers(layers, heights, kResolution, nextMasks, kExtent, kExtent, kHeightScale, placements);
+            ASSERT_TRUE(incremental.Repaint(extent, layers, placements,
+                                            { nextClearings.GetData(), static_cast<sizet>(nextClearings.Num()) },
+                                            change, crownSquares));
+            const ForestImage full = ForestImage::FromTrees(kMapSize, extent, layers, placements,
+                                                            { nextClearings.GetData(), static_cast<sizet>(nextClearings.Num()) });
+            EXPECT_EQ(incremental.Pixels, full.Pixels);
+            masks = std::move(nextMasks);
+        }
+    }
+
+    TEST(KestrelForestEdit, IncrementalClearingAndHeightEditsEqualFullRebuild)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        const std::vector<FoliageBoundsProfile> profiles(static_cast<sizet>(layers.Num()), DefaultProfile());
+
+        const ForestCorridor oldRoad{ { -40.0f, 250.0f }, { 80.0f, 250.0f }, 16.0f };
+        const ForestCorridor trail{ { 150.0f, 150.0f }, { 320.0f, 260.0f }, 22.0f };
+
+        FoliagePlacement::MaskSnapshot beforeMasks;
+        beforeMasks.Forest = ForestMask{};
+        beforeMasks.Clearings.Add(oldRoad);
+
+        auto incremental = BuildFullForest(layers, baseHeights, kResolution, beforeMasks);
+        ASSERT_TRUE(incremental && incremental->Canonical && incremental->Table);
+        ASSERT_GT(incremental->Canonical->Registry.GetRecords().Num(), 200);
+
+        // 1. Add an interior trail clearing while the old exterior road remains.
+        FoliagePlacement::MaskSnapshot afterTrail = beforeMasks;
+        afterTrail.Clearings.Add(trail);
+        auto trailEdit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = baseHeights,
+            .Resolution = kResolution,
+            .Extent = extent,
+            .HeightScale = kHeightScale,
+            .Before = beforeMasks,
+            .After = afterTrail,
+            .Edge = incremental->Edge,
+            .Table = *incremental->Table,
+            .Registry = incremental->Canonical->Registry,
+        });
+        ASSERT_TRUE(trailEdit.has_value());
+        EXPECT_GT(trailEdit->GetRemoved(), 0u);
+        trailEdit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+        ExpectSameForest(*incremental, *BuildFullForest(layers, baseHeights, kResolution, afterTrail));
+
+        // 2. Apply a small local height edit (like levelling a building pad).
+        TArray<f32> editedHeights = baseHeights;
+        for (u32 z = 80; z < 88; ++z)
+            for (u32 x = 80; x < 88; ++x)
+                editedHeights[static_cast<i32>(z * kResolution + x)] += 0.002f;
+
+        const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
+        const glm::vec4 heightRegion(78.0f * step, 78.0f * step, 89.0f * step, 89.0f * step);
+        const auto idsBeforeHeight = RecordsByCell(incremental->Canonical->Registry);
+
+        auto heightEdit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = editedHeights,
+            .Resolution = kResolution,
+            .Extent = extent,
+            .HeightScale = kHeightScale,
+            .Before = afterTrail,
+            .After = afterTrail,
+            .Edge = incremental->Edge,
+            .Table = *incremental->Table,
+            .Registry = incremental->Canonical->Registry,
+            .ExtraChangedRegion = heightRegion,
+        });
+        ASSERT_TRUE(heightEdit.has_value());
+        EXPECT_GT(heightEdit->GetUpdated(), 0u);
+        heightEdit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+        ExpectSameForest(*incremental, *BuildFullForest(layers, editedHeights, kResolution, afterTrail));
+
+        // Surviving plants updated by the height edit keep their identity.
+        for (const auto& [cell, record] : RecordsByCell(incremental->Canonical->Registry))
+            if (const auto prev = idsBeforeHeight.find(cell); prev != idsBeforeHeight.end())
+                EXPECT_EQ(record.m_Id, prev->second.m_Id);
+
+        // 3. Undo both the height edit and the trail clearing.
+        auto undoEdit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = baseHeights,
+            .Resolution = kResolution,
+            .Extent = extent,
+            .HeightScale = kHeightScale,
+            .Before = afterTrail,
+            .After = beforeMasks,
+            .Edge = incremental->Edge,
+            .Table = *incremental->Table,
+            .Registry = incremental->Canonical->Registry,
+            .ExtraChangedRegion = heightRegion,
+        });
+        ASSERT_TRUE(undoEdit.has_value());
+        EXPECT_EQ(undoEdit->GetAdded(), trailEdit->GetRemoved());
+        undoEdit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+        ExpectSameForest(*incremental, *BuildFullForest(layers, baseHeights, kResolution, beforeMasks));
+    }
+
+    TEST(KestrelForestEdit, TerrainQuadtreeUpdateRegionEqualsFullBuildOverEditsAndUndos)
+    {
+        constexpr u32 kRes = 257;
+        constexpr u32 kDepth = 4;
+        const TArray<f32> baseHeights = MakeSlopedHeights(kRes);
+        auto terrain = TerrainData::FromCPUHeights(kRes, baseHeights);
+        ASSERT_TRUE(terrain);
+
+        TerrainQuadtree incremental;
+        incremental.Build(*terrain, kExtent, kExtent, kHeightScale, kDepth);
+        TArray<glm::vec2> deepPyramid = TerrainQuadtree::BuildHeightPyramid(*terrain, kHeightScale, 6);
+
+        const std::vector<glm::uvec4> regions = {
+            { 60, 60, 72, 72 },     // interior pad
+            { 126, 126, 132, 132 }, // straddling root quadrant seam
+            { 0, 0, 8, 8 },         // corner
+            { 248, 248, 257, 257 }, // opposite corner
+        };
+
+        auto applyAndVerify = [&](glm::uvec4 r, f32 delta)
+        {
+            const u32 w = r.z - r.x;
+            const u32 d = r.w - r.y;
+            TArray<f32> patch;
+            patch.SetNumUninitialized(static_cast<i32>(w * d));
+            const auto& cur = terrain->GetHeightData();
+            for (u32 z = 0; z < d; ++z)
+                for (u32 x = 0; x < w; ++x)
+                    patch[static_cast<i32>(z * w + x)] =
+                        std::clamp(cur[static_cast<i32>((r.y + z) * kRes + (r.x + x))] + delta, 0.0f, 1.0f);
+            ASSERT_TRUE(terrain->ReplaceRegion(r.x, r.y, w, d, { patch.GetData(), static_cast<sizet>(patch.Num()) }));
+
+            incremental.UpdateRegion(*terrain, kHeightScale, r);
+            TerrainQuadtree full;
+            full.Build(*terrain, kExtent, kExtent, kHeightScale, kDepth);
+
+            ASSERT_EQ(incremental.GetNodeHeightPyramid().Num(), full.GetNodeHeightPyramid().Num());
+            for (i32 i = 0; i < full.GetNodeHeightPyramid().Num(); ++i)
+                EXPECT_TRUE(Math::BitwiseEqual(incremental.GetNodeHeightPyramid()[i], full.GetNodeHeightPyramid()[i])) << "pyramid index " << i;
+
+            const auto& updatedHeights = terrain->GetHeightData();
+            ASSERT_TRUE(TerrainQuadtree::UpdateHeightPyramidRegion(
+                deepPyramid, { updatedHeights.GetData(), static_cast<sizet>(updatedHeights.Num()) }, kRes, kHeightScale, 6, r));
+            const TArray<glm::vec2> fullDeep = TerrainQuadtree::BuildHeightPyramid(*terrain, kHeightScale, 6);
+            ASSERT_EQ(deepPyramid.Num(), fullDeep.Num());
+            for (i32 i = 0; i < fullDeep.Num(); ++i)
+                EXPECT_TRUE(Math::BitwiseEqual(deepPyramid[i], fullDeep[i])) << "deep pyramid index " << i;
+        };
+
+        // Apply edits, then undo each one back to baseline.
+        for (const auto& r : regions)
+            applyAndVerify(r, 0.15f);
+        for (const auto& r : regions)
+            applyAndVerify(r, -0.15f);
+    }
+
+    TEST(KestrelForestEdit, RewriteChunkExpandsYRangeAndReencodesSurvivorsWithinRowRounding)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        const std::vector<FoliageBoundsProfile> profiles(static_cast<sizet>(layers.Num()), DefaultProfile());
+
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = ForestMask{};
+        auto incremental = BuildFullForest(layers, baseHeights, kResolution, masks);
+        ASSERT_TRUE(incremental && incremental->Canonical && incremental->Table);
+
+        // Snapshot chunk Y ranges before the height edit.
+        const TArray<FFoliageChunkRecord> chunksBefore = incremental->Table->GetChunks();
+
+        // Raise a small pad by +0.08 (~9.6 m) so updated plants leave their chunk's old Y range
+        // while untouched survivor plants in the same chunk must be re-encoded into the new Y range.
+        TArray<f32> editedHeights = baseHeights;
+        for (u32 z = 64; z < 70; ++z)
+            for (u32 x = 64; x < 70; ++x)
+                editedHeights[static_cast<i32>(z * kResolution + x)] =
+                    std::min(1.0f, editedHeights[static_cast<i32>(z * kResolution + x)] + 0.08f);
+
+        const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
+        const glm::vec4 heightRegion(62.0f * step, 62.0f * step, 71.0f * step, 71.0f * step);
+
+        auto edit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = editedHeights,
+            .Resolution = kResolution,
+            .Extent = extent,
+            .HeightScale = kHeightScale,
+            .Before = masks,
+            .After = masks,
+            .Edge = incremental->Edge,
+            .Table = *incremental->Table,
+            .Registry = incremental->Canonical->Registry,
+            .ExtraChangedRegion = heightRegion,
+        });
+        ASSERT_TRUE(edit.has_value());
+        EXPECT_GT(edit->GetUpdated(), 0u);
+        edit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+
+        auto full = BuildFullForest(layers, editedHeights, kResolution, masks);
+        ASSERT_TRUE(full && full->Canonical && full->Table);
+        ExpectSameForest(*incremental, *full);
+
+        // Verify at least one touched chunk actually expanded its Y range AND had untouched survivors,
+        // and that every decoded row in every touched chunk matches the full build within 16-bit row rounding.
+        u32 expandedChunks = 0;
+        u32 reencodedSurvivors = 0;
+        const auto& incTable = *incremental->Table;
+        const auto& fullTable = *full->Table;
+        const auto& incRegistry = incremental->Canonical->Registry;
+        const auto& fullRegistry = full->Canonical->Registry;
+
+        for (const u32 chunkIdx : edit->GetChunks())
+        {
+            const FFoliageChunkRecord& before = chunksBefore[static_cast<i32>(chunkIdx)];
+            const FFoliageChunkRecord& after = incTable.GetChunks()[static_cast<i32>(chunkIdx)];
+            const bool expanded = after.YMin < before.YMin || (after.YMin + after.YRange) > (before.YMin + before.YRange);
+            if (expanded)
+                ++expandedChunks;
+
+            // Maximum quantization error for 16-bit unorm Y across the old + new range (two quantizations for survivors).
+            const f32 yTol = (before.YRange + after.YRange) / 65535.0f + 1.0e-3f;
+            const f32 xzTol = incTable.GetLayers()[static_cast<i32>(after.Layer())].ChunkSize / 65535.0f + 1.0e-3f;
+
+            for (u32 slot = 0; slot < after.Count(); ++slot)
+            {
+                const u32 ref = FoliageTreeTable::MakeRef(chunkIdx, slot);
+                const FFoliageDecodedTree incTree = incTable.Decode(ref);
+                const auto incId = incRegistry.GetIdForBufferRow(after.Layer(), incTable.GetLayerRow(ref));
+                const FoliageInstanceRecord* incRec = incRegistry.Find(incId);
+                ASSERT_NE(incRec, nullptr);
+
+                const auto fullId = fullRegistry.FindByPlacement(incRec->m_Key);
+                const FoliageInstanceRecord* fullRec = fullRegistry.Find(fullId);
+                ASSERT_NE(fullRec, nullptr);
+
+                // Find the matching slot in fullTable by buffer index.
+                const FFoliageLayerRecord& fullLayer = fullTable.GetLayers()[static_cast<i32>(after.Layer())];
+                const u32 fullGlobalRow = fullLayer.FirstRow + fullRec->m_BufferIndex;
+                u32 fullRef = 0;
+                bool foundFull = false;
+                for (u32 fc = fullLayer.FirstChunk; fc < fullLayer.FirstChunk + fullLayer.ChunkCount; ++fc)
+                {
+                    const auto& fchunk = fullTable.GetChunks()[static_cast<i32>(fc)];
+                    if (fullGlobalRow >= fchunk.FirstRow && fullGlobalRow < fchunk.FirstRow + fchunk.Count())
+                    {
+                        fullRef = FoliageTreeTable::MakeRef(fc, fullGlobalRow - fchunk.FirstRow);
+                        foundFull = true;
+                        break;
+                    }
+                }
+                ASSERT_TRUE(foundFull);
+                const FFoliageDecodedTree fullTree = fullTable.Decode(fullRef);
+
+                EXPECT_NEAR(incTree.Position.x, fullTree.Position.x, xzTol);
+                EXPECT_NEAR(incTree.Position.z, fullTree.Position.z, xzTol);
+                EXPECT_NEAR(incTree.Position.y, fullTree.Position.y, yTol);
+                EXPECT_NEAR(incTree.Scale, fullTree.Scale, 1.0e-3f);
+                EXPECT_NEAR(incTree.Height, fullTree.Height, 1.0e-2f);
+                EXPECT_NEAR(incTree.Rotation, fullTree.Rotation, 1.0e-3f);
+
+                const bool survived = (after.Survived[slot >> 5u] & (1u << (slot & 31u))) != 0u;
+                if (expanded && survived)
+                    ++reencodedSurvivors;
+            }
+        }
+        EXPECT_GT(expandedChunks, 0u) << "height edit should expand at least one chunk's Y range";
+        EXPECT_GT(reencodedSurvivors, 0u) << "expanded chunk should contain untouched survivors that were re-encoded";
+    }
+} // namespace Kestrel::Tests
