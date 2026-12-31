@@ -867,8 +867,13 @@ void main()
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
     float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    // Snow has high albedo (~0.9), but what hides the sky over it — spruces, wooden walls,
+    // lift towers and rock — is much darker and does not bounce 90% of the sky back (#2359).
+    // Open snow (ambientVisibility == 1.0) is unchanged.
+    vec3 diffuseAlbedo = albedo * (1.0 - metallic);
+    vec3 bounceAlbedo = mix(diffuseAlbedo, min(diffuseAlbedo, vec3(0.22)), snowWeight);
     OloSurfaceLighting seenAmbient =
-        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, albedo * (1.0 - metallic)),
+        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, bounceAlbedo),
                            ambientSplit.Specular * ambientVisibility);
     vec3 color = oloSurfaceLightingSum(seenAmbient) + Lo;
     // The lighting tap's terms (issue #1526). This shader sums its own light
