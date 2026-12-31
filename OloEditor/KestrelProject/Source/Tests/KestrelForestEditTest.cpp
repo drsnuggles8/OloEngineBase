@@ -891,7 +891,7 @@ namespace Kestrel::Tests
 
         // Add a forest opening so there is a genuine forest-edge boundary inside the terrain.
         ForestMask forest;
-        forest.Openings.Add(ForestOpening{ { 260.0f, 260.0f }, 80.0f });
+        forest.Openings.Add(glm::vec3(260.0f, 260.0f, 80.0f));
         FoliagePlacement::MaskSnapshot masks;
         masks.Forest = forest;
 
