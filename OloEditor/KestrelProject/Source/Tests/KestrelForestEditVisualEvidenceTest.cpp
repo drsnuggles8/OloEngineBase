@@ -23,6 +23,7 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/QualityTiering.h"
@@ -224,6 +225,11 @@ namespace Kestrel::Tests
             const auto tick = [&](f32 dt = 1.0f / 60.0f)
             { scene->OnUpdateRuntime(Timestep{ dt }); };
 
+            PerformanceProfiler profiler;
+            ScopedHeadlessProfiler bindProfiler(profiler);
+            f64 lastCpuFrameMs = 0.0;
+            f64 lastGpuWaitMs = 0.0;
+
             const auto renderOneFrameMs = [&](f32 dt = 1.0f / 60.0f) -> f64
             {
                 scene->SetRenderingEnabled(true);
@@ -232,10 +238,29 @@ namespace Kestrel::Tests
                              {
                                  WinterLook::Present(*scene, dt);
                                  tick(dt); });
-                RenderCommand::WaitForDeviceIdle();
                 const auto t1 = std::chrono::steady_clock::now();
+                RenderCommand::WaitForDeviceIdle();
+                const auto t2 = std::chrono::steady_clock::now();
                 scene->SetRenderingEnabled(false);
-                return std::chrono::duration<f64, std::milli>(t1 - t0).count();
+                profiler.EndFrame();
+                lastCpuFrameMs = std::chrono::duration<f64, std::milli>(t1 - t0).count();
+                lastGpuWaitMs = std::chrono::duration<f64, std::milli>(t2 - t1).count();
+                return std::chrono::duration<f64, std::milli>(t2 - t0).count();
+            };
+
+            const auto dumpScopes = [&](std::string_view label, f64 totalMs)
+            {
+                std::vector<std::pair<std::string, f32>> entries;
+                for (const auto& [k, v] : profiler.GetPreviousFrameData())
+                    if (v.Time >= 0.4f)
+                        entries.emplace_back(k, v.Time);
+                std::sort(entries.begin(), entries.end(), [](const auto& a, const auto& b)
+                          { return a.second > b.second; });
+                std::cout << std::format("[FrameProfile:{}:{}] {}: total={:.2f} ms (cpu+submit={:.2f}, gpuWait={:.2f})",
+                                         backend, tag, label, totalMs, lastCpuFrameMs, lastGpuWaitMs);
+                for (const auto& [k, ms] : entries)
+                    std::cout << std::format(" | {}={:.2f}", k, ms);
+                std::cout << "\n";
             };
 
             const auto apply = [&](std::string_view command, const auto& payload)
@@ -247,9 +272,17 @@ namespace Kestrel::Tests
                 ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
             };
 
-            // Advance sun to mid-morning so scenes are well lit and identical.
+            // Advance to noon (12:00) so daylight pictures are bright and clear.
+            constexpr u64 kNoonSecond = 12 * 3600;
+            if (Clock::Now(*scene) < kNoonSecond)
+            {
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ kNoonSecond, 0, 0 }));
+                for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < kNoonSecond; ++i)
+                    tick();
+                ASSERT_EQ(Clock::Now(*scene), kNoonSecond);
+            }
             for (u32 i = 0; i < 64; ++i)
-                tick(0.25f);
+                tick(0.25f); // let the sun catch up to noon
 
             SceneTransition::ApplyQualityTier(GetPresetSettings(QualityPreset::High));
             auto& post = Renderer3D::GetPostProcessSettings();
@@ -293,6 +326,8 @@ namespace Kestrel::Tests
             }
             for (u32 i = 0; i < 10; ++i)
                 (void)renderOneFrameMs();
+            if (!forceFullControl)
+                dumpScopes("OrdinaryFrame", renderOneFrameMs());
 
             // Verify KestrelStart already has the access road clearing crossing the terrain edge.
             const auto& surface = terrain.GetComponent<TerrainComponent>();
@@ -310,7 +345,12 @@ namespace Kestrel::Tests
                 std::vector<f64> times;
                 times.reserve(120);
                 for (u32 f = 0; f < 120; ++f)
-                    times.push_back(renderOneFrameMs());
+                {
+                    const f64 ms = renderOneFrameMs();
+                    if (f == 0 && !forceFullControl)
+                        dumpScopes(name, ms);
+                    times.push_back(ms);
+                }
                 const f64 firstMs = times.front();
                 std::sort(times.begin(), times.end());
                 const f64 maxMs = times.back();
@@ -413,6 +453,8 @@ namespace Kestrel::Tests
         RunResult incremental;
         RunResult fullControl;
         ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/false, incremental));
+        if (OloEngine::Env::IsTruthy("OLO_KESTREL_FOREST_EDIT_PROFILE_ONLY"))
+            return;
         ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/true, fullControl));
 
         ASSERT_EQ(incremental.Steps.size(), fullControl.Steps.size());

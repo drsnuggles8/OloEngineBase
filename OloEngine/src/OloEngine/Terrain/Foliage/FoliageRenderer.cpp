@@ -3577,8 +3577,8 @@ namespace OloEngine
             return false;
 
         const auto started = std::chrono::steady_clock::now();
-        auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
-        FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
+        auto masks = FoliagePlacement::BorrowMasks(material, &terrainData);
+        FoliagePlacement::ApplyExclusionView(masks, m_ExclusionChannel, m_ExclusionWeights);
         const auto afterSnapshot = std::chrono::steady_clock::now();
         const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
         if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions, hasHeightEdit))
@@ -3628,8 +3628,16 @@ namespace OloEngine
         Ref<FFoliageTreeTable> source = m_Table.GetSource();
         edit->Apply(layers, { profiles.GetData(), static_cast<sizet>(profiles.Num()) }, *source, m_Canonical->Registry);
         const auto afterApply = std::chrono::steady_clock::now();
+        const bool clearingOrExclusionChanged =
+            m_RequestedSource.ClearingRevision != terrainData.GetClearingRevision() ||
+            m_RequestedSource.ExclusionRevision != m_ExclusionRevision;
         if (paintsCanopy)
-            m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
+        {
+            if (clearingOrExclusionChanged || !edit->GetChunks().IsEmpty())
+                m_Canopy.Repaint(terrainData, edit->GetTrees(), edit->GetChange(), crownSquares);
+            else
+                m_Canopy.SyncHeightRevision(terrainData.GetHeightRevision());
+        }
         const auto afterCanopy = std::chrono::steady_clock::now();
         if (hasHeightEdit)
         {
@@ -3648,8 +3656,53 @@ namespace OloEngine
             }
             m_PendingHeightEdit.reset();
         }
-        KeepPublishedMasks(masks);
+        const bool exclusionChanged = m_RequestedSource.ExclusionRevision != m_ExclusionRevision;
+        m_PublishedMasks.Clearings = std::move(masks.Clearings);
+        m_PublishedMasks.Resolution = masks.Resolution;
+        m_PublishedMasks.ConstructionChannel = masks.ConstructionChannel;
+        m_PublishedMasks.PlaneViews = {};
+        m_PublishedMasks.ConstructionView = {};
+        m_PublishedMasks.GroundView = {};
+        if (exclusionChanged)
+        {
+            m_PublishedMasks.Construction.Reset();
+            const auto src = masks.ConstructionSpan();
+            if (!src.empty())
+                m_PublishedMasks.Construction.Append(src.data(), static_cast<i32>(src.size()));
+        }
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
+        // Invalidate only the ground-cover tiles overlapping the local edit so UpdateGroundCover
+        // does not wipe and regenerate every grass/heath/flower tile around the camera.
+        if (!m_Cover.empty() && m_CoverLayers == layers)
+        {
+            TerrainSource coverNow = m_CoverSource;
+            coverNow.ClearingRevision = now.ClearingRevision;
+            coverNow.ExclusionRevision = now.ExclusionRevision;
+            if (hasHeightEdit)
+            {
+                coverNow.HeightRevision = now.HeightRevision;
+                coverNow.SplatmapRevision = now.SplatmapRevision;
+            }
+            if (coverNow == now)
+            {
+                for (auto& [index, cover] : m_Cover)
+                {
+                    if (index >= layers.Num() || !(layers[index].CoverRadius > 0.0f) || !(layers[index].Density > 0.0f))
+                        continue;
+                    const f32 spacing = FoliagePlacement::SpacingForDensity(layers[index].Density);
+                    const i32 cells = std::max(1, static_cast<i32>(std::lround(8.0f / spacing)));
+                    const f32 tile = spacing * static_cast<f32>(cells);
+                    const sizet erased = std::erase_if(cover.Tiles, [&](const auto& entry)
+                                                       {
+                        const glm::vec2 low(static_cast<f32>(entry.first.first) * tile,
+                                            static_cast<f32>(entry.first.second) * tile);
+                        return edit->GetChange().Touches(low, low + tile); });
+                    if (erased > 0u)
+                        cover.Shown = ~0u;
+                }
+                m_CoverSource = now;
+            }
+        }
         ++m_ClearingEdits;
         if (edit->GetChunks().IsEmpty())
         {

@@ -15,6 +15,7 @@
 #include "OloEngine/Terrain/Foliage/FoliageTreeTable.h"
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Terrain/TerrainQuadtree.h"
 
 #include <gtest/gtest.h>
@@ -496,5 +497,138 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(expandedChunks, 0u) << "height edit should expand at least one chunk's Y range";
         EXPECT_GT(reencodedSurvivors, 0u) << "expanded chunk should contain untouched survivors that were re-encoded";
+    }
+
+    TEST(KestrelForestEdit, BorrowMasksMatchesSnapshotMasksOverEditsAndUndos)
+    {
+        const TArray<f32> heights = MakeSlopedHeights(kResolution);
+        auto terrain = TerrainData::FromCPUHeights(kResolution, heights);
+        ASSERT_TRUE(terrain);
+        TerrainMaterial material;
+        constexpr u32 kSplatRes = 64;
+        material.InitializeCPUSplatmaps(kSplatRes);
+        auto& splat0 = material.GetSplatmapData(0);
+        for (i32 i = 0; i < splat0.Num(); i += 4)
+            splat0[i] = 255u;
+
+        TArray<FoliageLayer> layers = MakeForestLayers();
+        layers[0].SplatmapChannel = 0;
+        layers[0].ExclusionSplatmapChannel = 4;
+        const glm::vec2 extent(kExtent, kExtent);
+
+        TArray<u8> exclA;
+        exclA.Init(0u, static_cast<i32>(kSplatRes * kSplatRes));
+        TArray<u8> exclB = exclA;
+        for (u32 z = 20; z < 28; ++z)
+            for (u32 x = 20; x < 36; ++x)
+                exclB[static_cast<i32>(z * kSplatRes + x)] = 255u;
+
+        const ForestCorridor trail{ { 120.0f, 140.0f }, { 300.0f, 220.0f }, 20.0f };
+        const std::vector<std::pair<TArray<ForestCorridor>, const TArray<u8>*>> steps = {
+            { {}, &exclA },
+            { { trail }, &exclB },
+            { { trail }, &exclA },
+            { {}, &exclA },
+        };
+
+        auto prevBorrowed = FoliagePlacement::BorrowMasks(&material, terrain.get());
+        auto prevSnapshot = FoliagePlacement::SnapshotMasks(&material, terrain.get());
+        for (const auto& [corridors, excl] : steps)
+        {
+            ASSERT_TRUE(terrain->SetForestClearings({ corridors.GetData(), static_cast<sizet>(corridors.Num()) }));
+            auto borrowed = FoliagePlacement::BorrowMasks(&material, terrain.get());
+            FoliagePlacement::ApplyExclusionView(borrowed, 4u, *excl);
+            auto snapshot = FoliagePlacement::SnapshotMasks(&material, terrain.get());
+            FoliagePlacement::ApplyExclusion(snapshot, 4u, *excl);
+
+            // Borrowed snapshot holds zero-copy views and allocates no splatmap planes.
+            EXPECT_TRUE(borrowed.Planes[0].IsEmpty());
+            EXPECT_TRUE(borrowed.Planes[1].IsEmpty());
+            EXPECT_TRUE(borrowed.Construction.IsEmpty());
+            EXPECT_EQ(borrowed.PlaneSpan(0).size(), snapshot.PlaneSpan(0).size());
+
+            const auto changeBorrowed = FoliagePlacement::CompareClearings(prevBorrowed, borrowed, extent);
+            const auto changeSnapshot = FoliagePlacement::CompareClearings(prevSnapshot, snapshot, extent);
+            EXPECT_EQ(changeBorrowed.Rectangles(0), changeSnapshot.Rectangles(0));
+
+            TArray<FoliagePlacement::Placement> outBorrowed;
+            TArray<FoliagePlacement::Placement> outSnapshot;
+            FoliagePlacement::GenerateLayer(layers[0], 0u, heights, kResolution, borrowed, kExtent, kExtent, kHeightScale, outBorrowed);
+            FoliagePlacement::GenerateLayer(layers[0], 0u, heights, kResolution, snapshot, kExtent, kExtent, kHeightScale, outSnapshot);
+            ASSERT_EQ(outBorrowed.Num(), outSnapshot.Num());
+            for (i32 i = 0; i < outBorrowed.Num(); ++i)
+            {
+                EXPECT_EQ(outBorrowed[i].m_CellX, outSnapshot[i].m_CellX);
+                EXPECT_EQ(outBorrowed[i].m_CellZ, outSnapshot[i].m_CellZ);
+                EXPECT_TRUE(Math::BitwiseEqual(outBorrowed[i].m_Row.PositionScale, outSnapshot[i].m_Row.PositionScale));
+            }
+            prevBorrowed = std::move(borrowed);
+            prevSnapshot = std::move(snapshot);
+        }
+    }
+
+    TEST(KestrelForestEdit, RegistrySmallEditFastPathMatchesFullRebuild)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        const glm::vec2 extent(kExtent, kExtent);
+        const std::vector<FoliageBoundsProfile> profiles(static_cast<sizet>(layers.Num()), DefaultProfile());
+
+        FoliagePlacement::MaskSnapshot beforeMasks;
+        beforeMasks.Forest = ForestMask{};
+        auto incremental = BuildFullForest(layers, baseHeights, kResolution, beforeMasks);
+        ASSERT_TRUE(incremental && incremental->Canonical && incremental->Table);
+
+        // Small clearing removing <= 32 plants to exercise the O((R+A) log N) EndEdit fast path.
+        FoliagePlacement::MaskSnapshot afterSmallCut = beforeMasks;
+        afterSmallCut.Clearings.Add({ { 220.0f, 220.0f }, { 242.0f, 220.0f }, 16.0f });
+        auto cutEdit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = baseHeights,
+            .Resolution = kResolution,
+            .Extent = extent,
+            .HeightScale = kHeightScale,
+            .Before = beforeMasks,
+            .After = afterSmallCut,
+            .Edge = incremental->Edge,
+            .Table = *incremental->Table,
+            .Registry = incremental->Canonical->Registry,
+        });
+        ASSERT_TRUE(cutEdit.has_value());
+        EXPECT_GT(cutEdit->GetRemoved(), 0u);
+        EXPECT_LE(cutEdit->GetRemoved(), 32u);
+        cutEdit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+        ExpectSameForest(*incremental, *BuildFullForest(layers, baseHeights, kResolution, afterSmallCut));
+
+        // Verify every surviving record is reachable by both Find(id) and FindByPlacement(key).
+        const auto& reg = incremental->Canonical->Registry;
+        for (const auto& rec : reg.GetRecords())
+        {
+            ASSERT_NE(reg.Find(rec.m_Id), nullptr);
+            EXPECT_EQ(reg.FindByPlacement(rec.m_Key), rec.m_Id);
+        }
+
+        // Restore the small cut (<= 32 plants added back via fast path).
+        auto restoreEdit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = baseHeights,
+            .Resolution = kResolution,
+            .Extent = extent,
+            .HeightScale = kHeightScale,
+            .Before = afterSmallCut,
+            .After = beforeMasks,
+            .Edge = incremental->Edge,
+            .Table = *incremental->Table,
+            .Registry = incremental->Canonical->Registry,
+        });
+        ASSERT_TRUE(restoreEdit.has_value());
+        EXPECT_EQ(restoreEdit->GetAdded(), cutEdit->GetRemoved());
+        restoreEdit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+        ExpectSameForest(*incremental, *BuildFullForest(layers, baseHeights, kResolution, beforeMasks));
+        for (const auto& rec : reg.GetRecords())
+        {
+            ASSERT_NE(reg.Find(rec.m_Id), nullptr);
+            EXPECT_EQ(reg.FindByPlacement(rec.m_Key), rec.m_Id);
+        }
     }
 } // namespace Kestrel::Tests

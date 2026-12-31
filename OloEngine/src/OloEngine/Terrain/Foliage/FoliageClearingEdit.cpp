@@ -103,87 +103,96 @@ namespace OloEngine
             }
         }
 
-        // Compare each chunk in the way with what stands in it.
+        // Compare each chunk in the way with what stands in it, skipping whole tiles outside the change.
         u32 standing = 0;
-        for (u32 index = 0; index < table.GetHeader().ChunkCount; ++index)
+        for (const FFoliageTreeTile& tile : table.GetTiles())
         {
-            const FFoliageChunkRecord& chunk = table.GetChunks()[static_cast<i32>(index)];
-            const u32 layerIndex = chunk.Layer();
-            const f32 size = table.GetLayers()[static_cast<i32>(layerIndex)].ChunkSize;
-            const glm::vec2 low = glm::vec2(chunk.Cell & 0xffffu, chunk.Cell >> 16u) * size;
-            if (!edit.m_Change.Touches(low, low + size))
+            if (tile.ChunkCount == 0u)
                 continue;
-            standing += chunk.Count();
-            if (standing > most)
-                return std::nullopt;
-            FChunkEdit change;
-            change.Chunk = index;
-            change.Layer = layerIndex;
-            change.FirstAdded = static_cast<u32>(edit.m_AddedPlants.Num());
-            change.FirstUpdated = static_cast<u32>(edit.m_UpdatedPlants.Num());
-            std::array<const FoliageInstanceRecord*, FoliageTreeTable::kChunkPlants> beforeRecords{};
-            for (u32 slot = 0; slot < chunk.Count(); ++slot)
+            const f32 tileChunkSize = table.GetLayers()[static_cast<i32>(tile.Layer)].ChunkSize;
+            if (!edit.m_Change.Touches({ tile.RootMin.x - tileChunkSize, tile.RootMin.z - tileChunkSize },
+                                       { tile.RootMax.x + tileChunkSize, tile.RootMax.z + tileChunkSize }))
+                continue;
+            for (u32 index = tile.FirstChunk; index < tile.FirstChunk + tile.ChunkCount; ++index)
             {
-                const auto id = input.Registry.GetIdForBufferRow(layerIndex, table.GetLayerRow(FoliageTreeTable::MakeRef(index, slot)));
-                const FoliageInstanceRecord* record = input.Registry.Find(id);
-                const u32 cell = record ? CellInChunk(record->m_Key.m_CellX, record->m_Key.m_CellZ) : 0u;
-                const u64 bit = record ? 1ull << cell : 0u;
-                // Two plants in one cell come from no generator; let a rebuild sort it out.
-                if (bit == 0u || (change.Before & bit) != 0u)
+                const FFoliageChunkRecord& chunk = table.GetChunks()[static_cast<i32>(index)];
+                const u32 layerIndex = chunk.Layer();
+                const f32 size = table.GetLayers()[static_cast<i32>(layerIndex)].ChunkSize;
+                const glm::vec2 low = glm::vec2(chunk.Cell & 0xffffu, chunk.Cell >> 16u) * size;
+                if (!edit.m_Change.Touches(low, low + size))
+                    continue;
+                standing += chunk.Count();
+                if (standing > most)
                     return std::nullopt;
-                change.Before |= bit;
-                beforeRecords[cell] = record;
-            }
-            const auto found = squares.find(KeyOf(layerIndex, chunk.Cell));
-            const FSquare* square = found == squares.end() ? nullptr : &found->second;
-            change.After = square ? square->After : 0u;
-            if (square)
-            {
-                const auto& trees = edit.m_Trees[static_cast<i32>(layerIndex)];
-                const bool allowHeightChange = input.ExtraChangedRegion.has_value();
-                for (u64 left = change.After & ~change.Before; left != 0u; left &= left - 1u)
+                FChunkEdit change;
+                change.Chunk = index;
+                change.Layer = layerIndex;
+                change.FirstAdded = static_cast<u32>(edit.m_AddedPlants.Num());
+                change.FirstUpdated = static_cast<u32>(edit.m_UpdatedPlants.Num());
+                std::array<const FoliageInstanceRecord*, FoliageTreeTable::kChunkPlants> beforeRecords{};
+                for (u32 slot = 0; slot < chunk.Count(); ++slot)
                 {
-                    const auto& plant = trees[static_cast<i32>(square->Plant[static_cast<sizet>(std::countr_zero(left))])];
-                    if (!table.CanHold(index, plant, allowHeightChange))
+                    const auto id = input.Registry.GetIdForBufferRow(layerIndex, table.GetLayerRow(FoliageTreeTable::MakeRef(index, slot)));
+                    const FoliageInstanceRecord* record = input.Registry.Find(id);
+                    const u32 cell = record ? CellInChunk(record->m_Key.m_CellX, record->m_Key.m_CellZ) : 0u;
+                    const u64 bit = record ? 1ull << cell : 0u;
+                    // Two plants in one cell come from no generator; let a rebuild sort it out.
+                    if (bit == 0u || (change.Before & bit) != 0u)
                         return std::nullopt;
-                    edit.m_AddedPlants.Add(plant);
+                    change.Before |= bit;
+                    beforeRecords[cell] = record;
                 }
-                if (allowHeightChange)
+                const auto found = squares.find(KeyOf(layerIndex, chunk.Cell));
+                const FSquare* square = found == squares.end() ? nullptr : &found->second;
+                change.After = square ? square->After : 0u;
+                if (square)
                 {
-                    for (u64 kept = change.Before & change.After; kept != 0u; kept &= kept - 1u)
+                    const auto& trees = edit.m_Trees[static_cast<i32>(layerIndex)];
+                    const bool allowHeightChange = input.ExtraChangedRegion.has_value();
+                    for (u64 left = change.After & ~change.Before; left != 0u; left &= left - 1u)
                     {
-                        const auto cell = static_cast<sizet>(std::countr_zero(kept));
-                        const auto& plant = trees[static_cast<i32>(square->Plant[cell])];
-                        const FoliageInstanceRecord* record = beforeRecords[cell];
-                        const bool moved = !Math::BitwiseEqual(glm::vec3(plant.m_Row.PositionScale), record->m_Position) ||
-                                           !Math::BitwiseEqual(plant.m_Row.PositionScale.w, record->m_Scale) ||
-                                           !Math::BitwiseEqual(plant.m_Row.RotationHeight.x, record->m_Rotation) ||
-                                           !Math::BitwiseEqual(plant.m_Row.RotationHeight.y, record->m_Height);
-                        if (!moved)
-                            continue;
-                        if (!table.CanHold(index, plant, true))
+                        const auto& plant = trees[static_cast<i32>(square->Plant[static_cast<sizet>(std::countr_zero(left))])];
+                        if (!table.CanHold(index, plant, allowHeightChange))
                             return std::nullopt;
-                        change.Updated |= 1ull << cell;
-                        edit.m_UpdatedPlants.Add(plant);
+                        edit.m_AddedPlants.Add(plant);
                     }
+                    if (allowHeightChange)
+                    {
+                        for (u64 kept = change.Before & change.After; kept != 0u; kept &= kept - 1u)
+                        {
+                            const auto cell = static_cast<sizet>(std::countr_zero(kept));
+                            const auto& plant = trees[static_cast<i32>(square->Plant[cell])];
+                            const FoliageInstanceRecord* record = beforeRecords[cell];
+                            const bool moved = !Math::BitwiseEqual(glm::vec3(plant.m_Row.PositionScale), record->m_Position) ||
+                                               !Math::BitwiseEqual(plant.m_Row.PositionScale.w, record->m_Scale) ||
+                                               !Math::BitwiseEqual(plant.m_Row.RotationHeight.x, record->m_Rotation) ||
+                                               !Math::BitwiseEqual(plant.m_Row.RotationHeight.y, record->m_Height);
+                            if (!moved)
+                                continue;
+                            if (!table.CanHold(index, plant, true))
+                                return std::nullopt;
+                            change.Updated |= 1ull << cell;
+                            edit.m_UpdatedPlants.Add(plant);
+                        }
+                    }
+                    squares.erase(found);
                 }
-                squares.erase(found);
+                if (static_cast<u32>(std::popcount(change.After)) > table.GetChunkCapacity(index))
+                    return std::nullopt;
+                if (change.Before == change.After && change.Updated == 0u)
+                    continue;
+                const auto removed = static_cast<u32>(std::popcount(change.Before & ~change.After));
+                const auto added = static_cast<u32>(std::popcount(change.After & ~change.Before));
+                const auto updated = static_cast<u32>(std::popcount(change.Updated));
+                if (added > 0u && input.Registry.FindAnyPlant(layerIndex) == kInvalidFoliageInstanceId)
+                    return std::nullopt;
+                edit.m_Removed += removed;
+                edit.m_Added += added;
+                edit.m_Updated += updated;
+                edit.m_Growth[static_cast<i32>(layerIndex)] += static_cast<i32>(added) - static_cast<i32>(removed);
+                edit.m_Chunks.Add(index);
+                edit.m_Edits.Add(change);
             }
-            if (static_cast<u32>(std::popcount(change.After)) > table.GetChunkCapacity(index))
-                return std::nullopt;
-            if (change.Before == change.After && change.Updated == 0u)
-                continue;
-            const auto removed = static_cast<u32>(std::popcount(change.Before & ~change.After));
-            const auto added = static_cast<u32>(std::popcount(change.After & ~change.Before));
-            const auto updated = static_cast<u32>(std::popcount(change.Updated));
-            if (added > 0u && input.Registry.FindAnyPlant(layerIndex) == kInvalidFoliageInstanceId)
-                return std::nullopt;
-            edit.m_Removed += removed;
-            edit.m_Added += added;
-            edit.m_Updated += updated;
-            edit.m_Growth[static_cast<i32>(layerIndex)] += static_cast<i32>(added) - static_cast<i32>(removed);
-            edit.m_Chunks.Add(index);
-            edit.m_Edits.Add(change);
         }
         // What is left would stand in a square that never had a plant, and so has no chunk.
         if (!squares.empty())

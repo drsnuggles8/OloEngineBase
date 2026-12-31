@@ -708,60 +708,160 @@ namespace OloEngine
     {
         OLO_CORE_ASSERT(m_EditFirstAdded >= 0, "FoliageInstanceRegistry: EndEdit without BeginEdit");
         m_EditGroups.clear();
-        // The last record takes each free place, the highest place first, so the last one is always live.
-        constexpr u32 kGone = ~0u;
-        TArray<u32> place; // where the record that was at an index is now
-        place.SetNumUninitialized(m_Records.Num());
-        for (i32 i = 0; i < place.Num(); ++i)
-            place[i] = static_cast<u32>(i);
-        std::unordered_map<u32, u32> cameFrom;
-        for (i32 i = m_EditRemoved.Num() - 1; i >= 0; --i)
+
+        const i32 removedCount = m_EditRemoved.Num();
+        const i32 addedCount = m_Records.Num() - m_EditFirstAdded;
+
+        if (removedCount == 0 && addedCount == 0)
         {
-            const u32 index = m_EditRemoved[i];
-            const auto last = static_cast<u32>(m_Records.Num()) - 1u;
-            place[static_cast<i32>(index)] = kGone;
-            if (index != last)
-            {
-                const FoliageInstanceRecord moved = m_Records[static_cast<i32>(last)];
-                m_Records[static_cast<i32>(index)] = moved;
-                const auto earlier = cameFrom.find(last);
-                const u32 origin = earlier == cameFrom.end() ? last : earlier->second;
-                place[static_cast<i32>(origin)] = index;
-                cameFrom[index] = origin;
-                FoliageSpatialGroup& owner = m_Groups[static_cast<i32>(moved.m_GroupIndex)];
-                owner.m_RecordIndices[PlaceInGroup(owner, moved.m_Id)] = index;
-            }
-            m_Records.RemoveAt(static_cast<i32>(last));
+            // Update-only edit: record indices, m_ById, and m_ByPlacement did not change.
         }
-        // Dropping and renaming entries keeps both indices in order; the plants that came back join
-        // the placement index by a merge.
-        const auto update = [&place](TArray<u32>& order)
+        else if (removedCount <= 32 && addedCount <= 32)
         {
-            i32 kept = 0;
-            for (i32 i = 0; i < order.Num(); ++i)
-                if (const u32 now = place[static_cast<i32>(order[i])]; now != kGone)
-                    order[kept++] = now;
-            order.SetNum(kept, EAllowShrinking::No);
-        };
-        update(m_ById);
-        update(m_ByPlacement);
-        if (place.Num() > m_EditFirstAdded)
+            // Small-edit fast path: update sorted indices in O((R + A) log N) instead of
+            // allocating and scanning the full million-record arrays.
+            const auto findById = [this](FoliageInstanceId id) -> i32
+            {
+                const auto it = std::lower_bound(m_ById.begin(), m_ById.end(), id, [this](u32 entry, FoliageInstanceId target)
+                                                 { return m_Records[static_cast<i32>(entry)].m_Id < target; });
+                return (it != m_ById.end() && m_Records[static_cast<i32>(*it)].m_Id == id)
+                           ? static_cast<i32>(it - m_ById.begin())
+                           : -1;
+            };
+            const auto findByKey = [this](const FoliagePlacementKey& key) -> i32
+            {
+                const auto it = std::lower_bound(m_ByPlacement.begin(), m_ByPlacement.end(), key,
+                                                 [this](u32 entry, const FoliagePlacementKey& target)
+                                                 { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(entry)].m_Key, target); });
+                return (it != m_ByPlacement.end() && m_Records[static_cast<i32>(*it)].m_Key == key)
+                           ? static_cast<i32>(it - m_ByPlacement.begin())
+                           : -1;
+            };
+
+            // 1. Remove deleted records from m_ById and m_ByPlacement while m_Records is untouched.
+            TArray<i32> removeIdPos;
+            TArray<i32> removeKeyPos;
+            removeIdPos.Reserve(removedCount);
+            removeKeyPos.Reserve(removedCount);
+            for (const u32 idx : m_EditRemoved)
+            {
+                if (const i32 p = findById(m_Records[static_cast<i32>(idx)].m_Id); p >= 0)
+                    removeIdPos.Add(p);
+                if (idx < static_cast<u32>(m_EditFirstAdded))
+                {
+                    if (const i32 p = findByKey(m_Records[static_cast<i32>(idx)].m_Key); p >= 0)
+                        removeKeyPos.Add(p);
+                }
+            }
+            std::sort(removeIdPos.begin(), removeIdPos.end(), std::greater<i32>{});
+            for (const i32 p : removeIdPos)
+                m_ById.RemoveAt(p);
+            std::sort(removeKeyPos.begin(), removeKeyPos.end(), std::greater<i32>{});
+            for (const i32 p : removeKeyPos)
+                m_ByPlacement.RemoveAt(p);
+
+            // Track indices of newly added records (which are not in m_ByPlacement yet).
+            TArray<u32> addedIndices;
+            addedIndices.Reserve(addedCount);
+            for (i32 i = m_EditFirstAdded; i < m_Records.Num(); ++i)
+                addedIndices.Add(static_cast<u32>(i));
+
+            // 2. Swap-remove from highest index down, updating each moved record's index in place.
+            for (i32 i = removedCount - 1; i >= 0; --i)
+            {
+                const u32 index = m_EditRemoved[i];
+                const auto last = static_cast<u32>(m_Records.Num()) - 1u;
+                // If an added record was removed in the same edit, drop it from addedIndices.
+                if (index >= static_cast<u32>(m_EditFirstAdded))
+                    addedIndices.Remove(index);
+                if (index != last)
+                {
+                    const FoliageInstanceRecord moved = m_Records[static_cast<i32>(last)];
+                    const i32 idPos = findById(moved.m_Id);
+                    const i32 keyPos = findByKey(moved.m_Key);
+                    m_Records[static_cast<i32>(index)] = moved;
+                    if (idPos >= 0)
+                        m_ById[idPos] = index;
+                    if (keyPos >= 0)
+                        m_ByPlacement[keyPos] = index;
+                    for (u32& addedIdx : addedIndices)
+                        if (addedIdx == last)
+                            addedIdx = index;
+                    FoliageSpatialGroup& owner = m_Groups[static_cast<i32>(moved.m_GroupIndex)];
+                    owner.m_RecordIndices[PlaceInGroup(owner, moved.m_Id)] = index;
+                }
+                m_Records.RemoveAt(static_cast<i32>(last));
+            }
+
+            // 3. Insert newly added records into m_ByPlacement in sorted order.
+            for (const u32 idx : addedIndices)
+            {
+                const FoliagePlacementKey& key = m_Records[static_cast<i32>(idx)].m_Key;
+                const auto it = std::lower_bound(m_ByPlacement.begin(), m_ByPlacement.end(), key,
+                                                 [this](u32 entry, const FoliagePlacementKey& target)
+                                                 { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(entry)].m_Key, target); });
+                OLO_CORE_ASSERT(it == m_ByPlacement.end() || !(m_Records[static_cast<i32>(*it)].m_Key == key),
+                                "FoliageInstanceRegistry: an edit put two plants in one cell");
+                m_ByPlacement.Insert(idx, static_cast<i32>(it - m_ByPlacement.begin()));
+            }
+        }
+        else
         {
-            const auto precedes = [this](u32 a, u32 b)
-            { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(a)].m_Key, m_Records[static_cast<i32>(b)].m_Key); };
-            TArray<u32> added;
-            for (i32 i = m_EditFirstAdded; i < place.Num(); ++i)
-                if (place[i] != kGone)
-                    added.Add(place[i]);
-            std::sort(added.GetData(), added.GetData() + added.Num(), precedes);
-            TArray<u32> merged;
-            merged.SetNumUninitialized(m_ByPlacement.Num() + added.Num());
-            std::merge(m_ByPlacement.GetData(), m_ByPlacement.GetData() + m_ByPlacement.Num(), added.GetData(),
-                       added.GetData() + added.Num(), merged.GetData(), precedes);
-            m_ByPlacement = std::move(merged);
-            OLO_CORE_ASSERT(std::adjacent_find(m_ByPlacement.GetData(), m_ByPlacement.GetData() + m_ByPlacement.Num(), [&precedes](u32 a, u32 b)
-                                               { return !precedes(a, b); }) == m_ByPlacement.GetData() + m_ByPlacement.Num(),
-                            "FoliageInstanceRegistry: an edit put two plants in one cell");
+            // The last record takes each free place, the highest place first, so the last one is always live.
+            constexpr u32 kGone = ~0u;
+            TArray<u32> place; // where the record that was at an index is now
+            place.SetNumUninitialized(m_Records.Num());
+            for (i32 i = 0; i < place.Num(); ++i)
+                place[i] = static_cast<u32>(i);
+            std::unordered_map<u32, u32> cameFrom;
+            for (i32 i = removedCount - 1; i >= 0; --i)
+            {
+                const u32 index = m_EditRemoved[i];
+                const auto last = static_cast<u32>(m_Records.Num()) - 1u;
+                place[static_cast<i32>(index)] = kGone;
+                if (index != last)
+                {
+                    const FoliageInstanceRecord moved = m_Records[static_cast<i32>(last)];
+                    m_Records[static_cast<i32>(index)] = moved;
+                    const auto earlier = cameFrom.find(last);
+                    const u32 origin = earlier == cameFrom.end() ? last : earlier->second;
+                    place[static_cast<i32>(origin)] = index;
+                    cameFrom[index] = origin;
+                    FoliageSpatialGroup& owner = m_Groups[static_cast<i32>(moved.m_GroupIndex)];
+                    owner.m_RecordIndices[PlaceInGroup(owner, moved.m_Id)] = index;
+                }
+                m_Records.RemoveAt(static_cast<i32>(last));
+            }
+            // Dropping and renaming entries keeps both indices in order; the plants that came back join
+            // the placement index by a merge.
+            const auto update = [&place](TArray<u32>& order)
+            {
+                i32 kept = 0;
+                for (i32 i = 0; i < order.Num(); ++i)
+                    if (const u32 now = place[static_cast<i32>(order[i])]; now != kGone)
+                        order[kept++] = now;
+                order.SetNum(kept, EAllowShrinking::No);
+            };
+            update(m_ById);
+            update(m_ByPlacement);
+            if (place.Num() > m_EditFirstAdded)
+            {
+                const auto precedes = [this](u32 a, u32 b)
+                { return FoliagePlacementPrecedes(m_Records[static_cast<i32>(a)].m_Key, m_Records[static_cast<i32>(b)].m_Key); };
+                TArray<u32> added;
+                for (i32 i = m_EditFirstAdded; i < place.Num(); ++i)
+                    if (place[i] != kGone)
+                        added.Add(place[i]);
+                std::sort(added.GetData(), added.GetData() + added.Num(), precedes);
+                TArray<u32> merged;
+                merged.SetNumUninitialized(m_ByPlacement.Num() + added.Num());
+                std::merge(m_ByPlacement.GetData(), m_ByPlacement.GetData() + m_ByPlacement.Num(), added.GetData(),
+                           added.GetData() + added.Num(), merged.GetData(), precedes);
+                m_ByPlacement = std::move(merged);
+                OLO_CORE_ASSERT(std::adjacent_find(m_ByPlacement.GetData(), m_ByPlacement.GetData() + m_ByPlacement.Num(), [&precedes](u32 a, u32 b)
+                                                   { return !precedes(a, b); }) == m_ByPlacement.GetData() + m_ByPlacement.Num(),
+                                "FoliageInstanceRegistry: an edit put two plants in one cell");
+            }
         }
         m_EditRemoved.Reset();
         m_EditFirstAdded = -1;

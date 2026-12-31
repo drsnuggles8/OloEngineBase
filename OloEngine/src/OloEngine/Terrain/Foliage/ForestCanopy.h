@@ -146,6 +146,12 @@ namespace OloEngine
         // A tree this close to the border, in the play area, can also stand in the map of the tile
         // beyond it. An edit inside the play area leaves that sliver of crown.
         [[nodiscard]] static f32 CrownReach(const TArray<FoliageLayer>& layers);
+        // Advances the stored height revision when a local height edit touched zero forest trees
+        // and changed no clearings, avoiding an unnecessary 4096x4096 mip regeneration.
+        void SyncHeightRevision(u64 heightRevision) noexcept
+        {
+            m_HeightRevision = heightRevision;
+        }
         // `squares` is CrownReach in squares of `change`, rounded up. `trees` holds, in the
         // generator's order, every tree within twice that of a mark.
         void Repaint(const TerrainData& terrain, const ForestPlacements& trees, const FoliagePlacement::ClearingChange& change,

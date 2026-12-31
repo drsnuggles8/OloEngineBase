@@ -393,10 +393,53 @@ namespace OloEngine::FoliagePlacement
         const i32 count = weights.Num();
         if (channel >= 8 || !count || static_cast<u64>(count) != static_cast<u64>(masks.Resolution) * masks.Resolution)
             return;
-        if (masks.Planes[channel / 4].Num() / 4 != count)
+        if (masks.PlaneSpan(channel / 4).size() / 4 != static_cast<sizet>(count))
             return;
         masks.Construction = weights;
+        masks.ConstructionView = {};
         masks.ConstructionChannel = channel;
+    }
+
+    void ApplyExclusionView(MaskSnapshot& masks, u32 channel, const TArray<u8>& weights)
+    {
+        const i32 count = weights.Num();
+        if (channel >= 8 || !count || static_cast<u64>(count) != static_cast<u64>(masks.Resolution) * masks.Resolution)
+            return;
+        if (masks.PlaneSpan(channel / 4).size() / 4 != static_cast<sizet>(count))
+            return;
+        masks.Construction.Reset();
+        masks.ConstructionView = { weights.GetData(), static_cast<sizet>(count) };
+        masks.ConstructionChannel = channel;
+    }
+
+    MaskSnapshot BorrowMasks(const TerrainMaterial* material, const TerrainData* terrain)
+    {
+        MaskSnapshot snapshot;
+        if (terrain)
+        {
+            if (const auto& recipe = terrain->GetRecipe())
+                snapshot.Forest = recipe->Forest;
+            if (snapshot.Forest && snapshot.Forest->FollowsTerrain)
+            {
+                const auto& ground = terrain->GetForestGround();
+                snapshot.GroundView = { ground.GetData(), static_cast<sizet>(ground.Num()) };
+                snapshot.GroundResolution = terrain->GetForestGroundResolution();
+            }
+            const auto clearings = terrain->GetForestClearings();
+            snapshot.Clearings.Reserve(static_cast<i32>(clearings.size()));
+            for (const auto& corridor : clearings)
+                snapshot.Clearings.Add(corridor);
+        }
+        if (material && material->HasCPUSplatmaps())
+        {
+            snapshot.Resolution = material->GetSplatmapResolution();
+            for (u32 plane = 0; plane < 2; ++plane)
+            {
+                const auto& data = material->GetSplatmapData(plane);
+                snapshot.PlaneViews[plane] = { data.GetData(), static_cast<sizet>(data.Num()) };
+            }
+        }
+        return snapshot;
     }
 
     MaskSnapshot SnapshotMasks(const TerrainMaterial* material, const TerrainData* terrain)
@@ -463,20 +506,21 @@ namespace OloEngine::FoliagePlacement
         {
             if (channel < 0 || channel >= 8 || masks.Resolution == 0)
                 return {};
-            const auto& plane = masks.Planes[static_cast<u32>(channel / 4)];
+            const auto plane = masks.PlaneSpan(static_cast<u32>(channel / 4));
             const u64 required = static_cast<u64>(masks.Resolution) * masks.Resolution * 4u;
-            if (static_cast<u64>(plane.Num()) < required)
+            if (plane.size() < required)
                 return {};
-            return { plane.GetData(), masks.Resolution, channel % 4 };
+            return { plane.data(), masks.Resolution, channel % 4 };
         };
         CellSources sources;
         sources.m_Density = resolve(layer.SplatmapChannel);
         sources.m_Exclusion = resolve(layer.ExclusionSplatmapChannel);
-        if (sources.m_Exclusion.m_Data && !masks.Construction.IsEmpty() &&
+        const auto construction = masks.ConstructionSpan();
+        if (sources.m_Exclusion.m_Data && !construction.empty() &&
             layer.ExclusionSplatmapChannel == static_cast<i32>(masks.ConstructionChannel))
-            sources.m_RuntimeExclusion = { masks.Construction.GetData(), masks.Resolution, 0, 1u };
+            sources.m_RuntimeExclusion = { construction.data(), masks.Resolution, 0, 1u };
         sources.m_Forest = masks.Forest && layer.FollowsForest ? &*masks.Forest : nullptr;
-        sources.m_Ground = { .Heights = { masks.Ground.GetData(), static_cast<sizet>(masks.Ground.Num()) },
+        sources.m_Ground = { .Heights = masks.GroundSpan(),
                              .Resolution = masks.GroundResolution,
                              .Origin = masks.Origin,
                              .Size = { worldSizeX, worldSizeZ, heightScale } };
@@ -853,14 +897,16 @@ namespace OloEngine::FoliagePlacement
         mark(before.Clearings, after.Clearings);
         mark(after.Clearings, before.Clearings);
 
-        const bool wasBuilt = !before.Construction.IsEmpty();
-        const bool isBuilt = !after.Construction.IsEmpty();
+        const auto beforeConstruction = before.ConstructionSpan();
+        const auto afterConstruction = after.ConstructionSpan();
+        const bool wasBuilt = !beforeConstruction.empty();
+        const bool isBuilt = !afterConstruction.empty();
         if (!wasBuilt && !isBuilt)
             return change;
         const u32 resolution = isBuilt ? after.Resolution : before.Resolution;
-        const auto texels = static_cast<i64>(resolution) * resolution;
+        const auto texels = static_cast<sizet>(resolution) * resolution;
         if ((wasBuilt && isBuilt && (before.Resolution != after.Resolution || before.ConstructionChannel != after.ConstructionChannel)) ||
-            (wasBuilt && before.Construction.Num() != texels) || (isBuilt && after.Construction.Num() != texels))
+            (wasBuilt && beforeConstruction.size() != texels) || (isBuilt && afterConstruction.size() != texels))
         {
             change.MarkAll();
             return change;
@@ -868,8 +914,8 @@ namespace OloEngine::FoliagePlacement
         const glm::vec2 texel = extent / static_cast<f32>(resolution);
         for (u32 z = 0; z < resolution; ++z)
         {
-            const u8* was = wasBuilt ? before.Construction.GetData() + static_cast<sizet>(z) * resolution : nullptr;
-            const u8* is = isBuilt ? after.Construction.GetData() + static_cast<sizet>(z) * resolution : nullptr;
+            const u8* was = wasBuilt ? beforeConstruction.data() + static_cast<sizet>(z) * resolution : nullptr;
+            const u8* is = isBuilt ? afterConstruction.data() + static_cast<sizet>(z) * resolution : nullptr;
             if (was && is && std::memcmp(was, is, resolution) == 0)
                 continue;
             for (u32 x = 0; x < resolution; ++x)
