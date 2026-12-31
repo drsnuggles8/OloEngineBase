@@ -171,7 +171,7 @@ namespace Kestrel
             get
             {
                 if (m_Waiting)
-                    return $"Building {m_Name}…";
+                    return $"Building {m_Name}...";
                 if (m_Problem != null)
                     return m_Problem;
                 if (m_Signs.Count == 0)
@@ -627,7 +627,7 @@ namespace Kestrel
         private string UpdateSketch(Vector3? cursor, bool click, bool active, BuildRequest request)
         {
             if (m_Waiting)
-                return $"Building {m_Name}…";
+                return $"Building {m_Name}...";
             if (active && !Naming && m_Problem == null && m_Signs.Count != 0 && Press(KeyCode.F2))
                 m_Input = "";
             if (Naming)
