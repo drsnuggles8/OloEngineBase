@@ -44,6 +44,10 @@ namespace OloEngine
             // Optional terrain-local XZ rectangle (minX, minZ, maxX, maxZ) in metres for a local
             // height/splatmap edit. Surviving plants in touched chunks are also checked for moved rows.
             std::optional<glm::vec4> ExtraChangedRegion;
+            // Previous heightfield (when ExtraChangedRegion is set), used to detect whether grading
+            // changed natural tree presence for a layer with ForestEdgeWidth > 0 (requiring a full
+            // rebuild to refresh the ForestEdge field).
+            const TArray<f32>* OldHeights = nullptr;
         };
         // Past this share of the plants a rebuild is as cheap, and it runs on a worker.
         static constexpr u32 kMostOfPlants = 4; // a quarter
@@ -84,6 +88,10 @@ namespace OloEngine
         {
             return m_Updated;
         }
+        [[nodiscard]] bool GetTileBoundsExpanded() const
+        {
+            return m_TileBoundsExpanded;
+        }
 
       private:
         explicit FFoliageClearingEdit(glm::vec2 extent) : m_Change(extent) {}
@@ -109,5 +117,6 @@ namespace OloEngine
         u32 m_Removed = 0;
         u32 m_Added = 0;
         u32 m_Updated = 0;
+        bool m_TileBoundsExpanded = false;
     };
 } // namespace OloEngine

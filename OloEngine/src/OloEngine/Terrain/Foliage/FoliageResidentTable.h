@@ -175,7 +175,8 @@ namespace OloEngine
         // The layer's record changed: its plants occupy more or less than they did.
         [[nodiscard]] bool WriteLayer(u32 layer);
         // A clearing edit rewrote these chunks of the CPU table (FFoliageTreeTable::RewriteChunk).
-        [[nodiscard]] bool WriteChunks(std::span<const u32> chunks);
+        // Pass `tileBoundsChanged = true` when any tile expanded its bounds so cached residency requests recount.
+        [[nodiscard]] bool WriteChunks(std::span<const u32> chunks, bool tileBoundsChanged = false);
 
         [[nodiscard]] bool IsValid() const
         {

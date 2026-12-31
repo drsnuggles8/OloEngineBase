@@ -130,15 +130,19 @@ namespace OloEngine
         // The published map after a construction edit (#2092): every texel the edit can have changed,
         // painted again exactly as Prepare paints it, in the texture the terrain already has.
         //
-        // CanRepaint says whether that covers the edit: not when a clearing that changed reaches the
-        // horizon, which is painted from the habitat, or when anything else changed (unless
-        // `allowHeightEdit` permits a local height edit on the central terrain).
-        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit = false) const;
+        // CanRepaint says whether that covers the edit: not when a changed clearing or height edit
+        // reaches the horizon or the crown-reach border shared with neighbouring maps, or when
+        // anything else changed.
+        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit = false,
+                                      std::optional<glm::vec4> heightEditRegion = std::nullopt) const;
         // Corridors present in one list and not the other (symmetric difference).
         [[nodiscard]] static TArray<ForestCorridor> ChangedClearings(std::span<const ForestCorridor> before,
                                                                      std::span<const ForestCorridor> after);
         // Whether any corridor extends outside the central terrain [0, dimensions.xy].
         [[nodiscard]] static bool ClearingReachesHorizon(std::span<const ForestCorridor> clearings, glm::vec3 dimensions);
+        // Whether any corridor comes within `crownReach` of the central terrain's border (so its
+        // rim trees can affect an adjacent horizon tile's canopy map).
+        [[nodiscard]] static bool ClearingReachesBorder(std::span<const ForestCorridor> clearings, glm::vec3 dimensions, f32 crownReach);
         // Whether any corridor can affect the surrounding tile at `square`, including its crown-reach border.
         [[nodiscard]] static bool ClearingReachesTile(std::span<const ForestCorridor> clearings, glm::ivec2 square,
                                                       glm::vec3 dimensions, f32 crownReach);

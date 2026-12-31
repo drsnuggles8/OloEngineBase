@@ -71,9 +71,11 @@ namespace Kestrel::Tests
         struct StepMeasurement
         {
             std::string Name;
-            f64 MaxFrameMs = 0.0;
+            f64 CommandAndTickMs = 0.0;
             f64 FirstFrameMs = 0.0;
-            f64 MedianFrameMs = 0.0;
+            f64 MaxFrameMs = 0.0;
+            f64 CombinedFirstMs = 0.0; // CommandAndTickMs + FirstFrameMs
+            u32 SettleFrames = 0;
             u64 ClearingEditsDelta = 0;
         };
 
@@ -180,6 +182,8 @@ namespace Kestrel::Tests
             std::vector<StepMeasurement> Steps;
             std::vector<u8> NearPixels;
             std::vector<u8> StrategyPixels;
+            std::array<std::vector<u8>, 4> PostEditPixels; // frames 1, 2, 5, 30 after Longer lift
+            std::vector<u8> PostEditSettledPixels;         // settled frame after Longer lift
         };
 
         void RunScenario(VisualCaptureDevice& device, const std::filesystem::path& directory,
@@ -316,14 +320,25 @@ namespace Kestrel::Tests
             lookAt(base, 260.0f, 0.60f);
 
             // Settle initial forest, canopy, and horizon tiles before measuring any edit.
-            for (u32 i = 0; i < 60; ++i)
+            const auto isSettled = [&]() -> bool
+            {
+                const auto& foliage = terrain.GetComponent<FoliageComponent>();
+                return foliage.m_Renderer && foliage.m_Renderer->GetTotalInstanceCount() > 0 &&
+                       !foliage.m_Renderer->IsRebuilding() && !foliage.m_Renderer->NeedsCanopyResync() &&
+                       !foliage.m_Renderer->GetCanopy().IsEmpty();
+            };
+            bool initialSettled = false;
+            const auto warmupDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            for (u32 i = 0; i < 600 && std::chrono::steady_clock::now() < warmupDeadline; ++i)
             {
                 (void)renderOneFrameMs();
-                const auto& foliage = terrain.GetComponent<FoliageComponent>();
-                if (i >= 15 && foliage.m_Renderer && foliage.m_Renderer->GetTotalInstanceCount() > 0 &&
-                    !foliage.m_Renderer->IsRebuilding() && !foliage.m_Renderer->GetCanopy().IsEmpty())
+                if (i >= 15 && isSettled())
+                {
+                    initialSettled = true;
                     break;
+                }
             }
+            ASSERT_TRUE(initialSettled) << "initial forest/canopy did not settle within bounded wait";
             for (u32 i = 0; i < 10; ++i)
                 (void)renderOneFrameMs();
             if (!forceFullControl)
@@ -336,38 +351,67 @@ namespace Kestrel::Tests
             ASSERT_TRUE(ForestCanopy::ClearingReachesHorizon(surface.m_TerrainData->GetForestClearings(), dims))
                 << "KestrelStart must have an existing exterior clearing (valley road) crossing the terrain edge";
 
-            auto measureStep = [&](std::string_view name, auto&& action)
+            auto measureStep = [&](std::string_view name, auto&& action, bool capturePostEdit = false)
             {
                 const auto& foliage = terrain.GetComponent<FoliageComponent>();
                 const u64 editsBefore = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
                 OLO_CORE_INFO("[ForestEditEvidence:{}:{}] === Step: {} ===", backend, tag, name);
+
+                // Measure synchronous command submit + applying tick.
                 profiler.EndFrame();
-                const auto cmdT0 = std::chrono::steady_clock::now();
+                const auto cmdStart = std::chrono::steady_clock::now();
                 action();
-                const auto cmdT1 = std::chrono::steady_clock::now();
+                const auto cmdEnd = std::chrono::steady_clock::now();
                 profiler.EndFrame();
-                const f64 cmdMs = std::chrono::duration<f64, std::milli>(cmdT1 - cmdT0).count();
+                const f64 cmdMs = std::chrono::duration<f64, std::milli>(cmdEnd - cmdStart).count();
                 if (!forceFullControl)
                 {
                     lastCpuFrameMs = cmdMs;
                     lastGpuWaitMs = 0.0;
                     dumpScopes(std::format("{} (cmdTick)", name), cmdMs);
                 }
+
+                // Render at least 120 frames and continue until foliage rebuild + canopy settle (bounded).
                 std::vector<f64> times;
-                times.reserve(120);
-                for (u32 f = 0; f < 120; ++f)
+                times.reserve(180);
+                bool settled = false;
+                u32 settleFrames = 0;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+                constexpr std::array<u32, 4> kPostEditFrames = { 0u, 1u, 4u, 29u }; // frames 1, 2, 5, 30
+                for (u32 f = 0; f < 600 && std::chrono::steady_clock::now() < deadline; ++f)
                 {
                     const f64 ms = renderOneFrameMs();
-                    if (!forceFullControl && (f <= 1 || ms >= 30.0))
+                    if (!forceFullControl && (f <= 1 || ms >= 48.0))
                         dumpScopes(std::format("{} (f{})", name, f), ms);
                     times.push_back(ms);
+                    if (capturePostEdit && !forceFullControl)
+                    {
+                        for (sizet idx = 0; idx < kPostEditFrames.size(); ++idx)
+                        {
+                            if (f == kPostEditFrames[idx])
+                                out.PostEditPixels[idx] = CaptureUIComposite(
+                                    directory / std::format("KestrelForestEdit_{}_PostEdit_f{}_{}.png", backend, f + 1u, tag));
+                        }
+                    }
+                    if (!settled && isSettled())
+                    {
+                        settled = true;
+                        settleFrames = f + 1;
+                    }
+                    if (settled && f + 1 >= 120)
+                        break;
+                }
+                ASSERT_TRUE(settled) << "step '" << name << "' did not settle (IsRebuilding/canopy) within bounded wait";
+                if (capturePostEdit)
+                {
+                    out.PostEditSettledPixels = CaptureUIComposite(
+                        directory / std::format("KestrelForestEdit_{}_PostEdit_Settled_{}.png", backend, tag));
                 }
                 const f64 firstMs = times.front();
-                std::sort(times.begin(), times.end());
-                const f64 maxMs = times.back();
-                const f64 medMs = times[times.size() / 2];
+                const f64 maxFrameMs = *std::max_element(times.begin(), times.end());
                 const u64 editsAfter = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
-                out.Steps.push_back(StepMeasurement{ std::string(name), maxMs, firstMs, medMs, editsAfter - editsBefore });
+                out.Steps.push_back(StepMeasurement{ std::string(name), cmdMs, firstMs, maxFrameMs, cmdMs + firstMs, settleFrames,
+                                                     editsAfter - editsBefore });
             };
 
             u64 ticketOfficeId = 0;
@@ -386,11 +430,11 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
                 towId = Construction::Find(*scene)->Records.Last().Id; });
 
-            // 3. Longer lift
+            // 3. Longer lift (also captures post-edit frames 1, 2, 5, 30 to check for stale shadows, ghosting, or canopy drift)
             const auto longerLift = FindLongerLift(*scene);
             ASSERT_TRUE(longerLift.has_value()) << "could not find a valid longer lift placement on KestrelStart";
             measureStep("Longer lift", [&]
-                        { ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, *longerLift)); });
+                        { ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, *longerLift)); }, /*capturePostEdit=*/true);
 
             // 4. Piste
             const auto builtTow = LiftTool::FindBuilt(*scene, towId);
@@ -444,8 +488,13 @@ namespace Kestrel::Tests
         if (!requested || requested->empty())
             GTEST_SKIP() << "set OLO_KESTREL_FOREST_EDIT_VISUAL=vulkan or gl to run GPU evidence";
 
+        ASSERT_TRUE(*requested == "vulkan" || *requested == "gl")
+            << "OLO_KESTREL_FOREST_EDIT_VISUAL must be 'vulkan' or 'gl', got '" << *requested << "'";
         const bool vulkan = (*requested == "vulkan");
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        u32 incrementalRuns = 1;
+        if (const auto runsEnv = OloEngine::Env::Get("OLO_KESTREL_FOREST_EDIT_RUNS"); runsEnv && !runsEnv->empty())
+            incrementalRuns = static_cast<u32>(std::clamp(std::stoi(*runsEnv), 1, 5));
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
         struct RestoreCwd
         {
@@ -464,23 +513,45 @@ namespace Kestrel::Tests
         const std::filesystem::path directory = editorRoot / "assets" / "tests" / "visual";
         std::filesystem::create_directories(directory);
 
-        RunResult incremental;
-        RunResult fullControl;
-        ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/false, incremental));
+        std::vector<RunResult> incrementalAll(incrementalRuns);
+        for (u32 r = 0; r < incrementalRuns; ++r)
+        {
+            OLO_CORE_INFO("[ForestEditEvidence:{}] === Incremental run {}/{} ===", backend, r + 1u, incrementalRuns);
+            ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/false, incrementalAll[r]));
+        }
+        const RunResult& incremental = incrementalAll.back();
         if (OloEngine::Env::IsTruthy("OLO_KESTREL_FOREST_EDIT_PROFILE_ONLY"))
             return;
+        RunResult fullControl;
         ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/true, fullControl));
 
         ASSERT_EQ(incremental.Steps.size(), fullControl.Steps.size());
-        std::cout << "\n=== KestrelForestEditVisualEvidence (" << backend << ", 1920x1080) ===\n";
-        std::cout << "| Step | Incremental max (ms) | Incremental 1st (ms) | Control full max (ms) | Local edits |\n";
-        std::cout << "|---|---:|---:|---:|---:|\n";
+        std::cout << "\n=== KestrelForestEditVisualEvidence (" << backend << ", 1920x1080, noon, " << incrementalRuns << " run(s)) ===\n";
+        std::cout << "| Step | Inc cmd+tick (ms) | Inc max frame (ms) | Inc cmd+1st (ms) | Inc worst-of-" << incrementalRuns
+                  << " max (ms) | Control cmd+tick (ms) | Control max frame (ms) | Control cmd+1st (ms) | Local edits |\n";
+        std::cout << "|---|---:|---:|---:|---:|---:|---:|---:|---:|\n";
         for (sizet i = 0; i < incremental.Steps.size(); ++i)
         {
             const auto& inc = incremental.Steps[i];
             const auto& ctl = fullControl.Steps[i];
-            std::cout << std::format("| {} | {:.2f} | {:.2f} | {:.2f} | {} |\n",
-                                     inc.Name, inc.MaxFrameMs, inc.FirstFrameMs, ctl.MaxFrameMs, inc.ClearingEditsDelta);
+            f64 worstMax = 0.0;
+            for (const auto& run : incrementalAll)
+                worstMax = std::max(worstMax, run.Steps[i].MaxFrameMs);
+            std::cout << std::format("| {} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {} |\n",
+                                     inc.Name, inc.CommandAndTickMs, inc.MaxFrameMs, inc.CombinedFirstMs, worstMax,
+                                     ctl.CommandAndTickMs, ctl.MaxFrameMs, ctl.CombinedFirstMs, inc.ClearingEditsDelta);
+        }
+        if (incrementalRuns > 1)
+        {
+            std::cout << "\nPer-run Incremental longest frame (ms) (" << backend << "):\n";
+            for (sizet i = 0; i < incremental.Steps.size(); ++i)
+            {
+                std::cout << "  " << incremental.Steps[i].Name << ":";
+                for (u32 r = 0; r < incrementalRuns; ++r)
+                    std::cout << std::format(" r{}={:.2f} (cmd+1st={:.2f})", r + 1u,
+                                             incrementalAll[r].Steps[i].MaxFrameMs, incrementalAll[r].Steps[i].CombinedFirstMs);
+                std::cout << "\n";
+            }
         }
 
         const DiffStats nearDiff = CompareImages(incremental.NearPixels, fullControl.NearPixels);
@@ -493,5 +564,15 @@ namespace Kestrel::Tests
                                  backend, stratDiff.MeanChannelDiff, stratDiff.MaxChannelDiff,
                                  stratDiff.DifferOver8, stratDiff.TotalPixels,
                                  100.0 * static_cast<f64>(stratDiff.DifferOver8) / static_cast<f64>(std::max<u64>(stratDiff.TotalPixels, 1)));
+
+        constexpr std::array<u32, 4> kPostEditFrameNumbers = { 1u, 2u, 5u, 30u };
+        for (sizet k = 0; k < kPostEditFrameNumbers.size(); ++k)
+        {
+            const DiffStats d = CompareImages(incremental.PostEditPixels[k], fullControl.PostEditSettledPixels);
+            std::cout << std::format("Post-edit Longer lift frame {} vs Full settled ({}): mean={:.3f}, max={}, >8={}/{} ({:.4f}%)\n",
+                                     kPostEditFrameNumbers[k], backend, d.MeanChannelDiff, d.MaxChannelDiff,
+                                     d.DifferOver8, d.TotalPixels,
+                                     100.0 * static_cast<f64>(d.DifferOver8) / static_cast<f64>(std::max<u64>(d.TotalPixels, 1)));
+        }
     }
 } // namespace Kestrel::Tests

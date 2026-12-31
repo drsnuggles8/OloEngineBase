@@ -104,6 +104,26 @@ namespace OloEngine
             if (generated > most)
                 return std::nullopt;
             const i32 firstKind = FoliageKinds::FirstKind(input.Layers, parent);
+            // If grading changed natural tree presence for a FollowsForest layer with edge kinds,
+            // the published ForestEdge field is stale: fall back to a full rebuild to recompute it.
+            if (input.ExtraChangedRegion && layer.FollowsForest && layer.ForestEdgeWidth > 0.0f && firstKind >= 0)
+            {
+                if (!input.OldHeights || input.OldHeights->Num() != input.Heights.Num())
+                    return std::nullopt;
+                TArray<FoliagePlacement::Placement> naturalOld;
+                TArray<FoliagePlacement::Placement> naturalNew;
+                FoliagePlacement::GenerateCells(layer, static_cast<u32>(parent), *input.OldHeights, input.Resolution, input.Before,
+                                                input.Extent.x, input.Extent.y, input.HeightScale, cells, naturalOld, /*keepCleared=*/true);
+                FoliagePlacement::GenerateCells(layer, static_cast<u32>(parent), input.Heights, input.Resolution, input.After,
+                                                input.Extent.x, input.Extent.y, input.HeightScale, cells, naturalNew, /*keepCleared=*/true);
+                if (naturalOld.Num() != naturalNew.Num())
+                    return std::nullopt;
+                for (i32 k = 0; k < naturalOld.Num(); ++k)
+                {
+                    if (naturalOld[k].m_CellX != naturalNew[k].m_CellX || naturalOld[k].m_CellZ != naturalNew[k].m_CellZ)
+                        return std::nullopt;
+                }
+            }
             for (auto& plant : placed)
             {
                 const i32 to = FoliageKinds::DealToKind(input.Layers, parent, firstKind, input.Edge, plant);
@@ -315,7 +335,8 @@ namespace OloEngine
             }
             for (u32 row = count; row < table.GetChunkCapacity(edit.Chunk); ++row)
                 registry.SetBufferRow(edit.Layer, firstRow + row, kInvalidFoliageInstanceId);
-            table.RewriteChunk(edit.Chunk, { slots.data(), count });
+            if (table.RewriteChunk(edit.Chunk, { slots.data(), count }))
+                m_TileBoundsExpanded = true;
         }
         registry.EndEdit();
     }

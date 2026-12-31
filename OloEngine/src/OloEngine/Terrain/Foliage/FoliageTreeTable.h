@@ -275,7 +275,8 @@ namespace OloEngine
         // Whether a plant that comes back fits the ranges the chunk and its layer were built with. One
         // that was there at the last build always does.
         [[nodiscard]] bool CanHold(u32 chunk, const FoliagePlacement::Placement& plant, bool allowHeightChange = false) const;
-        void RewriteChunk(u32 chunk, std::span<const FSlot> slots);
+        // Returns true if the chunk's owning tile expanded its vertical bounds (requiring residency recount).
+        bool RewriteChunk(u32 chunk, std::span<const FSlot> slots);
         // The tile a chunk is in.
         [[nodiscard]] u32 GetTileOf(u32 chunk) const;
 

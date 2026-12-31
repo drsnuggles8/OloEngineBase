@@ -683,6 +683,9 @@ namespace OloEngine
         // TryEditClearings can update only the touched chunks and canopy region instead of
         // rebuilding the entire forest.
         void QueueHeightEdit(glm::uvec4 bounds);
+        // Records the splatmap revision pair (before, after) produced by RefreshSplatmapRegion
+        // for a queued height edit, so an unrelated splatmap paint forces a full rebuild.
+        void RecordHeightEditSplatmapChange(u64 revisionBefore, u64 revisionAfter);
         // How many edits TryEditClearings has made since creation.
         [[nodiscard]] u64 GetClearingEditCount() const
         {
@@ -1422,6 +1425,7 @@ namespace OloEngine
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;
         std::optional<glm::uvec4> m_PendingHeightEdit;
+        std::optional<std::pair<u64, u64>> m_HeightEditSplatmapChange;
         TArray<FoliageLayer> m_RetryLayers;
         // The list this renderer works on: `authored` itself, or with one more layer per
         // tree kind behind it (FoliageKinds::Expand, #2092). Rebuilt only when `authored`
