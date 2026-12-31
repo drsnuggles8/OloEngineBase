@@ -715,7 +715,7 @@ Entities:
     KestrelConstructionComponent:
       Parcel: 173000000000003
       RightHolder: 1
-      OpeningCapital: 11000
+      OpeningCapital: 10000
   - Entity: 175100000000001
     TagComponent:
       Tag: Resort Economy

@@ -147,6 +147,7 @@ namespace Kestrel::Construction
             TArray<GroundPad> Pads;
             Money Earthworks = 0;
             Money Clearing = 0;
+            f64 ClearedArea = 0.0;
             Neighbours Around;
             ForestDelta Forest;
             // Lift: the engineered line, its supports as the record stores them,
@@ -451,7 +452,7 @@ namespace Kestrel::Construction
         // `change` makes of them, and what it needs committed with it. A building
         // keeps its ground, a lift the ground of its supports and its line's rules;
         // a named piste follows the ground and is rated again.
-        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around)
+        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around, bool allowTowerSettle = false)
         {
             // The command has verified the terrain source by the time it asks this.
             constexpr TerrainRead read = TerrainRead::Preview;
@@ -499,11 +500,16 @@ namespace Kestrel::Construction
                         return;
                     }
                     const LiftLine::Layout line = StoredLine(record);
-                    for (const LiftLine::Support& support : line.Supports)
+                    for (i32 si = 0; si < line.Supports.Num(); ++si)
                     {
+                        const LiftLine::Support& support = line.Supports[si];
+                        const bool station = si == 0 || si + 1 == line.Supports.Num();
+                        const f64 tol = (allowTowerSettle && !station) ? 0.50 : 0.01;
                         const auto here = height(glm::vec2(line.PointAt(support.Distance)));
-                        // A centimetre: a tower's footing hides it.
-                        if (!here || std::abs(static_cast<f64>(*here) - support.Ground) > 0.01)
+                        // A centimetre on stations or beside buildings; beside another lift on a coarse
+                        // terrain grid, an intermediate tower's buried footing absorbs small bank shifts
+                        // as long as CheckGround still passes.
+                        if (!here || std::abs(static_cast<f64>(*here) - support.Ground) > tol)
                         {
                             broken = std::format("a support of the {} stands on it", type->Name.ToView());
                             return;
@@ -514,10 +520,42 @@ namespace Kestrel::Construction
                         const auto value = height(glm::vec2(point));
                         return value ? std::optional<f64>(*value) : std::nullopt;
                     };
-                    broken = LiftLine::CheckGround(line, *type, 0.0, line.Horizontal, profile, cells);
+                    LiftLine::Geometry checkType = *type;
+                    if (allowTowerSettle)
+                    {
+                        // Beside another lift on a coarse (~10 m) terrain grid, levelling an adjacent
+                        // station cell can shift the neighbour's edge height by a few cm; allow 0.15 m
+                        // slack on rope clearance while still refusing real bank collisions.
+                        checkType.MinClearance = std::max(0.4, checkType.MinClearance - 0.15);
+                        checkType.MaxClearance += 0.15;
+                    }
+                    broken = LiftLine::CheckGround(line, checkType, 0.0, line.Horizontal, profile, cells);
                 };
                 if (auto verdict = WithGroundHeights(scene, site, read, visit, change); !verdict.Accepted)
                     return verdict;
+                if (broken && record.Kind == Kind::Lift)
+                {
+                    // Do not blame a new build for a pre-existing ground/clearance fault on an
+                    // already-built lift (e.g. from an older save): check whether the same
+                    // CheckGround failure already existed before `change`.
+                    const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
+                    if (const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt)
+                    {
+                        const LiftLine::Layout line = StoredLine(record);
+                        std::optional<std::string> beforeBroken;
+                        const auto checkBefore = [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling&)
+                        {
+                            const TerrainProfile::HeightQuery profile = [&](glm::dvec2 point) -> std::optional<f64>
+                            {
+                                const auto value = height(glm::vec2(point));
+                                return value ? std::optional<f64>(*value) : std::nullopt;
+                            };
+                            beforeBroken = LiftLine::CheckGround(line, *type, 0.0, line.Horizontal, profile, cells);
+                        };
+                        if (WithGroundHeights(scene, site, read, checkBefore, GroundChange{}).Accepted && beforeBroken)
+                            broken.reset();
+                    }
+                }
                 if (broken)
                     return Verdict::Refuse(std::format("This would move the ground under another lift: {}. Build farther away from it.", *broken));
                 if (!fits.Accepted)
@@ -670,7 +708,7 @@ namespace Kestrel::Construction
         // When `trimTrackAtStations` is true, the track stops at the edge of each
         // station pad so a neighbouring station on a coarse grid does not collide with
         // the sloped track posts while joining the station pad.
-        void SupportAreas(const LiftLine::Layout& line, const ContentDefinition* type, TArray<Footprint>& areas, bool trimTrackAtStations = false)
+        void SupportAreas(const LiftLine::Layout& line, const ContentDefinition* type, TArray<Footprint>& areas, bool trimTrackAtStations = false, bool stationsOnly = false)
         {
             const f64 across = type ? type->GetNumber("StationPadWidthMetres").value_or(kTowerFooting) : kTowerFooting;
             const f64 along = type ? type->GetNumber("StationPadLengthMetres").value_or(kTowerFooting) : kTowerFooting;
@@ -678,9 +716,11 @@ namespace Kestrel::Construction
             {
                 const glm::dvec2 at = line.PointAt(line.Supports[i].Distance);
                 const bool station = i == 0 || i + 1 == line.Supports.Num();
+                if (stationsOnly && !station)
+                    continue;
                 areas.Add(station ? StationArea(at, line.Direction(), across, along) : Shape::Rectangle(glm::vec2(at), glm::vec2(kTowerFooting)));
             }
-            if (type && type->GetString("Kind") == std::optional<std::string_view>("Surface"))
+            if (!stationsOnly && type && type->GetString("Kind") == std::optional<std::string_view>("Surface"))
             {
                 const f64 trim = trimTrackAtStations ? 0.5 * along : 0.0;
                 if (line.Horizontal > 2.0 * trim + 0.5)
@@ -695,8 +735,11 @@ namespace Kestrel::Construction
         }
 
         // The ground the other present records stand on near `shape`: a pad joins it or
-        // stays off it.
-        TArray<HeldGround> HeldAround(const Site& site, const ContentDatabase& content, u64 id, const Footprint& shape)
+        // stays off it. For a new lift beside an existing lift, only the existing lift's
+        // station pads are held (so parallel stations share a terrace even on a coarse
+        // 10 m terrain grid); CheckNeighbours still re-verifies the existing lift's towers
+        // and track if any post under them moves.
+        TArray<HeldGround> HeldAround(const Site& site, const ContentDatabase& content, u64 id, const Footprint& shape, Kind placingKind)
         {
             // Farther than any bank is graded, with room for a station's own pad: the
             // build preview asks every frame, and most of a resort is elsewhere.
@@ -717,7 +760,7 @@ namespace Kestrel::Construction
                 else if (record.Kind == Kind::Lift)
                 {
                     TArray<Footprint> areas;
-                    SupportAreas(StoredLine(record), content.Find(record.Definition.ToView()), areas, true);
+                    SupportAreas(StoredLine(record), content.Find(record.Definition.ToView()), areas, true, placingKind == Kind::Lift);
                     for (Footprint& area : areas)
                         held.Add({ record.Id, record.Kind, std::move(area) });
                 }
@@ -760,7 +803,7 @@ namespace Kestrel::Construction
                 if (type.GetString("Kind") == std::optional<std::string_view>("Surface"))
                     query.TrackGradient = 0.95 * 0.01 * number(type, "MaxGradientPercent");
             }
-            const auto held = HeldAround(site, *content, id, quote.Shape);
+            const auto held = HeldAround(site, *content, id, quote.Shape, request.Kind);
             query.Sites = { sites.GetData(), static_cast<sizet>(sites.Num()) };
             query.Held = { held.GetData(), static_cast<sizet>(held.Num()) };
             PadResult result;
@@ -787,14 +830,14 @@ namespace Kestrel::Construction
                 const auto repeated = std::ranges::unique(result.Changed);
                 result.Changed.SetNum(static_cast<i32>(repeated.begin() - result.Changed.begin()));
             }
-            return CheckNeighbours(scene, site, { id, &quote.Terrain }, result.Changed, quote.Around);
+            return CheckNeighbours(scene, site, { id, &quote.Terrain }, result.Changed, quote.Around, request.Kind == Kind::Lift);
         }
 
         // Clears the ground a lift's two stations and their guests use (#2157) as
-        // well as the lift line corridor between them. The price is the whole
-        // ground's, whoever cleared it before: a discount would outlive the
-        // refund of the record that gave it.
-        Verdict ClearStations(const Scene& scene, const Request& request, Quote& quote)
+        // well as the lift line corridor between them. Only natural, not-yet-cleared
+        // forest costs money; open snow and already-cleared ground are free. What is
+        // paid is stored in Record::Paid and refunded verbatim on undo.
+        Verdict ClearStations(const Scene& scene, const Site& site, u64 id, const Request& request, Quote& quote)
         {
             const auto content = Content::ForScene(scene);
             const auto pads = content ? content->GetDefinitions(Content::kPad) : TArray<const ContentDefinition*>{};
@@ -810,7 +853,6 @@ namespace Kestrel::Construction
             // Looking up the line with +Y up, +X east and +Z south, right is up
             // turned a quarter: (-z, x).
             const glm::dvec2 right(-up.y, up.x);
-            f64 cleared = 0.0;
             const auto addRect = [&](const glm::dvec2 low, const glm::dvec2 high, f64 toLeft, f64 toRight) -> Verdict
             {
                 Footprint area;
@@ -833,9 +875,8 @@ namespace Kestrel::Construction
                 const f64 toRight = metres("Right");
                 if (const auto verdict = addRect(low, high, toLeft, toRight); !verdict.Accepted)
                     return verdict;
-                cleared += (metres("Downhill") + metres("Uphill")) * (toLeft + toRight);
             }
-            // Clear the lift line corridor between the two station clearings without double-charging overlap.
+            // Clear the lift line corridor between the two station clearings.
             if (const f64 lineLength = horizontal - bottomUphill - topDownhill; lineLength > 0.05)
             {
                 const auto geometry = LiftLine::GeometryOf(type);
@@ -845,7 +886,16 @@ namespace Kestrel::Construction
                 const glm::dvec2 lineEnd = top - up * topDownhill;
                 if (const auto verdict = addRect(lineStart, lineEnd, halfWidth, halfWidth); !verdict.Accepted)
                     return verdict;
-                cleared += lineLength * (2.0 * halfWidth);
+            }
+            f64 cleared = 0.0;
+            if (const auto verdict = MeasureLiftClearing(scene, site, id, { quote.Forest.Areas.GetData(), static_cast<sizet>(quote.Forest.Areas.Num()) }, cleared, quote.Read);
+                !verdict.Accepted)
+                return verdict;
+            quote.ClearedArea = cleared;
+            if (cleared <= 0.0)
+            {
+                quote.Clearing = 0;
+                return Verdict::Accept();
             }
             const auto price = PriceBySize(0, work->GetInteger("UnitCost").value(), cleared);
             if (!price)
@@ -969,7 +1019,7 @@ namespace Kestrel::Construction
                     return lift(LiftLine::Refusal::Land, verdict);
                 if (quote.Required.TerrainSource)
                     quote.GroundSources.RemoveSingle(quote.Required.TerrainSource);
-                if (const auto verdict = ClearStations(scene, request, quote); !verdict.Accepted)
+                if (const auto verdict = ClearStations(scene, site, id, request, quote); !verdict.Accepted)
                     return lift(LiftLine::Refusal::Land, verdict);
             }
             // Only a replacement can meet newer ground: undo and demolition count on
@@ -2102,6 +2152,7 @@ namespace Kestrel::Construction
         result.Pads = std::move(quote.Pads);
         result.Earthworks = quote.Earthworks;
         result.Clearing = quote.Clearing;
+        result.ClearedArea = quote.ClearedArea;
         result.Line = std::move(quote.Line);
         result.LiftRefusal = quote.LiftRefusal;
         return result;

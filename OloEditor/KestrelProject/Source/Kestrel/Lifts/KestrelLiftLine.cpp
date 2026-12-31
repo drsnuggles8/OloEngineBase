@@ -428,6 +428,16 @@ namespace Kestrel::LiftLine
         if (!towerCost)
             return fail(std::format("the lift type {} has no CostPerTower", type.Id.ToView()));
         geometry.CostPerTower = *towerCost;
+        const auto readClear = [&](std::string_view prefix, Geometry::StationClear& dst)
+        {
+            const auto get = [&](std::string_view side)
+            { return type.GetNumber(std::format("{}Clear{}Metres", prefix, side)); };
+            if (auto d = get("Downhill"), u = get("Uphill"), l = get("Left"), r = get("Right");
+                d && u && l && r && std::isfinite(*d) && std::isfinite(*u) && std::isfinite(*l) && std::isfinite(*r))
+                dst = { *d, *u, *l, *r };
+        };
+        readClear("Bottom", geometry.BottomStation);
+        readClear("Top", geometry.TopStation);
         if (geometry.MinSpan > geometry.MaxSpan)
             return fail(std::format("the lift type {}'s shortest span is longer than its longest", type.Id.ToView()));
         if (geometry.MinTowerHeight > geometry.MaxTowerHeight)
@@ -1179,6 +1189,51 @@ namespace Kestrel::LiftLine
         return std::max(corridorHalfWidth, geometry.CorridorHalfWidth) + geometry.CarrierDrop * PortableMath::Sin(geometry.SwingRadians);
     }
 
+    namespace
+    {
+        std::array<glm::dvec2, 4> StationClearQuad(const Layout& line, const Geometry::StationClear& clear, bool top)
+        {
+            const glm::dvec2 station = top ? line.Top : line.Bottom;
+            const glm::dvec2 up = line.Direction();
+            const glm::dvec2 right(-up.y, up.x);
+            const glm::dvec2 low = station - up * clear.Downhill;
+            const glm::dvec2 high = station + up * clear.Uphill;
+            return { low - right * clear.Left, low + right * clear.Right, high + right * clear.Right, high - right * clear.Left };
+        }
+
+        bool QuadsOverlap(const std::array<glm::dvec2, 4>& a, const std::array<glm::dvec2, 4>& b)
+        {
+            const auto separatedOn = [&](const std::array<glm::dvec2, 4>& poly)
+            {
+                for (sizet i = 0; i < 4; ++i)
+                {
+                    const glm::dvec2 edge = poly[(i + 1) % 4] - poly[i];
+                    const glm::dvec2 axis(-edge.y, edge.x);
+                    if (glm::dot(axis, axis) < 1e-12)
+                        continue;
+                    f64 minA = std::numeric_limits<f64>::infinity(), maxA = -minA;
+                    f64 minB = minA, maxB = -minA;
+                    for (const glm::dvec2 p : a)
+                    {
+                        const f64 v = glm::dot(p, axis);
+                        minA = std::min(minA, v);
+                        maxA = std::max(maxA, v);
+                    }
+                    for (const glm::dvec2 p : b)
+                    {
+                        const f64 v = glm::dot(p, axis);
+                        minB = std::min(minB, v);
+                        maxB = std::max(maxB, v);
+                    }
+                    if (maxA <= minB + 1e-6 || maxB <= minA + 1e-6)
+                        return true;
+                }
+                return false;
+            };
+            return !separatedOn(a) && !separatedOn(b);
+        }
+    } // namespace
+
     std::optional<std::string> CheckCrossing(const CrossingLine& line, const CrossingLine& other, std::string_view otherName,
                                              const TerrainProfile::HeightQuery& ground, const Breaks& breaks)
     {
@@ -1187,6 +1242,37 @@ namespace Kestrel::LiftLine
         const f64 bandA = SweptHalfWidth(*line.Type, line.HalfWidth);
         const f64 bandB = SweptHalfWidth(*other.Type, other.HalfWidth);
         const f64 reach = bandA + bandB + kSideBySideMargin;
+
+        // Check that station people/queue/crew zones do not overlap each other.
+        const std::array<std::pair<bool, const Geometry::StationClear*>, 2> stationsA{ { { false, &line.Type->BottomStation }, { true, &line.Type->TopStation } } };
+        const std::array<std::pair<bool, const Geometry::StationClear*>, 2> stationsB{ { { false, &other.Type->BottomStation }, { true, &other.Type->TopStation } } };
+        const glm::dvec2 upA = a.Direction();
+        const glm::dvec2 upB = b.Direction();
+        const glm::dvec2 rightB(-upB.y, upB.x);
+        for (const auto& [topA, clearA] : stationsA)
+        {
+            if (!clearA->HasArea())
+                continue;
+            const auto quadA = StationClearQuad(a, *clearA, topA);
+            for (const auto& [topB, clearB] : stationsB)
+            {
+                if (!clearB->HasArea())
+                    continue;
+                const auto quadB = StationClearQuad(b, *clearB, topB);
+                if (QuadsOverlap(quadA, quadB))
+                {
+                    const glm::dvec2 posA = topA ? a.Top : a.Bottom;
+                    const glm::dvec2 posB = topB ? b.Top : b.Bottom;
+                    const bool onRightOfB = glm::dot(posA - posB, rightB) >= 0.0;
+                    const bool sameDir = glm::dot(upA, upB) >= 0.0;
+                    const f64 extentB = onRightOfB ? clearB->Right : clearB->Left;
+                    const f64 extentA = (onRightOfB == sameDir) ? clearA->Left : clearA->Right;
+                    const f64 needed = std::max(reach, extentA + extentB);
+                    return std::format("The stations of this lift and {} are too close for their queues and crews: keep at least {:.1f} m between the two lines. Move it aside.", otherName, needed);
+                }
+            }
+        }
+
         if (SegmentsDistance(a.Bottom, a.Top, b.Bottom, b.Top) >= reach)
             return std::nullopt;
         if (!line.Type->Aerial && !other.Type->Aerial)

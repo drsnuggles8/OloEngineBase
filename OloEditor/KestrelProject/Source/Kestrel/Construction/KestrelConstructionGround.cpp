@@ -16,6 +16,8 @@
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Terrain/CorridorMask.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/Foliage/Forest.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
@@ -117,6 +119,7 @@ namespace Kestrel::Construction
         u64 SourceKey = 0;
         u64 HeightFingerprint = 0;
         u32 Resolution = 0;
+        std::optional<ForestMask> Forest;
         std::optional<CachedSample> LastSample;
         std::chrono::steady_clock::time_point NextPreviewCheck{};
         bool PreviewSourceAvailable = false;
@@ -214,6 +217,14 @@ namespace Kestrel::Construction
             cache.SourceKey = *key;
             cache.HeightFingerprint = hash.Finish();
             cache.Resolution = resolution;
+            cache.Forest.reset();
+            if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Forest)
+                cache.Forest = terrain.m_TerrainData->GetRecipe()->Forest;
+            else if (terrain.m_HeightmapPath.ends_with(".terrain.json"))
+            {
+                if (const auto recipe = TerrainRecipe::Read(ResolveContentPath(terrain.m_HeightmapPath)); recipe && recipe->Forest)
+                    cache.Forest = recipe->Forest;
+            }
             cache.LastSample.reset();
             cache.Effects = {};
             cache.Composed = cache.Heights;
@@ -1364,9 +1375,38 @@ namespace Kestrel::Construction
                     return Verdict::Accept();
                 };
 
+                const HeldGround* adjacentLift = nullptr;
+                f64 adjacentHeight = 0.0;
+                if (!joined && m_Query.Sites.size() > 1)
+                {
+                    for (const u32 sample : level)
+                    {
+                        ForEachNeighbour(sample, [&](u32 next)
+                                         {
+                            if (adjacentLift || level.contains(next))
+                                return;
+                            if (const auto it = m_Held.find(next);
+                                it != m_Held.end() && it->second->Kind == Kind::Lift && it->second->Record != m_Query.Record)
+                            {
+                                adjacentLift = it->second;
+                                adjacentHeight = Metres(next);
+                            } });
+                        if (adjacentLift)
+                            break;
+                    }
+                }
+
                 const auto savedMoved = m_Moved;
                 const HeldGround* bankHit = nullptr;
                 f64 bankHitHeight = 0.0;
+                if (adjacentLift)
+                {
+                    if (auto shared = tryAtHeight(adjacentHeight, adjacentLift, bankHit, bankHitHeight); shared.Accepted)
+                        return shared;
+                    m_Moved = savedMoved;
+                    bankHit = nullptr;
+                    bankHitHeight = 0.0;
+                }
                 Verdict verdict = tryAtHeight(joined ? joinedHeight : meanHeight, joined, bankHit, bankHitHeight);
                 // Two side-by-side lift stations whose banks meet can share the neighbour station's level terrace.
                 if (!verdict.Accepted && !joined && m_Query.Sites.size() > 1 && bankHit && bankHit->Kind == Kind::Lift && bankHit->Record != m_Query.Record)
@@ -1998,13 +2038,13 @@ namespace Kestrel::Construction
     namespace
     {
         // Whether a present record cleared the point, which lies on the parcel at `uv`.
-        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv)
+        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv, u64 exclude = 0)
         {
             const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
             const u32 index = parcel.Index(cell.x, cell.y);
             for (const Record* clear : overlay.Set->Clears)
             {
-                if (Clears(*clear, index))
+                if (clear->Id != exclude && Clears(*clear, index))
                     return true;
             }
             if (Arrival::Of(&site))
@@ -2019,7 +2059,7 @@ namespace Kestrel::Construction
             }
             for (const Record& row : site.Records)
             {
-                if (!row.Present)
+                if (!row.Present || row.Id == exclude)
                     continue;
                 for (const Footprint& area : row.Forest.Areas)
                 {
@@ -2048,6 +2088,135 @@ namespace Kestrel::Construction
                 cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv);
             return Verdict::Accept(); });
         return cleared;
+    }
+
+    GameCommandVerdict MeasureLiftClearing(const Scene& scene, const KestrelConstructionComponent& site, u64 exclude,
+                                           std::span<const Footprint> areas, f64& clearedArea, TerrainRead read)
+    {
+        clearedArea = 0.0;
+        if (areas.empty())
+            return Verdict::Accept();
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const auto entity = FindTerrain(scene, site);
+            if (!entity)
+                return Verdict::Accept();
+            const auto& terrain = entity->GetComponent<TerrainComponent>();
+            const Overlay overlay = MakeOverlay(site, ground, { exclude, nullptr });
+
+            // Optional altitude/slope limits from the parcel's forested foliage layers.
+            bool hasTreeLimits = false;
+            f32 minTreeAlt = std::numeric_limits<f32>::max();
+            f32 maxTreeAlt = std::numeric_limits<f32>::lowest();
+            f32 maxTreeSlopeDeg = 0.0f;
+            if (entity->HasComponent<FoliageComponent>())
+            {
+                const auto& foliage = entity->GetComponent<FoliageComponent>();
+                for (const auto& layer : foliage.m_Layers)
+                {
+                    if (!layer.Enabled || !layer.FollowsForest)
+                        continue;
+                    hasTreeLimits = true;
+                    maxTreeSlopeDeg = std::max(maxTreeSlopeDeg, layer.MaxSlopeAngle + layer.SlopeFeather);
+                    if (layer.UseAltitudeBand)
+                    {
+                        minTreeAlt = std::min(minTreeAlt, layer.MinAltitude - layer.AltitudeFeather);
+                        maxTreeAlt = std::max(maxTreeAlt, layer.MaxAltitude + layer.AltitudeFeather);
+                    }
+                    else
+                    {
+                        minTreeAlt = -std::numeric_limits<f32>::infinity();
+                        maxTreeAlt = std::numeric_limits<f32>::infinity();
+                    }
+                }
+            }
+
+            const ForestMask* forestMask = nullptr;
+            if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Forest &&
+                terrain.m_TerrainData->GetRecipe()->Forest->IsValid())
+                forestMask = &*terrain.m_TerrainData->GetRecipe()->Forest;
+            else if (ground.Forest && ground.Forest->IsValid())
+                forestMask = &*ground.Forest;
+            const bool hasForestMask = forestMask != nullptr;
+            ForestGround forestGround;
+            if (hasForestMask)
+            {
+                forestGround.Heights = { ground.Heights.GetData(), static_cast<sizet>(ground.Heights.Num()) };
+                forestGround.Resolution = ground.Resolution;
+                forestGround.Origin = { 0.0f, 0.0f };
+                forestGround.Size = { terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale };
+            }
+            const glm::vec2 terrainSize(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
+
+            for (sizet idx = 0; idx < areas.size(); ++idx)
+            {
+                const auto box = BoxOf(areas[idx], 0.0);
+                if (!box)
+                    continue;
+                constexpr f64 kSampleStep = 2.0;
+                const auto columns = static_cast<i32>(std::max(2.0, std::ceil(box->U / kSampleStep)));
+                const auto rows = static_cast<i32>(std::max(2.0, std::ceil(box->V / kSampleStep)));
+                const f64 du = box->U / columns;
+                const f64 dv = box->V / rows;
+                const f64 cellArea = du * dv;
+                for (i32 j = 0; j < rows; ++j)
+                {
+                    for (i32 i = 0; i < columns; ++i)
+                    {
+                        const glm::vec2 pt(box->At((i + 0.5) * du, (j + 0.5) * dv));
+                        bool earlier = false;
+                        for (sizet prev = 0; prev < idx; ++prev)
+                        {
+                            if (Shape::Contains(areas[prev], pt))
+                            {
+                                earlier = true;
+                                break;
+                            }
+                        }
+                        if (earlier)
+                            continue;
+                        const auto uv = parcel.Uv(pt);
+                        if (!uv)
+                            continue;
+                        if (IsCleared(parcel, overlay, site, pt, *uv, exclude))
+                            continue;
+                        if (hasForestMask)
+                        {
+                            const glm::vec2 localPt = parcel.LocalUv(pt) * terrainSize;
+                            if (forestMask->Weight(localPt, forestGround) <= 0.0f)
+                                continue;
+                        }
+                        if (hasTreeLimits)
+                        {
+                            const f32 h = parcel.WorldHeight(overlay, pt, CellShape::Bilinear);
+                            if (!std::isfinite(h) || h < minTreeAlt || h > maxTreeAlt)
+                                continue;
+                            const f32 fx = std::clamp(uv->x, 0.0f, 1.0f) * static_cast<f32>(ground.Resolution - 1);
+                            const f32 fz = std::clamp(uv->y, 0.0f, 1.0f) * static_cast<f32>(ground.Resolution - 1);
+                            const auto sx = static_cast<u32>(std::round(fx));
+                            const auto sz = static_cast<u32>(std::round(fz));
+                            const u32 xm = sx > 0 ? sx - 1 : sx;
+                            const u32 xp = sx + 1 < ground.Resolution ? sx + 1 : sx;
+                            const u32 zm = sz > 0 ? sz - 1 : sz;
+                            const u32 zp = sz + 1 < ground.Resolution ? sz + 1 : sz;
+                            const f32 dx = static_cast<f32>(xp - xm) * (terrain.m_WorldSizeX / static_cast<f32>(ground.Resolution - 1));
+                            const f32 dz = static_cast<f32>(zp - zm) * (terrain.m_WorldSizeZ / static_cast<f32>(ground.Resolution - 1));
+                            const f32 dhx = (ground.Heights[static_cast<i32>(sz * ground.Resolution + xp)] -
+                                             ground.Heights[static_cast<i32>(sz * ground.Resolution + xm)]) *
+                                            terrain.m_HeightScale / std::max(dx, 1.0e-4f);
+                            const f32 dhz = (ground.Heights[static_cast<i32>(zp * ground.Resolution + sx)] -
+                                             ground.Heights[static_cast<i32>(zm * ground.Resolution + sx)]) *
+                                            terrain.m_HeightScale / std::max(dz, 1.0e-4f);
+                            const f32 cosSlope = 1.0f / std::sqrt(1.0f + dhx * dhx + dhz * dhz);
+                            const f32 slopeDeg = glm::degrees(std::acos(std::clamp(cosSlope, -1.0f, 1.0f)));
+                            if (slopeDeg > maxTreeSlopeDeg)
+                                continue;
+                        }
+                        clearedArea += cellArea;
+                    }
+                }
+            }
+            return Verdict::Accept(); });
     }
 
     u64 ReadHeightFingerprint(const Scene& scene, const KestrelConstructionComponent& site)

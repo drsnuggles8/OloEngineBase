@@ -26,8 +26,10 @@ namespace Kestrel
         private const int LowerBit = 1 << 27;
         private const int RotateBit = 1 << 28;
         private const float BuildingStepRadians = (float)(System.Math.PI / 12.0); // 15 degrees
-        private const float BuildingQuarterRadians = (float)(System.Math.PI / 2.0); // 90 degrees
+        private const float RotateHoldDelay = 0.30f;
+        private const float RotateRepeatSeconds = 0.15f;
         private float m_BuildingHeading;
+        private float m_RotateHoldTime;
 
         // The buildings, from the content definitions, and the rules that keep what
         // the build mode charges on the content the fingerprint names. Checked about
@@ -532,7 +534,7 @@ namespace Kestrel
             bool naming = m_NameInputAtStart;
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.
-            UpdateToolAndHistory(overViewport && !naming);
+            UpdateToolAndHistory(overViewport && !naming, dt);
 
             m_ClickRefused = false;
             string detail = "";
@@ -645,7 +647,7 @@ namespace Kestrel
                            wheel: onScreen, zoomKeys: true);
         }
 
-        private void UpdateToolAndHistory(bool active)
+        private void UpdateToolAndHistory(bool active, float dt)
         {
             int controls = 0;
             for (int i = 0; i < BuildToolCatalog.ToolKeys && i < m_Catalog.Buildings.Length; ++i)
@@ -687,6 +689,18 @@ namespace Kestrel
             m_PreviousControls = controls;
             if (!active && !m_NameInputAtStart)
                 pressed &= EscapeBit;
+            if (active && !m_NameInputAtStart && m_Catalog.Selected >= 0 && (controls & RotateBit) != 0 && (pressed & RotateBit) == 0)
+            {
+                m_RotateHoldTime += dt;
+                if (m_RotateHoldTime >= RotateRepeatSeconds)
+                {
+                    m_RotateHoldTime -= RotateRepeatSeconds;
+                    bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+                    TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
+                }
+            }
+            else if ((controls & RotateBit) == 0)
+                m_RotateHoldTime = 0;
             if (m_NameInputAtStart || pressed == 0)
                 return;
 
@@ -721,12 +735,11 @@ namespace Kestrel
             else if (m_Catalog.Selected >= 0)
             {
                 bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
-                if ((pressed & LowerBit) != 0)
-                    TurnBuilding(BuildingStepRadians);
-                if ((pressed & RaiseBit) != 0)
-                    TurnBuilding(-BuildingStepRadians);
                 if ((pressed & RotateBit) != 0)
-                    TurnBuilding(shift ? BuildingQuarterRadians : -BuildingQuarterRadians);
+                {
+                    TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
+                    m_RotateHoldTime = -RotateHoldDelay;
+                }
             }
             if ((pressed & EscapeBit) != 0)
             {
@@ -872,7 +885,7 @@ namespace Kestrel
                               new Vector2(definition.Size.X, definition.Size.Z), m_BuildingHeading, outlineColor);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "") +
-                           "   ·   R or [ / ] to turn";
+                           "   ·   R / Shift+R to turn";
             string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }

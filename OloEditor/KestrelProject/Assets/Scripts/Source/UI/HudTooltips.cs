@@ -35,7 +35,7 @@ namespace Kestrel.UI
 
     internal static class HudTooltips
     {
-        public static readonly HudTooltip Building = new HudTooltip("Build Readout", "1 - 9 another building   R or [ / ] turn   Esc cancels", "1 - 9", "R", "[", "]", "Esc");
+        public static readonly HudTooltip Building = new HudTooltip("Build Readout", "1 - 9 another building   R / Shift+R turn   Esc cancels", "1 - 9", "R", "Esc");
         public static readonly HudTooltip Lift = new HudTooltip("Build Readout",
             "L next lift type   [ and ] tower height   Backspace one step back\nShift+click fixes the top station, then pins towers   Esc cancels",
             "L", "[", "]", "Backspace", "Shift+click", "Esc");

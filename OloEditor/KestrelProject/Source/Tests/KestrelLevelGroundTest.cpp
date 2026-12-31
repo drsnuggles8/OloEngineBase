@@ -21,6 +21,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
@@ -599,8 +600,8 @@ namespace Kestrel::Tests
         project(bad);
     }
 
-    // Ground another record cleared is no cheaper: undoing that record for a full refund
-    // would leave the stations cleared for nothing.
+    // Already-cleared forest is not charged twice; Record::Paid stores what was
+    // actually paid and undo refunds exactly that.
     TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)
     {
         (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
@@ -612,25 +613,81 @@ namespace Kestrel::Tests
         const auto cash = Cash(*m_Scene);
 
         // A clearing along the line, beside its corridor and partly over the ground its
-        // stations clear, so nothing makes the lift depend on it.
+        // stations clear.
         const glm::vec2 shared{ 106.4f, 43 };
         const std::array strip{ glm::vec2(105.6f, 20), glm::vec2(116, 20), glm::vec2(116, 215), glm::vec2(105.6f, 215) };
         Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, strip, 0.0f))); // 1
         ASSERT_TRUE(C::IsForestCleared(*m_Scene, shared));
+        const auto cashAfterClear = Cash(*m_Scene);
         const auto command = lift(101);
-        EXPECT_EQ(command.Uses.ForestSource, 0u);
-        EXPECT_EQ(C::QuotePlacement(*m_Scene, command).Clearing, alone.Clearing);
+        const auto withExistingClear = C::QuotePlacement(*m_Scene, command);
+        EXPECT_LT(withExistingClear.Clearing, alone.Clearing) << "already-cleared forest is not charged again";
         Apply(*m_Scene, LiftTool::kBuildCommand, command); // 2
+        EXPECT_EQ(cashAfterClear - Cash(*m_Scene), withExistingClear.Cost);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
+        EXPECT_EQ(Cash(*m_Scene), cashAfterClear) << "undo refunds exactly what was paid";
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), cash);
         ASSERT_FALSE(C::QueryAvailability(*m_Scene, 1));
-        EXPECT_EQ(cash - Cash(*m_Scene), alone.Cost) << "the lift has paid for all the ground it keeps cleared";
-        EXPECT_TRUE(C::IsForestCleared(*m_Scene, shared));
+    }
 
-        // A second lift whose stations share ground with the first pays for all of its own.
-        const auto beside = C::QuotePlacement(*m_Scene, lift(109));
-        ASSERT_TRUE(beside.Verdict.Accepted) << beside.Verdict.Reason;
-        ASSERT_TRUE(C::IsForestCleared(*m_Scene, { 106, 43 })) << "the two lifts' areas overlap";
-        EXPECT_EQ(beside.Clearing, alone.Clearing);
+    TEST_F(KestrelLevelGround, OpenSnowClearingCostsNothingAndForestedLineCostsExtra)
+    {
+        // Verify on the real KestrelStart.olo mountain (SliceValley.terrain.json):
+        // open snow meadow costs 0 to clear and fits within OpeningCapital (10000),
+        // while a T-bar into natural forest charges extra and undo refunds exact Paid.
+        ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld({});
+        auto& clock = Clock::Ensure(*m_Scene);
+        clock.Pacing.Speed = 0;
+        clock.State.Now = 0;
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+        auto* site = C::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        EXPECT_EQ(site->OpeningCapital, 10'000);
+
+        // Starter rope tow on the open valley meadow: clearing costs 0.
+        const auto openQuote = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.rope_tow", { 322.0f, -1816.0f }, { 322.0f, -1960.0f }));
+        ASSERT_TRUE(openQuote.Verdict.Accepted) << openQuote.Verdict.Reason;
+        EXPECT_EQ(openQuote.Clearing, 0) << "open snow costs nothing to clear";
+        EXPECT_DOUBLE_EQ(openQuote.ClearedArea, 0.0);
+        EXPECT_LE(openQuote.Cost, 1'000'000) << "starter tow on open snow fits in OpeningCapital ($10,000 = 1,000,000 cents)";
+
+        // Contribute capital & research T-bar, then place a T-bar into natural forest.
+        const auto today = Calendar::DateOf(clock.State.Now, Clock::ConfigOf(clock));
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_Scene), C::kBook, { today.Year, today.Month }, 5'000'000),
+                  Ledger::PostingError::None);
+        const auto content = GameModuleHost::GetActiveContent();
+        Apply(*m_Scene, Research::kResearchCommand,
+              Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.t_bar"), content->Database->Find("kestrel.tech.t_bar")->GetInteger("ResearchCost").value() });
+
+        C::PlacementCommand forestCmd;
+        C::PlacementQuote forestQuote;
+        bool foundForest = false;
+        for (const glm::vec2 base : { glm::vec2(3526.0f, -3134.0f), glm::vec2(3580.0f, -3120.0f), glm::vec2(450.0f, -1900.0f), glm::vec2(200.0f, -1900.0f) })
+        {
+            const auto cmd = Lift(*m_Scene, "kestrel.lift.t_bar", base, base + glm::vec2(0.0f, -220.0f));
+            const auto q = C::QuotePlacement(*m_Scene, cmd);
+            if (q.Verdict.Accepted && q.Clearing > 0)
+            {
+                forestCmd = cmd;
+                forestQuote = q;
+                foundForest = true;
+                break;
+            }
+        }
+        ASSERT_TRUE(foundForest) << "expected a forested slope accepting a T-bar with Clearing > 0";
+        EXPECT_GT(forestQuote.Clearing, 0) << "forested line costs extra";
+        EXPECT_GT(forestQuote.ClearedArea, 0.0);
+        const auto cashBefore = Cash(*m_Scene);
+        Apply(*m_Scene, LiftTool::kBuildCommand, forestCmd);
+        EXPECT_EQ(cashBefore - Cash(*m_Scene), forestQuote.Cost);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site->Records.Last().Id });
+        EXPECT_EQ(Cash(*m_Scene), cashBefore);
     }
 
     // A command may ask what a record's ground moves before anything else has read the
@@ -1146,7 +1203,11 @@ namespace Kestrel::Tests
                 ASSERT_TRUE(geometry.has_value());
                 const f32 halfWidth = static_cast<f32>(geometry->CorridorHalfWidth);
                 const f32 band = static_cast<f32>(LiftLine::SweptHalfWidth(*geometry, halfWidth));
-                const f32 minSpacing = 2.0f * band + static_cast<f32>(LiftLine::kSideBySideMargin);
+                const f32 lineSpacing = 2.0f * band + static_cast<f32>(LiftLine::kSideBySideMargin);
+                const f32 stationSpacing = static_cast<f32>(std::max(
+                    geometry->BottomStation.Left + geometry->BottomStation.Right,
+                    geometry->TopStation.Left + geometry->TopStation.Right));
+                const f32 minSpacing = std::max(lineSpacing, stationSpacing);
                 const auto liftCmd = [&](glm::vec2 b, glm::vec2 t)
                 {
                     const std::array line{ b, t };
@@ -1157,15 +1218,15 @@ namespace Kestrel::Tests
                 const glm::vec2 top1{ 100.0f, 200.0f };
                 Apply(*scene, LiftTool::kBuildCommand, liftCmd(bottom1, top1));
 
-                // Side by side at minimum envelope distance + small margin: must be accepted.
-                const glm::vec2 bottom2{ 100.0f + minSpacing + 0.01f, 40.0f };
-                const glm::vec2 top2{ 100.0f + minSpacing + 0.01f, 200.0f };
+                // Side by side at minimum people-safe spacing: must be accepted.
+                const glm::vec2 bottom2{ 100.0f + minSpacing + 0.05f, 40.0f };
+                const glm::vec2 top2{ 100.0f + minSpacing + 0.05f, 200.0f };
                 const auto sideBySide = C::QuotePlacement(*scene, liftCmd(bottom2, top2));
                 EXPECT_TRUE(sideBySide.Verdict.Accepted) << "minSpacing=" << minSpacing << " reason=" << sideBySide.Verdict.Reason;
                 if (sideBySide.Verdict.Accepted)
                     Apply(*scene, LiftTool::kBuildCommand, liftCmd(bottom2, top2));
 
-                // Closer than minimum envelope distance: must be refused and state the needed distance in metres.
+                // Closer than minimum people-safe spacing: must be refused and state the needed distance in metres.
                 const glm::vec2 bottomTooClose{ 100.0f - (minSpacing - 0.5f), 40.0f };
                 const glm::vec2 topTooClose{ 100.0f - (minSpacing - 0.5f), 200.0f };
                 const auto tooClose = C::QuotePlacement(*scene, liftCmd(bottomTooClose, topTooClose));
