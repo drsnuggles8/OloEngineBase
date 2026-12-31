@@ -24,10 +24,12 @@
 #include <charconv>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <set>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::BuildPreview
 {
@@ -47,16 +49,16 @@ namespace Kestrel::BuildPreview
     // a new Scene allocated at the same address.
     struct PreviewState
     {
+        const Scene* OwnerScene = nullptr;
         PreviewPartSlot Building;
         TArray<PreviewPartSlot> LiftParts;
         TArray<PreviewPartSlot> RopeParts;
-        ContentRef StagedLiftType;
-        bool StagedLiftValid = true;
-        TArray<LiftSupport> StagedSupports;
 
         std::unordered_map<u64, Ref<MeshSource>> Models;
         std::map<std::pair<u64, i32>, Ref<MeshSource>> FittedTowers;
         std::unordered_set<u64> LoggedPending;
+
+        ~PreviewState();
     };
 } // namespace Kestrel::BuildPreview
 
@@ -74,6 +76,44 @@ namespace Kestrel::BuildPreview
 
     namespace
     {
+        struct PendingBuildingRequest
+        {
+            bool Active = false;
+            bool Show = false;
+            ContentRef Definition;
+            glm::vec3 AbsoluteBase{ 0.0f };
+            f32 Heading = 0.0f;
+            bool Valid = true;
+        };
+
+        struct PendingLiftRequest
+        {
+            bool Active = false;
+            bool Show = false;
+            ContentRef Type;
+            bool Valid = true;
+            std::vector<LiftSupport> Supports;
+        };
+
+        struct PendingSceneQueue
+        {
+            PendingBuildingRequest Building;
+            PendingLiftRequest Lift;
+            ContentRef StagedLiftType;
+            bool StagedLiftValid = true;
+            std::vector<LiftSupport> StagedSupports;
+        };
+
+        std::mutex s_PendingMutex;
+        std::unordered_map<const Scene*, PendingSceneQueue> s_Pending;
+
+        void DropPending(const Scene* scene)
+        {
+            if (!scene)
+                return;
+            std::scoped_lock lock(s_PendingMutex);
+            s_Pending.erase(scene);
+        }
 
         const PreviewState* FindState(const Scene& scene)
         {
@@ -93,7 +133,9 @@ namespace Kestrel::BuildPreview
                 return *existing;
             Entity holder = scene.CreateEntity("Kestrel Build Preview State");
             scene.MarkRuntimeOwned(holder);
-            return holder.AddComponent<PreviewState>();
+            auto& state = holder.AddComponent<PreviewState>();
+            state.OwnerScene = &scene;
+            return state;
         }
 
         void DestroyEntityIfAlive(Scene& scene, u64& id)
@@ -229,13 +271,13 @@ namespace Kestrel::BuildPreview
             Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene || !absoluteBase)
                 return false;
-            return ShowBuilding(*scene, ContentRef{ definition }, *absoluteBase, heading, valid, true);
+            return QueueBuilding(*scene, ContentRef{ definition }, *absoluteBase, heading, valid);
         }
 
         void ScriptHideBuilding()
         {
             if (Scene* scene = ScriptEngine::GetSceneContext())
-                HideBuilding(*scene);
+                QueueHideBuilding(*scene);
         }
 
         void ScriptBeginLift(u64 type, bool valid)
@@ -243,10 +285,11 @@ namespace Kestrel::BuildPreview
             Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return;
-            PreviewState& state = EnsureState(*scene);
-            state.StagedLiftType = ContentRef{ type };
-            state.StagedLiftValid = valid;
-            state.StagedSupports.Reset();
+            std::scoped_lock lock(s_PendingMutex);
+            auto& q = s_Pending[scene];
+            q.StagedLiftType = ContentRef{ type };
+            q.StagedLiftValid = valid;
+            q.StagedSupports.clear();
         }
 
         void ScriptAddLiftSupport(const glm::vec3* pivot, f32 height, f32 heading)
@@ -254,7 +297,8 @@ namespace Kestrel::BuildPreview
             Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene || !pivot)
                 return;
-            EnsureState(*scene).StagedSupports.Add(LiftSupport{ *pivot, height, heading });
+            std::scoped_lock lock(s_PendingMutex);
+            s_Pending[scene].StagedSupports.push_back(LiftSupport{ *pivot, height, heading });
         }
 
         i32 ScriptCommitLift()
@@ -262,21 +306,39 @@ namespace Kestrel::BuildPreview
             Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return 0;
-            const PreviewState* state = FindState(*scene);
-            if (!state)
+            std::scoped_lock lock(s_PendingMutex);
+            auto it = s_Pending.find(scene);
+            if (it == s_Pending.end())
                 return 0;
-            return ShowLift(*scene, state->StagedLiftType,
-                            { state->StagedSupports.GetData(), static_cast<sizet>(state->StagedSupports.Num()) },
-                            state->StagedLiftValid, true);
+            auto& q = it->second;
+            const i32 count = q.StagedSupports.size() >= 2 ? static_cast<i32>(q.StagedSupports.size()) : 0;
+            q.Lift.Active = true;
+            q.Lift.Show = count >= 2;
+            q.Lift.Type = q.StagedLiftType;
+            q.Lift.Valid = q.StagedLiftValid;
+            q.Lift.Supports = q.StagedSupports;
+            return count;
         }
 
         void ScriptHideLift()
         {
-            if (Scene* scene = ScriptEngine::GetSceneContext())
-                HideLift(*scene);
+            Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene)
+                return;
+            std::scoped_lock lock(s_PendingMutex);
+            auto& q = s_Pending[scene];
+            q.StagedSupports.clear();
+            q.Lift.Active = true;
+            q.Lift.Show = false;
+            q.Lift.Supports.clear();
         }
 #endif
     } // namespace
+
+    PreviewState::~PreviewState()
+    {
+        DropPending(OwnerScene);
+    }
 
     void ConfigureMaterial(Material& material, bool valid, bool coveredPass)
     {
@@ -435,7 +497,6 @@ namespace Kestrel::BuildPreview
         {
             TrimSlots(scene, state->LiftParts, 0);
             TrimSlots(scene, state->RopeParts, 0);
-            state->StagedSupports.Reset();
             state->FittedTowers.clear();
         }
     }
@@ -446,28 +507,109 @@ namespace Kestrel::BuildPreview
         HideLift(scene);
     }
 
-    void OnWorldRebase(Scene& scene, const glm::vec3& shift)
+    u32 PreloadModels(Scene& scene)
     {
-        PreviewState* state = FindState(scene);
-        if (!state)
-            return;
-        const auto move = [&](u64 id)
+        if (!Project::HasAssetManager())
+            return 0;
+        const auto content = Content::ForScene(scene);
+        if (!content)
+            return 0;
+
+        std::unordered_set<u64> handles;
+        for (const ContentDefinition* def : content->GetDefinitions(Content::kBuilding))
         {
-            if (id == 0)
+            if (!def)
+                continue;
+            if (const u64 h = ParseMeshHandle(*def, "Mesh"); h != 0)
+                handles.insert(h);
+            if (const u64 h = ParseMeshHandle(*def, "SnowMesh"); h != 0)
+                handles.insert(h);
+        }
+        for (const ContentDefinition* def : content->GetDefinitions(Content::kLiftType))
+        {
+            if (!def)
+                continue;
+            if (const auto machine = Lifts::MachineOf(*def))
+            {
+                const LiftVisuals::SupportParts parts = LiftVisuals::SupportPartsFor(*machine);
+                if (parts.StationAsset[0] != 0)
+                    handles.insert(parts.StationAsset[0]);
+                if (parts.StationAsset[1] != 0)
+                    handles.insert(parts.StationAsset[1]);
+                if (parts.TowerAsset != 0)
+                    handles.insert(parts.TowerAsset);
+            }
+        }
+        if (handles.empty())
+            return 0;
+
+        PreviewState& state = EnsureState(scene);
+        u32 loaded = 0;
+        for (const u64 handle : handles)
+        {
+            if (TryAcquireModel(state, handle, true))
+                ++loaded;
+        }
+        return loaded;
+    }
+
+    bool QueueBuilding(Scene& scene, ContentRef definition, const glm::vec3& absoluteBase, f32 heading, bool valid)
+    {
+        const BuildingPlan plan = PlanBuilding(scene, definition, absoluteBase, heading);
+        const PreviewState* state = FindState(scene);
+        const bool ready = plan.ModelHandle != 0 &&
+                           ((state && state->Models.contains(plan.ModelHandle)) ||
+                            (Project::HasAssetManager() && AssetManager::IsAssetHandleValid(AssetHandle(plan.ModelHandle))));
+        {
+            std::scoped_lock lock(s_PendingMutex);
+            auto& b = s_Pending[&scene].Building;
+            b.Active = true;
+            b.Show = true;
+            b.Definition = definition;
+            b.AbsoluteBase = absoluteBase;
+            b.Heading = heading;
+            b.Valid = valid;
+        }
+        return ready;
+    }
+
+    void QueueHideBuilding(Scene& scene)
+    {
+        std::scoped_lock lock(s_PendingMutex);
+        auto& b = s_Pending[&scene].Building;
+        b.Active = true;
+        b.Show = false;
+    }
+
+    void PresentFrame(Scene& scene)
+    {
+        PendingBuildingRequest building;
+        PendingLiftRequest lift;
+        {
+            std::scoped_lock lock(s_PendingMutex);
+            auto it = s_Pending.find(&scene);
+            if (it == s_Pending.end())
                 return;
-            if (auto entity = scene.TryGetEntityWithUUID(UUID(id)))
-                entity->GetComponent<TransformComponent>().Translation -= shift;
-        };
-        const auto moveSlot = [&](const PartSlot& slot)
+            building = it->second.Building;
+            lift = std::move(it->second.Lift);
+            it->second.Building.Active = false;
+            it->second.Lift.Active = false;
+            it->second.Lift.Supports.clear();
+        }
+        if (building.Active)
         {
-            move(slot.EntityId);
-            move(slot.CoveredEntityId);
-        };
-        moveSlot(state->Building);
-        for (const auto& slot : state->LiftParts)
-            moveSlot(slot);
-        for (const auto& slot : state->RopeParts)
-            moveSlot(slot);
+            if (building.Show)
+                (void)ShowBuilding(scene, building.Definition, building.AbsoluteBase, building.Heading, building.Valid, true);
+            else
+                HideBuilding(scene);
+        }
+        if (lift.Active)
+        {
+            if (lift.Show && lift.Supports.size() >= 2)
+                (void)ShowLift(scene, lift.Type, { lift.Supports.data(), lift.Supports.size() }, lift.Valid, true);
+            else
+                HideLift(scene);
+        }
     }
 
     void CacheModelForTest(Scene& scene, u64 handle, const Ref<MeshSource>& model)
@@ -487,6 +629,7 @@ namespace Kestrel::BuildPreview
 
     void ClearCache(Scene& scene)
     {
+        DropPending(&scene);
         if (PreviewState* state = FindState(scene))
         {
             Hide(scene);

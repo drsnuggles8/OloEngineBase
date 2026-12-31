@@ -12,8 +12,11 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/BuildPreview.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -21,6 +24,7 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -31,9 +35,16 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <chrono>
+#include <cmath>
 #include <iostream>
+#include <set>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <windows.h>
+#include <psapi.h>
+#endif
 
 namespace Kestrel::Tests
 {
@@ -178,7 +189,94 @@ namespace Kestrel::Tests
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
             }
 
-            const auto capture = [&](const std::string& label, const glm::vec3& eye, const glm::vec3& target, auto updatePreview)
+            const auto measureWorkingSetMb = []() -> f64
+            {
+#ifdef _WIN32
+                PROCESS_MEMORY_COUNTERS pmc{};
+                if (GetProcessMemoryInfo(GetCurrentProcess(), &pmc, sizeof(pmc)))
+                    return static_cast<f64>(pmc.WorkingSetSize) / (1024.0 * 1024.0);
+#endif
+                return 0.0;
+            };
+
+            const auto diffPixels = [](const std::vector<u8>& a, const std::vector<u8>& b, u32& changedPixels) -> f64
+            {
+                changedPixels = 0;
+                if (a.size() != b.size() || a.empty())
+                    return 0.0;
+                const sizet count = a.size() / 4;
+                f64 sum = 0.0;
+                for (sizet i = 0; i < count; ++i)
+                {
+                    const i32 dr = std::abs(static_cast<i32>(a[i * 4 + 0]) - static_cast<i32>(b[i * 4 + 0]));
+                    const i32 dg = std::abs(static_cast<i32>(a[i * 4 + 1]) - static_cast<i32>(b[i * 4 + 1]));
+                    const i32 db = std::abs(static_cast<i32>(a[i * 4 + 2]) - static_cast<i32>(b[i * 4 + 2]));
+                    const f64 d = static_cast<f64>(dr + dg + db) / 3.0;
+                    sum += d;
+                    if (d >= 8.0)
+                        ++changedPixels;
+                }
+                return sum / static_cast<f64>(count);
+            };
+
+            // Measure first-load vs second-load (cached) timings for every building and lift preview model.
+            if (const auto content = Content::ForScene(*scene))
+            {
+                BuildPreview::ClearCache(*scene);
+                const f64 memBefore = measureWorkingSetMb();
+                const auto tAll0 = std::chrono::steady_clock::now();
+                std::set<u64> seenHandles;
+                const auto measureOne = [&](const std::string& label, u64 handle)
+                {
+                    if (handle == 0 || !seenHandles.insert(handle).second)
+                        return;
+                    const auto t0 = std::chrono::steady_clock::now();
+                    const auto r1 = AssetManager::GetAssetAsync<MeshSource>(AssetHandle(handle));
+                    const auto t1 = std::chrono::steady_clock::now();
+                    const auto r2 = AssetManager::GetAssetAsync<MeshSource>(AssetHandle(handle));
+                    const auto t2 = std::chrono::steady_clock::now();
+                    const f64 ms1 = std::chrono::duration<f64, std::milli>(t1 - t0).count();
+                    const f64 ms2 = std::chrono::duration<f64, std::milli>(t2 - t1).count();
+                    std::cout << "[BuildPreviewLoad] " << backend << " " << label << " handle=" << handle
+                              << " ready=" << (r1.IsReady && r1.Ptr ? 1 : 0)
+                              << " first_ms=" << ms1 << " second_ms=" << ms2 << '\n';
+                    (void)r2;
+                };
+                for (const ContentDefinition* def : content->GetDefinitions(Content::kBuilding))
+                {
+                    if (!def)
+                        continue;
+                    measureOne(std::string(def->Id.ToView()) + ".Mesh", BuildPreview::ParseMeshHandle(*def, "Mesh"));
+                    measureOne(std::string(def->Id.ToView()) + ".SnowMesh", BuildPreview::ParseMeshHandle(*def, "SnowMesh"));
+                }
+                for (const ContentDefinition* def : content->GetDefinitions(Content::kLiftType))
+                {
+                    if (!def)
+                        continue;
+                    if (const auto machine = Lifts::MachineOf(*def))
+                    {
+                        const LiftVisuals::SupportParts parts = LiftVisuals::SupportPartsFor(*machine);
+                        measureOne(std::string(def->Id.ToView()) + ".BottomStation", parts.StationAsset[0]);
+                        measureOne(std::string(def->Id.ToView()) + ".TopStation", parts.StationAsset[1]);
+                        measureOne(std::string(def->Id.ToView()) + ".Tower", parts.TowerAsset);
+                    }
+                }
+                const auto tPre0 = std::chrono::steady_clock::now();
+                const u32 preloaded = BuildPreview::PreloadModels(*scene);
+                const auto tPre1 = std::chrono::steady_clock::now();
+                const f64 totalMs = std::chrono::duration<f64, std::milli>(tPre1 - tAll0).count();
+                const f64 preloadMs = std::chrono::duration<f64, std::milli>(tPre1 - tPre0).count();
+                const f64 memAfter = measureWorkingSetMb();
+                std::cout << "[BuildPreviewLoad] " << backend << " TOTAL unique=" << seenHandles.size()
+                          << " preloaded=" << preloaded << " first_load_total_ms=" << totalMs
+                          << " cached_preload_ms=" << preloadMs
+                          << " mem_before_mb=" << memBefore << " mem_after_mb=" << memAfter
+                          << " mem_delta_mb=" << (memAfter - memBefore) << '\n';
+            }
+
+            const bool forcePreviewOff = Env::IsTruthy("OLO_KESTREL_PREVIEW_FORCE_OFF");
+
+            const auto capture = [&](const std::string& label, const glm::vec3& eye, const glm::vec3& target, auto updatePreview, bool savePng = true) -> std::vector<u8>
             {
                 for (int i = 0; i < kShotWarmupFrames; ++i)
                 {
@@ -192,30 +290,76 @@ namespace Kestrel::Tests
                         WinterLook::Present(*scene, 1.0f / 60.0f);
                         scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                 }
-                const auto file = directory / ("BuildPreview_" + label + "_" + backend + "_" +
-                                               std::string(ToToken(Renderer3D::GetRendererSettings().Path)) + ".png");
+                const auto file = savePng
+                                      ? (directory / ("BuildPreview_" + label + "_" + backend + "_" +
+                                                      std::string(ToToken(Renderer3D::GetRendererSettings().Path)) + ".png"))
+                                      : std::filesystem::path{};
                 auto pixels = CaptureUIComposite(file);
                 const f64 luminance = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
-                std::cout << "[BuildPreview] " << file.filename().string() << " mean_luminance=" << luminance << '\n';
+                if (savePng)
+                    std::cout << "[BuildPreview] " << file.filename().string() << " mean_luminance=" << luminance << '\n';
                 EXPECT_GT(luminance, 25.0) << label << " is too dark (night?)";
                 EXPECT_LT(luminance, 250.0) << label << " is blown out";
+                return pixels;
+            };
+
+            const auto countNamed = [&](const char* name) -> u32
+            {
+                u32 n = 0;
+                for (auto e : scene->GetAllEntitiesWith<TagComponent>())
+                {
+                    if (Entity(e, scene.Raw()).GetName() == name)
+                        ++n;
+                }
+                return n;
             };
 
             for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
             {
                 Renderer3D::GetRendererSettings().Path = path;
                 Renderer3D::ApplyRendererSettings();
+                const std::string pathName(ToToken(path));
 
-                capture("BuildingValid_Snow", officeValidEye, officeValidTarget, [&]()
-                        { BuildPreview::ShowBuilding(*scene, officeRef, officeValidBase, 0.0f, true); });
-                capture("BuildingInvalidOverlap_Snow", officeOverlapEye, officeOverlapTarget, [&]()
-                        { BuildPreview::ShowBuilding(*scene, officeRef, officeOverlapBase, 0.0f, false); });
+                BuildPreview::Hide(*scene);
+                const auto bldgNone = capture("BuildingNone_Snow", officeValidEye, officeValidTarget, [&]() {}, false);
+                const auto bldgValid = capture("BuildingValid_Snow", officeValidEye, officeValidTarget, [&]()
+                                               {
+                            if (!forcePreviewOff)
+                                ASSERT_TRUE(BuildPreview::ShowBuilding(*scene, officeRef, officeValidBase, 0.0f, true)); });
+                if (!forcePreviewOff)
+                    EXPECT_GE(countNamed("Placement preview"), 1u) << pathName;
+                const auto bldgInvalidSameCam = capture("BuildingInvalidSameCam_Snow", officeValidEye, officeValidTarget, [&]()
+                                                        {
+                            if (!forcePreviewOff)
+                                ASSERT_TRUE(BuildPreview::ShowBuilding(*scene, officeRef, officeValidBase, 0.0f, false)); }, false);
+                u32 bldgDiffValidNone = 0, bldgDiffValidInvalid = 0;
+                (void)diffPixels(bldgValid, bldgNone, bldgDiffValidNone);
+                (void)diffPixels(bldgValid, bldgInvalidSameCam, bldgDiffValidInvalid);
+                EXPECT_GT(bldgDiffValidNone, 500u) << pathName << " BuildingValid must visibly differ from no-preview control";
+                EXPECT_GT(bldgDiffValidInvalid, 500u) << pathName << " BuildingValid must visibly differ from refused red preview";
+
+                (void)capture("BuildingInvalidOverlap_Snow", officeOverlapEye, officeOverlapTarget, [&]()
+                              {
+                            if (!forcePreviewOff)
+                                ASSERT_TRUE(BuildPreview::ShowBuilding(*scene, officeRef, officeOverlapBase, 0.0f, false)); });
                 BuildPreview::HideBuilding(*scene);
 
-                capture("RopeTowValid_Snow", towEye, towTarget, [&]()
-                        { BuildPreview::ShowLift(*scene, towRef, towSupports, true); });
-                capture("RopeTowInvalid_Snow", towEye, towTarget, [&]()
-                        { BuildPreview::ShowLift(*scene, towRef, towSupports, false); });
+                const auto towNone = capture("RopeTowNone_Snow", towEye, towTarget, [&]() {}, false);
+                const auto towValid = capture("RopeTowValid_Snow", towEye, towTarget, [&]()
+                                              {
+                            if (!forcePreviewOff)
+                                ASSERT_GE(BuildPreview::ShowLift(*scene, towRef, towSupports, true), 2); });
+                if (!forcePreviewOff)
+                    EXPECT_GE(countNamed("Lift preview"), 2u) << pathName;
+                const auto towInvalid = capture("RopeTowInvalid_Snow", towEye, towTarget, [&]()
+                                                {
+                            if (!forcePreviewOff)
+                                ASSERT_GE(BuildPreview::ShowLift(*scene, towRef, towSupports, false), 2); });
+                u32 towDiffValidNone = 0, towDiffValidInvalid = 0;
+                (void)diffPixels(towValid, towNone, towDiffValidNone);
+                (void)diffPixels(towValid, towInvalid, towDiffValidInvalid);
+                EXPECT_GT(towDiffValidNone, 100u) << pathName << " RopeTowValid must visibly differ from no-preview control";
+                EXPECT_GT(towDiffValidInvalid, 100u) << pathName << " RopeTowValid must visibly differ from RopeTowInvalid";
                 BuildPreview::HideLift(*scene);
             }
 

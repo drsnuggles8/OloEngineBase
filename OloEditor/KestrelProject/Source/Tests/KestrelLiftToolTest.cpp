@@ -4670,4 +4670,60 @@ namespace Kestrel::Tests
         BuildPreview::ConfigureMaterial(mat, true, false);
         EXPECT_TRUE(mat.GetFlag(MaterialFlag::DrawAfterFoliage));
     }
+
+    TEST(KestrelBuildPreviewRebase, OriginRebaseMovesPreviewOnceWithoutUndoingSceneShift)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartSite(*scene, false);
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto* office = content->Database->Find("kestrel.building.ticket_office");
+        ASSERT_NE(office, nullptr);
+        auto dummyMesh = Ref<MeshSource>::Create();
+        BuildPreview::CacheModelForTest(*scene, BuildPreview::ParseMeshHandle(*office, "Mesh"), dummyMesh);
+
+        const glm::vec3 absBase{ 80.0f, 50.0f, 80.0f };
+        ASSERT_TRUE(BuildPreview::ShowBuilding(*scene, ContentRef::FromId("kestrel.building.ticket_office"), absBase, 0.25f, true));
+        Entity preview = scene->FindEntityByName("Placement preview");
+        ASSERT_TRUE(preview);
+        EXPECT_NEAR(preview.GetComponent<TransformComponent>().Translation.x, scene->AbsoluteToRebased(absBase).x, 1e-3f);
+
+        // Real origin rebase: Scene::RebaseOrigin shifts root entities directly; BuildPreview must not undo it.
+        const glm::vec3 newOrigin{ 50.0f, 0.0f, -30.0f };
+        scene->RebaseOrigin(newOrigin);
+        const glm::vec3 expected = scene->AbsoluteToRebased(absBase);
+        const glm::vec3 actual = preview.GetComponent<TransformComponent>().Translation;
+        EXPECT_NEAR(actual.x, expected.x, 1e-3f);
+        EXPECT_NEAR(actual.y, expected.y, 1e-3f);
+        EXPECT_NEAR(actual.z, expected.z, 1e-3f);
+        BuildPreview::Hide(*scene);
+    }
+
+    TEST(KestrelBuildPreviewDeferredQueue, ScriptQueuedPreviewAppliesOnlyOnPresentFrame)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        StartSite(*scene, false);
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto* office = content->Database->Find("kestrel.building.ticket_office");
+        ASSERT_NE(office, nullptr);
+        auto dummyMesh = Ref<MeshSource>::Create();
+        BuildPreview::CacheModelForTest(*scene, BuildPreview::ParseMeshHandle(*office, "Mesh"), dummyMesh);
+
+        // Queueing a building preview must NOT create any entity inline.
+        EXPECT_TRUE(BuildPreview::QueueBuilding(*scene, ContentRef::FromId("kestrel.building.ticket_office"), { 80.0f, 50.0f, 80.0f }, 0.0f, true));
+        EXPECT_FALSE(scene->FindEntityByName("Placement preview"));
+
+        // PresentFrame drains the queue outside script iteration and spawns the preview.
+        BuildPreview::PresentFrame(*scene);
+        EXPECT_TRUE(scene->FindEntityByName("Placement preview"));
+
+        // Queueing hide must NOT destroy inline until PresentFrame runs.
+        BuildPreview::QueueHideBuilding(*scene);
+        EXPECT_TRUE(scene->FindEntityByName("Placement preview"));
+        BuildPreview::PresentFrame(*scene);
+        EXPECT_FALSE(scene->FindEntityByName("Placement preview"));
+    }
 } // namespace Kestrel::Tests

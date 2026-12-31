@@ -92,6 +92,7 @@ namespace OloEngine
         Kestrel::HiddenInterface::Register(registry);
         registry.SetFramePresentation([](Scene& scene, f32 frameSeconds)
                                       {
+                                          Kestrel::BuildPreview::PresentFrame(scene);
                                           Kestrel::GuestCrowd::PresentFrame(scene, frameSeconds);
                                           Kestrel::ResortSound::PresentFrame(scene, frameSeconds); });
         Kestrel::Stress::RegisterAssets(registry);
@@ -100,11 +101,11 @@ namespace OloEngine
                                    Kestrel::Construction::StartWorld(scene);
                                    Kestrel::GeoReference::PinAuthoredOrigin(scene);
                                    // While the scene loads, not in the player's first frame.
-                                   (void)Kestrel::Snow::SimulateAutumn(scene); });
+                                   (void)Kestrel::Snow::SimulateAutumn(scene);
+                                   (void)Kestrel::BuildPreview::PreloadModels(scene); });
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);
-                                    Kestrel::BuildPreview::OnWorldRebase(scene, shift);
                                     Kestrel::Weather::RefreshCloudDeck(scene); });
 
         // The digest of everything above that is authoritative state, and the

@@ -6,9 +6,11 @@
 //
 // Presentation only: every entity is runtime-owned (never saved, never digested),
 // casts no shadow, carries no physics collider (blocks no pointer picking), and is
-// destroyed when the tool closes. Models load asynchronously without freezing; while
-// a model is not ready, no mesh is spawned (the pad outline remains visible) and
-// the wait is logged once per asset handle.
+// destroyed when the tool closes. Models are preloaded during world start so the
+// first preview does not stall the game thread; if a handle is unavailable, no mesh
+// is spawned (the pad outline remains visible) and the miss is logged once per handle.
+// Script bindings queue preview requests and PresentFrame applies entity creation
+// and destruction outside the script iteration.
 //
 // Covered parts (buried in a slope, behind grass, or overlapping an existing
 // building) are drawn faintly by a second pass without depth test at low alpha so
@@ -101,8 +103,22 @@ namespace Kestrel::BuildPreview
     // Destroys all preview entities in `scene` and clears active preview state.
     void Hide(OloEngine::Scene& scene);
 
-    // Shifts live preview entities when the scene rebases its world origin.
-    void OnWorldRebase(OloEngine::Scene& scene, const glm::vec3& shift);
+    // Preloads every building and lift preview model referenced by `scene`'s content
+    // during resort startup so the first placement preview never stalls the game thread.
+    // Returns the number of unique models loaded/cached.
+    u32 PreloadModels(OloEngine::Scene& scene);
+
+    // Drains queued script preview requests (entity creation/destruction) outside the
+    // script iteration, from FramePresentation.
+    void PresentFrame(OloEngine::Scene& scene);
+
+    // Queues a building preview request (as the script binding does) without touching EnTT
+    // until PresentFrame runs. Returns true when the model is already cached.
+    bool QueueBuilding(OloEngine::Scene& scene, OloEngine::ContentRef definition,
+                       const glm::vec3& absoluteBase, f32 heading, bool valid);
+
+    // Queues hiding the building preview (as the script binding does).
+    void QueueHideBuilding(OloEngine::Scene& scene);
 
     // Injects an in-memory mesh into `scene`'s preview cache (for headless tests without an AssetManager).
     void CacheModelForTest(OloEngine::Scene& scene, u64 handle, const OloEngine::Ref<OloEngine::MeshSource>& model);
