@@ -284,11 +284,31 @@ namespace OloEngine::FoliageShadowInvalidation
             static std::atomic<i32> s_Override{ -1 };
             return s_Override;
         }
+
+        inline std::atomic<bool>& IgnoreEditsForTestingStorage()
+        {
+            static std::atomic<bool> s_IgnoreEdits{ false };
+            return s_IgnoreEdits;
+        }
     } // namespace Detail
 
     inline void SetShadowSavingsOverride(i32 state)
     {
         Detail::ShadowSavingsOverrideStorage().store(state, std::memory_order_relaxed);
+    }
+
+    // Test-only negative-control lever: simulates missing edit invalidation in
+    // ShadowRenderPass (both still-cascade reuse and static cascade cache) so
+    // evidence tests can prove they catch a stale shadow when invalidation is
+    // removed.
+    inline void SetIgnoreEditsForTesting(bool ignore)
+    {
+        Detail::IgnoreEditsForTestingStorage().store(ignore, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] inline bool IgnoreEditsForTesting()
+    {
+        return Detail::IgnoreEditsForTestingStorage().load(std::memory_order_relaxed);
     }
 
     [[nodiscard]] inline bool ShadowSavingsEnabled()

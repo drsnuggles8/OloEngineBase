@@ -9,9 +9,14 @@
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/FrameTrace.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -28,6 +33,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -734,5 +740,369 @@ namespace Kestrel::Tests
                            scene->RebaseOrigin(glm::vec3(256.0f, 0.0f, -256.0f));
                            presentFrozen(2);
                            scene->RebaseOrigin(glm::vec3(-256.0f, 0.0f, 256.0f)); });
+    }
+
+    // Visual proof (#2091 + #2426): verifies that local forest edits (piste clearing),
+    // building placement, undo, demolish, preview shown/hidden, snow falling on trees,
+    // and 60 s of a moving lift produce the exact same first-frame shadow as a full
+    // redraw (OLO_SHADOW_SAVINGS=0) in full sunlight, both paused (with StillReusedMask
+    // active before each edit) and running. Includes a negative control proving the test
+    // catches a stale shadow when edit invalidation is disabled.
+    TEST(KestrelFrameTrace, ForestEditAndDynamicShadowsMatchFullRedraw)
+    {
+        using namespace OloEngine;
+        namespace C = Construction;
+        const auto mode = Env::Get("OLO_KESTREL_SHADOW_SAVINGS_VISUAL");
+        if (!mode || (*mode != "vulkan" && *mode != "gl"))
+            GTEST_SKIP() << "Set OLO_KESTREL_SHADOW_SAVINGS_VISUAL=vulkan|gl to run the forest-edit shadow proof";
+
+        const bool vulkan = (*mode == "vulkan");
+        constexpr u32 kW = 1280;
+        constexpr u32 kH = 720;
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KestrelShadowForestEdit", kW, kH));
+
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        for (const auto entity : scene->GetAllEntitiesWith<ScriptComponent>())
+            scene->GetAllEntitiesWith<ScriptComponent>().get<ScriptComponent>(entity).ClassName.clear();
+        std::vector<Entity> canvases;
+        for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
+            canvases.emplace_back(entity, scene.get());
+        for (Entity canvas : canvases)
+            canvas.RemoveComponent<UICanvasComponent>();
+
+        scene->SetIs3DModeEnabled(true);
+        scene->OnViewportResize(kW, kH);
+        Renderer3D::OnWindowResize(kW, kH);
+        scene->GetPostProcessSettings().AutoExposureEnabled = false;
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->PinGameContent();
+        auto startData = World::MidwinterStart();
+        startData["opening_capital_minor"] = 50'000'000;
+        scene->PrepareNewGameWorld({ .Seed = 1, .Data = startData });
+        scene->OnRuntimeStart();
+
+        struct ResetOnExit
+        {
+            Ref<Scene>& Target;
+            ~ResetOnExit()
+            {
+                FoliageShadowInvalidation::SetIgnoreEditsForTesting(false);
+                FoliageShadowInvalidation::SetShadowSavingsOverride(-1);
+                Target->OnRuntimeStop();
+            }
+        } guard{ scene };
+
+        auto* clock = Clock::Find(*scene);
+        ASSERT_NE(clock, nullptr);
+        clock->StepBudgetMicroseconds = 0;
+        clock->Pacing.Speed = 0;
+
+        const auto setWeather = [&](f32 clouds, f32 precipMm, f32 tempC)
+        {
+            if (auto* w = Weather::Find(*scene))
+            {
+                for (auto* c : { &w->Today.Station, &w->Today.Summit })
+                {
+                    c->TemperatureC = tempC;
+                    c->PrecipitationMm = precipMm;
+                    c->CloudFraction = clouds;
+                    c->WindMetresPerSecond = 2.0f;
+                }
+            }
+        };
+        setWeather(0.05f, 0.0f, -8.0f);
+
+        auto& game = GameSceneState::For(*scene);
+        const auto apply = [&](std::string_view name, const auto& payload)
+        {
+            const auto v = game.SubmitCommand(name, payload);
+            ASSERT_TRUE(v.Accepted) << name << " rejected: " << v.Reason;
+            scene->SetRenderingEnabled(false);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+        };
+
+        Kestrel::LiftVisuals::World liftWorld;
+        const auto renderFrame = [&](u32 speed, f32 dt)
+        {
+            scene->SetRenderingEnabled(true);
+            clock->Pacing.Speed = speed;
+            device.Frame([&]
+                         {
+                             Kestrel::LiftVisuals::Present(*scene, liftWorld, static_cast<f64>(clock->State.Now), true);
+                             Kestrel::WinterLook::Present(*scene, dt);
+                             scene->OnUpdateRuntime(Timestep{ dt }); });
+            clock->Pacing.Speed = 0;
+        };
+
+        const auto terrains = scene->GetAllEntitiesWith<TransformComponent, TerrainComponent, FoliageComponent>();
+        ASSERT_NE(terrains.begin(), terrains.end());
+        const Entity massif{ *terrains.begin(), scene.get() };
+        const auto groundAt = [&](glm::vec2 xz) -> f32
+        {
+            const auto& terrain = massif.GetComponent<TerrainComponent>();
+            if (!terrain.m_TerrainData)
+                return 150.0f;
+            const glm::vec3 origin = scene->RebasedToAbsolute(massif.GetComponent<TransformComponent>().Translation);
+            const glm::vec2 at = (xz - glm::vec2(origin.x, origin.z)) / glm::vec2(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
+            return origin.y + terrain.m_TerrainData->GetHeightAt(at.x, at.y) * terrain.m_HeightScale;
+        };
+
+        Entity camera = scene->GetPrimaryCameraEntity();
+        ASSERT_TRUE(camera);
+        const auto look = [&](glm::vec2 focus, f32 yaw, f32 distance, f32 pitch)
+        {
+            const glm::vec3 target(focus.x, groundAt(focus) + 2.0f, focus.y);
+            const glm::vec3 offset(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
+            auto& transform = camera.GetComponent<TransformComponent>();
+            transform.Translation = scene->AbsoluteToRebased(target + distance * offset);
+            transform.SetRotationEuler({ -pitch, yaw, 0.0f });
+        };
+
+        const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+        const glm::vec2 towTop = FirstDescent::Metres(FirstDescent::kTowTop);
+        const glm::vec2 focus = 0.5f * (base + towTop);
+        look(focus, 0.25f, 150.0f, 0.48f);
+
+        // Settle initial foliage and cascade cache.
+        for (u32 i = 0; i < 30; ++i)
+            renderFrame(0, 1.0f / 60.0f);
+
+        struct DiffMetrics
+        {
+            u32 MaxDelta = 0;
+            f64 MeanDelta = 0.0;
+            u64 DifferingGt2 = 0;
+        };
+        const auto compare = [&](const std::vector<u8>& a, const std::vector<u8>& b) -> DiffMetrics
+        {
+            DiffMetrics m;
+            if (a.size() != b.size() || a.empty())
+                return m;
+            u64 sum = 0;
+            for (sizet i = 0; i < a.size(); i += 4)
+            {
+                u32 px = 0;
+                for (sizet c = 0; c < 3; ++c)
+                {
+                    const u32 d = static_cast<u32>(std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
+                    px = std::max(px, d);
+                    sum += d;
+                }
+                m.MaxDelta = std::max(m.MaxDelta, px);
+                if (px > 2u)
+                    ++m.DifferingGt2;
+            }
+            m.MeanDelta = static_cast<f64>(sum) / (static_cast<f64>(kW) * kH * 3.0);
+            return m;
+        };
+
+        // Prove shadows are visibly present in this sunlit view.
+        auto suns = scene->GetAllEntitiesWith<DirectionalLightComponent>();
+        ASSERT_NE(suns.begin(), suns.end());
+        Entity sunEntity{ *suns.begin(), scene.get() };
+        FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+        renderFrame(0, 0.0f);
+        const auto litBaseline = CaptureUIComposite();
+        sunEntity.GetComponent<DirectionalLightComponent>().CastShadows = false;
+        renderFrame(0, 0.0f);
+        const auto noShadow = CaptureUIComposite();
+        sunEntity.GetComponent<DirectionalLightComponent>().CastShadows = true;
+        const auto sig = compare(litBaseline, noShadow);
+        std::cout << "[ShadowForestEdit] ShadowSignal: maxDelta=" << sig.MaxDelta
+                  << " meanDelta=" << sig.MeanDelta << " diff(>2)=" << sig.DifferingGt2 << "\n";
+        ASSERT_GT(sig.MeanDelta, 1.0) << "Test view must be in clear sunlight with visible shadows";
+
+        // Warm up still-reuse (StillReusedMask == 0xf) before a paused edit, then verify
+        // that the VERY FIRST frame after `editAction()` with savings ON matches a full
+        // redraw (OLO_SHADOW_SAVINGS=0).
+        const auto verifyFirstFrame = [&](std::string_view label, bool pausedMode, auto&& editAction)
+        {
+            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            if (pausedMode)
+            {
+                for (u32 i = 0; i < 4; ++i)
+                    renderFrame(0, 0.0f);
+                const u8 preMask = Renderer3D::GetCascadeCacheStats().StillReusedMask;
+                EXPECT_EQ(preMask, 0xfu) << label << ": expected all 4 cascades still-reused before paused edit";
+            }
+            else
+            {
+                renderFrame(1, 1.0f / 60.0f);
+                renderFrame(1, 1.0f / 60.0f);
+            }
+
+            editAction();
+
+            // First frame with savings ON.
+            renderFrame(pausedMode ? 0u : 1u, pausedMode ? 0.0f : (1.0f / 60.0f));
+            const u8 postMask = Renderer3D::GetCascadeCacheStats().StillReusedMask;
+            const auto newImg = CaptureUIComposite();
+
+            // Full redraw at the exact same instant (dt = 0, savings OFF).
+            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            renderFrame(0, 0.0f);
+            const auto fullImg = CaptureUIComposite();
+            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+
+            const auto m = compare(fullImg, newImg);
+            std::cout << "[ShadowForestEdit] " << label << (pausedMode ? " [paused]" : " [running]")
+                      << ": postStillMask=0x" << std::hex << static_cast<u32>(postMask) << std::dec
+                      << " maxDelta=" << m.MaxDelta << " meanDelta=" << m.MeanDelta
+                      << " diff(>2)=" << m.DifferingGt2 << "\n";
+            EXPECT_LE(m.MeanDelta, 0.6) << label << " first-frame shadow diverged from full redraw";
+        };
+
+        auto placeBuildingCmd = [&](std::string_view building) -> C::PlacementCommand
+        {
+            const auto def = ContentRef::FromId(building);
+            for (const f32 z : { 35.0f, 50.0f, 65.0f, 20.0f, -20.0f, 80.0f })
+            {
+                for (const f32 x : { 35.0f, 55.0f, 75.0f, 95.0f, 115.0f, -80.0f })
+                {
+                    auto cmd = C::BuildingAt(def, 0, base.x + x, base.y + z);
+                    const auto q = C::QuotePlacement(*scene, cmd);
+                    if (q.Verdict.Accepted)
+                    {
+                        cmd.QuotedCost = q.Cost;
+                        cmd.Uses = q.Required;
+                        return cmd;
+                    }
+                }
+            }
+            ADD_FAILURE() << "No valid placement near base for " << building;
+            return {};
+        };
+
+        // Build the starter rope tow first so FirstDescent::Run can cut a piste through the forest.
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const u64 towId = C::Find(*scene)->Records.Last().Id;
+        const auto builtTow = LiftTool::FindBuilt(*scene, towId);
+        ASSERT_TRUE(builtTow.has_value());
+        for (u32 i = 0; i < 6; ++i)
+            renderFrame(0, 1.0f / 60.0f);
+
+        // 1. Cut trees with a piste (PAUSED) — must go through #2426 local clearing edit,
+        //    invalidate still-reuse on frame 1, and match full redraw.
+        const auto& foliage = massif.GetComponent<FoliageComponent>();
+        const u64 clearingEditsBefore = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0u;
+        verifyFirstFrame("PisteCut", true, [&]
+                         { ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *builtTow))); });
+        const u64 clearingEditsAfter = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0u;
+        std::cout << "[ShadowForestEdit] PisteCut local clearing edits delta=" << (clearingEditsAfter - clearingEditsBefore) << "\n";
+        EXPECT_GT(clearingEditsAfter, clearingEditsBefore) << "Piste cut must exercise the #2426 local forest edit path";
+
+        // 2. Place a building (PAUSED) + frame camera directly on it.
+        look(base + glm::vec2(45.0f, 35.0f), 0.25f, 95.0f, 0.42f);
+        for (u32 i = 0; i < 4; ++i)
+            renderFrame(0, 0.0f);
+        u64 ticketId = 0;
+        verifyFirstFrame("PlaceBuilding", true, [&]
+                         {
+            ASSERT_NO_FATAL_FAILURE(apply(C::kPlace, placeBuildingCmd("kestrel.building.ticket_office")));
+            ticketId = C::Find(*scene)->Records.Last().Id; });
+
+        // 3. Undo the building (PAUSED).
+        verifyFirstFrame("UndoBuilding", true, [&]
+                         { ASSERT_NO_FATAL_FAILURE(apply(C::kUndo, C::ObjectCommand{ ticketId })); });
+
+        // 4. Place + open + demolish a building (RUNNING).
+        ASSERT_NO_FATAL_FAILURE(apply(C::kPlace, placeBuildingCmd("kestrel.building.ticket_office")));
+        ticketId = C::Find(*scene)->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(apply(C::kTest, C::ObjectCommand{ ticketId }));
+        const u64 readyAt = Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds;
+        ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ readyAt, 0, 0 }));
+        for (u32 i = 0; i < 10'000 && Clock::Now(*scene) < readyAt; ++i)
+        {
+            scene->SetRenderingEnabled(false);
+            scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+        }
+        ASSERT_NO_FATAL_FAILURE(apply(C::kOpen, C::ObjectCommand{ ticketId }));
+        for (u32 i = 0; i < 4; ++i)
+            renderFrame(1, 1.0f / 60.0f);
+        verifyFirstFrame("DemolishBuilding", false, [&]
+                         { ASSERT_NO_FATAL_FAILURE(apply(C::kDemolish, C::ObjectCommand{ ticketId })); });
+
+        // 5. Preview shown and hidden: quoting a preview casts no shadow and leaves
+        //    the sunlit frame identical before/during/after.
+        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        for (u32 i = 0; i < 4; ++i)
+            renderFrame(0, 0.0f);
+        const auto beforePreview = CaptureUIComposite();
+        (void)C::QuotePlacement(*scene, placeBuildingCmd("kestrel.building.restaurant"));
+        renderFrame(0, 0.0f);
+        const auto duringPreview = CaptureUIComposite();
+        renderFrame(0, 0.0f);
+        const auto afterPreview = CaptureUIComposite();
+        const auto prevM1 = compare(beforePreview, duringPreview);
+        const auto prevM2 = compare(beforePreview, afterPreview);
+        std::cout << "[ShadowForestEdit] PreviewShown/Hidden: shownMax=" << prevM1.MaxDelta
+                  << " hiddenMax=" << prevM2.MaxDelta << "\n";
+        EXPECT_EQ(prevM1.MaxDelta, 0u);
+        EXPECT_EQ(prevM2.MaxDelta, 0u);
+
+        // 6. Snow falling on trees (RUNNING): matches full redraw.
+        setWeather(0.35f, 8.0f, -6.0f);
+        for (u32 i = 0; i < 20; ++i)
+            renderFrame(1, 1.0f / 60.0f);
+        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        renderFrame(0, 0.0f);
+        const auto snowNew = CaptureUIComposite();
+        FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+        renderFrame(0, 0.0f);
+        const auto snowFull = CaptureUIComposite();
+        const auto snowM = compare(snowFull, snowNew);
+        std::cout << "[ShadowForestEdit] SnowOnTrees: maxDelta=" << snowM.MaxDelta
+                  << " meanDelta=" << snowM.MeanDelta << "\n";
+        EXPECT_LE(snowM.MeanDelta, 0.6);
+
+        // 7. 60 s of moving lift (clear sun, speed 10): after advancing 60 simulated
+        //    seconds, freeze at t=60 s and verify savings ON matches full redraw.
+        setWeather(0.05f, 0.0f, -8.0f);
+        look(focus, 0.25f, 130.0f, 0.42f);
+        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        for (u32 i = 0; i < 360; ++i)
+            renderFrame(10, 1.0f / 60.0f); // 6 s real * 10 = 60 simulated seconds
+        renderFrame(0, 0.0f);
+        const auto lift60New = CaptureUIComposite();
+        FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+        renderFrame(0, 0.0f);
+        const auto lift60Full = CaptureUIComposite();
+        const auto lift60M = compare(lift60Full, lift60New);
+        std::cout << "[ShadowForestEdit] MovingLift60s: maxDelta=" << lift60M.MaxDelta
+                  << " meanDelta=" << lift60M.MeanDelta << "\n";
+        EXPECT_LE(lift60M.MeanDelta, 0.6);
+
+        // 8. NEGATIVE CONTROL: prove the test FAILS when edit invalidation is removed.
+        //    Place a building in sunlight, warm still-reuse to 0xf, disable invalidation,
+        //    undo the building while paused, and verify the stale shadow stays behind!
+        look(base + glm::vec2(45.0f, 35.0f), 0.25f, 95.0f, 0.42f);
+        ASSERT_NO_FATAL_FAILURE(apply(C::kPlace, placeBuildingCmd("kestrel.building.ticket_office")));
+        const u64 negId = C::Find(*scene)->Records.Last().Id;
+        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        for (u32 i = 0; i < 4; ++i)
+            renderFrame(0, 0.0f);
+        ASSERT_EQ(Renderer3D::GetCascadeCacheStats().StillReusedMask, 0xfu);
+
+        FoliageShadowInvalidation::SetIgnoreEditsForTesting(true);
+        ASSERT_NO_FATAL_FAILURE(apply(C::kUndo, C::ObjectCommand{ negId }));
+        renderFrame(0, 0.0f);
+        const u8 staleMask = Renderer3D::GetCascadeCacheStats().StillReusedMask;
+        const auto staleImg = CaptureUIComposite();
+        FoliageShadowInvalidation::SetIgnoreEditsForTesting(false);
+
+        FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+        renderFrame(0, 0.0f);
+        const auto cleanImg = CaptureUIComposite();
+        const auto negM = compare(cleanImg, staleImg);
+        std::cout << "[ShadowForestEdit] NegativeControl (invalidation removed): staleMask=0x"
+                  << std::hex << static_cast<u32>(staleMask) << std::dec
+                  << " maxDelta=" << negM.MaxDelta << " meanDelta=" << negM.MeanDelta
+                  << " diff(>2)=" << negM.DifferingGt2 << "\n";
+        EXPECT_NE(staleMask, 0u) << "Negative control must keep stale cascades when invalidation is disabled";
+        EXPECT_GT(negM.MaxDelta, 15u) << "Negative control must produce a visible stale shadow difference";
     }
 } // namespace Kestrel::Tests

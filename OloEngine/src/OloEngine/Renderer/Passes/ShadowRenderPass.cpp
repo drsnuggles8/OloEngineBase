@@ -3700,7 +3700,7 @@ namespace OloEngine
         // A hot reload keeps the shader's identity, so nothing above changes:
         // the static layers would keep the old program's depth.
         const bool programsReloaded = StaticLayerProgramsReloaded(shaders);
-        const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation();
+        const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation() || FoliageShadowInvalidation::IgnoreEditsForTesting();
         const bool rebuildAll = Levers::CsmStaticCacheRebuildEveryFrame();
         const i32 refresh = CSC::RefreshCascade(cachedMask, frame, settings.RefreshPeriodFrames);
         const bool holdFar = CSC::HoldsFarCascade(frame, settings.FarCascadeUpdatePeriod);
@@ -3737,9 +3737,9 @@ namespace OloEngine
                     .OriginUnchanged = !originChanged,
                     .ProgramsUnchanged = !programsReloaded,
                     .NoStaticEdits = ignoreEdits || !staticEdit(),
-                    .MeshesUnchanged = !m_AnyDeformingMesh && m_AllMeshSignature == stillState.MeshSignature,
+                    .MeshesUnchanged = ignoreEdits || (!m_AnyDeformingMesh && m_AllMeshSignature == stillState.MeshSignature),
                     .NoMovingFamilies = !HasMovingFamiliesInCascade(view),
-                    .FoliageUnchanged = m_StillFoliageAvailable && m_StillFoliageSignature == stillState.FoliageSignature,
+                    .FoliageUnchanged = ignoreEdits || (m_StillFoliageAvailable && m_StillFoliageSignature == stillState.FoliageSignature),
                     .NotForced = !rebuildAll && !keepEmptyViews && refresh != static_cast<i32>(view.Index),
                 });
 
