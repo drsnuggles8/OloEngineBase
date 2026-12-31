@@ -4,6 +4,7 @@
 
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Lifts/KestrelLiftWind.h"
@@ -15,7 +16,9 @@
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
 
+#include "OloEngine/Atmosphere/Ephemeris.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
@@ -190,12 +193,15 @@ namespace Kestrel::Guests
                 const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
                 const auto seats = [&](std::string_view field)
                 { return static_cast<u32>(definition ? definition->GetInteger(field).value_or(0) : 0); };
+                const u32 insideSeats = record.Extended && seats("ExtendedSeatsInside") > 0 ? seats("ExtendedSeatsInside") : seats("SeatsInside");
+                const u32 terraceSeats = seats("SeatsTerrace");
+                const FoodSpotInfo spot = EvaluateFoodSpot(scene, record.Center.x, record.Center.z);
                 for (const auto& [id, distance] : StopsAround(network, record.Center.x, record.Center.z, open))
                 {
                     const u32 stop = NodeIndex(cache, id);
                     if (stop == kUnreachable)
                         continue;
-                    cache.SeatStops.Add({ record.Id, stop, seats("SeatsInside"), seats("SeatsTerrace") });
+                    cache.SeatStops.Add({ record.Id, stop, insideSeats, terraceSeats, spot.SunHours, spot.ViewScore, spot.ShadedHours });
                     if (cache.Service.IsEmpty())
                     {
                         cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
@@ -774,6 +780,162 @@ namespace Kestrel::Guests
                 break;
         }
         return {};
+    }
+
+    FoodSpotInfo EvaluateFoodSpot(const Scene& scene, f32 x, f32 z)
+    {
+        FoodSpotInfo info;
+        if (!std::isfinite(x) || !std::isfinite(z))
+            return info;
+
+        // 1. Sun hours (09:00..16:00 on a clear mid-January day) and View score (0..100) from terrain + forest.
+        if (const auto* site = Construction::Find(scene))
+        {
+            const auto geo = GeoReference::Find(scene);
+            const f32 lat = geo && std::abs(geo->Reference.LatitudeDegrees) > 1.0f ? geo->Reference.LatitudeDegrees : 47.0f;
+            const f32 northOffset = geo ? geo->Reference.NorthOffsetDegrees : 0.0f;
+            const bool mirror = geo ? geo->Reference.MirrorAzimuth : false;
+            const bool clearedHere = Construction::ReadForestCleared(scene, *site, { x, z });
+            struct ForestCheck
+            {
+                u32 Hour = 0;
+                glm::vec2 Point{ 0.0f };
+            };
+            TArray<ForestCheck> forestChecks;
+
+            (void)Construction::WithGroundHeights(
+                scene, *site, Construction::TerrainRead::Preview,
+                [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+                {
+                    const auto h0Opt = height({ x, z });
+                    if (!h0Opt)
+                        return;
+                    const f32 h0 = *h0Opt;
+                    const f32 hx1 = height({ x + 6.0f, z }).value_or(h0);
+                    const f32 hx0 = height({ x - 6.0f, z }).value_or(h0);
+                    const f32 hz1 = height({ x, z + 6.0f }).value_or(h0);
+                    const f32 hz0 = height({ x, z - 6.0f }).value_or(h0);
+                    const glm::vec3 normal = glm::normalize(glm::vec3(-(hx1 - hx0) / 12.0f, 1.0f, -(hz1 - hz0) / 12.0f));
+
+                    // Check each operating hour 09:00..16:00 (8 hours).
+                    constexpr std::array<f32, 8> kSunMarch{ 40.0f, 90.0f, 160.0f, 260.0f, 400.0f, 600.0f, 900.0f, 1300.0f };
+                    u32 sunHours = 0;
+                    u32 shadedMask = 0;
+                    for (u32 hour = 9; hour <= 16; ++hour)
+                    {
+                        EphemerisInputs in;
+                        in.TimeOfDayHours = static_cast<f32>(hour) + 0.5f;
+                        in.DayOfYear = 15; // mid-January ski season
+                        in.LatitudeDegrees = lat;
+                        in.NorthOffsetDegrees = northOffset;
+                        in.MirrorAzimuth = mirror;
+                        const glm::vec3 sun = Ephemeris::ComputeSunMoon(in).SunDirection;
+                        bool shaded = sun.y <= 0.05f || glm::dot(normal, sun) <= 0.05f;
+                        const glm::vec2 horiz(sun.x, sun.z);
+                        const f32 horizLen = glm::length(horiz);
+                        if (!shaded && horizLen > 1e-3f)
+                        {
+                            const glm::vec2 dir = horiz / horizLen;
+                            const f32 slope = sun.y / horizLen;
+                            for (const f32 dist : kSunMarch)
+                            {
+                                if (const auto hs = height({ x + dir.x * dist, z + dir.y * dist }); hs && *hs > h0 + 2.0f + dist * slope)
+                                {
+                                    shaded = true;
+                                    break;
+                                }
+                            }
+                            // Defer forest check until after WithGroundHeights releases the ground-cache lock.
+                            if (!shaded && sun.y < 0.35f && !clearedHere)
+                            {
+                                const f32 alt = geo ? geo->AbsoluteYToAltitude(h0) : 1200.0f;
+                                if (alt < 1850.0f)
+                                    forestChecks.Add({ hour, { x + dir.x * 15.0f, z + dir.y * 15.0f } });
+                            }
+                        }
+                        if (shaded)
+                            shadedMask |= (1u << hour);
+                        else
+                            ++sunHours;
+                    }
+                    info.SunHours = sunHours;
+                    info.ShadedHours = shadedMask;
+
+                    // View score (0..100): 12 compass rays, 4 distances each.
+                    constexpr u32 kRays = 12;
+                    constexpr std::array<f32, 4> kViewDist{ 120.0f, 300.0f, 600.0f, 1000.0f };
+                    f32 scoreSum = 0.0f;
+                    for (u32 r = 0; r < kRays; ++r)
+                    {
+                        const f32 angle = static_cast<f32>(r) * (6.2831853f / static_cast<f32>(kRays));
+                        const glm::vec2 dir(std::cos(angle), std::sin(angle));
+                        f32 maxRise = -0.25f;
+                        for (const f32 dist : kViewDist)
+                        {
+                            if (const auto hs = height({ x + dir.x * dist, z + dir.y * dist }))
+                                maxRise = std::max(maxRise, (*hs - (h0 + 2.0f)) / dist);
+                        }
+                        // Open/downhill horizon (<= 0) scores 100; steep wall (>= 0.45) scores 0.
+                        const f32 rayScore = std::clamp(1.0f - maxRise / 0.45f, 0.0f, 1.0f) * 100.0f;
+                        scoreSum += rayScore;
+                    }
+                    info.ViewScore = static_cast<u32>(std::lround(scoreSum / static_cast<f32>(kRays)));
+                });
+
+            // Apply deferred forest shadow checks outside the ground-cache lock.
+            for (const ForestCheck& check : forestChecks)
+            {
+                if (!Construction::ReadForestCleared(scene, *site, check.Point))
+                {
+                    info.ShadedHours |= (1u << check.Hour);
+                    if (info.SunHours > 0)
+                        --info.SunHours;
+                }
+            }
+        }
+
+        // 2. Passing guests/day near open stops within kWalkMetres.
+        if (const auto* network = PisteNetwork::Find(scene))
+        {
+            const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+            const auto isOpen = [&](PisteNetwork::ElementKind kind, u64 id)
+            { return availability(kind, id).State == PisteNetwork::Availability::Open; };
+            const auto stops = StopsAround(*network, x, z, isOpen);
+            if (!stops.empty())
+            {
+                std::unordered_set<u64> stopIds;
+                for (const auto& [id, sq] : stops)
+                    stopIds.insert(id);
+                std::unordered_set<u64> countedLifts;
+                u64 passers = 0;
+                const auto* lifts = Lifts::Find(scene);
+                const auto content = Content::ForScene(scene);
+                const auto& graph = network->GetGraph();
+                for (const auto& [segId, seg] : graph.Segments)
+                {
+                    if (!isOpen(PisteNetwork::ElementKind::Segment, segId))
+                        continue;
+                    if (seg.Kind == PisteNetwork::SegmentKind::Lift && (stopIds.contains(seg.From) || stopIds.contains(seg.To)))
+                    {
+                        if (!countedLifts.insert(segId).second)
+                            continue;
+                        if (const Lifts::Lift* lift = lifts ? Lifts::FindLift(*lifts, segId) : nullptr)
+                        {
+                            if (lift->BoardedToday > 0)
+                                passers += lift->BoardedToday;
+                            else
+                                passers += std::max<u64>(20, Lifts::RatedPerHour(scene, *lift) / 4);
+                        }
+                    }
+                    else if (seg.Kind == PisteNetwork::SegmentKind::Ski && stopIds.contains(seg.To))
+                    {
+                        passers += 35;
+                    }
+                }
+                info.PassingGuests = static_cast<u32>(std::min<u64>(passers, 100'000));
+            }
+        }
+        return info;
     }
 
     void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen)

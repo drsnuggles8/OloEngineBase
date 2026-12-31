@@ -113,14 +113,16 @@ namespace Kestrel::Guests
         u8 MissedToday = 0; // 1: it is counted in FoodPlace::Missed
     };
 
-    // A restaurant or hut that somebody sits in, or found full today (#2318).
+    // A restaurant or hut that somebody sits in, ate at, or found full today (#2318).
     struct FoodPlace
     {
         u64 Building = 0;
-        u32 Missed = 0;  // state: today's guests who looked for a seat when this, the nearest, was full
-        u32 AtNoon = 0;  // state: how many of them between 11:00 and 14:00
-        u32 Inside = 0;  // derived: who sits there now
-        u32 Terrace = 0; // derived
+        u32 Missed = 0;      // state: today's guests who looked for a seat when this, the nearest, was full
+        u32 AtNoon = 0;      // state: how many of them between 11:00 and 14:00
+        u32 Inside = 0;      // derived: who sits there now
+        u32 Terrace = 0;     // derived
+        u32 Meals = 0;       // state: meals served today at this building
+        i64 FoodRevenue = 0; // state: minor units taken today at this building
     };
 
     struct DayReport
@@ -258,6 +260,9 @@ namespace Kestrel::Guests
         u32 Node = 0; // dense node index
         u32 Inside = 0;
         u32 Terrace = 0;
+        u32 SunHours = 6;
+        u32 ViewScore = 50;
+        u32 ShadedHours = 0; // bit h set when mountain or forest blocks the sun at hour h
     };
 
     // A ski school and the node its pupils come from (#1859).

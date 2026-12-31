@@ -346,8 +346,24 @@ namespace Kestrel::World
             return static_cast<u32>(stop.State);
         }
 
-        // The seats of a restaurant or hut now (#2318); false for any other building.
-        bool ReadSeating(u64 building, u32* insideTaken, u32* inside, u32* terraceTaken, u32* terrace, u32* outdoors)
+        // Spot quality for a hut or restaurant in the build preview (#2318 pt 3).
+        void ReadFoodSpotPreview(f32 x, f32 z, u32* sunHours, u32* viewScore, u32* passingGuests)
+        {
+            *sunHours = 0;
+            *viewScore = 0;
+            *passingGuests = 0;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            if (!scene || !std::isfinite(x) || !std::isfinite(z))
+                return;
+            const auto spot = Guests::EvaluateFoodSpot(*scene, x, z);
+            *sunHours = spot.SunHours;
+            *viewScore = spot.ViewScore;
+            *passingGuests = spot.PassingGuests;
+        }
+
+        // The seats and own meals of a restaurant or hut now (#2318); false for any other building.
+        bool ReadSeating(u64 building, u32* insideTaken, u32* inside, u32* terraceTaken, u32* terrace, u32* outdoors,
+                         u32* meals, i64* foodRevenue)
         {
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto seating = scene ? Guests::SeatingOf(*scene, building) : std::nullopt;
@@ -357,6 +373,8 @@ namespace Kestrel::World
             *terraceTaken = now.TerraceTaken;
             *terrace = now.Terrace;
             *outdoors = static_cast<u32>(now.Outdoors);
+            *meals = now.Meals;
+            *foodRevenue = now.FoodRevenue;
             return seating.has_value();
         }
 
@@ -550,6 +568,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodSpotPreview", reinterpret_cast<const void*>(&ReadFoodSpotPreview));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetSeating", reinterpret_cast<const void*>(&ReadSeating));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));

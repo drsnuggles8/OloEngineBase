@@ -343,28 +343,88 @@ namespace Kestrel::Tests
         ASSERT_EQ(Cash(*m_Scene), 1'000'000);
         Apply(*m_Scene, C::kPlace, Request());
         ASSERT_TRUE(C::QueryAvailability(*m_Scene, 1));
-        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
-        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green) << "a building opens by itself when built";
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->AcceptsOrdinaryGuests());
         EXPECT_EQ(Cash(*m_Scene), 975'000);
 
         ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
         EXPECT_EQ(Cash(*m_Scene), 975'000) << "no test cost is charged for a building";
-        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green);
 
+        // Opening an already open building is idempotent.
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
-        const auto open = C::QueryAvailability(*m_Scene, 1);
-        ASSERT_TRUE(open);
-        EXPECT_EQ(open->Status, C::Lifecycle::Green);
-        EXPECT_TRUE(open->EverOpened);
-        EXPECT_TRUE(open->AcceptsOrdinaryGuests());
-        EXPECT_EQ(Cash(*m_Scene), 975'000) << "opening a building charges no test cost";
-        ExpectRefusal(*m_Scene, C::kOpen, 1, "already open");
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green);
 
         Apply(*m_Scene, C::kClose, C::ObjectCommand{ 1 });
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
         ExpectRefusal(*m_Scene, C::kUndo, 1, "has been open");
         ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    // Finding 13: a lift still needs its test, and opens by itself once the test passes; old saves keep their state.
+    TEST_F(KestrelConstruction, ALiftOpensByItselfAfterItsTestAndClosedBuildingsStayClosedOnLoad)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 60, 40 }, { 60, 120 } }, kLiftCorridor));
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Yellow);
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + site.TestDurationSeconds, 0);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green) << "passed test opens lift automatically";
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
+
+        // A closed building saved as Red stays Red on load.
+        Apply(*m_Scene, C::kPlace, Request(100));
+        const u64 hut = site.Records.Last().Id;
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, hut)->Status, C::Lifecycle::Green);
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, hut)->Status, C::Lifecycle::Red);
+        const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, bytes));
+        EXPECT_EQ(C::QueryAvailability(*loaded, hut)->Status, C::Lifecycle::Red) << "loaded save keeps closed state";
+        EXPECT_EQ(C::QueryAvailability(*loaded, 1)->Status, C::Lifecycle::Green);
+    }
+
+    // #2318 pt 5: a hut can be extended to 60 seats inside on the same spot, with undo, save/load, and digest.
+    TEST_F(KestrelConstruction, AHutCanBeExtendedOnTheSameSpotWithUndoAndSaveLoad)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(60, "kestrel.building.hut"));
+        const u64 hut = site.Records.Last().Id;
+        const i64 cashAfterBuild = Cash(*m_Scene);
+        ASSERT_FALSE(site.Records.Last().Extended);
+        EXPECT_EQ(site.Records.Last().Id, hut);
+
+        Apply(*m_Scene, C::kExtend, C::ObjectCommand{ hut });
+        EXPECT_TRUE(site.Records.Last().Extended);
+        EXPECT_EQ(Cash(*m_Scene), cashAfterBuild - 35'000) << "extension costs 350 whole units";
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+
+        // Extending a second time is refused.
+        ExpectRefusal(*m_Scene, C::kExtend, hut, "already extended");
+
+        // Save/load preserves extended state and digest.
+        const auto digest = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, save));
+        EXPECT_EQ(StateDigest::Compute(*loaded), digest);
+        EXPECT_TRUE(C::Find(*loaded)->Records.Last().Extended);
+
+        // Undo reverses the extension and refunds the extension cost without tearing down the hut.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ hut });
+        EXPECT_FALSE(site.Records.Last().Extended);
+        EXPECT_TRUE(site.Records.Last().Present);
+        EXPECT_EQ(Cash(*m_Scene), cashAfterBuild);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -633,16 +693,12 @@ namespace Kestrel::Tests
         refused = Submit(*m_Scene, C::kPlace, Square(*m_Scene, C::Kind::Grade, "kestrel.work.grade", 110, 30, 6, 1.0f));
         EXPECT_FALSE(refused.Accepted) << "graded ground cannot be graded again";
 
-        // Undo is dependency-safe: the grading waits for the hut on it, and the
-        // default undo passes over it to the newest step that can be undone.
+        // Undo is dependency-safe: the grading waits for the hut on it.
         EXPECT_EQ(HistoryColumn(*m_Scene, "Undo"), 3u);
         EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 2u) << "the grading is relied on";
         ExpectRefusal(*m_Scene, C::kUndo, 2, "built on this levelled ground");
-        BuildAndOpen(*m_Scene, Request(220.0f)); // 4, opened: no longer undoable
-        EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 2u);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
-        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 3)) << "the newest undoable step is the hut on the grading, not the opened hut";
-        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 4));
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 3));
         EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 2u) << "the grading is free now";
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 2));

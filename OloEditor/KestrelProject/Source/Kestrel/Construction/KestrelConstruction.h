@@ -24,6 +24,11 @@ namespace OloEngine
     class Scene;
 } // namespace OloEngine
 
+namespace Kestrel::Clock
+{
+    struct SceneListener;
+}
+
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
@@ -37,6 +42,7 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kClose = "Kestrel.CloseConstruction";
     inline constexpr std::string_view kSetClosures = "Kestrel.SetConstructionClosures";
     inline constexpr std::string_view kModify = "Kestrel.ModifyConstruction";
+    inline constexpr std::string_view kExtend = "Kestrel.ExtendConstruction";
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
     // One row per present record: Id, Kind, DefinitionKey, Center, Size, Paid,
     // Lifecycle, Closures, BuiltAt.
@@ -206,6 +212,8 @@ namespace Kestrel::Construction
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
+    // Opens lifts automatically once their test run finishes (Finding 13).
+    [[nodiscard]] Clock::SceneListener ClockListener();
     void Register(OloEngine::GameModuleRegistry& registry);
 
     // ── The drawn buildings (#1930) ─────────────────────────────────────────

@@ -248,6 +248,10 @@ namespace Kestrel::Construction
         Lifecycle Status = Lifecycle::Red;
         bool EverOpened = false;
         bool Present = true;
+        // Extended on the same spot (#2318 pt 5): keeps the record ID, spot, guests inside and books.
+        bool Extended = false;
+        u64 ExtensionAsset = 0;
+        i64 ExtensionPaid = 0;
     };
 } // namespace Kestrel::Construction
 
@@ -291,7 +295,8 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
             TIsTriviallyRelocatable_V<decltype(Row::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Row::Closures)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Status)> && TIsTriviallyRelocatable_V<decltype(Row::EverOpened)> &&
-            TIsTriviallyRelocatable_V<decltype(Row::Present)>;
+            TIsTriviallyRelocatable_V<decltype(Row::Present)> && TIsTriviallyRelocatable_V<decltype(Row::Extended)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::ExtensionAsset)> && TIsTriviallyRelocatable_V<decltype(Row::ExtensionPaid)>;
     };
 } // namespace OloEngine
 

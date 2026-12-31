@@ -43,6 +43,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstring>
 #include <format>
 #include <map>
@@ -1230,6 +1231,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         G::RoutingCache cache;
         G::RefreshRouting(*m_Scene, cache, At(9));
@@ -1377,6 +1379,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         HungryVisitors(*m_Scene, kHutSeats + 12);
@@ -1491,6 +1494,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         auto& guest = OneVisitor(*m_Scene);
@@ -1749,6 +1753,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         auto& guest = OneVisitor(*m_Scene);
@@ -1921,8 +1926,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 5u) << "the format version leads the block";
-        for (const u32 other : { 0u, 2u, 4u, 6u })
+        ASSERT_EQ(savedVersion, 6u) << "the format version leads the block";
+        for (const u32 other : { 0u, 2u, 4u, 7u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -2116,6 +2121,92 @@ namespace Kestrel::Tests
         EXPECT_EQ(guests.Day.Meals, 20u) << "all 20 hungry guests on Lift B should ride up and ski over to eat";
         EXPECT_EQ(guests.Day.Complaints[static_cast<u32>(G::Reason::Hunger)], 0u);
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Unhappy)], 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // #2318: each hut or restaurant tracks its own meals and food revenue today, saved and digested.
+    TEST_F(KestrelGuests, EachFoodBuildingTracksItsOwnMealsAndRevenue)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
+        mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
+        (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
+        mountain.Run(209, kHome, 10, 30, 1);
+        mountain.Run(210, 11, 10, 60, 1);
+        mountain.Run(214, 10, kHome, 30, 1);
+
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        const u64 restaurant = PlaceFood(*m_Scene, "kestrel.building.restaurant", 200.0f, 130.0f);
+        RunUntil(*m_Scene, At(9));
+        HungryVisitors(*m_Scene, kHutSeats + 25, 10);
+        RunUntil(*m_Scene, At(9, 1));
+
+        const auto hutSeats = G::SeatingOf(*m_Scene, hut);
+        const auto restSeats = G::SeatingOf(*m_Scene, restaurant);
+        ASSERT_TRUE(hutSeats && restSeats);
+        // In good weather terraces fill first (40 on hut terrace, 55 on restaurant terrace).
+        EXPECT_EQ(hutSeats->Meals, 40u);
+        EXPECT_EQ(hutSeats->FoodRevenue, 40 * G::Tuning::kMealPrice);
+        EXPECT_EQ(restSeats->Meals, 55u);
+        EXPECT_EQ(restSeats->FoodRevenue, 55 * G::Tuning::kMealPrice);
+        EXPECT_EQ(hutSeats->Meals + restSeats->Meals, GuestsOf(*m_Scene).Day.Meals);
+
+        // Save/load preserves each building's own meal count and digest.
+        const auto digestBefore = StateDigest::Compute(*m_Scene);
+        const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, bytes));
+        EXPECT_EQ(StateDigest::Compute(*loaded), digestBefore);
+        EXPECT_EQ(G::SeatingOf(*loaded, hut)->Meals, 40u);
+        EXPECT_EQ(G::SeatingOf(*loaded, restaurant)->Meals, 55u);
+    }
+
+    // #2318 pt 3 & 5: preview spot figures agree with simulation, fast enough not to stutter,
+    // and extending a hut doubles indoor seats from 30 to 60 while keeping guests inside.
+    TEST_F(KestrelGuests, ExtendingAHutDoublesIndoorSeatsAndKeepsGuestsInsideAndPreviewIsFast)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
+        mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
+        (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
+        mountain.Run(209, kHome, 10, 30, 1);
+        mountain.Run(210, 11, 10, 60, 1);
+        mountain.Run(214, 10, kHome, 30, 1);
+
+        // Preview figures at node 10 (200 m, 100 m) before building the hut.
+        const auto t0 = std::chrono::steady_clock::now();
+        G::FoodSpotInfo spot;
+        for (int i = 0; i < 50; ++i)
+            spot = G::EvaluateFoodSpot(*m_Scene, 200.0f + static_cast<f32>(i) * 0.5f, 100.0f);
+        const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - t0).count();
+        EXPECT_GT(spot.SunHours, 0u);
+        EXPECT_GT(spot.ViewScore, 0u);
+        EXPECT_GT(spot.PassingGuests, 0u);
+        EXPECT_LT(us / 50, 5'000) << "preview spot query must stay well under 5 ms (was " << (us / 50) << " us)";
+
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->Inside, 30u);
+
+        // Seat 70 hungry guests (30 inside, 40 terrace), then extend the hut while they are inside!
+        HungryVisitors(*m_Scene, 70, 10);
+        RunUntil(*m_Scene, At(9, 1));
+        ASSERT_EQ(G::SeatingOf(*m_Scene, hut)->InsideTaken, 30u);
+        ASSERT_EQ(G::SeatingOf(*m_Scene, hut)->TerraceTaken, 40u);
+
+        Apply(*m_Scene, C::kExtend, C::ObjectCommand{ hut });
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->Inside, 60u);
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->InsideTaken, 30u) << "guests inside stay seated across extension";
+
+        // Now 30 more hungry guests can immediately sit inside!
+        HungryVisitors(*m_Scene, 30, 10);
+        RunUntil(*m_Scene, At(9, 2));
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->InsideTaken, 60u);
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->Meals, 100u);
         ExpectConserved(*m_Scene);
     }
 } // namespace Kestrel::Tests

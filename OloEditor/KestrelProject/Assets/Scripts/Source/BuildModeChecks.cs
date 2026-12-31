@@ -984,8 +984,8 @@ namespace Kestrel
                     "managed building view and HUD cash must reflect the applied ledger transaction");
             Require(HudFormat.Indicators(resort, HudIndicators.Money) == "Funds 9,750", "HUD funds agree with the ledger cash column");
             IBuildingView hut = resort.FindBuilding(record.Id);
-            Require(hut != null && hut.Lifecycle == BuildingLifecycle.Closed && hut.Closures == BuildingClosures.None,
-                    "the HUD reads the hut's native lifecycle: built, not yet tested");
+            Require(hut != null && hut.Lifecycle == BuildingLifecycle.Open && hut.Closures == BuildingClosures.None,
+                    "the HUD reads the hut's native lifecycle: built and opened by itself");
             Require(hut != null && hut.Built is ResortDate built && HudFormat.Date(built) == HudFormat.Date(resort.Date),
                     $"the HUD's build date is the native BuiltAt on the clock's calendar: {(hut?.Built is ResortDate b ? HudFormat.Date(b) : "none")} vs {HudFormat.Date(resort.Date)}");
             // Research (#1752) through the menu's seam: the ski school needs a technology a new

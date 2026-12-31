@@ -1576,8 +1576,8 @@ namespace Kestrel.UI
                 return string.Join("; ", text);
             }
             ExpectEqual("Build a lift 0/1", Lines(new GoalsState(GoalStep.BuildLift)), "a new game shows one goal");
-            ExpectEqual("Build a piste and open it 0/1; Test the lift and open it 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste)), "then two");
-            ExpectEqual("Build a piste and open it 1/1; Test the lift and open it 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true)),
+            ExpectEqual("Build a piste and open it 0/1; Test the lift 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste)), "then two");
+            ExpectEqual("Build a piste and open it 1/1; Test the lift 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true)),
                         "each with its own count");
             ExpectEqual("Build a ticket office 0/1", Lines(new GoalsState(GoalStep.TicketOffice)), "then the ticket office");
             ExpectEqual("Advance to the start of the season", Lines(new GoalsState(GoalStep.SeasonStart)), "which has nothing to count");

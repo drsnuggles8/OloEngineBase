@@ -59,6 +59,7 @@ namespace Kestrel::Construction
         OloEngine::FString Definition;
         bool RoofSnow = false;
         u64 SnowHours = 0; // of the snowpack when the roof was last looked at
+        bool Extended = false;
     };
 
 } // namespace Kestrel::Construction
@@ -95,6 +96,7 @@ namespace Kestrel::Construction
             Test,
             Open,
             Close,
+            Extend,
             Demolish
         };
 
@@ -1123,9 +1125,30 @@ namespace Kestrel::Construction
 
         Verdict Retire(Transaction& transaction, const Record& record, Ledger::LedgerMonth month, u32 rate)
         {
+            if (record.ExtensionAsset != 0)
+            {
+                if (const auto verdict = Posted(Ledger::RetireAsset(transaction.LedgerDraft, kBook, month, record.ExtensionAsset,
+                                                                    Share(record.ExtensionPaid, rate)));
+                    !verdict.Accepted)
+                    return verdict;
+            }
             if (record.Asset == 0)
                 return Verdict::Accept();
             return Posted(Ledger::RetireAsset(transaction.LedgerDraft, kBook, month, record.Asset, Share(record.Paid, rate)));
+        }
+
+        // A building opens by itself on placement (Finding 13), but remains undoable at the
+        // exact instant it was placed (before the clock ticks or the player closes it), so an
+        // immediate Ctrl+Z still refunds it and restores the ground.
+        bool IsFreshAutoOpened(const Scene& scene, const Record& record)
+        {
+            if (record.Kind != Kind::Building || record.Status != Lifecycle::Green || record.BuiltAt != Clock::Now(scene))
+                return false;
+            if (record.Asset == 0)
+                return true;
+            const auto* ledger = Ledger::Find(scene);
+            const auto* asset = ledger ? Ledger::FindAsset(*ledger, kBook, record.Asset) : nullptr;
+            return asset && asset->FirstDepreciationMonth == Ledger::kNoMonth;
         }
 
         Verdict DraftPlacement(Transaction& transaction, Record& record, const Quote& quote, const SiteUse& uses,
@@ -1164,7 +1187,15 @@ namespace Kestrel::Construction
                 return InjectedFailure();
             record.Present = true;
             record.BuiltAt = now;
-            record.Status = Lifecycle::Red;
+            if (record.Kind == Kind::Building)
+            {
+                record.Status = Lifecycle::Green;
+                record.EverOpened = true;
+            }
+            else
+            {
+                record.Status = Lifecycle::Red;
+            }
             record.TestReadyAt = 0;
             return Verdict::Accept();
         }
@@ -1284,7 +1315,11 @@ namespace Kestrel::Construction
         bool Undoable(const Scene& scene, const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
         {
             const Record* record = FindPresent(site, id);
-            if (!record || record->EverOpened || reliedOn.contains(id))
+            if (!record)
+                return false;
+            if (record->Extended && record->ExtensionAsset != 0)
+                return true;
+            if ((record->EverOpened && !IsFreshAutoOpened(scene, *record)) || reliedOn.contains(id))
                 return false;
             // Nor one whose level ground a piste still needs.
             if (Neighbours around; !CheckGroundReturn(scene, site, *record, around, TerrainRead::Preview).Accepted)
@@ -1358,11 +1393,27 @@ namespace Kestrel::Construction
             switch (action)
             {
                 case Action::Undo:
-                    if (record->EverOpened)
+                    if (record->Extended && record->ExtensionAsset != 0)
+                        return Verdict::Accept();
+                    if (record->EverOpened && !IsFreshAutoOpened(scene, *record))
                         return Verdict::Refuse(Named("This {} has been open, so it cannot be undone. Demolish it instead.", record->Kind));
                     if (const auto verdict = CheckCorrection(scene, *site, *record); !verdict.Accepted)
                         return verdict;
                     return CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource);
+                case Action::Extend:
+                {
+                    if (record->Kind != Kind::Building)
+                        return Verdict::Refuse("Only a building can be extended.");
+                    if (record->Extended)
+                        return Verdict::Refuse("This building is already extended.");
+                    const auto content = Content::ForScene(scene);
+                    const auto* def = content ? content->Find(record->Definition.ToView()) : nullptr;
+                    const i64 extSeats = def ? def->GetInteger("ExtendedSeatsInside").value_or(0) : 0;
+                    const i64 extCost = def ? def->GetInteger("ExtensionCost").value_or(0) : 0;
+                    if (extSeats <= 0 || extCost <= 0)
+                        return Verdict::Refuse("This building cannot be extended.");
+                    return CheckCash(scene, Ledger::ToMinorUnits(extCost));
+                }
                 case Action::Test:
                     if (record->Kind != Kind::Lift)
                         return Verdict::Refuse(Named("A {} needs no test. Choose Open.", record->Kind));
@@ -1372,12 +1423,10 @@ namespace Kestrel::Construction
                         return Verdict::Refuse("The calendar ends before the test would. Load an earlier save.");
                     return CheckCash(scene, Ledger::ToMinorUnits(site->TestCost));
                 case Action::Open:
+                    if (record->Status == Lifecycle::Green)
+                        return Verdict::Accept();
                     if (record->Kind != Kind::Lift)
-                    {
-                        if (record->Status != Lifecycle::Red)
-                            return Verdict::Refuse(Named("This {} is already open. Choose Close to keep guests off it.", record->Kind));
                         return CheckAsset(scene, *record);
-                    }
                     if (record->Status != Lifecycle::Yellow || Clock::Now(scene) < record->TestReadyAt)
                         return Verdict::Refuse(Named("This {} has not finished its test. Test it and wait, then open it.", record->Kind));
                     return CheckAsset(scene, *record);
@@ -1415,6 +1464,17 @@ namespace Kestrel::Construction
             switch (action)
             {
                 case Action::Undo:
+                    if (record.Extended && record.ExtensionAsset != 0)
+                    {
+                        const auto verdict = Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, month, record.ExtensionAsset,
+                                                                                  Share(record.ExtensionPaid, site.RefundBasisPoints)));
+                        if (!verdict.Accepted)
+                            return verdict;
+                        record.Extended = false;
+                        record.ExtensionAsset = 0;
+                        record.ExtensionPaid = 0;
+                        break;
+                    }
                     if (record.Asset)
                     {
                         const auto verdict = Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, month, record.Asset,
@@ -1429,6 +1489,7 @@ namespace Kestrel::Construction
                     record.Asset = 0;
                     record.BuiltAt = 0;
                     record.Status = Lifecycle::Red;
+                    record.EverOpened = false;
                     record.TestReadyAt = 0;
                     record.Closures = 0;
                     record.Terrain.Reset();
@@ -1454,6 +1515,23 @@ namespace Kestrel::Construction
                     record.Status = Lifecycle::Yellow;
                     record.TestReadyAt = Clock::Now(scene) + site.TestDurationSeconds;
                     break;
+                case Action::Extend:
+                {
+                    const auto content = Content::ForScene(scene);
+                    const auto* def = content ? content->Find(record.Definition.ToView()) : nullptr;
+                    const Ledger::Money cost = Ledger::ToMinorUnits(def ? def->GetInteger("ExtensionCost").value_or(0) : 0);
+                    const auto asset = Ledger::AllocateAssetId(transaction.LedgerDraft);
+                    if (!asset)
+                        return Fault("the ledger has no free asset ID");
+                    if (const auto verdict = Posted(Ledger::Capitalize(transaction.LedgerDraft, kBook, month, *asset, cost,
+                                                                       Ledger::Tunables::kDefaultDepreciation, Ledger::AssetService::AwaitingOpening));
+                        !verdict.Accepted)
+                        return verdict;
+                    record.Extended = true;
+                    record.ExtensionAsset = *asset;
+                    record.ExtensionPaid = cost;
+                    break;
+                }
                 case Action::Demolish:
                     if (const auto verdict = Retire(transaction, record, month, site.RecoveryBasisPoints); !verdict.Accepted)
                         return verdict;
@@ -1490,11 +1568,22 @@ namespace Kestrel::Construction
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
             Record& record = *FindRecord(site, id);
-            if (action == Action::Open && record.Asset)
+            if (record.Asset)
             {
-                if (const auto verdict = Posted(Ledger::PlaceInService(*Ledger::Find(scene), kBook, Month(scene), record.Asset)); !verdict.Accepted)
-                    return verdict;
+                if (auto* ledger = Ledger::Find(scene))
+                {
+                    if (const auto* asset = Ledger::FindAsset(*ledger, kBook, record.Asset); asset && asset->FirstDepreciationMonth == Ledger::kNoMonth)
+                    {
+                        if (action == Action::Open || (action == Action::Close && record.EverOpened))
+                        {
+                            if (const auto verdict = Posted(Ledger::PlaceInService(*ledger, kBook, Month(scene), record.Asset)); !verdict.Accepted)
+                                return verdict;
+                        }
+                    }
+                }
             }
+            if (action == Action::Open && record.Status == Lifecycle::Green)
+                return Verdict::Accept();
             const bool noRun = Snow::AnyOpenRun(scene) == 0;
             record.Status = action == Action::Open ? Lifecycle::Green : Lifecycle::Red;
             record.EverOpened |= action == Action::Open;
@@ -1588,7 +1677,14 @@ namespace Kestrel::Construction
             plan.Scale = building.Size;
             if (!definition)
                 return plan;
-            if (roofSnow)
+            if (building.Extended)
+            {
+                if (roofSnow)
+                    plan.Model = LoadModel(*definition, "ExtendedSnowMesh");
+                if (!plan.Model)
+                    plan.Model = LoadModel(*definition, "ExtendedMesh");
+            }
+            if (!plan.Model && roofSnow)
                 plan.Model = LoadModel(*definition, "SnowMesh");
             if (!plan.Model)
                 plan.Model = LoadModel(*definition, "Mesh");
@@ -1661,6 +1757,7 @@ namespace Kestrel::Construction
                 visual.SnowHours = hours;
                 const VisualPlan plan = building ? PlanVisual(scene, definitionOf(*record), *record, roofSnow) : VisualPlan{};
                 if (!building || roofSnow != visual.RoofSnow || record->Asset != visual.Asset || record->Definition != visual.Definition ||
+                    record->Extended != visual.Extended ||
                     !Math::BitwiseEqual(plan.Translation, transform.Translation) || !Math::BitwiseEqual(plan.Scale, transform.Scale))
                     obsolete.Add(Entity(handle, &scene));
                 else
@@ -1681,7 +1778,7 @@ namespace Kestrel::Construction
                 scene.MarkRuntimeOwned(entity);
                 const auto drawn = roofs.find(record.Id);
                 const bool roofSnow = drawn != roofs.end() ? drawn->second : RoofSnowOf(scene, record, false);
-                entity.AddComponent<BuildingVisual>(record.Id, record.Asset, record.Definition, roofSnow, hours);
+                entity.AddComponent<BuildingVisual>(record.Id, record.Asset, record.Definition, roofSnow, hours, record.Extended);
                 auto& transform = entity.GetComponent<TransformComponent>();
                 const VisualPlan plan = PlanVisual(scene, definition, record, roofSnow);
                 transform.Translation = plan.Translation;
@@ -1802,6 +1899,7 @@ namespace Kestrel::Construction
             const auto status = records.Column<u32>("Lifecycle");
             const auto closures = records.Column<u32>("Closures");
             const auto builtAt = records.Column<u64>("BuiltAt");
+            const auto extended = records.Column<u32>("Extended");
             u32 row = 0;
             for (const Record& record : site->Records)
             {
@@ -1812,10 +1910,11 @@ namespace Kestrel::Construction
                 keys[row] = ContentRef::FromId(record.Definition.ToView()).Value;
                 center[row] = record.Center;
                 size[row] = record.Size;
-                paid[row] = record.Paid;
+                paid[row] = record.Paid + record.ExtensionPaid;
                 status[row] = static_cast<u32>(record.Status);
                 closures[row] = record.Closures;
                 builtAt[row] = record.BuiltAt;
+                extended[row] = record.Extended ? 1u : 0u;
                 ++row;
             }
             history.Column<u32>("Undo")[0] = static_cast<u32>(site->Undo.Num());
@@ -2314,6 +2413,82 @@ namespace Kestrel::Construction
         return std::nullopt;
     }
 
+    Clock::SceneListener ClockListener()
+    {
+        static constexpr std::array writes{ std::string_view("Kestrel.ConstructionState"), Ledger::kStateChannel };
+        return Clock::SceneListener{
+            .Name = "Kestrel.Construction",
+            .Writes = writes,
+            .NextTick = [](const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from) -> u64
+            {
+                const Site* site = Find(scene);
+                if (!site)
+                    return std::numeric_limits<u64>::max();
+                const auto* ledger = Ledger::Find(scene);
+                u64 next = std::numeric_limits<u64>::max();
+                const u64 step = std::max<u64>(1, config.TickSeconds);
+                for (const Record& record : site->Records)
+                {
+                    if (!record.Present)
+                        continue;
+                    if (record.Kind == Kind::Lift && record.Status == Lifecycle::Yellow && record.TestReadyAt > 0)
+                    {
+                        // Schedule the tick whose interval [start, start + step] reaches TestReadyAt.
+                        const u64 tickStart = record.TestReadyAt > step ? record.TestReadyAt - step : 0;
+                        next = std::min(next, std::max(from, tickStart));
+                    }
+                    else if (record.Kind == Kind::Building && record.Status == Lifecycle::Green && record.Asset != 0 && ledger)
+                    {
+                        if (const auto* asset = Ledger::FindAsset(*ledger, kBook, record.Asset);
+                            asset && asset->FirstDepreciationMonth == Ledger::kNoMonth)
+                            next = std::min(next, from);
+                    }
+                }
+                return next;
+            },
+            .Tick = [](Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+            {
+                Site* site = FindWritable(scene);
+                if (!site)
+                    return;
+                const u64 now = start + seconds;
+                const auto month = Calendar::DateOf(start, config);
+                const Ledger::LedgerMonth ledgerMonth{ month.Year, month.Month };
+                auto* ledger = Ledger::Find(scene);
+                bool changed = false;
+                for (Record& record : site->Records)
+                {
+                    if (!record.Present)
+                        continue;
+                    if (record.Kind == Kind::Lift && record.Status == Lifecycle::Yellow &&
+                        record.TestReadyAt > 0 && now >= record.TestReadyAt)
+                    {
+                        if (record.Asset && ledger)
+                        {
+                            if (!Posted(Ledger::PlaceInService(*ledger, kBook, ledgerMonth, record.Asset)).Accepted)
+                                continue;
+                        }
+                        record.Status = Lifecycle::Green;
+                        record.EverOpened = true;
+                        record.TestReadyAt = 0;
+                        changed = true;
+                    }
+                    else if (record.Kind == Kind::Building && record.Status == Lifecycle::Green && record.Asset != 0 && ledger)
+                    {
+                        if (const auto* asset = Ledger::FindAsset(*ledger, kBook, record.Asset);
+                            asset && asset->FirstDepreciationMonth == Ledger::kNoMonth)
+                        {
+                            (void)Ledger::PlaceInService(*ledger, kBook, ledgerMonth, record.Asset);
+                            changed = true;
+                        }
+                    }
+                }
+                if (changed)
+                    ++site->Revision;
+            },
+        };
+    }
+
     void Register(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<Site>(&SerializeSave);
@@ -2339,10 +2514,11 @@ namespace Kestrel::Construction
         AddAction(registry, kTest, Action::Test);
         AddAction(registry, kOpen, Action::Open);
         AddAction(registry, kClose, Action::Close);
+        AddAction(registry, kExtend, Action::Extend);
         AddAction(registry, kDemolish, Action::Demolish);
         registry.AddCommand<ClosuresCommand>(std::string(kSetClosures), &ValidateClosures, &ApplyClosures);
 
-        registry.AddStateView({ std::string(kRecordsView), { { "Id", GameViewColumnType::U64 }, { "Kind", GameViewColumnType::U32 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 } } });
+        registry.AddStateView({ std::string(kRecordsView), { { "Id", GameViewColumnType::U64 }, { "Kind", GameViewColumnType::U32 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 }, { "Extended", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Undoable", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kSiteView), { { std::string(Ledger::kColumnResort), GameViewColumnType::U64 }, { std::string(Ledger::kColumnOwner), GameViewColumnType::U64 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING

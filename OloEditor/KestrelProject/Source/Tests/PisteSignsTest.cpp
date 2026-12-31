@@ -817,6 +817,7 @@ namespace Kestrel::Tests
         hut.Points[0].y = 110.0f;
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, hut));
         const u64 id = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ id }));
         ASSERT_NO_FATAL_FAILURE(BuildNetwork(*m_Scene, TenLayouts()[2]));
         Signs::Layout signs;
         ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
