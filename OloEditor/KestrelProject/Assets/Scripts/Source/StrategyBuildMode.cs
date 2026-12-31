@@ -63,7 +63,7 @@ namespace Kestrel
         private readonly TrailBuildSign m_TrailSign = new TrailBuildSign();
         private float? m_StopHeight;
         private int m_PreviousControls;
-        private bool m_LeftWasDown;
+        private bool m_LeftWasDown, m_LeftCapturedByUi;
         private bool m_RightWasDown, m_RightPressOverWorld, m_RightDragged;
         private Vector2 m_RightPressCursor;
         // The tool would do nothing at the pointer; the pointer says so.
@@ -519,9 +519,10 @@ namespace Kestrel
             // A click on a HUD widget belongs to the HUD, never to the world.
             bool overWorld = overViewport && !(m_Hud?.IsPointerOverHud(cursor, viewport) ?? false) && !m_TrailSign.Contains(cursor, viewport);
             bool left = Input.IsMouseButtonDown(0);
-            bool confirm = overWorld && left && !m_LeftWasDown &&
+            bool confirm = TrailBuildSign.PollWorldConfirm(left, ref m_LeftWasDown, ref m_LeftCapturedByUi, overWorld) &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
-            m_LeftWasDown = left;
+            if (m_LeftCapturedByUi)
+                overWorld = false;
             bool rightClick = TrailTool.PollRightClick(ref m_RightWasDown, ref m_RightPressOverWorld, ref m_RightDragged, ref m_RightPressCursor,
                                                        Input.IsMouseButtonDown(1), overWorld, cursor);
             bool naming = m_NameInputAtStart;

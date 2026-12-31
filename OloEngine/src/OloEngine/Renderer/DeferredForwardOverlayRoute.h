@@ -54,4 +54,22 @@ namespace OloEngine
             return DeferredForwardOverlayRoute::ForwardOverlay;
         return DeferredForwardOverlayRoute::Unavailable;
     }
+
+    // Opt-in late overlay routing for alpha-blended meshes on Forward / Forward+
+    // (MaterialFlag::DrawAfterFoliage, #2287): sends only flagged meshes into
+    // DebugOverlayPass (which runs after FoliagePass), leaving every other
+    // transparent mesh on its original ScenePass route.
+    struct AfterFoliageOverlayInputs
+    {
+        bool Deferred = false;
+        bool Blended = false;
+        bool DrawAfterFoliage = false;
+        bool HasDebugOverlayPass = false;
+        bool HasForwardShader = false;
+    };
+
+    [[nodiscard]] constexpr bool ShouldRouteAfterFoliageOverlay(const AfterFoliageOverlayInputs& in)
+    {
+        return !in.Deferred && in.Blended && in.DrawAfterFoliage && in.HasDebugOverlayPass && in.HasForwardShader;
+    }
 } // namespace OloEngine

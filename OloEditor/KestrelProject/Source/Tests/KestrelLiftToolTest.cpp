@@ -28,6 +28,7 @@
 #include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/DeferredForwardOverlayRoute.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -4634,5 +4635,39 @@ namespace Kestrel::Tests
         StartSite(*fresh, false);
         EXPECT_FALSE(fresh->TryGetEntityWithUUID(UUID(firstEntityId)));
         EXPECT_FALSE(BuildPreview::ShowBuilding(*fresh, ContentRef::FromId("kestrel.building.ticket_office"), { 80.0f, 50.0f, 80.0f }, 0.0f, true));
+    }
+
+    TEST(KestrelBuildPreviewOverlayRoute, OnlyMaterialsOptingIntoDrawAfterFoliageRouteToDebugOverlayOnForward)
+    {
+        // Ordinary transparent meshes (DrawAfterFoliage == false) stay on their original
+        // Forward / Forward+ ScenePass route (no change to fog, order, or sorting).
+        EXPECT_FALSE(ShouldRouteAfterFoliageOverlay({
+            .Deferred = false,
+            .Blended = true,
+            .DrawAfterFoliage = false,
+            .HasDebugOverlayPass = true,
+            .HasForwardShader = true,
+        }));
+        // Preview materials opt in via MaterialFlag::DrawAfterFoliage and route into
+        // DebugOverlayPass (after FoliagePass) on Forward / Forward+.
+        EXPECT_TRUE(ShouldRouteAfterFoliageOverlay({
+            .Deferred = false,
+            .Blended = true,
+            .DrawAfterFoliage = true,
+            .HasDebugOverlayPass = true,
+            .HasForwardShader = true,
+        }));
+        // Deferred already runs Foliage in G-Buffer before ForwardOverlayPass.
+        EXPECT_FALSE(ShouldRouteAfterFoliageOverlay({
+            .Deferred = true,
+            .Blended = true,
+            .DrawAfterFoliage = true,
+            .HasDebugOverlayPass = true,
+            .HasForwardShader = true,
+        }));
+        Material mat;
+        EXPECT_FALSE(mat.GetFlag(MaterialFlag::DrawAfterFoliage));
+        BuildPreview::ConfigureMaterial(mat, true, false);
+        EXPECT_TRUE(mat.GetFlag(MaterialFlag::DrawAfterFoliage));
     }
 } // namespace Kestrel::Tests

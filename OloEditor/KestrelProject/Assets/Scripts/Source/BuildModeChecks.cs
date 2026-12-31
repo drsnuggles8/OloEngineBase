@@ -201,6 +201,29 @@ namespace Kestrel
             Vector2 wClear = TrailBuildSign.PlaceWidthTag(new Vector2(420, 300), new Vector2(480, 300), tagSize, safe, avoid, 10);
             Require(wClear.Y >= avoid.W - 0.01f || wClear.Y + tagSize.Y <= avoid.Y + 0.01f,
                     "width tag nudges clear of the Build/Cancel buttons when they would overlap");
+
+            // Moving/hovered sign and press-hold-release capture: clicking Build or Cancel never
+            // leaks through to the mountain even if the sign shifts mid-click.
+            Require(TrailBuildSign.HoldsPosition(true, true, pointerInside: true, buttonPressed: false) &&
+                    TrailBuildSign.HoldsPosition(true, true, pointerInside: false, buttonPressed: true) &&
+                    !TrailBuildSign.HoldsPosition(true, true, pointerInside: false, buttonPressed: false),
+                    "sign holds its position while hovered or pressed so hiding Run Hover cannot yank it away");
+            var signBox = new Vector4(400, 300, 560, 340);
+            var vp = KestrelStyle.CanvasSize;
+            Require(TrailBuildSign.PointInBox(new Vector2(450, 320), vp, signBox) &&
+                    !TrailBuildSign.PointInBox(new Vector2(200, 320), vp, signBox),
+                    "previous-frame sign box catches clicks on a moving sign");
+            bool wasLeft = false, captured = false;
+            Require(!TrailBuildSign.PollWorldConfirm(true, ref wasLeft, ref captured, overWorld: false) && captured,
+                    "press on Build/Cancel captures the pointer and never confirms a mountain point");
+            Require(!TrailBuildSign.PollWorldConfirm(true, ref wasLeft, ref captured, overWorld: true) && captured,
+                    "holding after pressing Build/Cancel keeps the pointer captured even if the sign moves");
+            Require(!TrailBuildSign.PollWorldConfirm(false, ref wasLeft, ref captured, overWorld: true) && !captured,
+                    "release clears UI capture without confirming a mountain point");
+            Require(TrailBuildSign.PollWorldConfirm(true, ref wasLeft, ref captured, overWorld: true) && !captured,
+                    "a fresh click on open snow confirms normally");
+            Require(!TrailBuildSign.PollWorldConfirm(false, ref wasLeft, ref captured, overWorld: true),
+                    "release after a world click does not double-confirm");
         }
 
         // The receipt lifecycle, with the module's status and refusal reason faked by id.

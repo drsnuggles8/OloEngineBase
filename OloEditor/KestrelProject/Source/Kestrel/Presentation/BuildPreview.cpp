@@ -286,6 +286,7 @@ namespace Kestrel::BuildPreview
         material.SetBaseColorFactor(color);
         material.SetAlphaMode(AlphaMode::Blend);
         material.SetFlag(MaterialFlag::Blend, true);
+        material.SetFlag(MaterialFlag::DrawAfterFoliage, true);
         material.SetFlag(MaterialFlag::DepthTest, !coveredPass);
         material.SetFlag(MaterialFlag::DisableShadowCasting, true);
         material.SetMetallicFactor(0.0f);

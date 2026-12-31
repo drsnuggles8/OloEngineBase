@@ -36,6 +36,9 @@ namespace Kestrel.UI
         private int m_StyledVersion = -1;
         private string m_LastAction, m_LastPrice, m_LastReason, m_LastWidth;
         private Vector4 m_LastButtonsBox, m_LastReasonBox;
+        private Vector4 m_PrevButtonsBox, m_PrevReasonBox;
+        private Vector2 m_HeldButtonsPos, m_HeldReasonPos;
+        private bool m_HasHeldPos;
 
         public void Find(Func<string, Entity> named)
         {
@@ -90,6 +93,9 @@ namespace Kestrel.UI
             m_WidthShown = false;
             m_LastButtonsBox = Vector4.Zero;
             m_LastReasonBox = Vector4.Zero;
+            m_PrevButtonsBox = Vector4.Zero;
+            m_PrevReasonBox = Vector4.Zero;
+            m_HasHeldPos = false;
             m_Visibility.SetShown(m_Build, false);
             m_Visibility.SetShown(m_Cancel, false);
             m_Visibility.SetShown(m_Reason, false);
@@ -104,14 +110,54 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_WidthTag, false);
         }
 
+        private bool IsButtonPressed =>
+            (m_BuildButton != null && m_BuildButton.State == 2) ||
+            (m_CancelButton != null && m_CancelButton.State == 2) ||
+            (m_BuildClick != null && m_BuildClick.IsPressed) ||
+            (m_CancelClick != null && m_CancelClick.IsPressed);
+
+        internal static bool PointInBox(Vector2 cursor, Vector2 viewport, Vector4 canvasBox)
+        {
+            if (canvasBox.Z <= canvasBox.X || canvasBox.W <= canvasBox.Y || viewport.X <= 0 || viewport.Y <= 0)
+                return false;
+            float scale = CanvasRect.Scale(viewport, KestrelStyle.CanvasSize);
+            float px = cursor.X / scale, py = cursor.Y / scale;
+            return px >= canvasBox.X && py >= canvasBox.Y && px < canvasBox.Z && py < canvasBox.W;
+        }
+
+        internal static bool HoldsPosition(bool shown, bool hasHeldPos, bool pointerInside, bool buttonPressed) =>
+            shown && hasHeldPos && (pointerInside || buttonPressed);
+
+        /// <summary>Tracks left-button press/hold/release so a click starting on a UI button
+        /// never leaks through to the mountain even if the sign moves or hides during the press.</summary>
+        internal static bool PollWorldConfirm(bool leftDown, ref bool wasLeftDown, ref bool capturedByUi, bool overWorld)
+        {
+            if (leftDown && !wasLeftDown)
+            {
+                wasLeftDown = true;
+                capturedByUi = !overWorld;
+                return overWorld;
+            }
+            if (!leftDown)
+            {
+                wasLeftDown = false;
+                capturedByUi = false;
+            }
+            return false;
+        }
+
         public bool Contains(Vector2 cursor, Vector2 viewport)
         {
             if (!m_Shown)
                 return false;
             if (CanvasRect.Contains(m_Build, cursor, viewport, KestrelStyle.CanvasSize) ||
-                CanvasRect.Contains(m_Cancel, cursor, viewport, KestrelStyle.CanvasSize))
+                CanvasRect.Contains(m_Cancel, cursor, viewport, KestrelStyle.CanvasSize) ||
+                PointInBox(cursor, viewport, m_LastButtonsBox) ||
+                PointInBox(cursor, viewport, m_PrevButtonsBox))
                 return true;
-            return m_ReasonShown && CanvasRect.Contains(m_Reason, cursor, viewport, KestrelStyle.CanvasSize);
+            return m_ReasonShown && (CanvasRect.Contains(m_Reason, cursor, viewport, KestrelStyle.CanvasSize) ||
+                                     PointInBox(cursor, viewport, m_LastReasonBox) ||
+                                     PointInBox(cursor, viewport, m_PrevReasonBox));
         }
 
         public void Poll(out bool buildClicked, out bool cancelClicked)
@@ -237,7 +283,25 @@ namespace Kestrel.UI
             if (feedBox.W > feedBox.Y)
                 feedBox = new Vector4(feedBox.X, feedBox.Y, feedBox.Z, feedBox.W + KestrelChrome.Px(14));
             Vector4 hoverBox = ReadShownBox(m_HoverEntity);
-            var (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap, feedBox, hoverBox);
+            Vector2 buttonsPos, reasonPos;
+            Vector2 curCursor = Input.GetMousePosition();
+            Vector2 curViewport = Input.GetWindowSize();
+            if (HoldsPosition(m_Shown, m_HasHeldPos, Contains(curCursor, curViewport), IsButtonPressed))
+            {
+                // Keep the buttons stationary while hovered or pressed so hiding Run Hover
+                // cannot yank Build/Cancel out from under the pointer mid-click.
+                buttonsPos = m_HeldButtonsPos;
+                reasonPos = m_HeldReasonPos;
+            }
+            else
+            {
+                (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap, feedBox, hoverBox);
+            }
+            m_PrevButtonsBox = m_LastButtonsBox;
+            m_PrevReasonBox = m_LastReasonBox;
+            m_HeldButtonsPos = buttonsPos;
+            m_HeldReasonPos = reasonPos;
+            m_HasHeldPos = true;
             m_LastButtonsBox = new Vector4(buttonsPos.X, buttonsPos.Y, buttonsPos.X + buttonsSize.X, buttonsPos.Y + buttonsSize.Y);
             m_LastReasonBox = showReason ? new Vector4(reasonPos.X, reasonPos.Y, reasonPos.X + reasonSize.X, reasonPos.Y + reasonSize.Y) : Vector4.Zero;
 
