@@ -182,6 +182,14 @@ namespace Kestrel
                     rNarrow.Y >= bNarrow.Y + buttons.Y + gap - 0.01f && rNarrow.Y + reason.Y <= narrow.W + 0.01f,
                     "in a narrow gap between panels the reason stacks below the buttons inside safeRoom");
 
+            // Obstacle avoidance: HUD Feed or Run Hover inside safeRoom must never cover the buttons or reason.
+            var feed = new Vector4(120, 64, 420, 140);
+            var (bFeed, _, _) = TrailBuildSign.Place(new Vector2(300, 120), buttons, Vector2.Zero, safe, gap, feed);
+            bool overlapsFeed = bFeed.X < feed.Z && bFeed.X + buttons.X > feed.X && bFeed.Y < feed.W && bFeed.Y + buttons.Y > feed.Y;
+            Require(!overlapsFeed && bFeed.X >= safe.X - 0.01f && bFeed.Y >= safe.Y - 0.01f &&
+                    bFeed.X + buttons.X <= safe.Z + 0.01f && bFeed.Y + buttons.Y <= safe.W + 0.01f,
+                    "buttons dodge HUD Feed inside safeRoom instead of hiding behind it");
+
             // #2287 item 3: width metre sign formats metres cleanly, stays inside safeRoom and clears the Build buttons.
             Require(TrailBuildSign.FormatWidth(2400) == "24 m" && TrailBuildSign.FormatWidth(1250) == "12.5 m",
                     "width sign formats whole and half metres");
@@ -728,14 +736,20 @@ namespace Kestrel
             float span = TrailDrawing.Distance(gLeft, gRight);
             Require(Math.Abs(span - dc.SelectedWidthCm / 100.0f) < 0.5f, $"edge grips span the piste width ({span} m vs {dc.SelectedWidthCm / 100.0f} m)");
             dc.Update(new Vector3(130, 0, 160), false, true, dcReq, 0.016f);
+            // Clicking a width grip never adds a point.
+            int countBeforeGrip = dc.Count;
+            dc.Update(gRight, true, true, dcReq, 0.5f);
+            Require(dc.Count == countBeforeGrip && !dcReq.IsPending, "clicking a width grip does not add a point");
+            dc.Update(gRight, false, true, dcReq, 0.016f);
             // Slow second click (> DoubleClickSeconds) only selects the last point.
             dc.Update(new Vector3(130, 0, 160), true, true, dcReq, TrailTool.DoubleClickSeconds + 0.1f);
-            Require(!dcReq.IsPending, "a slow click on the last point does not build");
+            Require(!dcReq.IsPending && dc.Count == countBeforeGrip, "a slow click on the last point does not build or add a point");
             dc.Update(new Vector3(130, 0, 160), false, true, dcReq, 0.016f);
-            // Fast second click (<= DoubleClickSeconds) on the last point builds.
+            // Fast second click (<= DoubleClickSeconds) on the last point builds without adding a point.
             dc.Update(new Vector3(130, 0, 160), true, true, dcReq, 0.1f);
-            Require(dcReq.IsPending, "double-clicking the last point submits BuildTrail");
+            Require(dcReq.IsPending && dc.Count == countBeforeGrip, "double-clicking the last point submits BuildTrail without adding a point");
             dc.Cancel();
+            Require(!dc.Active && dc.Count == 0 && !dc.LastPoint.HasValue && !dc.CanBuild, "cancelling clears the tool and its sign state");
         }
 
         public static void SubmitHut()

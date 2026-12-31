@@ -20,6 +20,7 @@ namespace Kestrel.UI
         private Entity m_Cancel, m_CancelIconEntity;
         private Entity m_Reason, m_ReasonIconEntity, m_ReasonTextEntity;
         private Entity m_WidthTag, m_WidthTextEntity;
+        private Entity m_FeedEntity, m_HoverEntity;
 
         private UIButtonComponent m_BuildButton, m_CancelButton;
         private UIImageComponent m_BuildIcon, m_CancelIcon, m_ReasonIcon;
@@ -34,7 +35,7 @@ namespace Kestrel.UI
         private bool m_LastCancelEnabled;
         private int m_StyledVersion = -1;
         private string m_LastAction, m_LastPrice, m_LastReason, m_LastWidth;
-        private Vector4 m_LastButtonsBox;
+        private Vector4 m_LastButtonsBox, m_LastReasonBox;
 
         public void Find(Func<string, Entity> named)
         {
@@ -50,6 +51,8 @@ namespace Kestrel.UI
             m_ReasonTextEntity = named("Trail Build Reason Text");
             m_WidthTag = named("Trail Width Tag");
             m_WidthTextEntity = named("Trail Width Text");
+            m_FeedEntity = named("HUD Feed");
+            m_HoverEntity = named("Run Hover");
 
             m_BuildButton = m_Build?.GetComponent<UIButtonComponent>();
             m_BuildIcon = m_BuildIconEntity?.GetComponent<UIImageComponent>();
@@ -86,6 +89,7 @@ namespace Kestrel.UI
             m_ReasonShown = false;
             m_WidthShown = false;
             m_LastButtonsBox = Vector4.Zero;
+            m_LastReasonBox = Vector4.Zero;
             m_Visibility.SetShown(m_Build, false);
             m_Visibility.SetShown(m_Cancel, false);
             m_Visibility.SetShown(m_Reason, false);
@@ -190,6 +194,8 @@ namespace Kestrel.UI
             float g = UiText.Growth;
             float gap = KestrelChrome.Px(9);
             float padX = KestrelChrome.Px(14), padY = KestrelChrome.Px(9);
+            // In Map & Notebook, UiPart.Button is a luggage tag with a pointed tip and punched hole on the left.
+            float padLeft = padX + (KestrelChrome.IsNotebook ? KestrelChrome.Px(18) : 0);
             float iconSize = KestrelChrome.Px(18) * g;
             float innerGap = KestrelChrome.Px(8);
             float labelW = UiText.Width(m_BuildLabel);
@@ -198,22 +204,25 @@ namespace Kestrel.UI
             float ruleW = hasCost ? Math.Max(1.0f, KestrelChrome.Px(2)) : 0;
 
             float buildH = Math.Max(KestrelChrome.Px(38) * g, labelH + 2 * padY);
-            float buildW = padX + iconSize + innerGap + labelW + (hasCost ? innerGap + ruleW + innerGap + priceW : 0) + padX;
+            float buildW = padLeft + iconSize + innerGap + labelW + (hasCost ? innerGap + ruleW + innerGap + priceW : 0) + padX;
             float cancelSide = buildH;
 
             Vector2 buttonsSize = new Vector2(buildW + gap + cancelSide, buildH);
+            Vector4 safeRoom = SafeRoom(hudSafeRoom);
+            float safeW = Math.Max(120.0f, safeRoom.Z - safeRoom.X);
 
             bool showReason = reason.Length > 0;
             Vector2 reasonSize = Vector2.Zero;
             float reasonIconSize = KestrelChrome.Px(16) * g;
-            float reasonPadX = KestrelChrome.Px(12), reasonPadY = KestrelChrome.Px(7);
-            float reasonMaxText = Math.Max(90.0f, MaxReasonWidth * Math.Min(g, 1.8f));
+            float reasonPadX = KestrelChrome.Px(16), reasonPadY = KestrelChrome.Px(10);
+            float maxReasonBoxW = Math.Min(MaxReasonWidth * Math.Min(g, 1.8f) + 2 * reasonPadX + reasonIconSize + innerGap, safeW);
+            float reasonMaxText = Math.Max(90.0f, maxReasonBoxW - 2 * reasonPadX - reasonIconSize - innerGap);
             float reasonTextW = 0, reasonTextH = 0;
             if (showReason)
             {
-                float naturalW = UiText.Width(m_ReasonText);
+                float naturalW = UiText.Width(m_ReasonText) + 4;
                 reasonTextW = Math.Min(naturalW, reasonMaxText);
-                reasonTextH = UiText.Wrap(m_ReasonText, reasonTextW, UiText.Line(m_ReasonText, KestrelChrome.SmallType));
+                reasonTextH = UiText.Wrap(m_ReasonText, reasonTextW, UiText.Line(m_ReasonText, KestrelChrome.SmallType)) + 4;
                 float rh = Math.Max(buildH, reasonTextH + 2 * reasonPadY);
                 float rw = reasonPadX + reasonIconSize + innerGap + reasonTextW + reasonPadX;
                 reasonSize = new Vector2(rw, rh);
@@ -224,9 +233,13 @@ namespace Kestrel.UI
             Vector2 canvas = HudLayout.Canvas;
             Vector2 anchor = new Vector2(seen.X * canvas.X, seen.Y * canvas.Y);
 
-            Vector4 safeRoom = SafeRoom(hudSafeRoom);
-            var (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap);
+            Vector4 feedBox = ReadShownBox(m_FeedEntity);
+            if (feedBox.W > feedBox.Y)
+                feedBox = new Vector4(feedBox.X, feedBox.Y, feedBox.Z, feedBox.W + KestrelChrome.Px(14));
+            Vector4 hoverBox = ReadShownBox(m_HoverEntity);
+            var (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap, feedBox, hoverBox);
             m_LastButtonsBox = new Vector4(buttonsPos.X, buttonsPos.Y, buttonsPos.X + buttonsSize.X, buttonsPos.Y + buttonsSize.Y);
+            m_LastReasonBox = showReason ? new Vector4(reasonPos.X, reasonPos.Y, reasonPos.X + reasonSize.X, reasonPos.Y + reasonSize.Y) : Vector4.Zero;
 
             m_Shown = true;
             m_ReasonShown = showReason;
@@ -237,7 +250,7 @@ namespace Kestrel.UI
             m_Visibility.SetShown(m_BuildPriceEntity, hasCost);
 
             m_Visibility.Place(m_Build, buttonsPos, new Vector2(buildW, buildH));
-            float x = padX;
+            float x = padLeft;
             m_Visibility.Place(m_BuildIconEntity, new Vector2(x, (buildH - iconSize) * 0.5f), new Vector2(iconSize, iconSize));
             x += iconSize + innerGap;
             m_Visibility.Place(m_BuildLabelEntity, new Vector2(x, (buildH - labelH) * 0.5f), new Vector2(labelW, labelH));
@@ -288,7 +301,7 @@ namespace Kestrel.UI
                     m_WidthText.Text = text;
             }
 
-            float padX = KestrelChrome.Px(9), padY = KestrelChrome.Px(4);
+            float padX = KestrelChrome.Px(11), padY = KestrelChrome.Px(5);
             float textW = UiText.Width(m_WidthText);
             float textH = UiText.Line(m_WidthText, KestrelChrome.SmallType);
             var tagSize = new Vector2(textW + 2 * padX, textH + 2 * padY);
@@ -300,7 +313,11 @@ namespace Kestrel.UI
             Vector2 posB = new Vector2(seenB.X * canvas.X, seenB.Y * canvas.Y);
 
             Vector4 safeRoom = SafeRoom(hudSafeRoom);
-            Vector2 pos = PlaceWidthTag(posA, posB, tagSize, safeRoom, m_LastButtonsBox, KestrelChrome.Px(14));
+            Vector4 feedBox = ReadShownBox(m_FeedEntity);
+            if (feedBox.W > feedBox.Y)
+                feedBox = new Vector4(feedBox.X, feedBox.Y, feedBox.Z, feedBox.W + KestrelChrome.Px(14));
+            Vector4 hoverBox = ReadShownBox(m_HoverEntity);
+            Vector2 pos = PlaceWidthTag(posA, posB, tagSize, safeRoom, m_LastButtonsBox, KestrelChrome.Px(14), m_LastReasonBox, feedBox, hoverBox);
 
             m_WidthShown = true;
             m_Visibility.SetShown(m_WidthTag, true);
@@ -309,8 +326,8 @@ namespace Kestrel.UI
         }
 
         /// <summary>Places the width metre sign beside the outer right edge grip, clamped inside
-        /// <paramref name="safeRoom"/> and nudged clear of <paramref name="avoidBox"/> if needed.</summary>
-        internal static Vector2 PlaceWidthTag(Vector2 gripA, Vector2 gripB, Vector2 tagSize, Vector4 safeRoom, Vector4 avoidBox, float gap)
+        /// <paramref name="safeRoom"/> and nudged clear of <paramref name="avoidBox"/> and any HUD obstacles.</summary>
+        internal static Vector2 PlaceWidthTag(Vector2 gripA, Vector2 gripB, Vector2 tagSize, Vector4 safeRoom, Vector4 avoidBox, float gap, params Vector4[] obstacles)
         {
             Vector2 outer = gripA.X >= gripB.X ? gripA : gripB;
             Vector2 inner = gripA.X >= gripB.X ? gripB : gripA;
@@ -320,17 +337,23 @@ namespace Kestrel.UI
             x = Clamp(x, safeRoom.X, safeRoom.Z - tagSize.X);
             float y = Clamp(outer.Y - tagSize.Y * 0.5f, safeRoom.Y, safeRoom.W - tagSize.Y);
 
-            if (avoidBox.Z > avoidBox.X && avoidBox.W > avoidBox.Y &&
-                x < avoidBox.Z && x + tagSize.X > avoidBox.X &&
-                y < avoidBox.W && y + tagSize.Y > avoidBox.Y)
-            {
-                float below = avoidBox.W + KestrelChrome.Px(6);
-                if (below + tagSize.Y <= safeRoom.W)
-                    y = below;
-                else
-                    y = Clamp(avoidBox.Y - KestrelChrome.Px(6) - tagSize.Y, safeRoom.Y, safeRoom.W - tagSize.Y);
-            }
-            return new Vector2(x, y);
+            var all = new Vector4[1 + (obstacles?.Length ?? 0)];
+            all[0] = avoidBox;
+            if (obstacles != null)
+                Array.Copy(obstacles, 0, all, 1, obstacles.Length);
+            Vector2 nudged = DodgeObstacles(new Vector2(x, y), tagSize, safeRoom, KestrelChrome.Px(6), all);
+            return nudged;
+        }
+
+        private static Vector4 ReadShownBox(Entity entity)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null || rect.AnchoredPosition.X > 50_000f || rect.SizeDelta.X <= 2f || rect.SizeDelta.Y <= 2f)
+                return Vector4.Zero;
+            var (pos, size) = CanvasRect.Resolve(Vector2.Zero, HudLayout.Canvas, rect.AnchorMin, rect.AnchorMax, rect.AnchoredPosition, rect.SizeDelta, rect.Pivot, rect.Scale);
+            if (size.X <= 2f || size.Y <= 2f)
+                return Vector4.Zero;
+            return new Vector4(pos.X, pos.Y, pos.X + size.X, pos.Y + size.Y);
         }
 
         private static Vector4 SafeRoom(Vector4? hudSafeRoom)
@@ -354,10 +377,10 @@ namespace Kestrel.UI
         }
 
         /// <summary>Places the Build+Cancel group (and optional reason plate beside it) near <paramref name="anchor"/>,
-        /// clamped strictly inside <paramref name="safeRoom"/> (left, top, right, bottom) so it stays on screen
-        /// and never lies over another panel.</summary>
+        /// clamped strictly inside <paramref name="safeRoom"/> (left, top, right, bottom) and clear of any
+        /// <paramref name="obstacles"/> (such as HUD Feed or Run Hover) so it never lies over another panel.</summary>
         internal static (Vector2 ButtonsPos, Vector2 ReasonPos, bool ReasonOnLeft) Place(
-            Vector2 anchor, Vector2 buttonsSize, Vector2 reasonSize, Vector4 safeRoom, float gap)
+            Vector2 anchor, Vector2 buttonsSize, Vector2 reasonSize, Vector4 safeRoom, float gap, params Vector4[] obstacles)
         {
             float roomW = Math.Max(0, safeRoom.Z - safeRoom.X);
             float roomH = Math.Max(0, safeRoom.W - safeRoom.Y);
@@ -365,41 +388,126 @@ namespace Kestrel.UI
             float bx = Clamp(anchor.X - buttonsSize.X - gap, safeRoom.X, safeRoom.Z - buttonsSize.X);
             float by = Clamp(anchor.Y - buttonsSize.Y - gap, safeRoom.Y, safeRoom.W - buttonsSize.Y);
 
-            if (reasonSize.X <= 0 || reasonSize.Y <= 0)
-                return (new Vector2(bx, by), Vector2.Zero, false);
+            Vector2 buttonsPos = new Vector2(bx, by);
+            Vector2 reasonPos = Vector2.Zero;
+            bool reasonOnLeft = false;
 
-            float combinedW = buttonsSize.X + gap + reasonSize.X;
-            if (combinedW <= roomW)
+            if (reasonSize.X > 0 && reasonSize.Y > 0)
             {
-                // Prefer reason to the right of Cancel; if it would cross the right edge, try to the left of Build,
-                // else clamp the side-by-side pair inside safeRoom.
-                float rxRight = bx + buttonsSize.X + gap;
-                if (rxRight + reasonSize.X <= safeRoom.Z)
+                float combinedW = buttonsSize.X + gap + reasonSize.X;
+                if (combinedW <= roomW)
                 {
-                    float ry = Clamp(by + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
-                    return (new Vector2(bx, by), new Vector2(rxRight, ry), false);
+                    float rxRight = bx + buttonsSize.X + gap;
+                    float rxLeft = bx - gap - reasonSize.X;
+                    if (rxRight + reasonSize.X <= safeRoom.Z)
+                    {
+                        float ry = Clamp(by + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
+                        reasonPos = new Vector2(rxRight, ry);
+                    }
+                    else if (rxLeft >= safeRoom.X)
+                    {
+                        float ry = Clamp(by + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
+                        reasonPos = new Vector2(rxLeft, ry);
+                        reasonOnLeft = true;
+                    }
+                    else
+                    {
+                        float pairLeft = Clamp(bx, safeRoom.X, safeRoom.Z - combinedW);
+                        float ryFit = Clamp(by + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
+                        buttonsPos = new Vector2(pairLeft, by);
+                        reasonPos = new Vector2(pairLeft + buttonsSize.X + gap, ryFit);
+                    }
                 }
-                float rxLeft = bx - gap - reasonSize.X;
-                if (rxLeft >= safeRoom.X)
+                else
                 {
-                    float ry = Clamp(by + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
-                    return (new Vector2(bx, by), new Vector2(rxLeft, ry), true);
+                    // Room is narrower than buttons + reason side by side: stack reason below (or above) buttons.
+                    float stackH = buttonsSize.Y + gap + reasonSize.Y;
+                    float topY = stackH <= roomH ? Clamp(by, safeRoom.Y, safeRoom.W - stackH) : safeRoom.Y;
+                    float rx = Clamp(bx, safeRoom.X, safeRoom.Z - reasonSize.X);
+                    float ryBelow = topY + buttonsSize.Y + gap;
+                    if (ryBelow + reasonSize.Y <= safeRoom.W)
+                    {
+                        buttonsPos = new Vector2(bx, topY);
+                        reasonPos = new Vector2(rx, ryBelow);
+                    }
+                    else
+                    {
+                        float ryAbove = Clamp(topY - gap - reasonSize.Y, safeRoom.Y, safeRoom.W - reasonSize.Y);
+                        buttonsPos = new Vector2(bx, Clamp(ryAbove + reasonSize.Y + gap, safeRoom.Y, safeRoom.W - buttonsSize.Y));
+                        reasonPos = new Vector2(rx, ryAbove);
+                    }
                 }
-                // Shift pair so both fit side-by-side inside safeRoom.
-                float pairLeft = Clamp(bx, safeRoom.X, safeRoom.Z - combinedW);
-                float ryFit = Clamp(by + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
-                return (new Vector2(pairLeft, by), new Vector2(pairLeft + buttonsSize.X + gap, ryFit), false);
             }
 
-            // Room is narrower than buttons + reason side by side: stack reason below (or above) buttons.
-            float stackH = buttonsSize.Y + gap + reasonSize.Y;
-            float topY = stackH <= roomH ? Clamp(by, safeRoom.Y, safeRoom.W - stackH) : safeRoom.Y;
-            float rx = Clamp(bx, safeRoom.X, safeRoom.Z - reasonSize.X);
-            float ryBelow = topY + buttonsSize.Y + gap;
-            if (ryBelow + reasonSize.Y <= safeRoom.W)
-                return (new Vector2(bx, topY), new Vector2(rx, ryBelow), false);
-            float ryAbove = Clamp(topY - gap - reasonSize.Y, safeRoom.Y, safeRoom.W - reasonSize.Y);
-            return (new Vector2(bx, Clamp(ryAbove + reasonSize.Y + gap, safeRoom.Y, safeRoom.W - buttonsSize.Y)), new Vector2(rx, ryAbove), false);
+            if (obstacles != null && obstacles.Length > 0)
+            {
+                bool hasReason = reasonSize.X > 0 && reasonSize.Y > 0;
+                float minX = hasReason ? Math.Min(buttonsPos.X, reasonPos.X) : buttonsPos.X;
+                float minY = hasReason ? Math.Min(buttonsPos.Y, reasonPos.Y) : buttonsPos.Y;
+                float maxX = hasReason ? Math.Max(buttonsPos.X + buttonsSize.X, reasonPos.X + reasonSize.X) : buttonsPos.X + buttonsSize.X;
+                float maxY = hasReason ? Math.Max(buttonsPos.Y + buttonsSize.Y, reasonPos.Y + reasonSize.Y) : buttonsPos.Y + buttonsSize.Y;
+                var groupOrigin = new Vector2(minX, minY);
+                var groupSize = new Vector2(maxX - minX, maxY - minY);
+                Vector2 shifted = DodgeObstacles(groupOrigin, groupSize, safeRoom, gap, obstacles);
+                float dx = shifted.X - groupOrigin.X;
+                float dy = shifted.Y - groupOrigin.Y;
+                buttonsPos = new Vector2(buttonsPos.X + dx, buttonsPos.Y + dy);
+                if (hasReason)
+                    reasonPos = new Vector2(reasonPos.X + dx, reasonPos.Y + dy);
+            }
+
+            return (buttonsPos, reasonPos, reasonOnLeft);
+        }
+
+        private static float OverlapArea(Vector2 pos, Vector2 size, Vector4 obs)
+        {
+            if (obs.Z <= obs.X || obs.W <= obs.Y)
+                return 0;
+            float ox = Math.Max(0, Math.Min(pos.X + size.X, obs.Z) - Math.Max(pos.X, obs.X));
+            float oy = Math.Max(0, Math.Min(pos.Y + size.Y, obs.W) - Math.Max(pos.Y, obs.Y));
+            return ox * oy;
+        }
+
+        private static Vector2 DodgeObstacles(Vector2 origin, Vector2 size, Vector4 safeRoom, float gap, Vector4[] obstacles)
+        {
+            float TotalOverlap(Vector2 p)
+            {
+                float sum = 0;
+                foreach (Vector4 o in obstacles)
+                    sum += OverlapArea(p, size, o);
+                return sum;
+            }
+
+            float bestOverlap = TotalOverlap(origin);
+            if (bestOverlap <= 0.01f)
+                return origin;
+
+            Vector2 best = origin;
+            float bestDist = float.MaxValue;
+            void TryCandidate(float cx, float cy)
+            {
+                var p = new Vector2(Clamp(cx, safeRoom.X, safeRoom.Z - size.X), Clamp(cy, safeRoom.Y, safeRoom.W - size.Y));
+                float ov = TotalOverlap(p);
+                float dx = p.X - origin.X, dy = p.Y - origin.Y;
+                float dist = dx * dx + dy * dy;
+                if (ov < bestOverlap - 0.01f || (Math.Abs(ov - bestOverlap) <= 0.01f && dist < bestDist))
+                {
+                    bestOverlap = ov;
+                    best = p;
+                    bestDist = dist;
+                }
+            }
+
+            foreach (Vector4 obs in obstacles)
+            {
+                if (obs.Z <= obs.X || obs.W <= obs.Y)
+                    continue;
+                TryCandidate(origin.X, obs.W + gap);
+                TryCandidate(origin.X, obs.Y - gap - size.Y);
+                TryCandidate(obs.Z + gap, origin.Y);
+                TryCandidate(obs.X - gap - size.X, origin.Y);
+            }
+            return best;
         }
 
         private void StyleBuild(bool canBuild)
@@ -477,7 +585,7 @@ namespace Kestrel.UI
                 KestrelChrome.Control(m_CancelButton, pill: true);
                 if (m_CancelButton != null)
                 {
-                    m_CancelButton.NormalColor = KestrelStyle.SurfaceRaised;
+                    m_CancelButton.NormalColor = enabled ? KestrelStyle.StateClosedSoft : KestrelStyle.SurfaceRaised;
                     m_CancelButton.BorderColor = enabled ? KestrelStyle.StateClosedBorder : KestrelStyle.BorderSubtle;
                     m_CancelButton.ShadowOffset = new Vector2(0, KestrelChrome.Px(4));
                     m_CancelButton.ShadowBlur = KestrelChrome.Px(14);
@@ -510,8 +618,8 @@ namespace Kestrel.UI
             Vector4 ink;
             if (KestrelChrome.HasForm)
             {
-                PartPaint paint = KestrelChrome.Paint(UiPart.Station, UiPaint.Title);
-                KestrelChrome.Dress(m_WidthPanel, UiPart.Station, paint);
+                PartPaint paint = KestrelChrome.Paint(UiPart.Chip, UiPaint.Title);
+                KestrelChrome.Dress(m_WidthPanel, UiPart.Chip, paint);
                 ink = paint.Ink;
             }
             else
