@@ -58,8 +58,14 @@ namespace OloEngine
         public void Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys = true) =>
             InternalCalls.StrategyCamera_Allow(keyboard, pointerOnWorld, wheel, zoomKeys);
 
+        /// <summary>Share of the viewport height below which a right-press is a click (matches StrategyCameraControls::kClickShare).</summary>
+        public const float ClickShare = 0.003f;
+
         /// <summary>What the player does with the camera now, to show the fitting pointer.</summary>
         public StrategyCameraGesture Gesture => (StrategyCameraGesture)InternalCalls.StrategyCamera_GetGesture();
+
+        /// <summary>True while a right-drag camera turn holds the pointer past the click threshold.</summary>
+        public static bool HoldsPointer => InternalCalls.StrategyCamera_HoldsPointer();
 
         public static bool IsOverViewport(Vector2 cursor, Vector2 viewport) =>
             cursor.X >= 0 && cursor.Y >= 0 && cursor.X < viewport.X && cursor.Y < viewport.Y;

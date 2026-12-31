@@ -342,9 +342,7 @@ namespace Kestrel::LiftVisuals
 
         glm::mat4 SupportFrame(const Line& line, const LiftLine::Support& support)
         {
-            const auto p = line.Layout.PointAt(support.Distance);
-            return glm::rotate(glm::translate(glm::mat4(1), glm::vec3(p.x, support.Ground, p.y)),
-                               static_cast<f32>(line.Layout.Heading()), kUp);
+            return LiftVisuals::SupportFrame(line.Layout, support);
         }
 
         f32 WheelRadius(const Line& line)
@@ -423,24 +421,6 @@ namespace Kestrel::LiftVisuals
             return mesh;
         }
 
-        // Alter only the shaft between the fixed footing and the intact head.
-        void FitTower(TArray<Vertex>& vertices, f32 nominal, f32 height)
-        {
-            const f32 shoulder = nominal > 2.0f ? nominal - 1.6f : 0.65f;
-            constexpr f32 base = 0.25f;
-            const f32 stretch = 1.0f + (height - nominal) / (shoulder - base);
-            for (auto& vertex : vertices)
-            {
-                const f32 y = vertex.Position.y;
-                vertex.Position.y += (height - nominal) * glm::clamp((y - base) / (shoulder - base), 0.0f, 1.0f);
-                if (y > base && y < shoulder && glm::length(vertex.Normal) > 1e-6f)
-                {
-                    vertex.Normal.y /= stretch;
-                    vertex.Normal = glm::normalize(vertex.Normal);
-                }
-            }
-        }
-
         // A part built from one trim sheet (#2147) keeps its material. A part
         // with several cannot: one of them would dress the whole mesh.
         Look RigidPart(u64 asset, bool loadModels, f32 nominal = 0, f32 height = 0)
@@ -448,11 +428,8 @@ namespace Kestrel::LiftVisuals
             const auto model = Part(asset, loadModels);
             if (!model)
                 return {};
-            TArray<Vertex> vertices(model->GetVertices());
-            if (std::abs(nominal - height) >= 1e-4f)
-                FitTower(vertices, nominal, height);
             Look look;
-            look.Mesh = RigidMesh(std::move(vertices), model->GetIndices());
+            look.Mesh = BuildFittedTowerMesh(*model, nominal, height);
             if (model->GetSubmeshes().Num() == 1)
                 look.Paint = model->GetImportedMaterialForSubmesh(0);
             return look;
@@ -1516,6 +1493,52 @@ namespace Kestrel::LiftVisuals
             world.Attendants.Add(attendant);
         }
     } // namespace
+
+    SupportParts SupportPartsFor(const Lifts::Machine& machine)
+    {
+        const Parts& parts = PartsFor(machine);
+        return SupportParts{
+            .Tower = parts.Tower,
+            .TowerAsset = parts.TowerAsset,
+            .TowerNominalHeight = parts.Height,
+            .Station = parts.Station,
+            .StationAsset = parts.StationAsset,
+            .StationRopeHeight = parts.StationRope,
+            .Gauge = parts.Gauge,
+        };
+    }
+
+    glm::mat4 SupportFrame(const LiftLine::Layout& layout, const LiftLine::Support& support)
+    {
+        const auto p = layout.PointAt(support.Distance);
+        return glm::rotate(glm::translate(glm::mat4(1), glm::vec3(p.x, support.Ground, p.y)),
+                           static_cast<f32>(layout.Heading()), kUp);
+    }
+
+    void FitTowerVertices(TArray<Vertex>& vertices, f32 nominal, f32 height)
+    {
+        const f32 shoulder = nominal > 2.0f ? nominal - 1.6f : 0.65f;
+        constexpr f32 base = 0.25f;
+        const f32 stretch = 1.0f + (height - nominal) / (shoulder - base);
+        for (auto& vertex : vertices)
+        {
+            const f32 y = vertex.Position.y;
+            vertex.Position.y += (height - nominal) * glm::clamp((y - base) / (shoulder - base), 0.0f, 1.0f);
+            if (y > base && y < shoulder && glm::length(vertex.Normal) > 1e-6f)
+            {
+                vertex.Normal.y /= stretch;
+                vertex.Normal = glm::normalize(vertex.Normal);
+            }
+        }
+    }
+
+    Ref<MeshSource> BuildFittedTowerMesh(const MeshSource& source, f32 nominal, f32 height)
+    {
+        TArray<Vertex> vertices(source.GetVertices());
+        if (std::abs(nominal - height) >= 1e-4f)
+            FitTowerVertices(vertices, nominal, height);
+        return RigidMesh(std::move(vertices), source.GetIndices());
+    }
 
     f32 GroundGrid::ColumnX(i32 column) const
     {

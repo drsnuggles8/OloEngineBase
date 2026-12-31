@@ -38,8 +38,10 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -195,9 +197,10 @@ namespace Kestrel::Tests
             // What the pictures of names show costs more than a new game has, and so do the tow, the piste and the restaurant of
             // the run without an option (#2293).
             const bool namesOnly = Env::Get("OLO_KESTREL_THEME_NAMES") == "1";
-            const bool anyOption = std::ranges::any_of(std::array{ "ARRIVAL", "GOALS", "GUEST_NUMBERS", "HIDDEN", "PROBLEMS" }, [](const char* option)
+            const bool buildingsOnly = Env::Get("OLO_KESTREL_THEME_BUILDINGS") == "1";
+            const bool anyOption = std::ranges::any_of(std::array{ "ARRIVAL", "BUILDINGS", "GOALS", "GUEST_NUMBERS", "HIDDEN", "PROBLEMS" }, [](const char* option)
                                                        { const auto set = Env::Get(std::string("OLO_KESTREL_THEME_") + option); return set && !set->empty(); });
-            if (namesOnly || !anyOption)
+            if (namesOnly || buildingsOnly || !anyOption)
             {
                 for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
                     Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 100'000;
@@ -356,7 +359,7 @@ namespace Kestrel::Tests
             }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly || namesOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : problemsOnly || namesOnly || buildingsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -423,8 +426,6 @@ namespace Kestrel::Tests
                 {
                     ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut")));
                     hut = Construction::Find(*scene)->Records.Last().Id;
-                    ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ hut }));
-                    ASSERT_NO_FATAL_FAILURE(advanceTo((Clock::Now(*scene) / 60 + 1) * 60 + Construction::Find(*scene)->TestDurationSeconds));
                     ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ hut }));
                 }
                 // The first day at half past eleven with a clear sky and guests on the snow, after a week that filled the rating.
@@ -593,6 +594,51 @@ namespace Kestrel::Tests
                 return;
             }
 
+            if (buildingsOnly)
+            {
+                const auto submit = [&](std::string_view name, const auto& command)
+                {
+                    const auto receipt = scene->GetGameState().Commands.Submit(*scene, name, command);
+                    ASSERT_TRUE(receipt.Accepted) << name << ": " << receipt.Reason;
+                    for (int frame = 0; frame < 2; ++frame)
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    const auto outcome = scene->GetGameState().Commands.GetOutcome(receipt.Id);
+                    ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << name << ": " << outcome.Reason;
+                };
+                // Pause the clock so the lift's active test waits for the clock and shows "Start the clock" (#2287).
+                ASSERT_NO_FATAL_FAILURE(submit(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+                const auto schoolCost = GameModuleHost::GetActiveContent()->Database->Find("kestrel.tech.ski_school")->GetInteger("ResearchCost").value();
+                ASSERT_NO_FATAL_FAILURE(submit(Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.ski_school"), schoolCost }));
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.ticket_office")));
+                const u64 officeId = Construction::Find(*scene)->Records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.restaurant")));
+                const u64 restaurantId = Construction::Find(*scene)->Records.Last().Id;
+                ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene, SkiSchool::kBuilding)));
+                const u64 schoolId = Construction::Find(*scene)->Records.Last().Id;
+
+                struct BuildingPanelCase
+                {
+                    const char* Name;
+                    u64 Id;
+                };
+                const std::array<BuildingPanelCase, 4> cases{ {
+                    { "ClosedTicketOffice", officeId },
+                    { "ClosedRestaurant", restaurantId },
+                    { "ClosedSkiSchool", schoolId },
+                    { "PausedLiftTest", liftId },
+                } };
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    for (const f32 textScale : { 1.0f, 2.0f })
+                    {
+                        for (const BuildingPanelCase& item : cases)
+                            (void)capture(themeCase, { 8, item.Name }, item.Id, textScale);
+                    }
+                }
+                Accessibility::Reset();
+                return;
+            }
+
             if (namesOnly)
             {
                 const auto placedKitchen = scene->GetGameState().Commands.Submit(*scene, Construction::kPlace, FirstDescent::Restaurant(*scene));
@@ -742,8 +788,6 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kPlace, FirstDescent::Restaurant(*scene)));
                 const u64 restaurant = Construction::Find(*scene)->Records.Last().Id;
-                ASSERT_NO_FATAL_FAILURE(submit(Construction::kTest, Construction::ObjectCommand{ restaurant }));
-                ASSERT_NO_FATAL_FAILURE(advanceTo(5 * kSecondsPerDay + FirstDescent::kMorning + 60 + test));
                 ASSERT_NO_FATAL_FAILURE(submit(Construction::kOpen, Construction::ObjectCommand{ restaurant }));
                 ASSERT_NO_FATAL_FAILURE(advanceTo(12 * kSecondsPerDay + 14 * 3'600));
                 // Five loans: the loans tab at its tallest, with its pager.

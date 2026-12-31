@@ -119,15 +119,10 @@ namespace Kestrel.UI
 
         /// <summary>The panel of a building that is neither a lift, a piste nor snow plant.
         /// <paramref name="stop"/> is null for a building that serves no food.</summary>
-        public static InfoPanelContent Describe(IBuildingView building, InfoPanelContent original, ulong remaining, long testCost,
+        public static InfoPanelContent Describe(IBuildingView building, InfoPanelContent original,
                                                 FoodStop? stop, ulong? meals, long? income, Seating? seating = null)
         {
-            string state = building.Lifecycle switch
-            {
-                BuildingLifecycle.Closed => $"Test for {KestrelMoney.FormatMoney(testCost)}, then open",
-                BuildingLifecycle.TestRun => InfoPanel.TestStatus(remaining),
-                _ => original.Badge.Label
-            };
+            string state = original.Badge.Label;
             string cost = $"Build cost {KestrelMoney.FormatMoney(building.BuildCost)}";
             if (!(stop is FoodStop reach))
                 return new InfoPanelContent(original.Title, original.Subtitle, original.Badge, $"{state}\n{cost}", original.Detail);

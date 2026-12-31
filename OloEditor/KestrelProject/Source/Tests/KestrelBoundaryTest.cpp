@@ -24,11 +24,14 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <regex>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -139,14 +142,27 @@ namespace Kestrel::Tests
 
     TEST(KestrelBoundary, EveryScriptBindingTheModuleRegistersIsAGetter)
     {
+        // Presentation-only build preview bindings (#2287): these only create, move or
+        // destroy runtime-owned preview entities, never saved or digested, and never
+        // write authoritative module state. Any other non-getter must still fail.
+        constexpr std::array<std::string_view, 6> kAllowedPreviewBindings{
+            "Kestrel.InternalCalls::BuildPreview_ShowBuilding",
+            "Kestrel.InternalCalls::BuildPreview_HideBuilding",
+            "Kestrel.InternalCalls::BuildPreview_BeginLift",
+            "Kestrel.InternalCalls::BuildPreview_AddLiftSupport",
+            "Kestrel.InternalCalls::BuildPreview_CommitLift",
+            "Kestrel.InternalCalls::BuildPreview_HideLift",
+        };
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         ASSERT_NE(module, nullptr);
         ASSERT_FALSE(module->GetScriptBindings().empty());
         for (const GameScriptBinding& binding : module->GetScriptBindings())
         {
             EXPECT_EQ(binding.QualifiedName.rfind("Kestrel.InternalCalls::", 0), 0u) << binding.QualifiedName;
-            EXPECT_NE(binding.QualifiedName.find("_Get"), std::string::npos) << binding.QualifiedName << " is not a read accessor";
             EXPECT_EQ(binding.QualifiedName.find("_Set"), std::string::npos) << binding.QualifiedName << " writes module state";
+            const bool isAllowedPreview = std::ranges::find(kAllowedPreviewBindings, binding.QualifiedName) != kAllowedPreviewBindings.end();
+            if (!isAllowedPreview)
+                EXPECT_NE(binding.QualifiedName.find("_Get"), std::string::npos) << binding.QualifiedName << " is not a read accessor";
         }
     }
 

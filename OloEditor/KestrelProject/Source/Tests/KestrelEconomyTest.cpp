@@ -238,11 +238,6 @@ namespace Kestrel::Tests
             const auto object = PlaceConstructionObject(scene, command);
             if (!object)
                 return std::nullopt;
-            if (!ApplyChecked(scene, C::kTest, C::ObjectCommand{ *object }))
-                return std::nullopt;
-            const u64 tick = Clock::Find(scene)->TickSeconds;
-            const u64 ready = Clock::Now(scene) + C::Find(scene)->TestDurationSeconds;
-            RunUntil(scene, (ready + tick - 1) / tick * tick);
             if (!ApplyChecked(scene, C::kOpen, C::ObjectCommand{ *object }))
                 return std::nullopt;
             return object;

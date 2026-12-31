@@ -913,6 +913,10 @@ namespace OloEngine
                 shaderToUse = s_Data.PBRShader;
                 draw.Stream = RenderStreamType::ForwardOverlay;
             }
+            // On Forward / Forward+, FoliagePass runs after ScenePass. Only meshes
+            // that explicitly opt in via MaterialFlag::DrawAfterFoliage (e.g.
+            // placement previews, #2287) route into DebugOverlayPass (after
+            // FoliagePass); every other transparent mesh keeps its ScenePass route.
             // Route PBR default shader to the G-Buffer write variant when the
             // deferred path is active. Material overrides still win. (Terrain,
             // voxels and foliage are not routed here: they pick their own
@@ -920,6 +924,17 @@ namespace OloEngine
             // Renderer3DSpecializedDraws.cpp.)
             else if (deferred && s_Data.PBRGBufferShader)
                 shaderToUse = s_Data.PBRGBufferShader;
+            else if (ShouldRouteAfterFoliageOverlay({
+                         .Deferred = deferred,
+                         .Blended = material.GetFlag(MaterialFlag::Blend),
+                         .DrawAfterFoliage = material.GetFlag(MaterialFlag::DrawAfterFoliage),
+                         .HasDebugOverlayPass = s_Data.Pipeline->RenderStreamPasses.DebugOverlay != nullptr,
+                         .HasForwardShader = static_cast<bool>(s_Data.PBRShader),
+                     }))
+            {
+                shaderToUse = s_Data.PBRShader;
+                draw.Stream = RenderStreamType::DebugOverlay;
+            }
             else
                 shaderToUse = s_Data.PBRShader;
         }

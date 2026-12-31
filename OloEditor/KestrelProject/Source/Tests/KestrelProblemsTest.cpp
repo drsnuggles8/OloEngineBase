@@ -298,6 +298,9 @@ namespace Kestrel::Tests
             EXPECT_EQ(Problems::Of(C::Lifecycle::Red, kind, false, false)->Level, Level::Note) << "built and forgotten";
             EXPECT_EQ(Problems::Of(C::Lifecycle::Yellow, kind, false, true)->Level, Level::Note) << "tested and forgotten";
         }
+        EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Building, false, false)->Helps.ToView(), "Open it.");
+        EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Lift, false, false)->Helps.ToView(), "Test it, then open it.");
+        EXPECT_EQ(Problems::Of(SkiSchool::Status::NotOpen, false)->Helps.ToView(), "Open it.");
         EXPECT_FALSE(Problems::OfClosures(0));
         for (u32 closures = 1; closures <= C::kClosureMask; ++closures)
             ExpectNamed(Problems::OfClosures(closures), std::format("closures {}", closures));

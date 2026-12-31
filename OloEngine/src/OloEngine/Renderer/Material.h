@@ -30,8 +30,11 @@ namespace OloEngine
         DisableShadowCasting = 1u << 3,
         // What rain does to it (issue #2266, include/WetShine.glsl); neither is a sealed surface,
         // which takes the whole gloss. A model names them: MeshImportSettings.h.
-        SoaksRain = 1u << 4,  // hardly any gloss: snow
-        StonyInRain = 1u << 5 // a little, like bare rock: gravel
+        SoaksRain = 1u << 4,   // hardly any gloss: snow
+        StonyInRain = 1u << 5, // a little, like bare rock: gravel
+        // Route alpha-blended Forward / Forward+ draws into DebugOverlayPass (after
+        // FoliagePass) so grass and trees do not paint over placement previews (#2287).
+        DrawAfterFoliage = 1u << 6
     };
 
     // MaterialFlag's answer for the shaders: OLO_WET_SURFACE_* in include/WetShine.glsl.

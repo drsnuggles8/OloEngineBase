@@ -240,8 +240,6 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ m_Kitchen }));
         ASSERT_NO_FATAL_FAILURE(Redo());
         EXPECT_EQ(Names::NextUndo(*m_Scene, m_Kitchen), 0u) << "building it again is the newer step";
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kTest, C::ObjectCommand{ m_Kitchen }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + C::Find(*m_Scene)->TestDurationSeconds));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ m_Kitchen }));
         EXPECT_EQ(Names::NextUndo(*m_Scene, m_Kitchen), m_Kitchen);
         ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
