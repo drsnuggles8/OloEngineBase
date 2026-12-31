@@ -36,6 +36,8 @@
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/SaveGame/SaveGameFile.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scene/TerrainGround.h"
@@ -379,6 +381,152 @@ namespace Kestrel::Tests
                     scene->SetRenderingEnabled(false);
                 }
             }
+        }
+    }
+
+    // Loads a copy of the owner's playtest save and photographs the steepest built piste
+    // near (35 m) and far (150 m, 300 m) to prove point 9 on the exact playtest world.
+    TEST(KestrelFarSnowRocksVisualEvidence, OwnerPlaytestSaveNearAndFar)
+    {
+        const auto mode = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_VISUAL");
+        const auto saveEnv = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_SAVE");
+        if (!mode || mode->empty() || !saveEnv || saveEnv->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_FAR_SNOW_ROCKS_VISUAL and OLO_KESTREL_FAR_SNOW_ROCKS_SAVE";
+        const bool vulkan = *mode == "vulkan";
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+        const std::string prefix = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_PREFIX").value_or("OwnerSave");
+
+        const std::filesystem::path sourceSave(*saveEnv);
+        ASSERT_TRUE(std::filesystem::exists(sourceSave)) << sourceSave.string();
+        const std::filesystem::path copiedSave = std::filesystem::path(::testing::TempDir()) / "olo_far_snow_rocks_owner_copy.olosave";
+        std::filesystem::copy_file(sourceSave, copiedSave, std::filesystem::copy_options::overwrite_existing);
+        struct RemoveCopy
+        {
+            std::filesystem::path Path;
+            ~RemoveCopy()
+            {
+                std::error_code ignored;
+                std::filesystem::remove(Path, ignored);
+            }
+        } removeCopy{ copiedSave };
+
+        std::vector<u8> payload;
+        ASSERT_TRUE(SaveGameFile::ReadPayload(copiedSave, payload)) << copiedSave.string();
+
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL owner save far snow rocks"));
+
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).DeserializeFromYAML(WorldOnly()));
+        scene->SetIs3DModeEnabled(true);
+        scene->SetRenderingEnabled(false);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        scene->PinGameContent();
+        scene->OnRuntimeStart();
+        struct StopRuntimeOnExit
+        {
+            Scene& Target;
+            ~StopRuntimeOnExit()
+            {
+                Target.OnRuntimeStop();
+            }
+        } stopRuntime{ *scene };
+
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, payload));
+        auto* running = Clock::Find(*scene);
+        ASSERT_NE(running, nullptr);
+        running->StepBudgetMicroseconds = 0;
+        running->Pacing.Speed = 0;
+
+        // Clear sky so we see the piste clearly at every distance.
+        if (auto* weather = Weather::Find(*scene))
+        {
+            for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
+            {
+                sky->PrecipitationMm = 0.0f;
+                sky->CloudFraction = 0.05f;
+            }
+        }
+
+        const TerrainGroundSampler ground(*scene);
+        const auto* site = Construction::Find(*scene);
+        ASSERT_NE(site, nullptr);
+        glm::vec2 bestXZ(3514.0f, -2804.5f);
+        f32 bestSlope = -1.0f;
+        u64 bestId = 0;
+        for (const auto& rec : site->Records)
+        {
+            if (rec.Kind != Construction::Kind::Trail || rec.Shape.Points.IsEmpty())
+                continue;
+            for (const glm::vec2 xz : rec.Shape.Points)
+            {
+                const f32 slope = ground.SlopeDegreesAt(xz.x, xz.y).value_or(0.0f);
+                if (slope > bestSlope)
+                {
+                    bestSlope = slope;
+                    bestXZ = xz;
+                    bestId = rec.Id;
+                }
+            }
+        }
+        const glm::vec3 target(bestXZ.x, ground.HeightAt(bestXZ.x, bestXZ.y).value_or(0.0f), bestXZ.y);
+        std::cout << "[OwnerSave] Steepest piste point on trail #" << bestId << " pos=("
+                  << target.x << ", " << target.y << ", " << target.z << ") slope=" << bestSlope << " deg\n";
+
+        auto& settings = Renderer3D::GetRendererSettings();
+        settings.Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+
+        const glm::vec3 viewDir = glm::normalize(glm::vec3(0.45f, 0.48f, 0.75f));
+        const auto outDir = editorRoot / "assets" / "tests" / "visual";
+        bool daylight = false;
+        for (const f32 dist : { 35.0f, 150.0f, 300.0f })
+        {
+            glm::vec3 eye = target + viewDir * dist;
+            if (const auto gy = ground.HeightAt(eye.x, eye.z))
+                eye.y = std::max(eye.y, *gy + 12.0f);
+            ASSERT_NO_FATAL_FAILURE(Aim(*scene, eye, target));
+            scene->SetRenderingEnabled(true);
+            const auto frames = [&](u32 count)
+            {
+                for (u32 frame = 0; frame < count; ++frame)
+                    device.Frame([&]()
+                                 {
+                                     WinterLook::Present(*scene, 1.0f / 60.0f);
+                                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+            };
+            if (!daylight)
+            {
+                frames(2);
+                for (u32 waited = 0; waited < 900 && Clock::Find(*scene)->Rate.SolarHandoff; ++waited)
+                    frames(1);
+                frames(120);
+                daylight = true;
+            }
+            frames(60);
+            const std::string filename = std::format("{}_{}_Forward_Piste_{}m.png", prefix, backend, static_cast<i32>(dist));
+            const auto pixels = CaptureUIComposite(outDir / filename);
+            ASSERT_EQ(pixels.size(), static_cast<sizet>(kCaptureWidth) * kCaptureHeight * 4);
+            const f64 centerLuma = MeanLuminance(pixels, kCaptureWidth / 2 - 160, kCaptureHeight / 2 - 90,
+                                                 kCaptureWidth / 2 + 160, kCaptureHeight / 2 + 90);
+            std::cout << "[OwnerSave] " << filename << " centerLuma=" << centerLuma << '\n';
+            EXPECT_GT(centerLuma, 5.0);
+            scene->SetRenderingEnabled(false);
         }
     }
 } // namespace Kestrel::Tests
