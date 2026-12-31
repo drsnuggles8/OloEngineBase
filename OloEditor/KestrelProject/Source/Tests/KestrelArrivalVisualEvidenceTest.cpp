@@ -84,7 +84,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl" || *mode == "dry") << *mode;
         const bool vulkan = *mode == "vulkan", dry = *mode == "dry";
         const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
-        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening" || film == "queue") << film;
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening" || film == "queue" || film == "office") << film;
 
         ASSERT_TRUE(!dry || film == "evening" || film == "queue");
         // A new game as it begins, on 1 November, and the same views once snow lies.
@@ -222,6 +222,97 @@ namespace Kestrel::Tests
         { return View{ std::move(name), focus + distance * glm::vec3(0.0f, std::sin(0.7f), std::cos(0.7f)), focus }; };
 
         const glm::vec3 stop = onGround(Metres(A::Places::kStop));
+        if (film == "office")
+        {
+            // Place and open a ticket office on clear ground between the coach stop and lift station.
+            const auto* net = PisteNetwork::Find(*scene);
+            ASSERT_NE(net, nullptr);
+            A::Point station{};
+            for (const auto& [id, node] : net->GetNodes())
+            {
+                if (node.Kind == PisteNetwork::NodeKind::LiftStation)
+                {
+                    station = node.Position;
+                    break;
+                }
+            }
+            const glm::vec2 stop2 = Metres(A::Places::kStop);
+            const glm::vec2 station2 = Metres(station);
+            bool placed = false;
+            for (const f32 frac : { 0.75f, 0.85f, 0.65f, 0.90f })
+            {
+                const glm::vec2 base = glm::mix(stop2, station2, frac);
+                for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
+                {
+                    auto cmd = C::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
+                    const auto quote = C::QuotePlacement(*scene, cmd);
+                    if (quote.Verdict.Accepted)
+                    {
+                        cmd.QuotedCost = quote.Cost;
+                        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, cmd));
+                        placed = true;
+                        break;
+                    }
+                }
+                if (placed)
+                    break;
+            }
+            ASSERT_TRUE(placed);
+            const auto* site = C::Find(*scene);
+            const u64 officeId = site->Records.Last().Id;
+            const glm::vec3 officeCenter = site->Records.Last().Center;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ officeId }));
+
+            const auto* valley = A::Of(*scene);
+            ASSERT_NE(valley, nullptr);
+            const auto door = A::OfficeOnTheWay(*scene, *valley, A::Places::kStop, station);
+            ASSERT_TRUE(door.has_value());
+            const u64 place = A::Pack(*door);
+
+            // Seed 4 staggered guests in Errand::Paying at this ticket office.
+            const u64 baseNow = Clock::Now(*scene);
+            auto& guests = Guests::Ensure(*scene);
+            guests.Present.Reset();
+            for (u32 i = 0; i < 4; ++i)
+            {
+                Guests::Guest g{};
+                g.Id = Lifts::kGuestRiderBit | (500 + i);
+                g.Act = Guests::Activity::Waiting;
+                g.About = Guests::Errand::Paying;
+                g.Where = place;
+                g.Since = baseNow + 6 * i;
+                g.WakeAt = baseNow + 60 + 6 * i;
+                guests.Present.Add(g);
+            }
+            ++guests.Revision;
+
+            // Camera 15 m away on the window/approach side, slightly elevated to see the wall and all 4 guests.
+            const glm::vec2 door2 = Metres(*door);
+            const glm::vec2 out2 = glm::normalize(stop2 - glm::vec2(officeCenter.x, officeCenter.z));
+            const glm::vec3 target(door2.x, groundAt(door2) + 1.4f, door2.y);
+            const glm::vec2 eye2 = door2 + out2 * 14.0f + glm::vec2(-out2.y, out2.x) * 5.0f;
+            const View officeView{ "Office", { eye2.x, groundAt(eye2) + 4.5f, eye2.y }, target };
+
+            // Capture 12 frames over 30 s (from baseNow + 48 s to baseNow + 75.5 s, 2.5 s apart).
+            auto& clk = Clock::Ensure(*scene);
+            std::filesystem::create_directories(directory / "office");
+            for (u32 f = 0; f < 12; ++f)
+            {
+                const f64 targetSec = static_cast<f64>(baseNow) + 48.0 + 2.5 * static_cast<f64>(f);
+                const u64 whole = static_cast<u64>(targetSec) / 60 * 60;
+                const u64 owed = static_cast<u64>((targetSec - static_cast<f64>(whole)) * 1'000'000.0);
+                clk.State.Now = whole;
+                clk.Pacing.OwedMicroseconds = owed;
+                clk.Pacing.Speed = 0;
+                for (int w = 0; w < 3; ++w)
+                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                         { frame(officeView, 1.0f / 60.0f); }));
+                const auto file = directory / "office" / std::format("{:02}.png", f);
+                const auto pixels = CaptureUIComposite(file);
+                ASSERT_FALSE(pixels.empty()) << file.string();
+            }
+            return;
+        }
         if (film == "evening" || film == "queue")
         {
             // Skis off at the lift, home to a house of the village, into the coach, and the coaches leave. When and where

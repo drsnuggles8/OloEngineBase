@@ -384,6 +384,33 @@ namespace Kestrel::Tests
             for (int i = 0; i < 4; ++i)
                 scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
 
+            if (Env::Get("OLO_KESTREL_THEME_NOTICES") == "1")
+            {
+                // Messages panel (Events) with Clear all & per-row dismiss across all 4 themes at 100% and 200% text.
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    (void)capture(themeCase, { 15, "Events" }, liftId, 1.0f);
+                    (void)capture(themeCase, { 15, "Events" }, liftId, 2.0f);
+                }
+                // Lift panel with test progress bar at ~50%, both running (Watch) and paused.
+                if (auto* clock = Clock::Find(*scene))
+                {
+                    clock->Pacing.Speed = Clock::kWatchSpeed;
+                    clock->Pacing.OwedMicroseconds = 30'000'000ull; // halfway through 60 s test
+                }
+                (void)capture(kThemes[0], { 0, "LiftTestHalfRunning" }, liftId, 1.0f);
+                (void)capture(kThemes[1], { 0, "LiftTestHalfRunning" }, liftId, 1.0f);
+                if (auto* clock = Clock::Find(*scene))
+                {
+                    clock->Pacing.Speed = 0; // paused, keeping OwedMicroseconds
+                    clock->Pacing.OwedMicroseconds = 30'000'000ull;
+                }
+                (void)capture(kThemes[0], { 0, "LiftTestHalfPaused" }, liftId, 1.0f);
+                (void)capture(kThemes[1], { 0, "LiftTestHalfPaused" }, liftId, 1.0f);
+                Accessibility::Reset();
+                return;
+            }
+
             const auto built = LiftTool::FindBuilt(*scene, liftId);
             ASSERT_TRUE(built);
             const auto trail = FirstDescent::Run(*scene, *built);
