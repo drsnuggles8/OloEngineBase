@@ -1658,6 +1658,7 @@ namespace Kestrel.UI
         private (int Open, float Growth, float Width, float Height, MapOverlay Overlay) m_LegendKey;
         private int m_LegendTicks;
         private bool m_LegendCovered;
+        internal Vector4 SafeMapRoom { get; private set; }
 
         // What is open shares the canvas (#2097). A panel that would cover the selection's closes, or the
         // selection's does when it was there first; the readout and the feed keep left of what stands at the
@@ -1697,7 +1698,9 @@ namespace Kestrel.UI
             }
 
             float edge = HudLayout.Canvas.X - HudLayout.Margin + KestrelStyle.PanelGap, above = 0;
-            m_Messages.Lay(RoomForMessages());
+            Vector4 room = RoomForMessages();
+            m_Messages.Lay(room);
+            SafeMapRoom = new Vector4(room.X, room.Y, Math.Min(room.Z, HudLayout.FreeRight), room.W);
             bool covered = false;
             int open = 0, bit = 1;
             float free = HudLayout.Canvas.Y - HudLayout.Margin - HudLayout.LegendLeast - KestrelStyle.PanelGap;

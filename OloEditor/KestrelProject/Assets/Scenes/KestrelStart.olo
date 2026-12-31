@@ -809,6 +809,10 @@ Entities:
         - 220900000000003
         - 220900000000004
         - 220900000000005
+        - 228700000000001
+        - 228700000000006
+        - 228700000000008
+        - 228700000000011
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -931,6 +935,197 @@ Entities:
       TextureHandle: 12992425238598458801
       Color: [1, 1, 1, 1]
       IconName: ""
+  - Entity: 228700000000001
+    TagComponent:
+      Tag: Trail Build Button
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children:
+        - 228700000000002
+        - 228700000000003
+        - 228700000000004
+        - 228700000000005
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [120, 32]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.08, 0.38, 0.24, 1]
+  - Entity: 228700000000002
+    TagComponent:
+      Tag: Trail Build Icon
+    RelationshipComponent:
+      ParentHandle: 228700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 8]
+      SizeDelta: [16, 16]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: "check"
+  - Entity: 228700000000003
+    TagComponent:
+      Tag: Trail Build Label
+    RelationshipComponent:
+      ParentHandle: 228700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [28, 6]
+      SizeDelta: [48, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Build"
+      FontSize: 15
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228700000000004
+    TagComponent:
+      Tag: Trail Build Rule
+    RelationshipComponent:
+      ParentHandle: 228700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [80, 6]
+      SizeDelta: [1, 20]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [1, 1, 1, 0.45]
+  - Entity: 228700000000005
+    TagComponent:
+      Tag: Trail Build Price
+    RelationshipComponent:
+      ParentHandle: 228700000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [86, 6]
+      SizeDelta: [48, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 15
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 228700000000006
+    TagComponent:
+      Tag: Trail Cancel Button
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children:
+        - 228700000000007
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [32, 32]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.68, 0.12, 0.10, 1]
+  - Entity: 228700000000007
+    TagComponent:
+      Tag: Trail Cancel Icon
+    RelationshipComponent:
+      ParentHandle: 228700000000006
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 8]
+      SizeDelta: [16, 16]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: "close"
+  - Entity: 228700000000008
+    TagComponent:
+      Tag: Trail Build Reason
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children:
+        - 228700000000009
+        - 228700000000010
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [180, 32]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.96, 0.94, 0.90, 0.96]
+  - Entity: 228700000000009
+    TagComponent:
+      Tag: Trail Build Reason Icon
+    RelationshipComponent:
+      ParentHandle: 228700000000008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 8]
+      SizeDelta: [16, 16]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [0.68, 0.12, 0.10, 1]
+      IconName: "problems"
+  - Entity: 228700000000010
+    TagComponent:
+      Tag: Trail Build Reason Text
+    RelationshipComponent:
+      ParentHandle: 228700000000008
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [28, 6]
+      SizeDelta: [144, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 13
+      Color: [0.07, 0.09, 0.11, 1]
+      Alignment: 3
+  - Entity: 228700000000011
+    TagComponent:
+      Tag: Trail Width Tag
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children:
+        - 228700000000012
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [48, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.07, 0.24, 0.47, 0.96]
+  - Entity: 228700000000012
+    TagComponent:
+      Tag: Trail Width Text
+    RelationshipComponent:
+      ParentHandle: 228700000000011
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [6, 3]
+      SizeDelta: [36, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 13
+      Color: [1, 1, 1, 1]
+      Alignment: 4
   - Entity: 173000000001001
     TagComponent:
       Tag: Kestrel HUD

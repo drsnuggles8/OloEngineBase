@@ -125,6 +125,8 @@ namespace Kestrel
         private Vector3? m_Grip;
         private ulong m_Finish;
         private Vector3 m_FinishPlace, m_CaughtPlace;
+        internal const float DoubleClickSeconds = 0.40f;
+        private float m_LastPointClickAge = float.MaxValue;
 
         private static readonly KeyCode[] s_TrackedKeys =
         {
@@ -142,6 +144,41 @@ namespace Kestrel
         internal bool WantsKeyboard => Naming || (Active && Input.IsKeyJustPressed(KeyCode.F2));
         internal int BadSection => m_Shown.BadSection;
         internal int Count => m_Line.Count;
+        internal bool IsEditing => m_Edit != 0;
+        internal bool IsWaiting => m_Waiting;
+        internal long QuotedCost => m_Shown.Cost;
+        internal bool HasCost => m_Line.Count >= 2 && m_KnotCount >= 2 && m_Shown.Cost > 0;
+        internal Vector3? LastPoint => m_Line.Count > 0 ? PlaceOf(m_Line.Count - 1) : (Vector3?)null;
+        internal uint SelectedWidthCm => Selected?.WidthCm ?? 0;
+        internal bool TryGetWidthGrips(out Vector3 left, out Vector3 right)
+        {
+            if (Selected != null && Side(m_Selected, -1) is Vector3 a && Side(m_Selected, 1) is Vector3 b)
+            {
+                left = a;
+                right = b;
+                return true;
+            }
+            left = right = Vector3.Zero;
+            return false;
+        }
+        internal bool CanBuild => Active && !Naming && !m_Waiting && m_Line.Count >= 2 && Refusal == null && m_Problem == null && m_Signs.Count > 0;
+        internal string BuildBlockedReason
+        {
+            get
+            {
+                if (m_Waiting)
+                    return $"Building {m_Name}…";
+                if (m_Problem != null)
+                    return m_Problem;
+                if (m_Signs.Count == 0)
+                    return "This resort has no piste difficulties.";
+                if (Refusal != null)
+                    return Refusal;
+                if (m_Line.Count < 2)
+                    return "Click another point to finish the piste.";
+                return null;
+            }
+        }
         /// <summary>Where the camera is, in absolute metres.</summary>
         internal Vector3 Eye { set => m_Drawing.Eye = value; }
         private Point Selected => m_Selected >= 0 ? m_Line[m_Selected] : null;
@@ -240,6 +277,7 @@ namespace Kestrel
             m_Selected = -1;
             m_Drag = Drag.None;
             m_Live = null;
+            m_LastPointClickAge = float.MaxValue;
             ClearFit();
             m_Drawing.Hide();
         }
@@ -314,6 +352,57 @@ namespace Kestrel
             SketchChanged();
             m_Line.RemoveAt(m_Selected);
             m_Selected = Math.Min(m_Selected, m_Line.Count - 1);
+            m_LastPointClickAge = float.MaxValue;
+        }
+
+        /// <summary>Deletes the pointed-at point, or the last point when the pointer is elsewhere (#2287).</summary>
+        internal bool DeleteAt(Vector3? pointer)
+        {
+            if (Naming || m_Waiting || m_Line.Count == 0)
+                return false;
+            int target = m_Line.Count - 1;
+            if (pointer is Vector3 at)
+            {
+                int handle = HandleAt(at, out bool side);
+                if (handle >= 0 && !side)
+                    target = handle;
+            }
+            m_Selected = target;
+            m_Drag = Drag.None;
+            m_Grip = null;
+            Delete();
+            return true;
+        }
+
+        /// <summary>Returns true on the release of a right-click over the world that did not drag the camera.</summary>
+        internal static bool PollRightClick(ref bool wasDown, ref bool startedOverWorld, ref bool dragged, ref Vector2 pressPos,
+                                            bool down, bool overWorld, Vector2 cursor, float slop = 5.0f)
+        {
+            if (down && !wasDown)
+            {
+                startedOverWorld = overWorld;
+                dragged = false;
+                pressPos = cursor;
+            }
+            else if (down && wasDown)
+            {
+                if (startedOverWorld && !dragged)
+                {
+                    float dx = cursor.X - pressPos.X, dy = cursor.Y - pressPos.Y;
+                    if (dx * dx + dy * dy > slop * slop)
+                        dragged = true;
+                }
+            }
+            else if (!down && wasDown)
+            {
+                bool fire = startedOverWorld && !dragged && overWorld;
+                startedOverWorld = false;
+                dragged = false;
+                wasDown = false;
+                return fire;
+            }
+            wasDown = down;
+            return false;
         }
 
         // From any point straight to the bottom station: the module's choice of it, with the curve into it.
@@ -405,6 +494,7 @@ namespace Kestrel
         {
             m_Drag = Drag.None;
             m_Grip = null;
+            m_LastPointClickAge = float.MaxValue;
             foreach (KeyCode key in s_TrackedKeys)
                 m_Held[(int)key] = true;
         }
@@ -461,9 +551,11 @@ namespace Kestrel
             }
         }
 
-        public string Update(Vector3? cursor, bool click, bool active, BuildRequest request)
+        public string Update(Vector3? cursor, bool click, bool active, BuildRequest request, float dt = 0)
         {
             SubmittedSubject = null;
+            if (dt > 0 && m_LastPointClickAge < 10f)
+                m_LastPointClickAge = Math.Min(10f, m_LastPointClickAge + dt);
             string status = UpdateSketch(cursor, click, active, request);
             // Sample every tracked shortcut key on every tick so a key held
             // while naming or outside the viewport cannot fire as a new press
@@ -471,6 +563,24 @@ namespace Kestrel
             foreach (KeyCode key in s_TrackedKeys)
                 m_Held[(int)key] = Input.IsKeyDown(key);
             return status;
+        }
+
+        /// <summary>Submits the current sketch for building or editing, as Enter, the Build button or
+        /// double-clicking the last point does. Returns true when a command was submitted.</summary>
+        internal bool TryBuild(BuildRequest request)
+        {
+            if (!Active || Naming || m_Waiting || m_Problem != null || m_Signs.Count == 0 || m_Line.Count < 2 || request == null || request.IsPending)
+                return false;
+            m_CommandRefusal = EditRefusal = null;
+            Refit(null, 0);
+            // Said until the sketch changes, or the next look at the open end would replace it at once.
+            m_CommandRefusal = m_PreviewRefusal;
+            if (m_PreviewRefusal != null)
+                return false;
+            request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Fit),
+                          m_Edit == 0 ? $"{m_Name} is built. Select it and choose Open." : $"{m_Name} is changed. Choose Open.");
+            TrackSubmission(request);
+            return true;
         }
 
         internal bool Confirm(bool down, bool latched)
@@ -545,20 +655,12 @@ namespace Kestrel
                     Delete();
                 }
             }
-            ulong caught = FollowPointer(cursor, click && active, out Vector3? live);
+            ulong caught = FollowPointer(cursor, click && active, out Vector3? live, out bool doubleClickBuild);
 
-            bool build = active && Confirm(Input.IsKeyDown(KeyCode.Enter), Input.IsKeyJustPressed(KeyCode.Enter)) && !request.IsPending;
+            bool build = (doubleClickBuild || (active && Confirm(Input.IsKeyDown(KeyCode.Enter), Input.IsKeyJustPressed(KeyCode.Enter)))) && !request.IsPending;
             if (build)
             {
-                m_CommandRefusal = EditRefusal = null;
-                Refit(null, 0);
-                // Said until the sketch changes, or the next look at the open end would replace it at once.
-                m_CommandRefusal = m_PreviewRefusal;
-                if (m_PreviewRefusal == null)
-                {
-                    request.Track(GameCommands.Submit("Kestrel.BuildTrail", m_Fit), m_Edit == 0 ? $"{m_Name} is built. Select it and choose Open." : $"{m_Name} is changed. Choose Open.");
-                    TrackSubmission(request);
-                }
+                TryBuild(request);
             }
             else
             {
@@ -574,9 +676,10 @@ namespace Kestrel
 
         // The pointer: it drags a handle, adds a point to the line or to its end, or leads the open end along.
         // Returns the station or point it has caught, and the place the open end follows it to.
-        private ulong FollowPointer(Vector3? cursor, bool click, out Vector3? live)
+        private ulong FollowPointer(Vector3? cursor, bool click, out Vector3? live, out bool doubleClickBuild)
         {
             live = null;
+            doubleClickBuild = false;
             if (!Input.IsMouseButtonDown(0) && !click)
                 m_Drag = Drag.None;
             if (!cursor.HasValue)
@@ -587,6 +690,7 @@ namespace Kestrel
                 if (Flat(grip, pointer) < 0.4f * m_Drawing.HandleRadius(grip))
                     return 0;
                 m_Grip = null;
+                m_LastPointClickAge = float.MaxValue;
             }
             if (m_Drag == Drag.Point && Selected != null)
                 return MoveSelected(pointer);
@@ -603,18 +707,32 @@ namespace Kestrel
             }
             bool move = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             if (click && move && Selected != null)
+            {
+                m_LastPointClickAge = float.MaxValue;
                 return MoveSelected(pointer);
+            }
             int handle = HandleAt(pointer, out bool side);
             if (click && handle >= 0)
             {
+                if (!side && handle == m_Line.Count - 1 && m_Line.Count >= 2 && m_LastPointClickAge <= DoubleClickSeconds)
+                {
+                    m_Selected = handle;
+                    m_Drag = Drag.None;
+                    m_Grip = null;
+                    m_LastPointClickAge = float.MaxValue;
+                    doubleClickBuild = true;
+                    return 0;
+                }
                 m_Selected = handle;
                 m_Drag = side ? Drag.Width : Drag.Point;
                 m_Grip = pointer;
+                m_LastPointClickAge = !side && handle == m_Line.Count - 1 ? 0 : float.MaxValue;
                 return 0;
             }
             bool open = !Finished && m_Line.Count < DrawLimit;
             if (click && !open && SectionAt(pointer, out int index, out uint widthCm))
             {
+                m_LastPointClickAge = float.MaxValue;
                 if (Insert(index, pointer, 0, widthCm))
                 {
                     m_Drag = Drag.Point;
@@ -631,7 +749,9 @@ namespace Kestrel
             }
             if (!click)
                 return m_Line.Count == 0 || live.HasValue ? caught : 0;
+            int before = m_Line.Count;
             Place(pointer, caught, false);
+            m_LastPointClickAge = m_Line.Count > before ? 0 : float.MaxValue;
             return 0;
         }
 
@@ -709,7 +829,7 @@ namespace Kestrel
             {
                 for (int sign = -1; sign <= 1; sign += 2)
                 {
-                    if (Side(m_Selected, sign) is Vector3 at && Flat(at, pointer) < m_Drawing.HandleRadius(at))
+                    if (Side(m_Selected, sign) is Vector3 at && Flat(at, pointer) < 1.2f * m_Drawing.HandleRadius(at))
                     {
                         side = true;
                         return m_Selected;
@@ -804,7 +924,7 @@ namespace Kestrel
             else
             {
                 string price = KestrelMoney.FormatMoney(m_Shown.Cost);
-                next = m_Edit == 0 ? $"{price}   Enter builds it" : $"{price}   Enter changes the piste   {KestrelMoney.FormatMoney(m_Shown.Credit)} back for the old one";
+                next = m_Edit == 0 ? $"{price}   Click Build or double-click the last point" : $"{price}   Click Change or double-click the last point   {KestrelMoney.FormatMoney(m_Shown.Credit)} back for the old one";
                 if (Finished)
                     next += "   Drag a point, or click the piste to add one.";
                 else if (m_Finish != 0)
@@ -841,7 +961,7 @@ namespace Kestrel
             {
                 for (int sign = -1; sign <= 1; sign += 2)
                     if (Side(m_Selected, sign) is Vector3 at)
-                        m_Drawing.SideHandle(at, color);
+                        m_Drawing.WidthGrip(at, m_Drag == Drag.Width);
             }
             if (live.HasValue && caught == 0)
                 m_Drawing.SideHandle(live.Value, color);

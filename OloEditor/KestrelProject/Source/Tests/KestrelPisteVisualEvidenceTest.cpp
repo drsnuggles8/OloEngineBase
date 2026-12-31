@@ -30,6 +30,7 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/Input.h"
 #include "OloEngine/Core/SyntheticInput.h"
@@ -37,6 +38,9 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
 #include "OloEngine/Terrain/GroundMark.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -407,6 +411,322 @@ namespace Kestrel::Tests
         std::cout << "[Piste] " << backend << ": the drawing changes " << drawn << " pixels, the built piste " << marked << '\n';
         EXPECT_GT(drawn, 8'000u);
         EXPECT_GT(marked, 4'000u);
+#else
+        GTEST_SKIP() << "C# scripting disabled in this build";
+#endif
+    }
+
+    // Visual evidence for #2287 (mouse-only piste finishing: Build/Cancel sign, disabled reason,
+    // width grips + metre sign, 100/200/300% UI text, all four themes, near screen edge & messages,
+    // and live click/grip/right-drag/Escape verification).
+    // Run with OLO_KESTREL_PISTE_SIGN_VISUAL=gl or vulkan.
+    TEST(KestrelPisteSignVisualEvidence, CapturesSignAndControlsAcrossThemesAndScales)
+    {
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        const auto mode = Env::Get("OLO_KESTREL_PISTE_SIGN_VISUAL");
+        if (!mode || mode->empty())
+            GTEST_SKIP() << "Set OLO_KESTREL_PISTE_SIGN_VISUAL=gl or vulkan to capture the piste build sign";
+        const bool vulkan = (*mode == "vulkan" || *mode == "Vulkan");
+        const std::string backend = vulkan ? "Vulkan" : "OpenGL";
+
+        const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
+        struct RestoreCwd
+        {
+            std::filesystem::path Path = std::filesystem::current_path();
+            ~RestoreCwd()
+            {
+                std::error_code ignored;
+                std::filesystem::current_path(Path, ignored);
+            }
+        } restoreCwd;
+        std::filesystem::current_path(editorRoot);
+
+        VisualCaptureDevice device;
+        ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL piste sign capture"));
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetIs3DModeEnabled(true);
+        scene->SetRenderingEnabled(false);
+        scene->OnViewportResize(kCaptureWidth, kCaptureHeight);
+        Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
+        for (const auto entity : scene->GetAllEntitiesWith<KestrelConstructionComponent>())
+            Entity{ entity, scene.Raw() }.GetComponent<KestrelConstructionComponent>().OpeningCapital = 1'000'000;
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        scene->OnRuntimeStart();
+        struct StopRuntimeOnExit
+        {
+            Ref<Scene>& Target;
+            ~StopRuntimeOnExit()
+            {
+                Accessibility::Reset();
+                SyntheticInput::Reset();
+                Input::DiscardPendingKeyPresses();
+                Target->OnRuntimeStop();
+            }
+        } stopRuntime{ scene };
+        SceneTransition::ApplySceneRenderSettings(*scene);
+        auto& clock = *Clock::Find(*scene);
+        clock.StepBudgetMicroseconds = 0;
+        clock.Pacing.Speed = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 10 * 3'600, 0));
+        if (auto* weather = Weather::Find(*scene))
+        {
+            for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
+            {
+                sky->TemperatureC = -8.0f;
+                sky->PrecipitationMm = 0.0f;
+                sky->CloudFraction = 0.05f;
+                sky->RelativeHumidity = 0.5f;
+                sky->WindMetresPerSecond = 2.0f;
+            }
+        }
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
+        const auto built = LiftTool::FindBuilt(*scene, C::Find(*scene)->Records[0].Id);
+        ASSERT_TRUE(built);
+        const auto run = FirstDescent::Run(*scene, *built);
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* applyPreset = themeChecks.GetMethod("ApplyPreset", 1);
+        ASSERT_NE(applyPreset, nullptr);
+
+        scene->SetRenderingEnabled(true);
+        const auto save = [&](const std::string& name)
+        {
+            const auto path = editorRoot / "assets" / "tests" / "visual" / ("KestrelPisteSign_" + backend + "_" + name + ".png");
+            std::cout << "[PisteSign] " << path.string() << '\n';
+            return CaptureUIComposite(path);
+        };
+        const auto step = [&](u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+            {
+                device.Frame([&]
+                             {
+                    GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                    WinterLook::Present(*scene, 1.0f / 60.0f);
+                    scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
+            }
+        };
+        const auto setTheme = [&](i32 id)
+        {
+            void* arg = &id;
+            bool threw = false;
+            (void)themeChecks.InvokeMethod(nullptr, applyPreset, &arg, &threw);
+            ASSERT_FALSE(threw);
+            step(4);
+        };
+        const auto setTextScale = [&](f32 scale)
+        {
+            auto a = Accessibility::Get();
+            a.UITextScale = scale;
+            Accessibility::Set(a);
+            step(4);
+        };
+        const auto press = [&](KeyCode key)
+        {
+            SyntheticInput::SetKey(key, true);
+            Input::OnKeyAction(key, true);
+            step(2);
+            SyntheticInput::SetKey(key, false);
+            Input::OnKeyAction(key, false);
+            step(2);
+        };
+        const auto place = [&](const PisteNetwork::Point& point, glm::vec2 aside = {})
+        {
+            const glm::vec2 at = glm::vec2(static_cast<f32>(point.X), static_cast<f32>(point.Z)) * 0.01f + aside;
+            return glm::vec3(at.x, C::GroundHeight(*scene, at).value_or(0.0f), at.y);
+        };
+        const auto clickPixel = [&](glm::vec2 px)
+        {
+            SyntheticInput::SetMousePosition(px);
+            step(2);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
+            step(2);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
+            step(4);
+        };
+        const auto clickWorld = [&](const glm::vec3& where)
+        {
+            const auto pixel = PixelOf(*scene, where);
+            ASSERT_TRUE(pixel) << "point behind camera";
+            clickPixel(*pixel);
+        };
+        const auto isShown = [&](const char* tag)
+        {
+            Entity e = scene->FindEntityByName(tag);
+            if (!e || !e.HasComponent<UIRectTransformComponent>())
+                return false;
+            return e.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x < 50'000.0f;
+        };
+        const auto centerOf = [&](const char* tag) -> std::optional<glm::vec2>
+        {
+            Entity e = scene->FindEntityByName(tag);
+            if (!e || !e.HasComponent<UIResolvedRectComponent>())
+                return std::nullopt;
+            const auto& r = e.GetComponent<UIResolvedRectComponent>();
+            return r.m_Position + r.m_Size * 0.5f;
+        };
+
+        SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+        setTheme(1); // Alpine Enamel
+        setTextScale(1.0f);
+        step(25);
+
+        const auto top = run.Points[0], bottom = run.Points[run.Count - 1];
+        const PisteNetwork::Point upper{ top.X + (bottom.X - top.X) / 3, top.Z + (bottom.Z - top.Z) / 3 };
+        const PisteNetwork::Point lower{ top.X + 2 * (bottom.X - top.X) / 3, top.Z + 2 * (bottom.Z - top.Z) / 3 };
+
+        // 1. One point only: Build disabled with reason plate beside it, Cancel enabled.
+        press(Key::T);
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(top)));
+        step(6);
+        EXPECT_TRUE(isShown("Trail Build Button"));
+        EXPECT_TRUE(isShown("Trail Cancel Button"));
+        EXPECT_TRUE(isShown("Trail Build Reason"));
+        EXPECT_FALSE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable);
+        ASSERT_FALSE(save("OnePoint").empty());
+
+        // 2. Valid piste with width grips & metre sign across all four themes.
+        for (u32 i = 1; i < run.Count; ++i)
+            ASSERT_NO_FATAL_FAILURE(clickWorld(place(run.Points[i])));
+        // Select a middle point so the width grips and metre sign stand cleanly beside the piste.
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(run.Points[1])));
+        // Widen slightly with ] so the metre sign shows a non-default width (e.g. 20 m).
+        for (int w = 0; w < 4; ++w)
+            press(Key::RightBracket);
+        step(10);
+        EXPECT_TRUE(isShown("Trail Build Button"));
+        EXPECT_TRUE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable);
+        EXPECT_FALSE(isShown("Trail Build Reason"));
+        EXPECT_TRUE(isShown("Trail Width Tag"));
+
+        struct ThemeCase
+        {
+            i32 Id;
+            const char* Name;
+        };
+        constexpr std::array<ThemeCase, 4> kThemes = { {
+            { 0, "GlacierInstrument" },
+            { 1, "AlpineEnamel" },
+            { 2, "TimberAndBrass" },
+            { 3, "MapAndNotebook" },
+        } };
+        for (const auto& t : kThemes)
+        {
+            setTheme(t.Id);
+            ASSERT_FALSE(save(std::string("Valid_") + t.Name).empty());
+        }
+
+        // 3. Valid piste at 200% and 300% UI scale (Alpine Enamel).
+        setTheme(1);
+        setTextScale(2.0f);
+        ASSERT_FALSE(save("Valid_Text200").empty());
+        setTextScale(3.0f);
+        ASSERT_FALSE(save("Valid_Text300").empty());
+        setTextScale(1.0f);
+
+        // 4. Sign near the screen edge: pan camera right with D so the last point moves to the left edge.
+        SyntheticInput::SetKey(Key::D, true);
+        step(35);
+        SyntheticInput::SetKey(Key::D, false);
+        step(8);
+        ASSERT_FALSE(save("NearEdge").empty());
+        // Pan back.
+        SyntheticInput::SetKey(Key::A, true);
+        step(35);
+        SyntheticInput::SetKey(Key::A, false);
+        step(8);
+
+        // 5. Refused piste at 100%, 200%, 300% UI scale.
+        press(Key::Escape);
+        step(4);
+        EXPECT_FALSE(isShown("Trail Build Button")) << "Escape cancels the trail tool and hides the sign";
+        press(Key::T);
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(top)));
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(upper, { 55.0f, 0.0f })));
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(lower, { -55.0f, 0.0f })));
+        step(10);
+        EXPECT_TRUE(isShown("Trail Build Button"));
+        EXPECT_FALSE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable);
+        EXPECT_TRUE(isShown("Trail Build Reason"));
+        ASSERT_FALSE(save("Refused_Text100").empty());
+        setTextScale(2.0f);
+        ASSERT_FALSE(save("Refused_Text200").empty());
+        setTextScale(3.0f);
+        ASSERT_FALSE(save("Refused_Text300").empty());
+        setTextScale(1.0f);
+
+        // 6. Live interaction checks: right-drag keeps points, right-click deletes, clicking Build submits
+        // without placing an extra point behind the button, and NearMessages captures the sign beside messages.
+        press(Key::Escape);
+        step(4);
+        EXPECT_FALSE(isShown("Trail Build Button"));
+
+        const i32 recordsBefore = C::Find(*scene)->Records.Num();
+        const glm::vec3 freeA = place(run.Points[1], { 35.0f, 0.0f });
+        const glm::vec3 freeB = place(run.Points[2], { 35.0f, 0.0f });
+        press(Key::T);
+        ASSERT_NO_FATAL_FAILURE(clickWorld(freeA));
+        ASSERT_NO_FATAL_FAILURE(clickWorld(freeB));
+        step(8);
+        EXPECT_TRUE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable);
+
+        // Right-drag turns camera and must NOT delete the second point.
+        SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+        step(2);
+        SyntheticInput::SetMouseButton(Mouse::ButtonRight, true);
+        step(2);
+        SyntheticInput::SetMousePosition({ 1040.0f, 540.0f });
+        step(4);
+        SyntheticInput::SetMouseButton(Mouse::ButtonRight, false);
+        step(6);
+        EXPECT_TRUE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable)
+            << "right-drag must turn the camera without deleting a point";
+
+        // Right-click without drag deletes the last point -> back to 1 point -> Build disabled.
+        SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+        step(2);
+        SyntheticInput::SetMouseButton(Mouse::ButtonRight, true);
+        step(2);
+        SyntheticInput::SetMouseButton(Mouse::ButtonRight, false);
+        step(6);
+        EXPECT_FALSE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable)
+            << "right-click without drag deletes the last point";
+
+        // Place second point again (non-station, so FitTrail adds no bends) and click Build on screen!
+        ASSERT_NO_FATAL_FAILURE(clickWorld(freeB));
+        step(8);
+        EXPECT_TRUE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable)
+            << scene->FindEntityByName("Trail Build Reason Text").GetComponent<UITextComponent>().m_Text;
+        const auto buildCenter = centerOf("Trail Build Button");
+        ASSERT_TRUE(buildCenter);
+        clickPixel(*buildCenter);
+        step(25);
+        ASSERT_EQ(C::Find(*scene)->Records.Num(), recordsBefore + 1) << "clicking Build submits the piste";
+        EXPECT_EQ(C::Find(*scene)->Records.Last().Shape.Points.Num(), 2) << "clicking Build must not also set a point on the mountain";
+        EXPECT_FALSE(isShown("Trail Build Button")) << "sign hides once the piste is built";
+
+        // Building the piste added a message to HUD Feed; draw a new piste and pan so the last point sits
+        // right in the upper-left message area, verifying the sign dodges HUD Feed.
+        press(Key::T);
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(top)));
+        ASSERT_NO_FATAL_FAILURE(clickWorld(place(run.Points[1], { 40.0f, 0.0f })));
+        SyntheticInput::SetKey(Key::D, true);
+        SyntheticInput::SetKey(Key::S, true);
+        step(16);
+        SyntheticInput::SetKey(Key::D, false);
+        SyntheticInput::SetKey(Key::S, false);
+        step(10);
+        ASSERT_FALSE(save("NearMessages").empty());
+
+        press(Key::Escape);
+        setTheme(1);
+        setTextScale(1.0f);
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif
