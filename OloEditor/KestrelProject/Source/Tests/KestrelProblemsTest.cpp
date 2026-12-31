@@ -1105,7 +1105,7 @@ namespace Kestrel::Tests
         EXPECT_TRUE(listed(Cause::NotGroomed));
         snow.Operations.Last().Result = Snow::Outcome::Packed;
         EXPECT_FALSE(listed(Cause::NotGroomed));
-        snow.Operations.Pop();
+        Simulation::WorldEntity(scene).RemoveComponent<KestrelSnowpackComponent>();
 
         // 8. Unswept & SweepPending -> cleared when patrol sweeps.
         ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });

@@ -1761,9 +1761,11 @@ namespace Kestrel::Tests
             const glm::vec2 base = glm::mix(stop2, station2, frac);
             for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
             {
-                const auto cmd = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
-                if (Construction::QuotePlacement(scene, cmd).Verdict.Accepted)
+                auto cmd = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
+                const auto quote = Construction::QuotePlacement(scene, cmd);
+                if (quote.Verdict.Accepted)
                 {
+                    cmd.QuotedCost = quote.Cost;
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, cmd));
                     placed = true;
                     break;
