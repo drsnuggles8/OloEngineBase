@@ -1151,6 +1151,31 @@ namespace OloEngine
             id = (id ^ (id >> 29u)) * 0xBF58476D1CE4E5B9ull;
             stamp += id ^ (id >> 32u);
         }
+        // Adjacent tiles draw central rim crowns (TreesBeyond): hash the rim trees that reach
+        // this tile so a height or clearing edit on the shared rim invalidates only this tile.
+        if (square != glm::ivec2(0))
+        {
+            const glm::vec2 extent(m_Dimensions);
+            const glm::vec2 offset = glm::vec2(-square) * extent;
+            u64 rimHash = 0;
+            for (i32 layer = 0; layer < m_Rim.Num(); ++layer)
+            {
+                for (const auto& tree : m_Rim[layer])
+                {
+                    const f32 x = tree.m_Row.PositionScale.x + offset.x;
+                    const f32 z = tree.m_Row.PositionScale.z + offset.y;
+                    if (x > -m_Reach && z > -m_Reach && x < extent.x + m_Reach && z < extent.y + m_Reach)
+                    {
+                        u64 h = (static_cast<u64>(layer) << 48u) ^ (static_cast<u64>(tree.m_CellX) << 24u) ^ tree.m_CellZ;
+                        h ^= static_cast<u64>(std::bit_cast<u32>(tree.m_Row.PositionScale.w)) << 32u;
+                        h ^= static_cast<u64>(std::bit_cast<u32>(tree.m_Row.RotationHeight.y));
+                        h = (h ^ (h >> 29u)) * 0xBF58476D1CE4E5B9ull;
+                        rimHash += h ^ (h >> 32u);
+                    }
+                }
+            }
+            stamp ^= rimHash * kMix;
+        }
         return stamp;
     }
 
@@ -1734,6 +1759,16 @@ namespace OloEngine
             return lo.x < 0.0f || lo.y < 0.0f || hi.x > dimensions.x || hi.y > dimensions.y; });
     }
 
+    bool ForestCanopy::ClearingReachesBorder(std::span<const ForestCorridor> clearings, glm::vec3 dimensions, f32 crownReach)
+    {
+        const f32 margin = std::max(crownReach, 0.0f);
+        return std::ranges::any_of(clearings, [dimensions, margin](const ForestCorridor& cut)
+                                   {
+            const auto lo = glm::min(cut.From, cut.To) - 0.5f * cut.Width;
+            const auto hi = glm::max(cut.From, cut.To) + 0.5f * cut.Width;
+            return lo.x < margin || lo.y < margin || hi.x > dimensions.x - margin || hi.y > dimensions.y - margin; });
+    }
+
     bool ForestCanopy::ClearingReachesTile(std::span<const ForestCorridor> clearings, glm::ivec2 square,
                                            glm::vec3 dimensions, f32 crownReach)
     {
@@ -1747,7 +1782,8 @@ namespace OloEngine
                                    { return MayReach(cut, origin + half, halfSize); });
     }
 
-    bool ForestCanopy::CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit) const
+    bool ForestCanopy::CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit,
+                                  std::optional<glm::vec4> heightEditRegion) const
     {
         if (IsForceFullRebuildForTesting())
             return false;
@@ -1756,11 +1792,21 @@ namespace OloEngine
             (!allowHeightEdit && m_HeightRevision != terrain.GetHeightRevision()) || !Math::BitwiseEqual(m_Dimensions, dimensions) ||
             map->second->GetWidth() != kCentreMapSize || map->second->GetHeight() != kCentreMapSize)
             return false;
+        const bool hasNeighbours = m_Maps.size() > 1u;
+        const f32 reach = hasNeighbours ? CrownReach(m_Layers) : 0.0f;
+        if (hasNeighbours && allowHeightEdit && m_HeightRevision != terrain.GetHeightRevision())
+        {
+            if (!heightEditRegion || heightEditRegion->x < reach || heightEditRegion->y < reach ||
+                heightEditRegion->z > dimensions.x - reach || heightEditRegion->w > dimensions.y - reach)
+                return false;
+        }
         if (m_ClearingRevision == terrain.GetClearingRevision())
             return true;
         const TArray<ForestCorridor> changed =
             ChangedClearings({ m_Clearings.GetData(), static_cast<sizet>(m_Clearings.Num()) }, terrain.GetForestClearings());
-        return !ClearingReachesHorizon({ changed.GetData(), static_cast<sizet>(changed.Num()) }, dimensions);
+        const std::span<const ForestCorridor> changedSpan(changed.GetData(), static_cast<sizet>(changed.Num()));
+        return hasNeighbours ? !ClearingReachesBorder(changedSpan, dimensions, reach)
+                             : !ClearingReachesHorizon(changedSpan, dimensions);
     }
 
     f32 ForestCanopy::CrownReach(const TArray<FoliageLayer>& layers)

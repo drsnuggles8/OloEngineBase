@@ -70,9 +70,11 @@ namespace Kestrel::Tests
         struct StepMeasurement
         {
             std::string Name;
-            f64 MaxFrameMs = 0.0;
+            f64 CommandAndTickMs = 0.0;
             f64 FirstFrameMs = 0.0;
-            f64 MedianFrameMs = 0.0;
+            f64 MaxFrameMs = 0.0;
+            f64 CombinedFirstMs = 0.0; // CommandAndTickMs + FirstFrameMs
+            u32 SettleFrames = 0;
             u64 ClearingEditsDelta = 0;
         };
 
@@ -247,9 +249,17 @@ namespace Kestrel::Tests
                 ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << command << ": " << outcome.Reason;
             };
 
-            // Advance sun to mid-morning so scenes are well lit and identical.
+            // Advance to noon (12:00) so daylight pictures are bright and clear.
+            constexpr u64 kNoonSecond = 12 * 3600;
+            if (Clock::Now(*scene) < kNoonSecond)
+            {
+                ASSERT_NO_FATAL_FAILURE(apply(Clock::kAdvanceToCommand, AdvanceToCommand{ kNoonSecond, 0, 0 }));
+                for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < kNoonSecond; ++i)
+                    tick();
+                ASSERT_EQ(Clock::Now(*scene), kNoonSecond);
+            }
             for (u32 i = 0; i < 64; ++i)
-                tick(0.25f);
+                tick(0.25f); // let the sun catch up to noon
 
             SceneTransition::ApplyQualityTier(GetPresetSettings(QualityPreset::High));
             auto& post = Renderer3D::GetPostProcessSettings();
@@ -283,14 +293,25 @@ namespace Kestrel::Tests
             lookAt(base, 260.0f, 0.60f);
 
             // Settle initial forest, canopy, and horizon tiles before measuring any edit.
-            for (u32 i = 0; i < 60; ++i)
+            const auto isSettled = [&]() -> bool
+            {
+                const auto& foliage = terrain.GetComponent<FoliageComponent>();
+                return foliage.m_Renderer && foliage.m_Renderer->GetTotalInstanceCount() > 0 &&
+                       !foliage.m_Renderer->IsRebuilding() && !foliage.m_Renderer->NeedsCanopyResync() &&
+                       !foliage.m_Renderer->GetCanopy().IsEmpty();
+            };
+            bool initialSettled = false;
+            const auto warmupDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+            for (u32 i = 0; i < 600 && std::chrono::steady_clock::now() < warmupDeadline; ++i)
             {
                 (void)renderOneFrameMs();
-                const auto& foliage = terrain.GetComponent<FoliageComponent>();
-                if (i >= 15 && foliage.m_Renderer && foliage.m_Renderer->GetTotalInstanceCount() > 0 &&
-                    !foliage.m_Renderer->IsRebuilding() && !foliage.m_Renderer->GetCanopy().IsEmpty())
+                if (i >= 15 && isSettled())
+                {
+                    initialSettled = true;
                     break;
+                }
             }
+            ASSERT_TRUE(initialSettled) << "initial forest/canopy did not settle within bounded wait";
             for (u32 i = 0; i < 10; ++i)
                 (void)renderOneFrameMs();
 
@@ -306,17 +327,37 @@ namespace Kestrel::Tests
                 const auto& foliage = terrain.GetComponent<FoliageComponent>();
                 const u64 editsBefore = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
                 OLO_CORE_INFO("[ForestEditEvidence:{}:{}] === Step: {} ===", backend, tag, name);
+
+                // Measure synchronous command submit + applying tick.
+                const auto cmdStart = std::chrono::steady_clock::now();
                 action();
+                const auto cmdEnd = std::chrono::steady_clock::now();
+                const f64 cmdMs = std::chrono::duration<f64, std::milli>(cmdEnd - cmdStart).count();
+
+                // Render at least 120 frames and continue until foliage rebuild + canopy settle (bounded).
                 std::vector<f64> times;
-                times.reserve(120);
-                for (u32 f = 0; f < 120; ++f)
-                    times.push_back(renderOneFrameMs());
+                times.reserve(180);
+                bool settled = false;
+                u32 settleFrames = 0;
+                const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+                for (u32 f = 0; f < 600 && std::chrono::steady_clock::now() < deadline; ++f)
+                {
+                    const f64 ms = renderOneFrameMs();
+                    times.push_back(ms);
+                    if (!settled && isSettled())
+                    {
+                        settled = true;
+                        settleFrames = f + 1;
+                    }
+                    if (settled && f + 1 >= 120)
+                        break;
+                }
+                ASSERT_TRUE(settled) << "step '" << name << "' did not settle (IsRebuilding/canopy) within bounded wait";
                 const f64 firstMs = times.front();
-                std::sort(times.begin(), times.end());
-                const f64 maxMs = times.back();
-                const f64 medMs = times[times.size() / 2];
+                const f64 maxFrameMs = *std::max_element(times.begin(), times.end());
                 const u64 editsAfter = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
-                out.Steps.push_back(StepMeasurement{ std::string(name), maxMs, firstMs, medMs, editsAfter - editsBefore });
+                out.Steps.push_back(StepMeasurement{ std::string(name), cmdMs, firstMs, maxFrameMs, cmdMs + firstMs, settleFrames,
+                                                     editsAfter - editsBefore });
             };
 
             u64 ticketOfficeId = 0;
@@ -416,15 +457,16 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(RunScenario(device, directory, backend, /*forceFullControl=*/true, fullControl));
 
         ASSERT_EQ(incremental.Steps.size(), fullControl.Steps.size());
-        std::cout << "\n=== KestrelForestEditVisualEvidence (" << backend << ", 1920x1080) ===\n";
-        std::cout << "| Step | Incremental max (ms) | Incremental 1st (ms) | Control full max (ms) | Local edits |\n";
-        std::cout << "|---|---:|---:|---:|---:|\n";
+        std::cout << "\n=== KestrelForestEditVisualEvidence (" << backend << ", 1920x1080, noon) ===\n";
+        std::cout << "| Step | Inc cmd+tick (ms) | Inc max frame (ms) | Inc cmd+1st (ms) | Control cmd+tick (ms) | Control max frame (ms) | Control cmd+1st (ms) | Local edits |\n";
+        std::cout << "|---|---:|---:|---:|---:|---:|---:|---:|\n";
         for (sizet i = 0; i < incremental.Steps.size(); ++i)
         {
             const auto& inc = incremental.Steps[i];
             const auto& ctl = fullControl.Steps[i];
-            std::cout << std::format("| {} | {:.2f} | {:.2f} | {:.2f} | {} |\n",
-                                     inc.Name, inc.MaxFrameMs, inc.FirstFrameMs, ctl.MaxFrameMs, inc.ClearingEditsDelta);
+            std::cout << std::format("| {} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {:.2f} | {} |\n",
+                                     inc.Name, inc.CommandAndTickMs, inc.MaxFrameMs, inc.CombinedFirstMs,
+                                     ctl.CommandAndTickMs, ctl.MaxFrameMs, ctl.CombinedFirstMs, inc.ClearingEditsDelta);
         }
 
         const DiffStats nearDiff = CompareImages(incremental.NearPixels, fullControl.NearPixels);

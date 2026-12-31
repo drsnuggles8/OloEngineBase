@@ -16126,8 +16126,12 @@ namespace OloEngine
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
+                            const u64 splatRevBefore = terrain.m_Material->GetSplatmapRevision();
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                                                                     glm::vec3(extent, terrain.m_HeightScale), *edited, formLayers);
+                            const u64 splatRevAfter = terrain.m_Material->GetSplatmapRevision();
+                            if (auto* foliage = m_Registry.try_get<FoliageComponent>(entity); foliage && foliage->m_Renderer)
+                                foliage->m_Renderer->RecordHeightEditSplatmapChange(splatRevBefore, splatRevAfter);
                             terrain.m_AutoSplatRefreshRegion.reset();
                         }
                     }

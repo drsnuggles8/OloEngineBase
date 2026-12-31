@@ -3551,6 +3551,16 @@ namespace OloEngine
                                              std::max(m_PendingHeightEdit->w, bounds.w));
     }
 
+    void FoliageRenderer::RecordHeightEditSplatmapChange(u64 revisionBefore, u64 revisionAfter)
+    {
+        if (!m_HeightEditSplatmapChange)
+            m_HeightEditSplatmapChange = { revisionBefore, revisionAfter };
+        else if (m_HeightEditSplatmapChange->second == revisionBefore)
+            m_HeightEditSplatmapChange->second = revisionAfter;
+        else
+            m_HeightEditSplatmapChange.reset();
+    }
+
     bool FoliageRenderer::TryEditClearings(const TArray<FoliageLayer>& authored, const TerrainData& terrainData,
                                            const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
     {
@@ -3571,7 +3581,9 @@ namespace OloEngine
         if (hasHeightEdit)
         {
             published.HeightRevision = now.HeightRevision;
-            published.SplatmapRevision = now.SplatmapRevision;
+            if (m_HeightEditSplatmapChange && published.SplatmapRevision == m_HeightEditSplatmapChange->first &&
+                now.SplatmapRevision == m_HeightEditSplatmapChange->second)
+                published.SplatmapRevision = now.SplatmapRevision;
         }
         if (!(published == now) || m_PublishedLayers != layers || m_Layers.Num() != layers.Num())
             return false;
@@ -3580,13 +3592,7 @@ namespace OloEngine
         auto masks = FoliagePlacement::SnapshotMasks(material, &terrainData);
         FoliagePlacement::ApplyExclusion(masks, m_ExclusionChannel, m_ExclusionWeights);
         const auto afterSnapshot = std::chrono::steady_clock::now();
-        const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
-        if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions, hasHeightEdit))
-            return false;
         const glm::vec2 extent(worldSizeX, worldSizeZ);
-        const glm::vec2 square = FoliagePlacement::ClearingChange(extent).GetSquare();
-        const i32 crownSquares = static_cast<i32>(std::ceil(ForestCanopy::CrownReach(layers) / std::min(square.x, square.y)));
-
         std::optional<glm::vec4> extraRegion;
         if (hasHeightEdit)
         {
@@ -3601,6 +3607,11 @@ namespace OloEngine
             extraRegion = glm::vec4(static_cast<f32>(bx0) * step.x, static_cast<f32>(bz0) * step.y,
                                     static_cast<f32>(bx1) * step.x, static_cast<f32>(bz1) * step.y);
         }
+        const bool paintsCanopy = masks.Forest && !m_Canopy.IsEmpty();
+        if (paintsCanopy && !m_Canopy.CanRepaint(terrainData, dimensions, hasHeightEdit, extraRegion))
+            return false;
+        const glm::vec2 square = FoliagePlacement::ClearingChange(extent).GetSquare();
+        const i32 crownSquares = static_cast<i32>(std::ceil(ForestCanopy::CrownReach(layers) / std::min(square.x, square.y)));
 
         auto edit = FFoliageClearingEdit::Prepare({
             .Layers = layers,
@@ -3615,6 +3626,7 @@ namespace OloEngine
             .Registry = m_Canonical->Registry,
             .TreesAround = paintsCanopy ? 2 * crownSquares : -1,
             .ExtraChangedRegion = extraRegion,
+            .OldHeights = hasHeightEdit && m_PublishedHeights.Num() == terrainData.GetHeightData().Num() ? &m_PublishedHeights : nullptr,
         });
         if (!edit)
             return false;
@@ -3648,6 +3660,7 @@ namespace OloEngine
             }
             m_PendingHeightEdit.reset();
         }
+        m_HeightEditSplatmapChange.reset();
         KeepPublishedMasks(masks);
         RecordTerrainSources(terrainData, material, worldSizeX, worldSizeZ, heightScale);
         ++m_ClearingEdits;
@@ -3694,7 +3707,8 @@ namespace OloEngine
         }
         // A failure leaves no buffer, and the next view writes the whole table.
         if (m_Table.IsValid())
-            (void)m_Table.WriteChunks({ edit->GetChunks().GetData(), static_cast<sizet>(edit->GetChunks().Num()) });
+            (void)m_Table.WriteChunks({ edit->GetChunks().GetData(), static_cast<sizet>(edit->GetChunks().Num()) },
+                                      edit->GetTileBoundsExpanded());
         const auto afterUpload = std::chrono::steady_clock::now();
         // No slot's refs outlive the plants they were taken from.
         for (auto& slot : m_CullSlots)
@@ -3884,6 +3898,7 @@ namespace OloEngine
     {
         const TArray<FoliageLayer>& layers = WithKinds(authored);
         m_PendingHeightEdit.reset();
+        m_HeightEditSplatmapChange.reset();
         // Back off only the failed projection. A newer construction
         // transaction (including undo) must be tried on its first view.
         const glm::vec3 dimensions(worldSizeX, worldSizeZ, heightScale);
@@ -3895,6 +3910,7 @@ namespace OloEngine
         }
         m_CanopyRetryFrames = 0;
         m_PendingHeightEdit.reset();
+        m_HeightEditSplatmapChange.reset();
         m_RetryLayers.Reset();
         const auto started = std::chrono::steady_clock::now();
         CancelRebuild();
@@ -4637,6 +4653,7 @@ namespace OloEngine
         m_CasterDistance = 0.0f;
         m_CanopyRetryFrames = 0;
         m_PendingHeightEdit.reset();
+        m_HeightEditSplatmapChange.reset();
         m_RetryLayers.Reset();
         m_CanopyReadbackRefusals = 0;
         // Nothing retries a pending atlas mean until the next rebuild: measure it

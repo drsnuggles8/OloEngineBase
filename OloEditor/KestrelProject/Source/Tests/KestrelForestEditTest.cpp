@@ -16,6 +16,7 @@
 #include "OloEngine/Terrain/Foliage/ForestCanopy.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainQuadtree.h"
+#include "OloEngine/Terrain/TerrainTile.h"
 
 #include <gtest/gtest.h>
 
@@ -496,5 +497,108 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(expandedChunks, 0u) << "height edit should expand at least one chunk's Y range";
         EXPECT_GT(reencodedSurvivors, 0u) << "expanded chunk should contain untouched survivors that were re-encoded";
+        EXPECT_TRUE(edit->GetTileBoundsExpanded()) << "expanding chunk Y range past tile bounds must signal residency recount";
+    }
+
+    TEST(KestrelForestEdit, RimClearingAndGradeInvalidateOnlySharedAdjacentTileStamp)
+    {
+        const glm::vec3 dims(1000.0f, 1000.0f, 120.0f);
+        const f32 crownReach = 25.0f;
+
+        // Clearing within CrownReach of the east border (x = 985..995) reaches the border,
+        // while a distant interior clearing (x = 400..500) does not.
+        const TArray<ForestCorridor> rimClearing{ { { 985.0f, 500.0f }, { 990.0f, 540.0f }, 8.0f } };
+        const TArray<ForestCorridor> interiorClearing{ { { 400.0f, 400.0f }, { 500.0f, 500.0f }, 20.0f } };
+        EXPECT_TRUE(ForestCanopy::ClearingReachesBorder({ rimClearing.GetData(), 1 }, dims, crownReach));
+        EXPECT_FALSE(ForestCanopy::ClearingReachesBorder({ interiorClearing.GetData(), 1 }, dims, crownReach));
+
+        // Verify ForestLand::StampOf changes ONLY for the east adjacent tile (1, 0) when an east-rim tree is removed.
+        const TArray<f32> heights = MakeSlopedHeights(kResolution);
+        auto centre = TerrainData::FromCPUHeights(kResolution, heights);
+        auto eastData = TerrainData::FromCPUHeights(kResolution, heights);
+        auto westData = TerrainData::FromCPUHeights(kResolution, heights);
+        ASSERT_TRUE(centre && eastData && westData);
+
+        auto eastTile = Ref<TerrainTile>::Create();
+        eastTile->WorldOrigin = glm::vec3(dims.x, 0.0f, 0.0f);
+        eastTile->SetTerrainData(eastData);
+        auto westTile = Ref<TerrainTile>::Create();
+        westTile->WorldOrigin = glm::vec3(-dims.x, 0.0f, 0.0f);
+        westTile->SetTerrainData(westData);
+        const TArray<Ref<TerrainTile>> tiles{ eastTile, westTile };
+
+        const TArray<FoliageLayer> layers = MakeForestLayers();
+        ForestPlacements treesBefore;
+        treesBefore.SetNum(layers.Num());
+        FoliagePlacement::Placement eastRimTree;
+        eastRimTree.m_CellX = 99;
+        eastRimTree.m_CellZ = 50;
+        eastRimTree.m_Row.PositionScale = glm::vec4(dims.x - 3.0f, 40.0f, 500.0f, 1.0f);
+        eastRimTree.m_Row.RotationHeight = glm::vec4(0.0f, 14.0f, 0.0f, 0.0f);
+        treesBefore[0].Add(eastRimTree);
+
+        ForestPlacements treesAfter;
+        treesAfter.SetNum(layers.Num()); // east-rim tree removed
+
+        const ForestLand landBefore(*centre, dims, layers, treesBefore, tiles);
+        const ForestLand landAfter(*centre, dims, layers, treesAfter, tiles);
+        EXPECT_NE(landBefore.StampOf(*eastTile), landAfter.StampOf(*eastTile));
+        EXPECT_EQ(landBefore.StampOf(*westTile), landAfter.StampOf(*westTile));
+    }
+
+    TEST(KestrelForestEdit, GradingThatChangesNaturalPresenceForEdgeKindLayerFallsBackToRebuild)
+    {
+        const TArray<f32> baseHeights = MakeSlopedHeights(kResolution);
+        TArray<FoliageLayer> authored;
+        FoliageLayer spruce;
+        spruce.Name = "Spruce";
+        spruce.Enabled = true;
+        spruce.FollowsForest = true;
+        spruce.Density = 0.015f;
+        spruce.MinScale = 0.8f;
+        spruce.MaxScale = 1.2f;
+        spruce.MinHeight = 10.0f;
+        spruce.MaxHeight = 16.0f;
+        spruce.BaseColor = { 0.22f, 0.38f, 0.20f };
+        spruce.MaxSlopeAngle = 35.0f;
+        spruce.MinAltitude = 0.0f;
+        spruce.MaxAltitude = 1000.0f;
+        spruce.ForestEdgeWidth = 30.0f;
+        FoliageTreeKind edgeKind;
+        edgeKind.Name = "Edge";
+        edgeKind.Share = 0.05f;
+        edgeKind.EdgeShare = 0.8f;
+        spruce.Kinds.Add(edgeKind);
+        authored.Add(spruce);
+        const TArray<FoliageLayer> layers = FoliageKinds::Expand(authored);
+
+        FoliagePlacement::MaskSnapshot masks;
+        masks.Forest = ForestMask{};
+        auto built = BuildFullForest(layers, baseHeights, kResolution, masks);
+        ASSERT_TRUE(built && built->Canonical && built->Table);
+
+        // Steep cliff grade inside [60..68] that rejects natural trees by slope -> must return nullopt so ForestEdge rebuilds.
+        TArray<f32> cliffHeights = baseHeights;
+        for (u32 z = 60; z < 68; ++z)
+            for (u32 x = 60; x < 68; ++x)
+                cliffHeights[static_cast<i32>(z * kResolution + x)] = (x % 2 == 0) ? 0.0f : 1.0f;
+
+        const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
+        const glm::vec4 region(58.0f * step, 58.0f * step, 69.0f * step, 69.0f * step);
+        auto edit = FFoliageClearingEdit::Prepare({
+            .Layers = layers,
+            .Heights = cliffHeights,
+            .Resolution = kResolution,
+            .Extent = { kExtent, kExtent },
+            .HeightScale = kHeightScale,
+            .Before = masks,
+            .After = masks,
+            .Edge = built->Edge,
+            .Table = *built->Table,
+            .Registry = built->Canonical->Registry,
+            .ExtraChangedRegion = region,
+            .OldHeights = &baseHeights,
+        });
+        EXPECT_FALSE(edit.has_value()) << "grade that changes natural tree presence for edge-kind layer must fall back to full rebuild";
     }
 } // namespace Kestrel::Tests

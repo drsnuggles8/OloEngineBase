@@ -545,7 +545,7 @@ namespace OloEngine
                inChunk.x * 255.0f <= static_cast<f32>(box >> 16u & 0xffu) && inChunk.y * 255.0f <= static_cast<f32>(box >> 24u);
     }
 
-    void FFoliageTreeTable::RewriteChunk(u32 chunkIndex, std::span<const FSlot> slots)
+    bool FFoliageTreeTable::RewriteChunk(u32 chunkIndex, std::span<const FSlot> slots)
     {
         FFoliageChunkRecord& chunk = m_Chunks[static_cast<i32>(chunkIndex)];
         FFoliageLayerRecord& layer = m_Layers[static_cast<i32>(chunk.Layer())];
@@ -553,6 +553,7 @@ namespace OloEngine
 
         // Check if any new or updated plant moved outside the chunk's vertical range.
         bool reencodeY = false;
+        bool tileBoundsExpanded = false;
         f32 newYMin = chunk.YMin;
         f32 newYMax = chunk.YMin + chunk.YRange;
         for (const FSlot& from : slots)
@@ -578,8 +579,12 @@ namespace OloEngine
             chunk.YMin = newYMin;
             chunk.YRange = std::max(newYMax - newYMin, 0.0f);
             FFoliageTreeTile& tile = m_Tiles[static_cast<i32>(GetTileOf(chunkIndex))];
-            tile.RootMin.y = std::min(tile.RootMin.y, newYMin);
-            tile.RootMax.y = std::max(tile.RootMax.y, newYMax);
+            if (newYMin < tile.RootMin.y || newYMax > tile.RootMax.y)
+            {
+                tile.RootMin.y = std::min(tile.RootMin.y, newYMin);
+                tile.RootMax.y = std::max(tile.RootMax.y, newYMax);
+                tileBoundsExpanded = true;
+            }
             for (u32 slot = 0; slot < static_cast<u32>(slots.size()); ++slot)
             {
                 const FSlot& from = slots[slot];
@@ -619,6 +624,7 @@ namespace OloEngine
         layer.PlantCount += is - was;
         m_Tiles[static_cast<i32>(GetTileOf(chunkIndex))].Plants += is - was;
         m_Header.PlantCount += is - was;
+        return tileBoundsExpanded;
     }
 
     void FFoliageTreeTable::AppendRefs(u32 layerIndex, TArray<u32>& out) const
