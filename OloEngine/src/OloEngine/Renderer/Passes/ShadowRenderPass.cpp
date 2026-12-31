@@ -1142,20 +1142,30 @@ namespace OloEngine
                 viewCount;
             u64 work = unculled;
             u32 tests = 0;
-            const auto countVisible = [&](const auto& casters) -> bool
+            const auto countVisible = [&](const auto& casters, const TArray64<u8>* staticFlags) -> bool
             {
                 for (u32 v = firstView; v < firstView + viewCount; ++v)
                 {
-                    const Frustum& frustum = m_ActiveViews[v].CullFrustum;
-                    const u8 cascadeBit = (type == ShadowPassType::CSM && m_ActiveViews[v].Index < 8u)
-                                              ? static_cast<u8>(1u << m_ActiveViews[v].Index)
+                    const ActiveShadowView& view = m_ActiveViews[v];
+                    const Frustum& frustum = view.CullFrustum;
+                    const u8 cascadeBit = (type == ShadowPassType::CSM && view.Index < 8u)
+                                              ? static_cast<u8>(1u << view.Index)
                                               : 0u;
-                    for (const auto& caster : casters)
+                    for (sizet i = 0; i < static_cast<sizet>(casters.Num()); ++i)
                     {
+                        const auto& caster = casters[static_cast<i64>(i)];
                         if (work >= cap || tests >= kShadowWorkTestCap)
                             return false;
                         if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
                             continue;
+                        if (view.Layer != ShadowCacheLayer::All)
+                        {
+                            const bool isStatic = staticFlags != nullptr &&
+                                                  static_cast<i64>(i) < staticFlags->Num() &&
+                                                  (*staticFlags)[static_cast<i64>(i)] != 0u;
+                            if (!CacheLayerDraws(view.Layer, isStatic))
+                                continue;
+                        }
                         if constexpr (requires { caster.cascadesOnly; })
                         {
                             if (type != ShadowPassType::CSM && caster.cascadesOnly)
@@ -1168,8 +1178,8 @@ namespace OloEngine
                 }
                 return true;
             };
-            if (opaque && countVisible(m_MeshCasters))
-                (void)countVisible(m_SkinnedCasters);
+            if (opaque && countVisible(m_MeshCasters, &m_MeshCasterStatic))
+                (void)countVisible(m_SkinnedCasters, nullptr);
             // A region whose culling alone exhausts the budget is large work
             // for its items whatever survives, so the default forks it. An
             // explicit override is taken literally: the pairs counted so far.
@@ -1480,10 +1490,17 @@ namespace OloEngine
                    CacheLayerDraws(cacheLayer, index < static_cast<sizet>(flags.Num()) && flags[static_cast<i64>(index)] != 0u);
         };
 
+        const bool csmMainCascade =
+            type == ShadowPassType::CSM && !familyVsm && cacheLayer != ShadowCacheLayer::StaticOnly &&
+            layerOrLight < ShadowMap::MAX_CSM_CASCADES;
+        const char* cascadeBracketName = ShadowBrackets::CsmCascadeName(layerOrLight);
+
         // ── Static meshes (auto-batched by shared VAO + index range) ──
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kMeshCasters,
                                                 drawOpaque && shaders.Mesh && !m_MeshCasters.IsEmpty());
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName,
+                                                       csmMainCascade && drawOpaque && shaders.Mesh && !m_MeshCasters.IsEmpty());
             const Ref<Shader>& shadowShader = shaders.Mesh;
             if (drawOpaque && shadowShader && !m_MeshCasters.IsEmpty())
             {
@@ -1598,6 +1615,7 @@ namespace OloEngine
         if (drawOpaque && drawMoving && !m_SkinnedCasters.IsEmpty())
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kSkinnedCasters, shaders.Skinned != nullptr);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade && shaders.Skinned != nullptr);
             const Ref<Shader>& skinnedShadowShader = shaders.Skinned;
             if (skinnedShadowShader)
             {
@@ -1652,6 +1670,7 @@ namespace OloEngine
             const Ref<Shader>& crowdShader = shaders.Crowd;
             const bool drawCrowds = crowdShader && crowdShader->IsReady() && resources.Crowd;
             const ShadowBrackets::Scope bracket(ShadowBrackets::kCrowdCasters, drawCrowds);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade && drawCrowds);
             if (drawCrowds)
             {
                 crowdShader->Bind();
@@ -1681,6 +1700,7 @@ namespace OloEngine
         if (drawOpaque && !m_VoxelCasters.IsEmpty())
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kVoxelCasters);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade);
             const Ref<Shader>& voxelDepthShader = shaders.Voxel;
             const Ref<Shader>& voxelQuadDepthShader = shaders.VoxelQuad;
             const Shader* boundDepthShader = nullptr;
@@ -1765,6 +1785,7 @@ namespace OloEngine
             if (terrainDepthShader)
             {
                 const ShadowBrackets::Scope bracket(ShadowBrackets::kTerrainCasters);
+                const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade);
                 terrainDepthShader->Bind();
                 // A heightfield is an open surface: front-face culling removes
                 // its entire upper side under an overhead light.
@@ -1855,7 +1876,9 @@ namespace OloEngine
         // Its own GPU bracket, like the grooms' (#1533 E4): a lawn's share of
         // the shadow pass is otherwise folded into every other caster's.
         std::optional<ShadowBrackets::Scope> foliageBracket;
+        std::optional<ShadowBrackets::Scope> foliageCascadeBracket;
         foliageBracket.emplace(ShadowBrackets::kFoliageCasters, drawOpaque && !m_FoliageCasters.IsEmpty());
+        foliageCascadeBracket.emplace(cascadeBracketName, csmMainCascade && drawOpaque && !m_FoliageCasters.IsEmpty());
         if (drawOpaque && !m_FoliageCasters.IsEmpty())
             RenderCommand::DisableCulling();
         for (sizet foliageIndex = 0; foliageIndex < static_cast<sizet>(m_FoliageCasters.Num()); ++foliageIndex)
@@ -1879,6 +1902,7 @@ namespace OloEngine
                                                m_FoliageCardCutover);
             }
         }
+        foliageCascadeBracket.reset();
         foliageBracket.reset();
         if (drawOpaque && !m_FoliageCasters.IsEmpty())
         {
@@ -1899,6 +1923,7 @@ namespace OloEngine
         if (drawOpaque && drawStill && virtualResources)
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kVirtualGeometry);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade);
             u32 const shadowViewResolution = (type == ShadowPassType::CSM)
                                                  ? shadowMap.GetResolution()
                                                  : shadowMap.GetAtlasEntryRect(layerOrLight).Size;

@@ -9,6 +9,9 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Renderer/Shadow/ShadowPassBrackets.h"
+
 #include <gtest/gtest.h>
 
 #include <limits>
@@ -246,5 +249,15 @@ namespace Kestrel::Tests
         EXPECT_NE(text.find("shadow cache: 1.0/3 rebuilt a frame ("), std::string::npos) << text;
         EXPECT_NE(text.find("cascade moved (sun, camera cell or settings) 10"), std::string::npos) << text;
         EXPECT_NE(text.find("static foliage changed 10"), std::string::npos) << text;
+    }
+
+    TEST(KestrelFrameTrace, ShadowBracketsProvidePerCascadeNamesAtDepthThree)
+    {
+        EXPECT_GE(OloEngine::GPUPassTimerPool::kMaxSubPassDepth, 3u);
+        EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(0), "Cascade0");
+        EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(1), "Cascade1");
+        EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(2), "Cascade2");
+        EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(3), "Cascade3");
+        EXPECT_STREQ(OloEngine::ShadowBrackets::CsmCascadeName(9), "CascadeN");
     }
 } // namespace Kestrel::Tests
