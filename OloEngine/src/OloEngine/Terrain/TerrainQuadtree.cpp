@@ -148,6 +148,211 @@ namespace OloEngine
         return pyramid;
     }
 
+    bool TerrainQuadtree::UpdateHeightPyramidRegion(TArray<glm::vec2>& pyramid,
+                                                    std::span<const f32> heights, u32 resolution,
+                                                    f32 heightScale, u32 maxDepth, glm::uvec4 bounds)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (resolution == 0 || heights.size() < static_cast<sizet>(resolution) * resolution || maxDepth > kMaxHeightPyramidDepth)
+            return false;
+
+        sizet expectedTotal = 0;
+        for (u32 d = 0; d <= maxDepth; ++d)
+            expectedTotal += static_cast<sizet>(1) << (2 * d);
+        if (static_cast<sizet>(pyramid.Num()) != expectedTotal)
+            return false;
+
+        const u32 bx0 = std::min(bounds.x, resolution);
+        const u32 bz0 = std::min(bounds.y, resolution);
+        const u32 bx1 = std::min(bounds.z, resolution);
+        const u32 bz1 = std::min(bounds.w, resolution);
+        if (bx0 >= bx1 || bz0 >= bz1)
+            return true;
+
+        const u32 finestSpan = 1u << maxDepth;
+        const f32 texelMax = static_cast<f32>(resolution - 1);
+        u32 minNx = finestSpan;
+        u32 maxNx = 0;
+        u32 minNy = finestSpan;
+        u32 maxNy = 0;
+
+        for (u32 nx = 0; nx < finestSpan; ++nx)
+        {
+            const u32 sampleMinX = static_cast<u32>((static_cast<f32>(nx) / static_cast<f32>(finestSpan)) * texelMax);
+            const u32 sampleMaxX = std::min(static_cast<u32>((static_cast<f32>(nx + 1) / static_cast<f32>(finestSpan)) * texelMax), resolution - 1);
+            if (sampleMinX < bx1 && sampleMaxX >= bx0)
+            {
+                minNx = std::min(minNx, nx);
+                maxNx = std::max(maxNx, nx);
+            }
+        }
+        for (u32 ny = 0; ny < finestSpan; ++ny)
+        {
+            const u32 sampleMinZ = static_cast<u32>((static_cast<f32>(ny) / static_cast<f32>(finestSpan)) * texelMax);
+            const u32 sampleMaxZ = std::min(static_cast<u32>((static_cast<f32>(ny + 1) / static_cast<f32>(finestSpan)) * texelMax), resolution - 1);
+            if (sampleMinZ < bz1 && sampleMaxZ >= bz0)
+            {
+                minNy = std::min(minNy, ny);
+                maxNy = std::max(maxNy, ny);
+            }
+        }
+        if (minNx > maxNx || minNy > maxNy)
+            return true;
+
+        for (u32 ny = minNy; ny <= maxNy; ++ny)
+        {
+            const u32 sampleMinZ = static_cast<u32>((static_cast<f32>(ny) / static_cast<f32>(finestSpan)) * texelMax);
+            const u32 sampleMaxZ = std::min(static_cast<u32>((static_cast<f32>(ny + 1) / static_cast<f32>(finestSpan)) * texelMax), resolution - 1);
+            for (u32 nx = minNx; nx <= maxNx; ++nx)
+            {
+                const u32 sampleMinX = static_cast<u32>((static_cast<f32>(nx) / static_cast<f32>(finestSpan)) * texelMax);
+                const u32 sampleMaxX = std::min(static_cast<u32>((static_cast<f32>(nx + 1) / static_cast<f32>(finestSpan)) * texelMax), resolution - 1);
+
+                f32 hMin = std::numeric_limits<f32>::max();
+                f32 hMax = std::numeric_limits<f32>::lowest();
+                for (u32 z = sampleMinZ; z <= sampleMaxZ; ++z)
+                {
+                    const sizet row = static_cast<sizet>(z) * resolution;
+                    for (u32 x = sampleMinX; x <= sampleMaxX; ++x)
+                    {
+                        const f32 h = heights[row + x] * heightScale;
+                        if (!std::isfinite(h))
+                            continue;
+                        hMin = std::min(hMin, h);
+                        hMax = std::max(hMax, h);
+                    }
+                }
+                if (!std::isfinite(hMin) || !std::isfinite(hMax) || hMin > hMax)
+                {
+                    hMin = 0.0f;
+                    hMax = 0.0f;
+                }
+                if (hMin >= hMax)
+                {
+                    hMin -= 0.01f;
+                    hMax += 0.01f;
+                }
+                pyramid[PyramidIndex(maxDepth, nx, ny)] = glm::vec2(hMin, hMax);
+            }
+        }
+
+        u32 curMinX = minNx;
+        u32 curMaxX = maxNx;
+        u32 curMinY = minNy;
+        u32 curMaxY = maxNy;
+        for (u32 level = maxDepth; level-- > 0;)
+        {
+            curMinX >>= 1u;
+            curMaxX >>= 1u;
+            curMinY >>= 1u;
+            curMaxY >>= 1u;
+            for (u32 ny = curMinY; ny <= curMaxY; ++ny)
+            {
+                for (u32 nx = curMinX; nx <= curMaxX; ++nx)
+                {
+                    f32 hMin = std::numeric_limits<f32>::max();
+                    f32 hMax = std::numeric_limits<f32>::lowest();
+                    for (u32 cy = 0; cy < 2; ++cy)
+                    {
+                        for (u32 cx = 0; cx < 2; ++cx)
+                        {
+                            const glm::vec2 child = pyramid[PyramidIndex(level + 1, nx * 2 + cx, ny * 2 + cy)];
+                            hMin = std::min(hMin, child.x);
+                            hMax = std::max(hMax, child.y);
+                        }
+                    }
+                    pyramid[PyramidIndex(level, nx, ny)] = glm::vec2(hMin, hMax);
+                }
+            }
+        }
+
+        return true;
+    }
+
+    void TerrainQuadtree::UpdateRegion(const TerrainData& terrainData, f32 heightScale, glm::uvec4 bounds)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (m_RootIndex < 0 || m_Nodes.IsEmpty() || m_NodeHeightPyramid.IsEmpty() ||
+            !Math::BitwiseEqual(m_HeightScale, heightScale))
+        {
+            Build(terrainData, m_WorldSizeX, m_WorldSizeZ, heightScale, m_MaxDepth);
+            return;
+        }
+
+        const auto& heights = terrainData.GetHeightData();
+        const u32 resolution = terrainData.GetResolution();
+        if (!UpdateHeightPyramidRegion(m_NodeHeightPyramid,
+                                       std::span(heights.GetData(), static_cast<sizet>(heights.Num())),
+                                       resolution, heightScale, m_MaxDepth, bounds))
+        {
+            Build(terrainData, m_WorldSizeX, m_WorldSizeZ, heightScale, m_MaxDepth);
+            return;
+        }
+
+        const u32 finestSpan = 1u << m_MaxDepth;
+        const f32 texelMax = static_cast<f32>(resolution - 1);
+        const u32 bx0 = std::min(bounds.x, resolution);
+        const u32 bz0 = std::min(bounds.y, resolution);
+        const u32 bx1 = std::min(bounds.z, resolution);
+        const u32 bz1 = std::min(bounds.w, resolution);
+        if (bx0 >= bx1 || bz0 >= bz1)
+            return;
+
+        u32 minNx = finestSpan;
+        u32 maxNx = 0;
+        u32 minNy = finestSpan;
+        u32 maxNy = 0;
+        for (u32 nx = 0; nx < finestSpan; ++nx)
+        {
+            const u32 sampleMinX = static_cast<u32>((static_cast<f32>(nx) / static_cast<f32>(finestSpan)) * texelMax);
+            const u32 sampleMaxX = std::min(static_cast<u32>((static_cast<f32>(nx + 1) / static_cast<f32>(finestSpan)) * texelMax), resolution - 1);
+            if (sampleMinX < bx1 && sampleMaxX >= bx0)
+            {
+                minNx = std::min(minNx, nx);
+                maxNx = std::max(maxNx, nx);
+            }
+        }
+        for (u32 ny = 0; ny < finestSpan; ++ny)
+        {
+            const u32 sampleMinZ = static_cast<u32>((static_cast<f32>(ny) / static_cast<f32>(finestSpan)) * texelMax);
+            const u32 sampleMaxZ = std::min(static_cast<u32>((static_cast<f32>(ny + 1) / static_cast<f32>(finestSpan)) * texelMax), resolution - 1);
+            if (sampleMinZ < bz1 && sampleMaxZ >= bz0)
+            {
+                minNy = std::min(minNy, ny);
+                maxNy = std::max(maxNy, ny);
+            }
+        }
+        if (minNx > maxNx || minNy > maxNy)
+            return;
+
+        auto updateNode = [&](auto& self, i32 nodeIndex, u32 depth, u32 nx, u32 ny) -> void
+        {
+            const u32 shift = m_MaxDepth - depth;
+            const u32 nodeMinX = nx << shift;
+            const u32 nodeMaxX = ((nx + 1u) << shift) - 1u;
+            const u32 nodeMinY = ny << shift;
+            const u32 nodeMaxY = ((ny + 1u) << shift) - 1u;
+            if (nodeMaxX < minNx || nodeMinX > maxNx || nodeMaxY < minNy || nodeMinY > maxNy)
+                return;
+
+            auto& node = m_Nodes[static_cast<sizet>(nodeIndex)];
+            const glm::vec2 range = m_NodeHeightPyramid[PyramidIndex(depth, nx, ny)];
+            node.Bounds.Min.y = range.x;
+            node.Bounds.Max.y = range.y;
+
+            if (!node.IsLeaf)
+            {
+                self(self, node.Children[0], depth + 1, nx * 2, ny * 2);
+                self(self, node.Children[1], depth + 1, nx * 2 + 1, ny * 2);
+                self(self, node.Children[2], depth + 1, nx * 2, ny * 2 + 1);
+                self(self, node.Children[3], depth + 1, nx * 2 + 1, ny * 2 + 1);
+            }
+        };
+        updateNode(updateNode, m_RootIndex, 0, 0, 0);
+    }
+
     void TerrainQuadtree::Build(const TerrainData& terrainData,
                                 f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                                 u32 maxDepth)

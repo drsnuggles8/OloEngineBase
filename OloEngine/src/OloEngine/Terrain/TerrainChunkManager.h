@@ -177,6 +177,7 @@ namespace OloEngine
       private:
         std::optional<glm::uvec4> m_HeightEdits;
         void RefreshTrees(const TerrainData& data, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        void RefreshTreesForRegion(const TerrainData& data, f32 worldSizeX, f32 worldSizeZ, f32 heightScale, glm::uvec4 bounds);
 
         // A leaf node yields a single chunk; a node selected above the leaf
         // level yields the whole 2^k x 2^k block beneath it. nullopt only when
@@ -207,6 +208,9 @@ namespace OloEngine
         // built. Held by Ref because Scene.cpp hands its buffers to a render
         // command that outlives the submission call.
         Ref<TerrainGPUQuadtree> m_GPUQuadtree;
+        TArray<glm::vec2> m_GPUHeightPyramid;
+        u32 m_GPUHeightPyramidDepth = 0;
+        f32 m_GPUHeightPyramidScale = 0.0f;
         Ref<TerrainGPUPicker> m_GPUPicker;
     };
 } // namespace OloEngine

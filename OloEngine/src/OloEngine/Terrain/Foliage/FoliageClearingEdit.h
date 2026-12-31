@@ -41,6 +41,9 @@ namespace OloEngine
             // Squares of the change map around it whose trees the caller wants in GetTrees, for the
             // canopy; below 0 for none.
             i32 TreesAround = -1;
+            // Optional terrain-local XZ rectangle (minX, minZ, maxX, maxZ) in metres for a local
+            // height/splatmap edit. Surviving plants in touched chunks are also checked for moved rows.
+            std::optional<glm::vec4> ExtraChangedRegion;
         };
         // Past this share of the plants a rebuild is as cheap, and it runs on a worker.
         static constexpr u32 kMostOfPlants = 4; // a quarter
@@ -77,6 +80,10 @@ namespace OloEngine
         {
             return m_Added;
         }
+        [[nodiscard]] u32 GetUpdated() const
+        {
+            return m_Updated;
+        }
 
       private:
         explicit FFoliageClearingEdit(glm::vec2 extent) : m_Change(extent) {}
@@ -88,7 +95,9 @@ namespace OloEngine
             u32 Layer = 0;
             u64 Before = 0;
             u64 After = 0;
-            u32 FirstAdded = 0; // in m_AddedPlants, in the order of their cells
+            u64 Updated = 0;
+            u32 FirstAdded = 0;   // in m_AddedPlants, in the order of their cells
+            u32 FirstUpdated = 0; // in m_UpdatedPlants, in the order of their cells
         };
         FoliagePlacement::ClearingChange m_Change;
         TArray<TArray<FoliagePlacement::Placement>> m_Trees;
@@ -96,7 +105,9 @@ namespace OloEngine
         TArray<i32> m_Growth;
         TArray<FChunkEdit> m_Edits;
         TArray<FoliagePlacement::Placement> m_AddedPlants;
+        TArray<FoliagePlacement::Placement> m_UpdatedPlants;
         u32 m_Removed = 0;
         u32 m_Added = 0;
+        u32 m_Updated = 0;
     };
 } // namespace OloEngine

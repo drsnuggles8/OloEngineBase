@@ -679,6 +679,10 @@ namespace OloEngine
         // published or the edit is not a small one; RequestRebuild does it then.
         [[nodiscard]] bool TryEditClearings(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        // Records a local heightmap edit rectangle (half-open sample bounds) so the next
+        // TryEditClearings can update only the touched chunks and canopy region instead of
+        // rebuilding the entire forest.
+        void QueueHeightEdit(glm::uvec4 bounds);
         // How many edits TryEditClearings has made since creation.
         [[nodiscard]] u64 GetClearingEditCount() const
         {
@@ -1417,6 +1421,7 @@ namespace OloEngine
         u32 m_ExclusionChannel = 0;
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;
+        std::optional<glm::uvec4> m_PendingHeightEdit;
         TArray<FoliageLayer> m_RetryLayers;
         // The list this renderer works on: `authored` itself, or with one more layer per
         // tree kind behind it (FoliageKinds::Expand, #2092). Rebuilt only when `authored`

@@ -83,6 +83,11 @@ namespace OloEngine
                    f32 worldSizeX, f32 worldSizeZ, f32 heightScale,
                    u32 maxDepth = TerrainLODConfig::MAX_LOD_LEVELS);
 
+        // Update only the pyramid entries and node bounds overlapping the half-open
+        // heightmap sample rectangle `bounds` = { minX, minZ, maxX, maxZ }. Falls
+        // back to Build() if the tree has not been built or heightScale changed.
+        void UpdateRegion(const TerrainData& terrainData, f32 heightScale, glm::uvec4 bounds);
+
         // Build from an already-computed height pyramid — what Build() actually
         // does once it has one. Exposed because the tree never needed the asset
         // for anything else, and populating a TerrainData creates a GPU texture:
@@ -144,6 +149,13 @@ namespace OloEngine
         // call this directly with their own depth.
         [[nodiscard]] static TArray<glm::vec2> BuildHeightPyramid(const TerrainData& terrainData,
                                                                   f32 heightScale, u32 maxDepth);
+
+        // Updates only the entries of an existing height pyramid overlapping the
+        // half-open heightmap sample rectangle `bounds` = { minX, minZ, maxX, maxZ }.
+        // Returns false if `pyramid` does not match `maxDepth` or inputs are invalid.
+        static bool UpdateHeightPyramidRegion(TArray<glm::vec2>& pyramid,
+                                              std::span<const f32> heights, u32 resolution,
+                                              f32 heightScale, u32 maxDepth, glm::uvec4 bounds);
 
         // Raw-heightfield overload — the actual implementation; the TerrainData
         // one forwards to it. Separate because populating a TerrainData creates a

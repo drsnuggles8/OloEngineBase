@@ -30,6 +30,9 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         FFoliageClearingEdit edit(input.Extent);
         edit.m_Change = FoliagePlacement::CompareClearings(input.Before, input.After, input.Extent);
+        if (input.ExtraChangedRegion)
+            edit.m_Change.Mark({ input.ExtraChangedRegion->x, input.ExtraChangedRegion->y },
+                               { input.ExtraChangedRegion->z, input.ExtraChangedRegion->w });
         edit.m_Trees.SetNum(input.Layers.Num());
         edit.m_Growth.Init(0, input.Layers.Num());
         if (edit.m_Change.IsEmpty())
@@ -117,15 +120,19 @@ namespace OloEngine
             change.Chunk = index;
             change.Layer = layerIndex;
             change.FirstAdded = static_cast<u32>(edit.m_AddedPlants.Num());
+            change.FirstUpdated = static_cast<u32>(edit.m_UpdatedPlants.Num());
+            std::array<const FoliageInstanceRecord*, FoliageTreeTable::kChunkPlants> beforeRecords{};
             for (u32 slot = 0; slot < chunk.Count(); ++slot)
             {
                 const auto id = input.Registry.GetIdForBufferRow(layerIndex, table.GetLayerRow(FoliageTreeTable::MakeRef(index, slot)));
                 const FoliageInstanceRecord* record = input.Registry.Find(id);
-                const u64 bit = record ? 1ull << CellInChunk(record->m_Key.m_CellX, record->m_Key.m_CellZ) : 0u;
+                const u32 cell = record ? CellInChunk(record->m_Key.m_CellX, record->m_Key.m_CellZ) : 0u;
+                const u64 bit = record ? 1ull << cell : 0u;
                 // Two plants in one cell come from no generator; let a rebuild sort it out.
                 if (bit == 0u || (change.Before & bit) != 0u)
                     return std::nullopt;
                 change.Before |= bit;
+                beforeRecords[cell] = record;
             }
             const auto found = squares.find(KeyOf(layerIndex, chunk.Cell));
             const FSquare* square = found == squares.end() ? nullptr : &found->second;
@@ -133,25 +140,47 @@ namespace OloEngine
             if (square)
             {
                 const auto& trees = edit.m_Trees[static_cast<i32>(layerIndex)];
+                const bool allowHeightChange = input.ExtraChangedRegion.has_value();
                 for (u64 left = change.After & ~change.Before; left != 0u; left &= left - 1u)
                 {
                     const auto& plant = trees[static_cast<i32>(square->Plant[static_cast<sizet>(std::countr_zero(left))])];
-                    if (!table.CanHold(index, plant))
+                    if (!table.CanHold(index, plant, allowHeightChange))
                         return std::nullopt;
                     edit.m_AddedPlants.Add(plant);
+                }
+                if (allowHeightChange)
+                {
+                    for (u64 kept = change.Before & change.After; kept != 0u; kept &= kept - 1u)
+                    {
+                        const auto cell = static_cast<sizet>(std::countr_zero(kept));
+                        const auto& plant = trees[static_cast<i32>(square->Plant[cell])];
+                        const FoliageInstanceRecord* record = beforeRecords[cell];
+                        const bool moved = !Math::BitwiseEqual(glm::vec3(plant.m_Row.PositionScale), record->m_Position) ||
+                                           !Math::BitwiseEqual(plant.m_Row.PositionScale.w, record->m_Scale) ||
+                                           !Math::BitwiseEqual(plant.m_Row.RotationHeight.x, record->m_Rotation) ||
+                                           !Math::BitwiseEqual(plant.m_Row.RotationHeight.y, record->m_Height);
+                        if (!moved)
+                            continue;
+                        if (!table.CanHold(index, plant, true))
+                            return std::nullopt;
+                        change.Updated |= 1ull << cell;
+                        edit.m_UpdatedPlants.Add(plant);
+                    }
                 }
                 squares.erase(found);
             }
             if (static_cast<u32>(std::popcount(change.After)) > table.GetChunkCapacity(index))
                 return std::nullopt;
-            if (change.Before == change.After)
+            if (change.Before == change.After && change.Updated == 0u)
                 continue;
             const auto removed = static_cast<u32>(std::popcount(change.Before & ~change.After));
             const auto added = static_cast<u32>(std::popcount(change.After & ~change.Before));
+            const auto updated = static_cast<u32>(std::popcount(change.Updated));
             if (added > 0u && input.Registry.FindAnyPlant(layerIndex) == kInvalidFoliageInstanceId)
                 return std::nullopt;
             edit.m_Removed += removed;
             edit.m_Added += added;
+            edit.m_Updated += updated;
             edit.m_Growth[static_cast<i32>(layerIndex)] += static_cast<i32>(added) - static_cast<i32>(removed);
             edit.m_Chunks.Add(index);
             edit.m_Edits.Add(change);
@@ -218,6 +247,19 @@ namespace OloEngine
         for (i32 i = 0; i < m_Edits.Num(); ++i)
             for (u64 left = m_Edits[i].Before & ~m_Edits[i].After; left != 0u; left &= left - 1u)
                 registry.RemovePlant(plantsOf[i][static_cast<sizet>(std::countr_zero(left))]);
+        for (i32 i = 0; i < m_Edits.Num(); ++i)
+        {
+            const FChunkEdit& edit = m_Edits[i];
+            u32 nextUpdated = edit.FirstUpdated;
+            for (u64 left = edit.Updated; left != 0u; left &= left - 1u)
+            {
+                const auto& plant = m_UpdatedPlants[static_cast<i32>(nextUpdated++)];
+                const auto cell = static_cast<sizet>(std::countr_zero(left));
+                registry.UpdatePlant(plantsOf[i][cell], layers[static_cast<i32>(edit.Layer)],
+                                     profiles[edit.Layer], plant.m_Row);
+                slotOf[i][cell] = -1;
+            }
+        }
 
         // The chunk keeps the generator's order of its cells, as a build gives it.
         std::array<FFoliageTreeTable::FSlot, FoliageTreeTable::kChunkPlants> slots;
@@ -226,7 +268,8 @@ namespace OloEngine
             const FChunkEdit& edit = m_Edits[i];
             const u32 firstRow = table.GetLayerRow(FoliageTreeTable::MakeRef(edit.Chunk, 0u));
             u32 count = 0;
-            u32 next = edit.FirstAdded;
+            u32 nextAdded = edit.FirstAdded;
+            u32 nextUpdated = edit.FirstUpdated;
             for (u64 left = edit.After; left != 0u; left &= left - 1u, ++count)
             {
                 const auto cell = static_cast<sizet>(std::countr_zero(left));
@@ -237,7 +280,10 @@ namespace OloEngine
                 if (slot.From < 0)
                 {
                     slot.Record = registry.Find(plantsOf[i][cell]);
-                    slot.Tint = glm::vec3(m_AddedPlants[static_cast<i32>(next++)].m_Row.ColorAlpha);
+                    const bool isUpdated = (edit.Updated & (1ull << cell)) != 0u;
+                    const auto& sourcePlant = isUpdated ? m_UpdatedPlants[static_cast<i32>(nextUpdated++)]
+                                                        : m_AddedPlants[static_cast<i32>(nextAdded++)];
+                    slot.Tint = glm::vec3(sourcePlant.m_Row.ColorAlpha);
                 }
             }
             for (u32 row = count; row < table.GetChunkCapacity(edit.Chunk); ++row)

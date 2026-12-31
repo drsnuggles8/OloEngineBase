@@ -10306,7 +10306,12 @@ namespace OloEngine
                 terrain.m_AutoSplatRefreshRegion = UniteHeightRegions(terrain.m_AutoSplatRefreshRegion, glm::uvec4(x, z, x + width, z + depth));
         }
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
-            foliage->m_NeedsRebuild = true;
+        {
+            if (foliage->m_Renderer)
+                foliage->m_Renderer->QueueHeightEdit({ x, z, x + width, z + depth });
+            else
+                foliage->m_NeedsRebuild = true;
+        }
         if (terrain.m_VirtualTexture)
             terrain.m_VirtualTexture->Invalidate();
         UpdateTerrainCollisionAfterEdit(terrainEntity, x, z, width, depth);

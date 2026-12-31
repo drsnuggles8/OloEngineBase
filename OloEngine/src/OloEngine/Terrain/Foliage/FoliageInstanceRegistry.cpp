@@ -667,6 +667,30 @@ namespace OloEngine
         return record.m_Id;
     }
 
+    void FoliageInstanceRegistry::UpdatePlant(FoliageInstanceId id, const FoliageLayer& layer,
+                                              const FoliageBoundsProfile& profile, const FoliageInstanceData& row)
+    {
+        const i32 found = IndexOf(id);
+        if (found < 0)
+            return;
+        FoliageInstanceRecord& record = m_Records[found];
+        record.m_PreviousPose = record.Pose();
+        record.m_Position = glm::vec3(row.PositionScale);
+        record.m_Scale = row.PositionScale.w;
+        record.m_Rotation = row.RotationHeight.x;
+        record.m_Height = row.RotationHeight.y;
+        record.m_LocalBounds = FoliageInstanceBounds(record.m_Position, record.m_Scale, record.m_Height, profile);
+        record.m_StateHash = StateHash(record, LayerStateHash(layer, profile));
+
+        FoliageSpatialGroup& group = m_Groups[static_cast<i32>(record.m_GroupIndex)];
+        BoundingBox bounds = m_Records[static_cast<i32>(group.m_RecordIndices[0])].m_LocalBounds;
+        for (const u32 member : group.m_RecordIndices)
+            bounds = bounds.Union(m_Records[static_cast<i32>(member)].m_LocalBounds);
+        group.m_LocalBounds = bounds;
+        group.m_WorldBounds = bounds.Transform(m_TerrainTransform);
+        ++m_LastDelta.m_Updated;
+    }
+
     void FoliageInstanceRegistry::SetBufferRow(u32 layerIndex, u32 row, FoliageInstanceId id)
     {
         if (layerIndex >= static_cast<u32>(m_BufferRows.Num()))
@@ -748,7 +772,7 @@ namespace OloEngine
         m_Census.m_SpatialGroups = static_cast<u32>(m_Groups.Num());
         std::ranges::sort(std::span(m_LastDelta.m_Retired.GetData(), static_cast<sizet>(m_LastDelta.m_Retired.Num())));
         m_LastDelta.m_Survived = static_cast<u32>(m_Records.Num() - m_LastDelta.m_Added.Num());
-        if (!m_LastDelta.m_Added.IsEmpty() || !m_LastDelta.m_Retired.IsEmpty())
+        if (!m_LastDelta.m_Added.IsEmpty() || !m_LastDelta.m_Retired.IsEmpty() || m_LastDelta.m_Updated > 0u)
         {
             ++m_Generation;
             ++m_RecordsEpoch;

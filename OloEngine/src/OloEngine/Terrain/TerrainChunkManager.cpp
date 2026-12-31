@@ -11,6 +11,7 @@
 #include "OloEngine/Task/ParallelFor.h"
 
 #include <atomic>
+#include <chrono>
 #include <cstdlib>
 
 namespace OloEngine
@@ -126,6 +127,7 @@ namespace OloEngine
     {
         if (!m_HeightEdits || data.GetResolution() < 2 || !IsBuilt())
             return std::nullopt;
+        const auto started = std::chrono::steady_clock::now();
         const auto bounds = *m_HeightEdits;
         m_HeightEdits.reset();
         const u32 last = data.GetResolution() - 1;
@@ -139,16 +141,67 @@ namespace OloEngine
         {
             return std::min(count - 1, static_cast<u32>((u64{ high } + 1) * count / last));
         };
+        const u32 x0 = firstChunk(bounds.x, m_NumChunksX);
+        const u32 z0 = firstChunk(bounds.y, m_NumChunksZ);
         const u32 x1 = lastChunk(bounds.z, m_NumChunksX);
         const u32 z1 = lastChunk(bounds.w, m_NumChunksZ);
-        for (u32 z = firstChunk(bounds.y, m_NumChunksZ); z <= z1; ++z)
-            for (u32 x = firstChunk(bounds.x, m_NumChunksX); x <= x1; ++x)
+        u32 rebuiltChunks = 0;
+        for (u32 z = z0; z <= z1; ++z)
+            for (u32 x = x0; x <= x1; ++x, ++rebuiltChunks)
                 RebuildChunk(data, x, z, extent.x, extent.y, heightScale);
+        const auto afterChunks = std::chrono::steady_clock::now();
 
         // The whole-tile shadow grid stores only UVs. The picker shares
         // the GPU pyramid, so it sees the new bounds with the next view.
-        RefreshTrees(data, extent.x, extent.y, heightScale);
+        RefreshTreesForRegion(data, extent.x, extent.y, heightScale, bounds);
+        const auto finished = std::chrono::steady_clock::now();
+        const auto ms = [](auto a, auto b)
+        { return std::chrono::duration<f64, std::milli>(b - a).count(); };
+        OLO_CORE_INFO("Terrain: height edit [{}..{}, {}..{}] updated {} chunks in {:.2f} ms (chunks {:.2f}, quadtree {:.2f})",
+                      bounds.x, bounds.z, bounds.y, bounds.w, rebuiltChunks,
+                      ms(started, finished), ms(started, afterChunks), ms(afterChunks, finished));
         return bounds;
+    }
+
+    void TerrainChunkManager::RefreshTreesForRegion(const TerrainData& terrainData, f32 worldSizeX, f32 worldSizeZ,
+                                                    f32 heightScale, glm::uvec4 bounds)
+    {
+        u32 quadtreeDepth = 0;
+        {
+            u32 n = std::max(m_NumChunksX, m_NumChunksZ);
+            while ((1u << quadtreeDepth) < n)
+            {
+                ++quadtreeDepth;
+            }
+        }
+        quadtreeDepth = std::max(quadtreeDepth, 2u);
+        m_Quadtree.UpdateRegion(terrainData, heightScale, bounds);
+
+        const u32 gpuDepth = std::clamp(quadtreeDepth, 2u, TerrainGPUQuadtree::kMaxDepth);
+        if (!m_GPUQuadtree)
+        {
+            m_GPUQuadtree = Ref<TerrainGPUQuadtree>::Create();
+        }
+        if (gpuDepth == m_Quadtree.GetMaxDepth())
+        {
+            m_GPUHeightPyramid.Reset();
+            m_GPUHeightPyramidDepth = 0;
+            m_GPUQuadtree->Build(m_Quadtree.GetNodeHeightPyramid(), gpuDepth, worldSizeX, worldSizeZ);
+        }
+        else
+        {
+            const auto& heights = terrainData.GetHeightData();
+            if (m_GPUHeightPyramidDepth != gpuDepth || !Math::BitwiseEqual(m_GPUHeightPyramidScale, heightScale) ||
+                !TerrainQuadtree::UpdateHeightPyramidRegion(m_GPUHeightPyramid,
+                                                            std::span(heights.GetData(), static_cast<sizet>(heights.Num())),
+                                                            terrainData.GetResolution(), heightScale, gpuDepth, bounds))
+            {
+                m_GPUHeightPyramid = TerrainQuadtree::BuildHeightPyramid(terrainData, heightScale, gpuDepth);
+                m_GPUHeightPyramidDepth = gpuDepth;
+                m_GPUHeightPyramidScale = heightScale;
+            }
+            m_GPUQuadtree->Build(m_GPUHeightPyramid, gpuDepth, worldSizeX, worldSizeZ);
+        }
     }
 
     void TerrainChunkManager::RefreshTrees(const TerrainData& terrainData, f32 worldSizeX, f32 worldSizeZ, f32 heightScale)
@@ -178,10 +231,18 @@ namespace OloEngine
             m_GPUQuadtree = Ref<TerrainGPUQuadtree>::Create();
         }
         if (gpuDepth == m_Quadtree.GetMaxDepth())
+        {
+            m_GPUHeightPyramid.Reset();
+            m_GPUHeightPyramidDepth = 0;
             m_GPUQuadtree->Build(m_Quadtree.GetNodeHeightPyramid(), gpuDepth, worldSizeX, worldSizeZ);
+        }
         else
-            m_GPUQuadtree->Build(TerrainQuadtree::BuildHeightPyramid(terrainData, heightScale, gpuDepth),
-                                 gpuDepth, worldSizeX, worldSizeZ);
+        {
+            m_GPUHeightPyramid = TerrainQuadtree::BuildHeightPyramid(terrainData, heightScale, gpuDepth);
+            m_GPUHeightPyramidDepth = gpuDepth;
+            m_GPUHeightPyramidScale = heightScale;
+            m_GPUQuadtree->Build(m_GPUHeightPyramid, gpuDepth, worldSizeX, worldSizeZ);
+        }
     }
 
     void TerrainChunkManager::BuildShadowTileMesh(const f32 worldSizeX, const f32 worldSizeZ)

@@ -463,4 +463,41 @@ namespace OloEngine::Tests
                 }
         }
     }
+
+    TEST(FoliageClearingEdit, LocalHeightEditUpdatesOnlyTouchedPlantsAndPreservesIdentity)
+    {
+        const auto forest = Forest();
+        auto built = forest.Build();
+        ASSERT_TRUE(built && built->Table);
+        const auto before = ByCell(built->Canonical->Registry);
+
+        TArray<f32> editedHeights = forest.Heights();
+        constexpr u32 kRes = TreeTableForest::kResolution;
+        for (u32 z = 40; z < 48; ++z)
+            for (u32 x = 40; x < 48; ++x)
+                editedHeights[static_cast<i32>(z * kRes + x)] += 0.002f;
+
+        const f32 step = kExtent / static_cast<f32>(kRes - 1u);
+        const glm::vec4 region(38.0f * step, 38.0f * step, 49.0f * step, 49.0f * step);
+        auto edit = FFoliageClearingEdit::Prepare({
+            .Layers = forest.Layers,
+            .Heights = editedHeights,
+            .Resolution = kRes,
+            .Extent = { kExtent, kExtent },
+            .HeightScale = forest.HeightScale,
+            .Before = forest.Masks,
+            .After = forest.Masks,
+            .Edge = built->Edge,
+            .Table = *built->Table,
+            .Registry = built->Canonical->Registry,
+            .ExtraChangedRegion = region,
+        });
+        ASSERT_TRUE(edit.has_value());
+        EXPECT_GT(edit->GetUpdated(), 0u);
+        Apply(*edit, forest, *built);
+        ExpectConsistent(*built);
+        for (const auto& [cell, record] : ByCell(built->Canonical->Registry))
+            if (const auto prev = before.find(cell); prev != before.end())
+                EXPECT_EQ(record.m_Id, prev->second.m_Id);
+    }
 } // namespace OloEngine::Tests
