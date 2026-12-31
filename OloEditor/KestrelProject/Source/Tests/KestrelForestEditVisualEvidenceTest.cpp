@@ -341,14 +341,25 @@ namespace Kestrel::Tests
                 const auto& foliage = terrain.GetComponent<FoliageComponent>();
                 const u64 editsBefore = foliage.m_Renderer ? foliage.m_Renderer->GetClearingEditCount() : 0;
                 OLO_CORE_INFO("[ForestEditEvidence:{}:{}] === Step: {} ===", backend, tag, name);
+                profiler.EndFrame();
+                const auto cmdT0 = std::chrono::steady_clock::now();
                 action();
+                const auto cmdT1 = std::chrono::steady_clock::now();
+                profiler.EndFrame();
+                const f64 cmdMs = std::chrono::duration<f64, std::milli>(cmdT1 - cmdT0).count();
+                if (!forceFullControl)
+                {
+                    lastCpuFrameMs = cmdMs;
+                    lastGpuWaitMs = 0.0;
+                    dumpScopes(std::format("{} (cmdTick)", name), cmdMs);
+                }
                 std::vector<f64> times;
                 times.reserve(120);
                 for (u32 f = 0; f < 120; ++f)
                 {
                     const f64 ms = renderOneFrameMs();
-                    if (f == 0 && !forceFullControl)
-                        dumpScopes(name, ms);
+                    if (!forceFullControl && (f <= 1 || ms >= 30.0))
+                        dumpScopes(std::format("{} (f{})", name, f), ms);
                     times.push_back(ms);
                 }
                 const f64 firstMs = times.front();
@@ -404,6 +415,9 @@ namespace Kestrel::Tests
             for (u32 i = 0; i < 10'000 && Clock::Now(*scene) < readyAt; ++i)
                 tick();
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ ticketOfficeId }));
+            // Settle the clock-advance sky keyframe before timing demolition itself.
+            for (u32 i = 0; i < 4; ++i)
+                (void)renderOneFrameMs();
             measureStep("Removal", [&]
                         { ASSERT_NO_FATAL_FAILURE(apply(Construction::kDemolish, Construction::ObjectCommand{ ticketOfficeId })); });
 
