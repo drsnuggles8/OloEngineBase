@@ -557,9 +557,7 @@ namespace Kestrel::BuildPreview
     {
         const BuildingPlan plan = PlanBuilding(scene, definition, absoluteBase, heading);
         const PreviewState* state = FindState(scene);
-        const bool ready = plan.ModelHandle != 0 &&
-                           ((state && state->Models.contains(plan.ModelHandle)) ||
-                            (Project::HasAssetManager() && AssetManager::IsAssetHandleValid(AssetHandle(plan.ModelHandle))));
+        const bool ready = plan.ModelHandle != 0 && state && state->Models.contains(plan.ModelHandle);
         {
             std::scoped_lock lock(s_PendingMutex);
             auto& b = s_Pending[&scene].Building;

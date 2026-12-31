@@ -199,24 +199,20 @@ namespace Kestrel::Tests
                 return 0.0;
             };
 
-            const auto diffPixels = [](const std::vector<u8>& a, const std::vector<u8>& b, u32& changedPixels) -> f64
+            const auto rmsePixels = [](const std::vector<u8>& a, const std::vector<u8>& b) -> f64
             {
-                changedPixels = 0;
                 if (a.size() != b.size() || a.empty())
                     return 0.0;
                 const sizet count = a.size() / 4;
-                f64 sum = 0.0;
+                f64 sqSum = 0.0;
                 for (sizet i = 0; i < count; ++i)
                 {
-                    const i32 dr = std::abs(static_cast<i32>(a[i * 4 + 0]) - static_cast<i32>(b[i * 4 + 0]));
-                    const i32 dg = std::abs(static_cast<i32>(a[i * 4 + 1]) - static_cast<i32>(b[i * 4 + 1]));
-                    const i32 db = std::abs(static_cast<i32>(a[i * 4 + 2]) - static_cast<i32>(b[i * 4 + 2]));
-                    const f64 d = static_cast<f64>(dr + dg + db) / 3.0;
-                    sum += d;
-                    if (d >= 8.0)
-                        ++changedPixels;
+                    const f64 dr = static_cast<f64>(a[i * 4 + 0]) - static_cast<f64>(b[i * 4 + 0]);
+                    const f64 dg = static_cast<f64>(a[i * 4 + 1]) - static_cast<f64>(b[i * 4 + 1]);
+                    const f64 db = static_cast<f64>(a[i * 4 + 2]) - static_cast<f64>(b[i * 4 + 2]);
+                    sqSum += (dr * dr + dg * dg + db * db) / 3.0;
                 }
-                return sum / static_cast<f64>(count);
+                return std::sqrt(sqSum / static_cast<f64>(count));
             };
 
             // Measure first-load vs second-load (cached) timings for every building and lift preview model.
@@ -321,7 +317,12 @@ namespace Kestrel::Tests
                 const std::string pathName(ToToken(path));
 
                 BuildPreview::Hide(*scene);
+                // Settle path-switch auto-exposure before measuring the identical-pose noise floor.
+                (void)capture("PathWarmup", officeValidEye, officeValidTarget, [&]() {}, false);
                 const auto bldgNone = capture("BuildingNone_Snow", officeValidEye, officeValidTarget, [&]() {}, false);
+                const auto bldgNoneRepeat = capture("BuildingNoneRepeat_Snow", officeValidEye, officeValidTarget, [&]() {}, false);
+                const f64 bldgNoise = rmsePixels(bldgNone, bldgNoneRepeat);
+                const f64 bldgMinRmse = std::max(0.5, bldgNoise * 3.0);
                 const auto bldgValid = capture("BuildingValid_Snow", officeValidEye, officeValidTarget, [&]()
                                                {
                             if (!forcePreviewOff)
@@ -332,11 +333,10 @@ namespace Kestrel::Tests
                                                         {
                             if (!forcePreviewOff)
                                 ASSERT_TRUE(BuildPreview::ShowBuilding(*scene, officeRef, officeValidBase, 0.0f, false)); }, false);
-                u32 bldgDiffValidNone = 0, bldgDiffValidInvalid = 0;
-                (void)diffPixels(bldgValid, bldgNone, bldgDiffValidNone);
-                (void)diffPixels(bldgValid, bldgInvalidSameCam, bldgDiffValidInvalid);
-                EXPECT_GT(bldgDiffValidNone, 500u) << pathName << " BuildingValid must visibly differ from no-preview control";
-                EXPECT_GT(bldgDiffValidInvalid, 500u) << pathName << " BuildingValid must visibly differ from refused red preview";
+                EXPECT_GT(rmsePixels(bldgValid, bldgNone), bldgMinRmse)
+                    << pathName << " BuildingValid must visibly differ from no-preview control (noise=" << bldgNoise << ")";
+                EXPECT_GT(rmsePixels(bldgValid, bldgInvalidSameCam), bldgMinRmse)
+                    << pathName << " BuildingValid must visibly differ from refused red preview (noise=" << bldgNoise << ")";
 
                 (void)capture("BuildingInvalidOverlap_Snow", officeOverlapEye, officeOverlapTarget, [&]()
                               {
@@ -345,6 +345,9 @@ namespace Kestrel::Tests
                 BuildPreview::HideBuilding(*scene);
 
                 const auto towNone = capture("RopeTowNone_Snow", towEye, towTarget, [&]() {}, false);
+                const auto towNoneRepeat = capture("RopeTowNoneRepeat_Snow", towEye, towTarget, [&]() {}, false);
+                const f64 towNoise = rmsePixels(towNone, towNoneRepeat);
+                const f64 towMinRmse = std::max(0.25, towNoise * 3.0);
                 const auto towValid = capture("RopeTowValid_Snow", towEye, towTarget, [&]()
                                               {
                             if (!forcePreviewOff)
@@ -355,11 +358,10 @@ namespace Kestrel::Tests
                                                 {
                             if (!forcePreviewOff)
                                 ASSERT_GE(BuildPreview::ShowLift(*scene, towRef, towSupports, false), 2); });
-                u32 towDiffValidNone = 0, towDiffValidInvalid = 0;
-                (void)diffPixels(towValid, towNone, towDiffValidNone);
-                (void)diffPixels(towValid, towInvalid, towDiffValidInvalid);
-                EXPECT_GT(towDiffValidNone, 100u) << pathName << " RopeTowValid must visibly differ from no-preview control";
-                EXPECT_GT(towDiffValidInvalid, 100u) << pathName << " RopeTowValid must visibly differ from RopeTowInvalid";
+                EXPECT_GT(rmsePixels(towValid, towNone), towMinRmse)
+                    << pathName << " RopeTowValid must visibly differ from no-preview control (noise=" << towNoise << ")";
+                EXPECT_GT(rmsePixels(towValid, towInvalid), towMinRmse)
+                    << pathName << " RopeTowValid must visibly differ from RopeTowInvalid (noise=" << towNoise << ")";
                 BuildPreview::HideLift(*scene);
             }
 

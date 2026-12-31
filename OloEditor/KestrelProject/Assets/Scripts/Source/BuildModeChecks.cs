@@ -151,15 +151,19 @@ namespace Kestrel
             Require(sketch.DeleteAt(null) && sketch.Count == 0 && !sketch.DeleteAt(null),
                     "right-clicking deletes the final point and is a no-op on an empty sketch");
 
-            // A refused 13th point sets EditRefusal without disabling Build for the valid 12-point sketch.
+            // A refused 13th point sets EditRefusal without disabling Build for the valid 12-point sketch
+            // (tested via SketchRefusal + IsSketchBuildable so this check needs no active game module).
             var full = new TrailTool();
-            full.Start();
             for (int i = 0; i < TrailTool.DrawLimit; ++i)
                 full.Place(new Vector3(30 + i * 20, 0, 100), 0, false);
             Require(!full.Insert(TrailTool.DrawLimit, new Vector3(300, 0, 100), 0, 1200) && full.EditRefusal != null,
                     "13th point is refused with EditRefusal");
-            Require(full.CanBuild && full.BuildBlockedReason == null,
+            Require(full.SketchRefusal == null &&
+                    TrailTool.IsSketchBuildable(true, false, false, full.Count, full.SketchRefusal, null, 1),
                     "refused 13th point must not disable Build for an otherwise valid 12-point sketch");
+            Require(TrailTool.ReadoutWithFallback("New piste\nHint", "Too steep", signShowsReason: false) == "New piste\nToo steep" &&
+                    TrailTool.ReadoutWithFallback("New piste\nHint", "Too steep", signShowsReason: true) == "New piste\nHint",
+                    "readout carries the refusal only when the floating sign does not show it");
         }
 
         // #2287 item 1: floating Build/Cancel buttons stay inside the safe room, never overlap panels,
@@ -273,6 +277,14 @@ namespace Kestrel
             TrailBuildSign.UpdatePressOrigin(false, ref originWasLeft, ref pressedBtn, overBuild: true, overCancel: false);
             Require(TrailBuildSign.AcceptButtonClick(true, pressedBtn, 1),
                     "press and release on Build activates Build");
+
+            // When a reason plate ("Building...") becomes visible while buttons are held, place it beside
+            // the held buttons rather than reusing (0, 0).
+            Vector2 heldButtons = new Vector2(400, 300);
+            Vector2 heldReason = TrailBuildSign.PlaceReasonBeside(heldButtons, buttons, reason, safe, gap);
+            Require(heldReason.X >= heldButtons.X + buttons.X + gap - 0.01f &&
+                    heldReason.Y >= safe.Y - 0.01f && heldReason.Y + reason.Y <= safe.W + 0.01f,
+                    "newly shown reason beside held buttons stands at the sign, never at (0, 0)");
 
             // Narrow safe room: FitsInRoom refuses when panels leave less width than Build+Cancel.
             var narrowRoom = new Vector4(400, 64, 500, 640);

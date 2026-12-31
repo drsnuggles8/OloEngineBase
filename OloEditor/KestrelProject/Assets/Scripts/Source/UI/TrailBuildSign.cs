@@ -88,6 +88,7 @@ namespace Kestrel.UI
         }
 
         public bool IsShown => m_Shown;
+        public bool IsReasonShown => m_ReasonShown;
 
         public void Hide()
         {
@@ -351,8 +352,12 @@ namespace Kestrel.UI
             {
                 // Keep the buttons stationary while hovered or pressed so hiding Run Hover
                 // cannot yank Build/Cancel out from under the pointer mid-click.
+                // If the reason plate just appeared (e.g. "Building..." after clicking Build),
+                // compute its position beside the held buttons instead of reusing (0, 0).
                 buttonsPos = m_HeldButtonsPos;
-                reasonPos = m_HeldReasonPos;
+                reasonPos = showReason && !m_ReasonShown
+                    ? PlaceReasonBeside(buttonsPos, buttonsSize, reasonSize, safeRoom, gap)
+                    : m_HeldReasonPos;
             }
             else
             {
@@ -499,6 +504,26 @@ namespace Kestrel.UI
             if (bottom < top)
                 bottom = top;
             return new Vector4(left, top, right, bottom);
+        }
+
+        /// <summary>Places the reason plate beside an already-placed (or held) Build+Cancel group inside
+        /// <paramref name="safeRoom"/> so a newly-shown reason (such as "Building...") never jumps to (0, 0).</summary>
+        internal static Vector2 PlaceReasonBeside(Vector2 buttonsPos, Vector2 buttonsSize, Vector2 reasonSize, Vector4 safeRoom, float gap)
+        {
+            if (reasonSize.X <= 0 || reasonSize.Y <= 0)
+                return Vector2.Zero;
+            float rxRight = buttonsPos.X + buttonsSize.X + gap;
+            float rxLeft = buttonsPos.X - gap - reasonSize.X;
+            float ryMid = Clamp(buttonsPos.Y + (buttonsSize.Y - reasonSize.Y) * 0.5f, safeRoom.Y, safeRoom.W - reasonSize.Y);
+            if (rxRight + reasonSize.X <= safeRoom.Z)
+                return new Vector2(rxRight, ryMid);
+            if (rxLeft >= safeRoom.X)
+                return new Vector2(rxLeft, ryMid);
+            float rx = Clamp(buttonsPos.X, safeRoom.X, safeRoom.Z - reasonSize.X);
+            float ryBelow = buttonsPos.Y + buttonsSize.Y + gap;
+            if (ryBelow + reasonSize.Y <= safeRoom.W)
+                return new Vector2(rx, ryBelow);
+            return new Vector2(rx, Clamp(buttonsPos.Y - gap - reasonSize.Y, safeRoom.Y, safeRoom.W - reasonSize.Y));
         }
 
         /// <summary>True when <paramref name="buttonsSize"/> (and <paramref name="reasonSize"/> if present) can fit inside

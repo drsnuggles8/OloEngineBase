@@ -105,7 +105,7 @@ namespace Kestrel
         private bool m_Waiting;
         private string m_Problem, m_PreviewRefusal, m_CommandRefusal, m_Note;
         internal string Refusal => EditRefusal ?? m_CommandRefusal ?? m_PreviewRefusal;
-        private string SketchRefusal => m_CommandRefusal ?? m_PreviewRefusal;
+        internal string SketchRefusal => m_CommandRefusal ?? m_PreviewRefusal;
 
         // The last fit: its command, its line and where each drawn point went in it.
         private Command m_Fit;
@@ -162,7 +162,10 @@ namespace Kestrel
             left = right = Vector3.Zero;
             return false;
         }
-        internal bool CanBuild => Active && !Naming && !m_Waiting && m_Line.Count >= 2 && SketchRefusal == null && m_Problem == null && m_Signs.Count > 0;
+        internal static bool IsSketchBuildable(bool active, bool naming, bool waiting, int pointCount, string sketchRefusal, string problem, int signCount) =>
+            active && !naming && !waiting && pointCount >= 2 && sketchRefusal == null && problem == null && signCount > 0;
+
+        internal bool CanBuild => IsSketchBuildable(Active, Naming, m_Waiting, m_Line.Count, SketchRefusal, m_Problem, m_Signs.Count);
         internal string BuildBlockedReason
         {
             get
@@ -923,6 +926,16 @@ namespace Kestrel
             }
         }
 
+        /// <summary>Shows a sketch refusal in the readout's second line when the floating sign cannot display it
+        /// (for example when open panels hide the sign), without duplicating it while the sign shows it.</summary>
+        internal static string ReadoutWithFallback(string readout, string blockedReason, bool signShowsReason)
+        {
+            if (signShowsReason || string.IsNullOrEmpty(blockedReason) || string.IsNullOrEmpty(readout))
+                return readout;
+            int nl = readout.IndexOf('\n');
+            return nl >= 0 ? readout.Substring(0, nl + 1) + blockedReason : blockedReason;
+        }
+
         // Two lines for the readout: the piste, and what to do next or what is wrong.
         private string Words()
         {
@@ -931,7 +944,9 @@ namespace Kestrel
             if (shown)
                 title += (Difficulty.Length > 0 ? "   " + Difficulty : "") + (m_Shown.Length > 0 ? "   " + Facts : "");
             string next;
-            if (m_Note != null)
+            if (EditRefusal != null)
+                next = EditRefusal;
+            else if (m_Note != null)
                 next = m_Note;
             else if (m_Line.Count == 0)
                 next = "Click the top station of a lift, or where the piste starts.";

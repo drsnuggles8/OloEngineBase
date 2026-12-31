@@ -1222,12 +1222,17 @@ namespace Kestrel::Tests
         {
             if (!entry.is_regular_file() || entry.path().extension() != ".olosave")
                 continue;
+            if (entry.path().parent_path().filename() == "Incompatible")
+                continue;
             const auto res = OloEngine::SaveGameManager::LoadFile(*scene, entry.path());
             const auto fail = OloEngine::SaveGameManager::GetLastLoadFailure();
             std::cout << "[SaveCopy] " << std::filesystem::relative(entry.path(), dir).string()
                       << " result=" << OloEngine::ToString(res)
                       << " msg=\"" << fail.Message << "\"\n";
-            ++tested;
+            EXPECT_EQ(res, OloEngine::SaveLoadResult::Success)
+                << entry.path().string() << ": " << fail.Message;
+            if (res == OloEngine::SaveLoadResult::Success)
+                ++tested;
         }
         EXPECT_GT(tested, 0u);
     }

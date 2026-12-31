@@ -709,8 +709,15 @@ namespace Kestrel::Tests
             << scene->FindEntityByName("Trail Build Reason Text").GetComponent<UITextComponent>().m_Text;
         const auto buildCenter = centerOf("Trail Build Button");
         ASSERT_TRUE(buildCenter);
-        clickPixel(*buildCenter);
-        step(25);
+        // Click Build and capture the "Building..." plate while the command is in flight (cursor still on Build).
+        SyntheticInput::SetMousePosition(*buildCenter);
+        step(2);
+        SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
+        step(2);
+        SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
+        step(2);
+        ASSERT_FALSE(save("Building").empty());
+        step(27);
         ASSERT_EQ(C::Find(*scene)->Records.Num(), recordsBefore + 1) << "clicking Build submits the piste";
         EXPECT_EQ(C::Find(*scene)->Records.Last().Shape.Points.Num(), 2) << "clicking Build must not also set a point on the mountain";
         EXPECT_FALSE(isShown("Trail Build Button")) << "sign hides once the piste is built";

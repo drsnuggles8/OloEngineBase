@@ -586,8 +586,10 @@ namespace Kestrel
             else
                 HideGhost();
 
-            ShowLine(IsToolActive ? detail : "");
             ShowTrailSign();
+            if (m_Trail.Active && !m_Trail.Naming && m_Trail.EditRefusal == null && m_Trail.Count >= 2 && !m_Trail.CanBuild)
+                detail = TrailTool.ReadoutWithFallback(detail, m_Trail.BuildBlockedReason, m_TrailSign.IsReasonShown);
+            ShowLine(IsToolActive ? detail : "");
             m_PointerOnGround = overWorld;
             ShowArrival();
 
