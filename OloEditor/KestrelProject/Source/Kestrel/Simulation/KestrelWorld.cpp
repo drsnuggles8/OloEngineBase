@@ -289,7 +289,7 @@ namespace Kestrel::World
             if (found == site->Records.end() || !found->Present)
                 return 0;
             *committed = found->EverOpened ? 1u : 0u;
-            *testCost = Ledger::ToMinorUnits(site->TestCost);
+            *testCost = found->Kind == Construction::Kind::Lift ? Ledger::ToMinorUnits(site->TestCost) : 0;
             if (found->TestReadyAt > at)
                 *remaining = found->TestReadyAt - at;
             const bool trail = found->Trail.Piste != 0;

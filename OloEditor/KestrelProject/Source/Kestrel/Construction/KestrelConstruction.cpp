@@ -1364,18 +1364,18 @@ namespace Kestrel::Construction
                         return verdict;
                     return CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource);
                 case Action::Test:
-                    if (record->Kind == Kind::Trail)
-                        return Verdict::Refuse("A piste needs no test. Choose Open.");
+                    if (record->Kind != Kind::Lift)
+                        return Verdict::Refuse(Named("A {} needs no test. Choose Open.", record->Kind));
                     if (record->Status != Lifecycle::Red)
                         return Verdict::Refuse(Named("Close the {} before you test it again.", record->Kind));
                     if (Clock::Now(scene) > std::numeric_limits<u64>::max() - site->TestDurationSeconds)
                         return Verdict::Refuse("The calendar ends before the test would. Load an earlier save.");
                     return CheckCash(scene, Ledger::ToMinorUnits(site->TestCost));
                 case Action::Open:
-                    if (record->Kind == Kind::Trail)
+                    if (record->Kind != Kind::Lift)
                     {
                         if (record->Status != Lifecycle::Red)
-                            return Verdict::Refuse("This piste is already open. Choose Close to keep guests off it.");
+                            return Verdict::Refuse(Named("This {} is already open. Choose Close to keep guests off it.", record->Kind));
                         return CheckAsset(scene, *record);
                     }
                     if (record->Status != Lifecycle::Yellow || Clock::Now(scene) < record->TestReadyAt)

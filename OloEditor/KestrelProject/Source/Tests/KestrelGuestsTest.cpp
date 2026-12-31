@@ -337,9 +337,7 @@ namespace Kestrel::Tests
             auto command = C::BuildingAt(ContentRef::FromId(type), 0, x, z);
             command.QuotedCost = C::QuotePlacement(scene, command).Cost;
             Apply(scene, C::kPlace, command);
-            const u64 id = C::Find(scene)->Records.Last().Id;
-            Apply(scene, C::kTest, C::ObjectCommand{ id });
-            return id;
+            return C::Find(scene)->Records.Last().Id;
         }
 
         // Pin a single visitor so both sides of a service comparison have

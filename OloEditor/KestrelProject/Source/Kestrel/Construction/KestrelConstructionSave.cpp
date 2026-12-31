@@ -266,7 +266,7 @@ namespace Kestrel::Construction
                     (record.Kind == Kind::Building && glm::any(glm::lessThanEqual(record.Size, glm::vec3(0.0f)))) ||
                     (record.Closures & ~kClosureMask) || record.Status > Lifecycle::Green ||
                     (record.Status == Lifecycle::Green && !record.EverOpened) ||
-                    (record.Kind == Kind::Trail && record.Status == Lifecycle::Yellow) ||
+                    (record.Kind != Kind::Lift && record.Status == Lifecycle::Yellow) ||
                     (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record, site.TerrainResolution))
                     return false;
                 last = record.Id;
@@ -355,12 +355,28 @@ namespace Kestrel::Construction
                       { ar << id; });
         if (ar.IsLoading())
         {
+            u32 migratedBuildings = 0;
+            if (!ar.IsError())
+            {
+                // Pre-#2287 saves may hold a building in its test run: turn it into closed if otherwise valid.
+                for (Record& record : site.Records)
+                {
+                    if (record.Present && record.Kind == Kind::Building && record.Status == Lifecycle::Yellow && record.TestReadyAt != 0)
+                    {
+                        record.Status = Lifecycle::Red;
+                        record.TestReadyAt = 0;
+                        ++migratedBuildings;
+                    }
+                }
+            }
             if (ar.IsError() || !ValidHistory(site))
             {
                 OLO_ERROR("[Kestrel.Construction] The save has invalid construction records or history.");
                 ar.SetError();
                 return;
             }
+            if (migratedBuildings > 0)
+                OLO_INFO("[Kestrel.Construction] Loaded {} building(s) from an older save's test run as closed (buildings open directly).", migratedBuildings);
             site.PublishedRevision = ~0ull;
             site.PublishedNetworkRevision = ~0ull;
             site.ProjectedRevision = ~0ull;

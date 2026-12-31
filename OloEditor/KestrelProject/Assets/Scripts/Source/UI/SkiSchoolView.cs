@@ -164,23 +164,19 @@ namespace Kestrel.UI
 
         // ── The panel ───────────────────────────────────────────────────────
 
-        public InfoPanelContent Describe(IBuildingView building, InfoPanelContent original, ulong remaining, long testCost, FoodStop stop) =>
-            Describe(building, original, remaining, testCost, stop, m_Rows[IndexOf(building.Id)], m_Terms);
+        public InfoPanelContent Describe(IBuildingView building, InfoPanelContent original, FoodStop stop) =>
+            Describe(building, original, stop, m_Rows[IndexOf(building.Id)], m_Terms);
 
-        internal static InfoPanelContent Describe(IBuildingView building, InfoPanelContent original, ulong remaining, long testCost,
+        internal static InfoPanelContent Describe(IBuildingView building, InfoPanelContent original,
                                                   FoodStop stop, Row school, Terms terms)
         {
-            string state = building.Lifecycle switch
-            {
-                BuildingLifecycle.Closed => $"Test for {KestrelMoney.FormatMoney(testCost)}, then open",
-                BuildingLifecycle.TestRun => InfoPanel.TestStatus(remaining),
-                _ => school.State switch
+            string state = building.Lifecycle == BuildingLifecycle.Closed ? original.Badge.Label
+                : school.State switch
                 {
                     Status.Teaching => $"{school.Learning} of {school.Places} places taken",
                     Status.NotOpen => original.Badge.Label,
                     _ => ProblemList.Describe(ProblemText.School, (uint)school.State)
-                }
-            };
+                };
             bool reached = stop.State == FoodStop.Reach.Open;
             string trade = reached ? $"Lessons today {HudFormat.Number(school.Lessons)}, income {KestrelMoney.FormatMoney(school.Income)}"
                                    : BuildingService.Reach(stop);

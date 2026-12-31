@@ -86,8 +86,7 @@ namespace Kestrel::Tests
             const u64 school = C::Find(*scene)->Records.Last().Id;
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ school, 2, 0 }));
             ASSERT_NO_FATAL_FAILURE(Apply(*scene, Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 3, 0, 0 }));
-            for (const u64 object : { lift, school })
-                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ object }));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kTest, C::ObjectCommand{ lift }));
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) + C::Find(*scene)->TestDurationSeconds, 0));
             for (const u64 object : { lift, piste, school })
                 ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ object }));

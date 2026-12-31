@@ -102,21 +102,12 @@ namespace Kestrel::Tests
         EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
         EXPECT_EQ(Cash(*m_Scene), 975'000);
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 974'000);
-        const auto test = C::QueryAvailability(*m_Scene, 1);
-        ASSERT_TRUE(test);
-        EXPECT_EQ(test->Status, C::Lifecycle::Yellow);
-        EXPECT_FALSE(test->AcceptsOrdinaryGuests());
-        EXPECT_FALSE(test->AllowsPassengerRevenue());
-        EXPECT_EQ(Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, kFirstMonth).OperatingExpenses, 1'000);
-        ExpectRefusal(*m_Scene, C::kOpen, 1, "has not finished its test");
+        ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 999'000) << "test expense stays posted after a full construction refund";
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000) << "a full construction refund before first opening";
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->AcceptsOrdinaryGuests());
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->AllowsPassengerRevenue());
@@ -132,8 +123,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*m_Scene), openState);
         Apply(*m_Scene, C::kClose, C::ObjectCommand{ 1 });
         ExpectRefusal(*m_Scene, C::kUndo, 1, "has been open");
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "has been open");
+        ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
 
         auto replacement = Request(30, "kestrel.building.ticket_office");
         replacement.Object = 1;
@@ -142,7 +132,7 @@ namespace Kestrel::Tests
         auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(terrain);
         Apply(*m_Scene, C::kModify, replacement);
-        EXPECT_EQ(Cash(*m_Scene), 939'500) << "replacement recovers half the original 25,000";
+        EXPECT_EQ(Cash(*m_Scene), 942'500) << "replacement recovers half the original 25,000";
         EXPECT_EQ(site.Records[0].Paid, 45'000);
         EXPECT_EQ(Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*m_Scene), C::kBook), Ledger::Account::FixedAssets), 45'000);
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
@@ -152,7 +142,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, site.Records[0].Asset)->FirstDepreciationMonth, Ledger::kNoMonth);
         terrain->GetComponent<TransformComponent>().Translation.y = 8.0f;
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 959'500) << "22,500 recovery and a 2,500 demolition expense";
+        EXPECT_EQ(Cash(*m_Scene), 962'500) << "22,500 recovery and a 2,500 demolition expense";
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         ExpectRefusal(*m_Scene, C::kDemolish, 1, "is gone");
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
@@ -189,7 +179,8 @@ namespace Kestrel::Tests
     TEST_F(KestrelConstruction, UndoOfAnUnopenedBuildingReversesOnlyTheOriginalCapexAcrossClosedMonths)
     {
         SetupConstructionSite(*m_Scene);
-        Apply(*m_Scene, C::kPlace, Request());
+        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 60, 40 }, { 60, 120 } }, kLiftCorridor));
+        const Ledger::Money paid = C::Find(*m_Scene)->Records[0].Paid;
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
         const auto january = Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, kFirstMonth);
         constexpr Ledger::LedgerMonth february{ 1950, 2 };
@@ -206,8 +197,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(closedJanuary.Credits, january.Credits);
         const auto reversal = Ledger::MonthSummary(ledger, C::kBook, march);
         EXPECT_EQ(reversal.PostingCount, 1u);
-        EXPECT_EQ(reversal.Debits[static_cast<sizet>(Ledger::Account::Cash)], 25'000);
-        EXPECT_EQ(reversal.Credits[static_cast<sizet>(Ledger::Account::FixedAssets)], 25'000);
+        EXPECT_EQ(reversal.Debits[static_cast<sizet>(Ledger::Account::Cash)], paid);
+        EXPECT_EQ(reversal.Credits[static_cast<sizet>(Ledger::Account::FixedAssets)], paid);
         EXPECT_EQ(reversal.Depreciation, 0);
         EXPECT_EQ(reversal.OtherIncome, 0);
         EXPECT_EQ(reversal.LossOnDisposal, 0);
@@ -408,8 +399,6 @@ namespace Kestrel::Tests
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request(30));
         Apply(*m_Scene, C::kPlace, Request(60));
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 2 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
         ExpectRefusal(*m_Scene, C::kUndo, 2, "has been open");
 
@@ -418,7 +407,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         ASSERT_TRUE(C::QueryAvailability(*m_Scene, 2));
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2)->EverOpened);
-        EXPECT_EQ(Cash(*m_Scene), 974'000);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
     }
 
     TEST_F(KestrelConstruction, CheckpointKeepsThePinnedTerrainAfterAnAuthoredRecipeChange)
@@ -581,8 +570,6 @@ namespace Kestrel::Tests
     {
         const auto& site = SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request(30));
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         auto dependent = Request(60);
         dependent.Uses.Support = 1;
@@ -601,7 +588,7 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 4));
         EXPECT_EQ(site.Records.Num(), 1);
-        EXPECT_EQ(Cash(*m_Scene), 946'500);
+        EXPECT_EQ(Cash(*m_Scene), 947'500);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -650,8 +637,6 @@ namespace Kestrel::Tests
     {
         auto& site = SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request());
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         const u64 originalAsset = site.Records[0].Asset;
         auto& ledger = *Ledger::Find(*m_Scene);
@@ -750,11 +735,9 @@ namespace Kestrel::Tests
     {
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request());
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ 1, C::Weather });
-        Apply(*m_Scene, C::kPlace, Request(60));
+        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 60, 40 }, { 60, 120 } }, kLiftCorridor));
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ 2 });
         Apply(*m_Scene, C::kPlace, Request(90));
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 3 });
@@ -823,8 +806,6 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
         EXPECT_EQ(builtAt(1), 1200u) << "redo builds it again, now";
 
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 1260);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         AdvanceTo(*m_Scene, 1800);
         auto replacement = Request();
@@ -910,6 +891,69 @@ namespace Kestrel::Tests
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
     }
 
+    TEST_F(KestrelConstruction, OldSaveWithBuildingUnderTestLoadsAsClosed)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(30));
+        ASSERT_EQ(site.Records.Num(), 1);
+        ASSERT_EQ(site.Undo.Num(), 1);
+        ASSERT_EQ(site.Redo.Num(), 0);
+
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelConstructionComponent");
+        ASSERT_NE(info, nullptr);
+        std::vector<u8> block;
+        FMemoryWriter writer(block);
+        writer.ArIsSaveGame = true;
+        info->SerializeSaveGame(writer, &site);
+        ASSERT_FALSE(writer.IsError());
+        // Layout at the end of a 1-record, 1-undo, 0-redo block:
+        // TestReadyAt (8), Closures (4), status (1), opened (1), present (1), Undo (4 + 8), Redo (4).
+        constexpr sizet kTailAfterTestReadyAt = 4 + 1 + 1 + 1 + (4 + 8) + 4;
+        constexpr sizet kTailAfterStatus = 1 + 1 + (4 + 8) + 4;
+        ASSERT_GE(block.size(), kTailAfterTestReadyAt + sizeof(u64));
+        const sizet testReadyOffset = block.size() - kTailAfterTestReadyAt - sizeof(u64);
+        const sizet statusOffset = block.size() - kTailAfterStatus - 1;
+        u64 originalReady = 999;
+        std::memcpy(&originalReady, block.data() + testReadyOffset, sizeof(originalReady));
+        ASSERT_EQ(originalReady, 0u);
+        ASSERT_EQ(block[statusOffset], static_cast<u8>(C::Lifecycle::Red));
+        ASSERT_EQ(block[statusOffset + 1], 0u); // EverOpened
+        ASSERT_EQ(block[statusOffset + 2], 1u); // Present
+
+        // Valid pre-#2287 save: a present building in Yellow with a non-zero TestReadyAt loads as Red with TestReadyAt 0.
+        std::vector<u8> legacy = block;
+        const u64 readyAt = 120;
+        std::memcpy(legacy.data() + testReadyOffset, &readyAt, sizeof(readyAt));
+        legacy[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
+        KestrelConstructionComponent migrated;
+        FMemoryReader reader(legacy);
+        reader.ArIsSaveGame = true;
+        info->SerializeSaveGame(reader, &migrated);
+        ASSERT_FALSE(reader.IsError()) << "an otherwise valid save with a building under test should load";
+        ASSERT_EQ(migrated.Records.Num(), 1);
+        EXPECT_EQ(migrated.Records[0].Status, C::Lifecycle::Red);
+        EXPECT_EQ(migrated.Records[0].TestReadyAt, 0u);
+
+        // Corrupted: Yellow building with TestReadyAt == 0 is still refused.
+        std::vector<u8> missingTimer = block;
+        missingTimer[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
+        KestrelConstructionComponent badTimer;
+        FMemoryReader badTimerReader(missingTimer);
+        badTimerReader.ArIsSaveGame = true;
+        info->SerializeSaveGame(badTimerReader, &badTimer);
+        EXPECT_TRUE(badTimerReader.IsError());
+
+        // Otherwise invalid: Yellow building with a broken undo entry is still refused.
+        std::vector<u8> brokenUndo = legacy;
+        const u64 bogusId = 99;
+        std::memcpy(brokenUndo.data() + brokenUndo.size() - 4 - sizeof(u64), &bogusId, sizeof(bogusId));
+        KestrelConstructionComponent badUndo;
+        FMemoryReader badUndoReader(brokenUndo);
+        badUndoReader.ArIsSaveGame = true;
+        info->SerializeSaveGame(badUndoReader, &badUndo);
+        EXPECT_TRUE(badUndoReader.IsError());
+    }
+
     TEST_F(KestrelConstruction, AuthoredSiteSeedsTheSameBookFromYamlAndCookedScene)
     {
         Entity terrain = m_Scene->CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
@@ -952,7 +996,6 @@ namespace Kestrel::Tests
             camera.AddComponent<CameraComponent>().Primary = true;
             camera.GetComponent<TransformComponent>().Translation.x = static_cast<f32>(speed) * 100.0f;
             Apply(*scene, C::kPlace, Request());
-            Apply(*scene, C::kTest, C::ObjectCommand{ 1 });
             if (speed == 0)
                 AdvanceTo(*scene, 60);
             else
@@ -977,7 +1020,6 @@ namespace Kestrel::Tests
         m_Scene->CreateEntityWithUUID(UUID(kSiteId + 1), "Weather").AddComponent<KestrelWeatherComponent>();
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request());
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
         AdvanceTo(*m_Scene, 59 * day, 0); // First opening is in March.
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         const auto start = SaveGameSerializer::CaptureSceneState(*m_Scene);
@@ -1010,10 +1052,10 @@ namespace Kestrel::Tests
             ASSERT_NE(ledger, nullptr);
             EXPECT_EQ(Ledger::FindBook(*ledger, C::kBook)->ClosedThrough, (Ledger::LedgerMonth{ 1950, 12 }.ToIndex()));
             for (u32 month = 1; month <= 12; ++month)
-                EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, { 1950, month }).PostingCount, month == 1 || month >= 3 ? (month == 1 ? 3u : 1u) : 0u);
+                EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, { 1950, month }).PostingCount, month == 1 || month >= 3 ? (month == 1 ? 2u : 1u) : 0u);
             EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1949).Depreciation, 208);
             EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1950).Depreciation, 833);
-            EXPECT_EQ(Cash(*scene), 974'000);
+            EXPECT_EQ(Cash(*scene), 975'000);
             ASSERT_NE(Weather::Find(*scene), nullptr);
             EXPECT_EQ(Weather::Find(*scene)->DayStart, year);
             const std::string digest = StateDigest::Compute(*scene).ToString();

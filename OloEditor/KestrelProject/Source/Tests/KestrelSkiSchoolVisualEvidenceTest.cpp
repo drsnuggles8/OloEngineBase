@@ -125,8 +125,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kPlace, place));
         const u64 school = Construction::Find(*scene)->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(apply(SkiSchool::kSetInstructorsCommand, SkiSchool::SetInstructorsCommand{ school, 3, 0 }));
-        for (const u64 object : { lift, school })
-            ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ object }));
+        ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
         ASSERT_NO_FATAL_FAILURE(runUntil(FirstDescent::kMorning));
         for (const u64 object : { lift, piste, school })
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ object }));
