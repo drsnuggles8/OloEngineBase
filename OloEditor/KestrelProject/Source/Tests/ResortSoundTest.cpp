@@ -586,4 +586,55 @@ namespace Kestrel::Tests
         RS::Refresh(*m_Scene, map);
         EXPECT_NE(map.GroundKey, beforeGroundKey);
     }
+
+    TEST_F(ResortSoundTest, LiftBedsHaveNoHarshPeriodicKnocking)
+    {
+        for (const char* name : { "LiftSheaves", "LiftClatter" })
+        {
+            SCOPED_TRACE(name);
+            const auto path = ProjectDirectory() / "Assets" / "Audio" / "Beds" / (std::string(name) + ".wav");
+            std::ifstream in(path, std::ios::binary);
+            ASSERT_TRUE(in) << path.string();
+            char header[44]{};
+            in.read(header, sizeof(header));
+            ASSERT_EQ(in.gcount(), 44);
+            u32 sampleRate = 0;
+            u32 dataBytes = 0;
+            std::memcpy(&sampleRate, header + 24, sizeof(sampleRate));
+            std::memcpy(&dataBytes, header + 40, sizeof(dataBytes));
+            ASSERT_GT(sampleRate, 0u);
+            ASSERT_GT(dataBytes, 0u);
+            std::vector<i16> pcm(dataBytes / sizeof(i16));
+            in.read(reinterpret_cast<char*>(pcm.data()), static_cast<std::streamsize>(dataBytes));
+            ASSERT_EQ(static_cast<u32>(in.gcount()), dataBytes);
+
+            f64 sumSq = 0.0;
+            f64 peak = 0.0;
+            for (const i16 s : pcm)
+            {
+                const f64 v = static_cast<f64>(s) / 32768.0;
+                sumSq += v * v;
+                peak = std::max(peak, std::abs(v));
+            }
+            const f64 rms = std::sqrt(sumSq / static_cast<f64>(pcm.size()));
+            const f64 crest = peak / std::max(rms, 1e-9);
+            const sizet win = std::max<sizet>(1, sampleRate / 50); // 20 ms window
+            f64 maxWinRms = 0.0;
+            for (sizet i = 0; i + win <= pcm.size(); i += win)
+            {
+                f64 wSq = 0.0;
+                for (sizet j = 0; j < win; ++j)
+                {
+                    const f64 v = static_cast<f64>(pcm[i + j]) / 32768.0;
+                    wSq += v * v;
+                }
+                maxWinRms = std::max(maxWinRms, std::sqrt(wSq / static_cast<f64>(win)));
+            }
+            const f64 spikeRatio = maxWinRms / std::max(rms, 1e-9);
+            RecordProperty(std::string(name) + "_crest", std::format("{:.2f}", crest));
+            RecordProperty(std::string(name) + "_spike", std::format("{:.2f}", spikeRatio));
+            EXPECT_LT(crest, 6.5) << "loud knocking spikes in " << name;
+            EXPECT_LT(spikeRatio, 2.8) << "loud 20 ms bursts in " << name;
+        }
+    }
 } // namespace Kestrel::Tests
