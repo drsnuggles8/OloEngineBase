@@ -545,10 +545,12 @@ namespace OloEngine
         return false;
     }
 
-    bool FFoliageResidentTable::WriteChunks(std::span<const u32> chunks)
+    bool FFoliageResidentTable::WriteChunks(std::span<const u32> chunks, bool tileBoundsChanged)
     {
         if (!IsValid())
             return false;
+        if (tileBoundsChanged)
+            m_Residency.Recount();
         StageHeader();
         for (const u32 index : chunks)
         {

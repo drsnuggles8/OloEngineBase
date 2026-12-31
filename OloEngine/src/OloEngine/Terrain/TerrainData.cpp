@@ -779,18 +779,6 @@ namespace OloEngine
         if (width == 0 || height == 0)
             return;
 
-        if (m_GPUHeightmap->GetMipLevelCount() > 1)
-        {
-            // Every coarser level depends on the edited base region. Texture2D has
-            // no backend-neutral partial-mip regeneration command, so refresh the
-            // complete base image and let SetData rebuild the chain on both APIs.
-            // Terrain sculpt uploads happen before the frame is recorded.
-            m_GPUHeightmap->SetData(m_Heights.GetData(), static_cast<u32>(m_Heights.Num() * sizeof(f32)));
-            m_CPUMirrorUnavailable = false;
-            m_HeightBoundsValid = true;
-            return;
-        }
-
         // Extract the sub-region into a contiguous buffer.
         TArray<f32> regionData(static_cast<sizet>(width) * height);
         for (u32 row = 0; row < height; ++row)
@@ -800,9 +788,16 @@ namespace OloEngine
             std::memcpy(&regionData[dstOffset], &m_Heights[srcOffset], width * sizeof(f32));
         }
 
-        // Single-level textures can retain the cheap partial upload.
         u32 dataSize = width * height * static_cast<u32>(sizeof(f32));
         m_GPUHeightmap->SubImage(x, y, width, height, regionData.GetData(), dataSize);
+        if (m_GPUHeightmap->GetMipLevelCount() > 1 && !m_GPUHeightmap->RegenerateMips())
+        {
+            // Fallback when mip regeneration fails: re-upload the full image so the mip chain stays valid.
+            m_GPUHeightmap->SetData(m_Heights.GetData(), static_cast<u32>(m_Heights.Num() * sizeof(f32)));
+            m_CPUMirrorUnavailable = false;
+            m_HeightBoundsValid = true;
+            return;
+        }
         if (x == 0 && y == 0 && width == m_Resolution && height == m_Resolution)
         {
             m_CPUMirrorUnavailable = false;

@@ -1435,4 +1435,42 @@ namespace OloEngine::Tests
         const auto fallback = ForestCanopy::ComputeSurfaceMeanFromRgba(pixels.GetData(), kAtlas, kAtlas, 0.5f, { cutAway.GetData(), 1 });
         EXPECT_TRUE(Math::BitwiseEqual(fallback, atlas));
     }
+    TEST(Forest, InteriorClearingChangeReachesNoHorizonTileWhenOldRoadCrossesEdge)
+    {
+        const glm::vec3 dims(10000.0f, 10000.0f, 1200.0f);
+        const f32 crownReach = 25.0f;
+        const ForestCorridor oldRoad{ { -400.0f, 5000.0f }, { 1500.0f, 5000.0f }, 30.0f };
+        const ForestCorridor interior{ { 3000.0f, 3000.0f }, { 4800.0f, 4200.0f }, 40.0f };
+        const ForestCorridor eastEdge{ { 9800.0f, 4000.0f }, { 10300.0f, 4200.0f }, 30.0f };
+
+        const TArray<ForestCorridor> base{ oldRoad };
+        const TArray<ForestCorridor> withInterior{ oldRoad, interior };
+        const TArray<ForestCorridor> withEast{ oldRoad, interior, eastEdge };
+
+        const auto diffInterior = ForestCanopy::ChangedClearings(
+            { base.GetData(), static_cast<sizet>(base.Num()) },
+            { withInterior.GetData(), static_cast<sizet>(withInterior.Num()) });
+        EXPECT_FALSE(ForestCanopy::ClearingReachesHorizon({ diffInterior.GetData(), static_cast<sizet>(diffInterior.Num()) }, dims));
+        for (i32 sz = -3; sz <= 3; ++sz)
+            for (i32 sx = -3; sx <= 3; ++sx)
+                if (sx != 0 || sz != 0)
+                    EXPECT_FALSE(ForestCanopy::ClearingReachesTile(
+                        { diffInterior.GetData(), static_cast<sizet>(diffInterior.Num()) }, { sx, sz }, dims, crownReach));
+
+        const auto diffEast = ForestCanopy::ChangedClearings(
+            { withInterior.GetData(), static_cast<sizet>(withInterior.Num()) },
+            { withEast.GetData(), static_cast<sizet>(withEast.Num()) });
+        EXPECT_TRUE(ForestCanopy::ClearingReachesHorizon({ diffEast.GetData(), static_cast<sizet>(diffEast.Num()) }, dims));
+        u32 reached = 0;
+        for (i32 sz = -3; sz <= 3; ++sz)
+            for (i32 sx = -3; sx <= 3; ++sx)
+                if ((sx != 0 || sz != 0) &&
+                    ForestCanopy::ClearingReachesTile(
+                        { diffEast.GetData(), static_cast<sizet>(diffEast.Num()) }, { sx, sz }, dims, crownReach))
+                {
+                    ++reached;
+                    EXPECT_EQ(glm::ivec2(sx, sz), glm::ivec2(1, 0));
+                }
+        EXPECT_EQ(reached, 1u);
+    }
 } // namespace OloEngine::Tests

@@ -523,7 +523,7 @@ namespace OloEngine
                1u;
     }
 
-    bool FFoliageTreeTable::CanHold(u32 chunkIndex, const FoliagePlacement::Placement& plant) const
+    bool FFoliageTreeTable::CanHold(u32 chunkIndex, const FoliagePlacement::Placement& plant, bool allowHeightChange) const
     {
         const FFoliageChunkRecord& chunk = m_Chunks[static_cast<i32>(chunkIndex)];
         const FFoliageLayerRecord& layer = m_Layers[static_cast<i32>(chunk.Layer())];
@@ -537,26 +537,82 @@ namespace OloEngine
         const glm::vec4& tint = plant.m_Row.ColorAlpha;
         const glm::vec2 inChunk = glm::vec2(root.x, root.z) / layer.ChunkSize - glm::vec2(chunk.Cell & 0xffffu, chunk.Cell >> 16u);
         const u32 box = chunk.RootBox;
+        const bool yOk = allowHeightChange ? std::isfinite(root.y) : within(root.y, chunk.YMin, chunk.YRange);
         return within(root.w, layer.ScaleMin, layer.ScaleRange) && within(height, layer.HeightMin, layer.HeightRange) &&
-               within(root.y, chunk.YMin, chunk.YRange) && within(std::max({ tint.r, tint.g, tint.b }), 0.0f, layer.TintScale) &&
+               yOk && within(std::max({ tint.r, tint.g, tint.b }), 0.0f, layer.TintScale) &&
                within(root.w, 0.0f, chunk.MaxScale) && within(root.w * height, 0.0f, chunk.MaxHeightScale) &&
                inChunk.x * 255.0f >= static_cast<f32>(box & 0xffu) && inChunk.y * 255.0f >= static_cast<f32>(box >> 8u & 0xffu) &&
                inChunk.x * 255.0f <= static_cast<f32>(box >> 16u & 0xffu) && inChunk.y * 255.0f <= static_cast<f32>(box >> 24u);
     }
 
-    void FFoliageTreeTable::RewriteChunk(u32 chunkIndex, std::span<const FSlot> slots)
+    bool FFoliageTreeTable::RewriteChunk(u32 chunkIndex, std::span<const FSlot> slots)
     {
         FFoliageChunkRecord& chunk = m_Chunks[static_cast<i32>(chunkIndex)];
         FFoliageLayerRecord& layer = m_Layers[static_cast<i32>(chunk.Layer())];
         OLO_CORE_ASSERT(slots.size() <= GetChunkCapacity(chunkIndex), "FFoliageTreeTable: a chunk gets more plants than rows");
+
+        // Check if any new or updated plant moved outside the chunk's vertical range.
+        bool reencodeY = false;
+        bool tileBoundsExpanded = false;
+        f32 newYMin = chunk.YMin;
+        f32 newYMax = chunk.YMin + chunk.YRange;
+        for (const FSlot& from : slots)
+        {
+            if (from.From < 0 && from.Record)
+            {
+                const f32 y = from.Record->m_Position.y;
+                if (y < newYMin || y > newYMax)
+                {
+                    newYMin = std::min(newYMin, y);
+                    newYMax = std::max(newYMax, y);
+                    reencodeY = true;
+                }
+            }
+        }
+
         std::array<FFoliageTreeRow, FoliageTreeTable::kChunkPlants> rows{};
         glm::uvec2 survived(0u);
-        for (u32 slot = 0; slot < static_cast<u32>(slots.size()); ++slot)
+        if (reencodeY)
         {
-            const FSlot& from = slots[slot];
-            rows[slot] = from.From >= 0 ? m_Rows[static_cast<i32>(chunk.FirstRow) + from.From] : EncodeRow(TreeOf(*from.Record, from.Tint), layer, chunk);
-            if (from.From >= 0)
-                survived[static_cast<i32>(slot >> 5u)] |= 1u << (slot & 31u);
+            const f32 oldYMin = chunk.YMin;
+            const f32 oldYRange = chunk.YRange;
+            chunk.YMin = newYMin;
+            chunk.YRange = std::max(newYMax - newYMin, 0.0f);
+            FFoliageTreeTile& tile = m_Tiles[static_cast<i32>(GetTileOf(chunkIndex))];
+            if (newYMin < tile.RootMin.y || newYMax > tile.RootMax.y)
+            {
+                tile.RootMin.y = std::min(tile.RootMin.y, newYMin);
+                tile.RootMax.y = std::max(tile.RootMax.y, newYMax);
+                tileBoundsExpanded = true;
+            }
+            for (u32 slot = 0; slot < static_cast<u32>(slots.size()); ++slot)
+            {
+                const FSlot& from = slots[slot];
+                if (from.From >= 0)
+                {
+                    FFoliageTreeRow row = m_Rows[static_cast<i32>(chunk.FirstRow) + from.From];
+                    const f32 canonicalY = from.Record
+                                               ? from.Record->m_Position.y
+                                               : (oldYMin + static_cast<f32>(row.HeightYaw & 0xffffu) / 65535.0f * oldYRange);
+                    row.HeightYaw = PackUnorm16(Fraction(canonicalY, chunk.YMin, chunk.YRange)) | (row.HeightYaw & 0xffff0000u);
+                    rows[slot] = row;
+                    survived[static_cast<i32>(slot >> 5u)] |= 1u << (slot & 31u);
+                }
+                else
+                {
+                    rows[slot] = EncodeRow(TreeOf(*from.Record, from.Tint), layer, chunk);
+                }
+            }
+        }
+        else
+        {
+            for (u32 slot = 0; slot < static_cast<u32>(slots.size()); ++slot)
+            {
+                const FSlot& from = slots[slot];
+                rows[slot] = from.From >= 0 ? m_Rows[static_cast<i32>(chunk.FirstRow) + from.From] : EncodeRow(TreeOf(*from.Record, from.Tint), layer, chunk);
+                if (from.From >= 0)
+                    survived[static_cast<i32>(slot >> 5u)] |= 1u << (slot & 31u);
+            }
         }
         std::copy_n(rows.begin(), slots.size(), m_Rows.GetData() + chunk.FirstRow);
         // Nobody moved. The poses of an older rebuild are not looked at again.
@@ -570,6 +626,7 @@ namespace OloEngine
         layer.PlantCount += is - was;
         m_Tiles[static_cast<i32>(GetTileOf(chunkIndex))].Plants += is - was;
         m_Header.PlantCount += is - was;
+        return tileBoundsExpanded;
     }
 
     void FFoliageTreeTable::AppendRefs(u32 layerIndex, TArray<u32>& out) const
