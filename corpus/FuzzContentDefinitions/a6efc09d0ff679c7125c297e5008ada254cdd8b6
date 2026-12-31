@@ -1,14 +1,0 @@
-Definitions:
-  - Type: Thing
-    Type:Definitions:
-  - Type: Node
-    Id: fuzz.!node.root
-    SchemaVersion: 0
-    Next: fuzz.node.root2
-  - {Type: Node, Id: fuzz.Namenode.root2node4444444444444444444444444444444444444,,,â,,,,,,,¨,Flag,,,ÿ,,,,,,,,,,,$,emaVersio Nod44444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, Sch,,,,,,,,,,,,âââââââââ,,,,,,,,,,,,,,,,,,,,,,,,,,,hmemaVersionsi,, NehmaVersaVe,,,,,,â,,,,,,,¨,Flag,,,,,,,,,,VersXVe,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 1,,,,,,+,,,,,,,,â, Id:"fuzz.tx,,,â,,,,,,,¨,Flag,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaOe,,,,,,,,(,,,,,,z,,,,,,,,,,emaVersion,,,,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,,,i,,,,,,,º,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,,, NeedCountøÿÿÿ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,â,,,,,,,¨,Flag,,,,,,,,,,,,,,,,NeedsersionÔÓÓÓÓÓÓÊ,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,.b}
-  - {Type: Thing, Id:"fuzz.tx, Sÿÿÿÿÿÿÿÿch,,,,,,,,,,,,âââêâââââ.,,,,,ehmaVersaVe,,,,,,â,,,,,,,¨,Flag,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaOe,,-,,,,,(,,,,,,,,,,,,,,,,,emaVersion,,,,,,,,,,,,,eamhVersaVedøÿÿÿ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,â,,,,,,,¨,Flag,,,ÿ,,,,,,,,,,,$,emaVersio Nod44444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, Sch,,,,,,,,,,,,âââionsi,,,á,,,,,,,,,,,,,,,,,,,,,,,,,¨,Flag,,,,,,,,,,,,,,,,,emaVersion: 1, Afte,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 1,,,,,,,,,,,,,,ÿÿÿÿÿÿÿÿch,,,,,,,,,,,,âââââââââ,,,,,,ehmaVersaVe,,,,,,â,,,,,,,¨,Flag,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaOe,,,,,,,,(,,,,,,,,,,,,,,â,,,.,,,,,,,,,,,,,,,,,,hmemaVersioøÿÿÿ,$,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,â,,,,,,,¨,Flag,,,,,,,,,,,,,,,,Needsersion: 0, After: [fuzz.node.b]}
-Definitions:
-  - {Type:     Id: Not.Valid
- Id: fuzz.node.root ,SchemaHVersioSchemaVersion: 1, Aftewize: [0, 2]k

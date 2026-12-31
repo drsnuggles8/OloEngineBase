@@ -1,4 +1,0 @@
-De&e: }
-Definitions:
-  - {Type: Node, d: fuzz.n, After: [e.root], ext: fb}
-  - {Type: Thing, Id00, Needs: [fuzz.node]}
