@@ -1,0 +1,17 @@
+InputActionContexts:
+  - Cexts:
+  - ont
+  - Context: Gameplay
+    Map:
+      e: Te
+      Actions:
+        - Name: e{d:ÿËÿÿÿÿÿ}
+          Bindings:
+            -    
+            -      Type:    àßÒæNa   05] e{d:son g}
+        - ont:
+        - Name: e{d:ÿËÿÿÿÿÿ}
+          Bindings:
+            -     ings:
+            -      Type:    àßÒæNa   03] e{d:son g}
+    

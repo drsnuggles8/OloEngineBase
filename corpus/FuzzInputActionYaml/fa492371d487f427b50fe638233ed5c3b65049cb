@@ -1,0 +1,7 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nim: T
+      Actions:
+      ÿÿÿÿ:
+      N
