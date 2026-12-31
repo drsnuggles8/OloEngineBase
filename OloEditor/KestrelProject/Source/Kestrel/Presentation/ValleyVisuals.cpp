@@ -2482,7 +2482,7 @@ namespace Kestrel::ValleyVisuals
                 const glm::vec2 doorM = Metres(door);
                 const glm::vec2 out2 = away > 1e-3 ? glm::vec2(static_cast<f32>(dx / away), static_cast<f32>(dz / away)) : glm::vec2(0.0f, 1.0f);
                 const glm::vec2 win2 = doorM - out2 * 0.9f;
-                const f32 winY = Construction::ReadDrawnHeight(scene, site, glm::clamp(win2, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
+                const f32 winY = Construction::ReadDrawnHeight(scene, *site, glm::clamp(win2, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
                 world.Offices.insert_or_assign(Arrival::Pack(door), World::Office{ { win2.x, winY, win2.y }, { out2.x, 0.0f, out2.y } });
             }
         }
@@ -2595,7 +2595,7 @@ namespace Kestrel::ValleyVisuals
                 const glm::vec2 doorM = Metres(door);
                 const glm::vec2 out2 = away > 1e-3 ? glm::vec2(static_cast<f32>(dx / away), static_cast<f32>(dz / away)) : glm::vec2(0.0f, 1.0f);
                 const glm::vec2 win2 = doorM - out2 * 0.9f;
-                const f32 winY = Construction::ReadDrawnHeight(scene, site, glm::clamp(win2, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
+                const f32 winY = Construction::ReadDrawnHeight(scene, *site, glm::clamp(win2, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
                 world.Offices.insert_or_assign(Arrival::Pack(door), World::Office{ { win2.x, winY, win2.y }, { out2.x, 0.0f, out2.y } });
             }
         }
