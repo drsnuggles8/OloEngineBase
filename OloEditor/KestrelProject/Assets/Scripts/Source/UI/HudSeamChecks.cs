@@ -648,6 +648,29 @@ namespace Kestrel.UI
             }
             ExpectEqual(2, timed.Visible.Count, "the info row is gone after its seconds, the warning and the problem are not");
             ExpectEqual(2, timed.Visible[0].Id, "the warning is on top now");
+
+            // Warnings and problems also leave by themselves once old enough (the Problems list keeps active ones).
+            for (float shown = NotificationFeed.InfoSeconds + 1; shown < NotificationFeed.PassingSeconds + 2; shown += 1.0f)
+            {
+                timed.Tick(1.0f);
+                timed.Update(mixed);
+            }
+            ExpectEqual(1, timed.Visible.Count, "old warning leaves by itself");
+            ExpectEqual(1, timed.Visible[0].Id, "the serious problem stays a bit longer");
+            for (float shown = 0; shown < 40.0f; shown += 1.0f)
+            {
+                timed.Tick(1.0f);
+                timed.Update(mixed);
+            }
+            ExpectEqual(0, timed.Visible.Count, "old problem leaves by itself too");
+
+            // DismissAll clears every notification at once.
+            var batch = new NotificationFeed(4);
+            batch.Update(mixed);
+            ExpectEqual(3, batch.Visible.Count, "all three start visible");
+            batch.DismissAll(mixed);
+            batch.Update(mixed);
+            ExpectEqual(0, batch.Visible.Count, "DismissAll clears all at once");
         }
 
         // The owner's playtest of 2026-12-25: "Usually opens in about 60 days" of 1 November still stood there on 15 December,

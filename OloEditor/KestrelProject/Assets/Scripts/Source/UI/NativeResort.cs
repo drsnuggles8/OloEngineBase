@@ -200,22 +200,21 @@ namespace Kestrel.UI
         private float m_ProblemAge;
         private ulong m_ProblemsAt;
         private long m_ProblemsOf = -1;
+        private long m_ProblemsRevision = -1;
 
         /// <summary>Whether the list read up to a second ago still stands for this one: never a day's list for the next
         /// day, nor for a clock that went back.</summary>
         internal static bool MayWait(ulong looked, ulong now, float age) =>
             now >= looked && age < ProblemSeconds && now / ResortCalendar.SecondsPerDay == looked / ResortCalendar.SecondsPerDay;
 
-        /// <summary>Once per frame, after Refresh, by whoever shows the list. It is read about once a second: it waits for
-        /// the player and need not follow every tick of a fast clock. At once when something was built, opened or closed,
-        /// at midnight, when the day's guests are counted from nothing (the feed tells a trouble once a day), and when the
-        /// clock went back: an earlier save was loaded, and the feed must not take what it holds for news.</summary>
+        /// <summary>Once per frame, after Refresh, by whoever shows the list. It is read at once whenever any state view
+        /// or construction changed, at midnight, when the clock went back, and otherwise about once a second.</summary>
         /// <returns>True when the list changed.</returns>
         internal bool RefreshProblems(float dt)
         {
             m_ProblemAge += dt;
-            bool wait = m_Problems.List != null && m_ProblemsOf == m_ConstructionVersion && MayWait(m_ProblemsAt, Now, m_ProblemAge);
-            (m_ProblemsAt, m_ProblemsOf) = (Now, m_ConstructionVersion);
+            bool wait = m_Problems.List != null && m_ProblemsOf == m_ConstructionVersion && m_ProblemsRevision == Revision && MayWait(m_ProblemsAt, Now, m_ProblemAge);
+            (m_ProblemsAt, m_ProblemsOf, m_ProblemsRevision) = (Now, m_ConstructionVersion, Revision);
             if (wait)
                 return false;
             m_ProblemAge = 0;
@@ -223,6 +222,7 @@ namespace Kestrel.UI
             if (!(m_Problems.Refresh(m_Lifts.HudId) | RefreshNobody()))
                 return false;
             ++Revision;
+            m_ProblemsRevision = Revision;
             return true;
         }
 

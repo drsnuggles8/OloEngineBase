@@ -1041,6 +1041,112 @@ namespace Kestrel::Tests
         EXPECT_TRUE(list[0].Things.IsEmpty());
     }
 
+    // Point 8: cause each kind of problem, verify it appears in the list, remove the cause,
+    // and verify it disappears from the list immediately.
+    TEST_F(KestrelProblems, EveryKindOfProblemDisappearsWhenItsCauseIsGone)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        const auto listed = [&](Cause cause)
+        { return FindCause(Problems::Collect(scene), cause) != nullptr; };
+
+        // 1. NotOpen -> cleared when tested & opened.
+        EXPECT_TRUE(listed(Cause::NotOpen));
+        ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
+        RunUntil(scene, At(9));
+        // 2. TestRun (finished test waiting to open) -> cleared when opened.
+        EXPECT_TRUE(listed(Cause::TestRun));
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Piste });
+        EXPECT_FALSE(listed(Cause::NotOpen));
+        EXPECT_FALSE(listed(Cause::TestRun));
+
+        // 3. NoOperator -> cleared when staffing is satisfied.
+        ApplyNow(scene, L::kSetStaffingCommand, L::SetStaffingCommand{ 0, 0 });
+        EXPECT_TRUE(listed(Cause::NoOperator));
+        ApplyNow(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+        EXPECT_FALSE(listed(Cause::NoOperator));
+
+        // 4. ClosedForNow (temporary closure) -> cleared when closure ends.
+        auto* site = C::Find(scene);
+        ASSERT_NE(site, nullptr);
+        auto* liftRec = std::ranges::find(site->Records, mountain.Lift, &C::Record::Id);
+        ASSERT_NE(liftRec, site->Records.end());
+        liftRec->Closures = static_cast<u32>(C::Maintenance);
+        EXPECT_TRUE(listed(Cause::ClosedForNow));
+        liftRec->Closures = 0;
+        EXPECT_FALSE(listed(Cause::ClosedForNow));
+
+        // 5. WindStop -> cleared when wind drops.
+        auto* weather = Weather::Find(scene);
+        ASSERT_NE(weather, nullptr);
+        const f32 prevWind = weather->Current.WindMetresPerSecond;
+        const f32 prevGust = weather->Current.GustMetresPerSecond;
+        weather->Current.WindMetresPerSecond = 40.0f;
+        weather->Current.GustMetresPerSecond = 45.0f;
+        EXPECT_TRUE(listed(Cause::WindStop));
+        weather->Current.WindMetresPerSecond = prevWind;
+        weather->Current.GustMetresPerSecond = prevGust;
+        EXPECT_FALSE(listed(Cause::WindStop));
+
+        // 6. Debt -> cleared when cash is restored.
+        auto& ledger = *Ledger::Find(scene);
+        const auto cash = Ledger::Balance(*Ledger::FindBook(ledger, C::kBook), Ledger::Account::Cash);
+        ASSERT_EQ(Ledger::RecordExpense(ledger, C::kBook, { 1958, 1 }, Ledger::ExpenseCategory::OtherExpense, cash + 50'000), Ledger::PostingError::None);
+        EXPECT_TRUE(listed(Cause::Debt));
+        ASSERT_EQ(Ledger::RecordRevenue(ledger, C::kBook, { 1958, 1 }, Ledger::RevenueCategory::TicketSales, cash + 50'000), Ledger::PostingError::None);
+        EXPECT_FALSE(listed(Cause::Debt));
+
+        // 7. NoSnow -> cleared when snowpack meets OpenMm.
+        auto* snow = Snow::Find(scene);
+        ASSERT_NE(snow, nullptr);
+        auto op = std::ranges::find(snow->Operations, mountain.Piste, &Snow::Operation::Id);
+        ASSERT_NE(op, snow->Operations.end());
+        const auto prevCover = op->Cover;
+        const i32 prevMm = op->SnowMm;
+        op->Cover = Snow::RunCover::Thin;
+        op->SnowMm = 50;
+        EXPECT_TRUE(listed(Cause::NoSnow));
+        op->Cover = prevCover;
+        op->SnowMm = prevMm;
+        EXPECT_FALSE(listed(Cause::NoSnow));
+
+        // 8. NotGroomed -> cleared when outcome becomes Packed.
+        const auto prevResult = op->Result;
+        op->Result = Snow::Outcome::NoShift;
+        EXPECT_TRUE(listed(Cause::NotGroomed));
+        op->Result = Snow::Outcome::Packed;
+        EXPECT_FALSE(listed(Cause::NotGroomed));
+        op->Result = prevResult;
+
+        // 9. SweepPending / Unswept -> cleared when patrol sweeps.
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, 0, static_cast<u32>(P::SweepPolicy::Hold), 0 });
+        auto* patrol = Patrol::Find(scene);
+        ASSERT_NE(patrol, nullptr);
+        patrol->Started = true;
+        if (!patrol->Runs.IsEmpty())
+            patrol->Runs[0].State = Patrol::SweepState::Pending;
+        EXPECT_TRUE(listed(Cause::SweepPending) || listed(Cause::Unswept));
+        for (auto& run : patrol->Runs)
+            run.State = Patrol::SweepState::Swept;
+        EXPECT_FALSE(listed(Cause::SweepPending));
+        EXPECT_FALSE(listed(Cause::Unswept));
+
+        // 10. SkierHurt -> cleared when rescue arrives (Now >= help.At).
+        const u64 now = Clock::Now(scene);
+        Patrol::Task task{};
+        task.Id = 999;
+        task.Kind = Patrol::TaskKind::Rescue;
+        task.Segment = mountain.PisteSegment;
+        task.ReportedAt = now;
+        task.CompletedAt = now + 600;
+        patrol->Tasks.Add(task);
+        EXPECT_TRUE(listed(Cause::SkierHurt));
+        patrol->Tasks.Pop();
+        EXPECT_FALSE(listed(Cause::SkierHurt));
+    }
+
     // Nothing reads the list but the player (G-17).
     TEST_F(KestrelProblems, ReadingTheListChangesNothing)
     {
