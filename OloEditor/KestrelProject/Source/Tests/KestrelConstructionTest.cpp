@@ -891,6 +891,69 @@ namespace Kestrel::Tests
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
     }
 
+    TEST_F(KestrelConstruction, OldSaveWithBuildingUnderTestLoadsAsClosed)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(30));
+        ASSERT_EQ(site.Records.Num(), 1);
+        ASSERT_EQ(site.Undo.Num(), 1);
+        ASSERT_EQ(site.Redo.Num(), 0);
+
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelConstructionComponent");
+        ASSERT_NE(info, nullptr);
+        std::vector<u8> block;
+        FMemoryWriter writer(block);
+        writer.ArIsSaveGame = true;
+        info->SerializeSaveGame(writer, &site);
+        ASSERT_FALSE(writer.IsError());
+        // Layout at the end of a 1-record, 1-undo, 0-redo block:
+        // TestReadyAt (8), Closures (4), status (1), opened (1), present (1), Undo (4 + 8), Redo (4).
+        constexpr sizet kTailAfterTestReadyAt = 4 + 1 + 1 + 1 + (4 + 8) + 4;
+        constexpr sizet kTailAfterStatus = 1 + 1 + (4 + 8) + 4;
+        ASSERT_GE(block.size(), kTailAfterTestReadyAt + sizeof(u64));
+        const sizet testReadyOffset = block.size() - kTailAfterTestReadyAt - sizeof(u64);
+        const sizet statusOffset = block.size() - kTailAfterStatus - 1;
+        u64 originalReady = 999;
+        std::memcpy(&originalReady, block.data() + testReadyOffset, sizeof(originalReady));
+        ASSERT_EQ(originalReady, 0u);
+        ASSERT_EQ(block[statusOffset], static_cast<u8>(C::Lifecycle::Red));
+        ASSERT_EQ(block[statusOffset + 1], 0u); // EverOpened
+        ASSERT_EQ(block[statusOffset + 2], 1u); // Present
+
+        // Valid pre-#2287 save: a present building in Yellow with a non-zero TestReadyAt loads as Red with TestReadyAt 0.
+        std::vector<u8> legacy = block;
+        const u64 readyAt = 120;
+        std::memcpy(legacy.data() + testReadyOffset, &readyAt, sizeof(readyAt));
+        legacy[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
+        KestrelConstructionComponent migrated;
+        FMemoryReader reader(legacy);
+        reader.ArIsSaveGame = true;
+        info->SerializeSaveGame(reader, &migrated);
+        ASSERT_FALSE(reader.IsError()) << "an otherwise valid save with a building under test should load";
+        ASSERT_EQ(migrated.Records.Num(), 1);
+        EXPECT_EQ(migrated.Records[0].Status, C::Lifecycle::Red);
+        EXPECT_EQ(migrated.Records[0].TestReadyAt, 0u);
+
+        // Corrupted: Yellow building with TestReadyAt == 0 is still refused.
+        std::vector<u8> missingTimer = block;
+        missingTimer[statusOffset] = static_cast<u8>(C::Lifecycle::Yellow);
+        KestrelConstructionComponent badTimer;
+        FMemoryReader badTimerReader(missingTimer);
+        badTimerReader.ArIsSaveGame = true;
+        info->SerializeSaveGame(badTimerReader, &badTimer);
+        EXPECT_TRUE(badTimerReader.IsError());
+
+        // Otherwise invalid: Yellow building with a broken undo entry is still refused.
+        std::vector<u8> brokenUndo = legacy;
+        const u64 bogusId = 99;
+        std::memcpy(brokenUndo.data() + brokenUndo.size() - 4 - sizeof(u64), &bogusId, sizeof(bogusId));
+        KestrelConstructionComponent badUndo;
+        FMemoryReader badUndoReader(brokenUndo);
+        badUndoReader.ArIsSaveGame = true;
+        info->SerializeSaveGame(badUndoReader, &badUndo);
+        EXPECT_TRUE(badUndoReader.IsError());
+    }
+
     TEST_F(KestrelConstruction, AuthoredSiteSeedsTheSameBookFromYamlAndCookedScene)
     {
         Entity terrain = m_Scene->CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
