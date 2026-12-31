@@ -570,6 +570,12 @@ namespace OloEngine
             // static copy, uncleared).
             ShadowCacheLayer Layer = ShadowCacheLayer::All;
             bool Clear = true;
+            // Matrix used for CPU/GPU culling of this view. Equal to LightVP
+            // for StaticOnly rebuilds and atlas tiles; tightened to the
+            // camera's visible sub-frustum XY slice for dynamic/uncached CSM
+            // views so off-screen casters whose shadow cannot reach the picture
+            // are skipped.
+            glm::mat4 CullVP = glm::mat4(1.0f);
         };
 
         // Returns true if caster has valid bounds AND those bounds fail the frustum test.
@@ -741,6 +747,7 @@ namespace OloEngine
         struct StillCascadeState
         {
             glm::mat4 Matrix{ 1.0f };
+            glm::mat4 CullVP{ 1.0f };
             u64 LastFrame = 0;
             u64 MeshSignature = 0;
             u64 FoliageSignature = 0;

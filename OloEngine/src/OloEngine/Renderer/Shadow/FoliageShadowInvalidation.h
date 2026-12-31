@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 
 #include <glm/glm.hpp>
@@ -270,6 +271,36 @@ namespace OloEngine::FoliageShadowInvalidation
         if (hasMiddleMesh && maxPlantHeight * kMiddleMeshErrorHeightFraction < cascadeTexelWorldSize)
             return CascadeShadowDetail::MiddleOnly;
         return CascadeShadowDetail::Full;
+    }
+
+    // Test-only A/B lever for shadow savings (3a still reuse, 3b cascade-texel
+    // foliage detail, 3c visible-slice culling). Set OLO_SHADOW_SAVINGS=0 or
+    // call SetShadowSavingsOverride(0) to compare against the pre-savings path.
+    namespace Detail
+    {
+        inline std::atomic<i32>& ShadowSavingsOverrideStorage()
+        {
+            static std::atomic<i32> s_Override{ -1 };
+            return s_Override;
+        }
+    } // namespace Detail
+
+    inline void SetShadowSavingsOverride(i32 state)
+    {
+        Detail::ShadowSavingsOverrideStorage().store(state, std::memory_order_relaxed);
+    }
+
+    [[nodiscard]] inline bool ShadowSavingsEnabled()
+    {
+        const i32 forced = Detail::ShadowSavingsOverrideStorage().load(std::memory_order_relaxed);
+        if (forced >= 0)
+            return forced != 0;
+        static const bool s_Enabled = []()
+        {
+            const auto env = OloEngine::Env::Get("OLO_SHADOW_SAVINGS");
+            return !env || env->empty() || (*env)[0] != '0';
+        }();
+        return s_Enabled;
     }
 
     // Two invalidations merged into one box (the queue's saturation path)

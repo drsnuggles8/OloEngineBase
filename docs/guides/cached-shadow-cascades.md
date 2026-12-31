@@ -161,6 +161,12 @@ and caster lists they already change. No separate invalidation call exists.
 - Foliage shadow detail: in CSM cascades, `FoliageShadowInvalidation::SelectCascadeShadowDetail`
   uses a layer's coarser middle mesh (1.5 % of plant reach) or impostor card (5 % of plant reach)
   only when its silhouette error bound is strictly below one shadow-map texel.
+- Visible-slice culling: for uncached cascades and dynamic halves (`All` / `DynamicOnly`, never
+  `StaticOnly` static cache rebuilds), `CascadeLayout::BuildVisibleCascadeCullVP` tightens the
+  culling frustum to the light-space XY footprint of the camera's sub-frustum slice (padded by 24
+  texels; light-space Z stays open so off-screen casters toward the sun still cast into the view).
+  `DynamicTexelRect` intersects the restore rect with that footprint. Disabled when culling is
+  frozen or `OLO_SHADOW_SAVINGS=0`.
 - Tests: `CascadeShadowCacheTest` (the matrices and the bookkeeping),
   `CachedShadowCascadeEvidenceTest` (cached against rebuild-every-frame, byte for byte, on every
   path and both backends, with the negative control), and
