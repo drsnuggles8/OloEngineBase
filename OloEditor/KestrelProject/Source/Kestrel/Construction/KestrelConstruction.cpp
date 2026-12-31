@@ -581,7 +581,7 @@ namespace Kestrel::Construction
             {
                 for (i32 i = 0; i < rows.Num(); ++i)
                 {
-                    if (LiftLine::DistanceToLine(lines[i], point) < LiftLine::SweptHalfWidth(types[i], rows[i]->Shape.HalfWidth))
+                    if (LiftLine::DistanceToLine(lines[i], point) < LiftLine::SweptHalfWidth(types[i], rows[i]->Shape.HalfWidth) + LiftLine::kSideBySideMargin)
                         return true;
                 }
                 return false;
@@ -653,7 +653,10 @@ namespace Kestrel::Construction
 
         // The areas a lift's supports stand on: its stations' level ground, its
         // towers' footings and, for a surface lift, the track its riders are pulled up.
-        void SupportAreas(const LiftLine::Layout& line, const ContentDefinition* type, TArray<Footprint>& areas)
+        // When `trimTrackAtStations` is true, the track stops at the edge of each
+        // station pad so a neighbouring station on a coarse grid does not collide with
+        // the sloped track posts while joining the station pad.
+        void SupportAreas(const LiftLine::Layout& line, const ContentDefinition* type, TArray<Footprint>& areas, bool trimTrackAtStations = false)
         {
             const f64 across = type ? type->GetNumber("StationPadWidthMetres").value_or(kTowerFooting) : kTowerFooting;
             const f64 along = type ? type->GetNumber("StationPadLengthMetres").value_or(kTowerFooting) : kTowerFooting;
@@ -665,11 +668,15 @@ namespace Kestrel::Construction
             }
             if (type && type->GetString("Kind") == std::optional<std::string_view>("Surface"))
             {
-                Footprint track;
-                track.Points.Add(glm::vec2(line.Bottom));
-                track.Points.Add(glm::vec2(line.Top));
-                track.HalfWidth = 0.5f;
-                areas.Add(std::move(track));
+                const f64 trim = trimTrackAtStations ? 0.5 * along : 0.0;
+                if (line.Horizontal > 2.0 * trim + 0.5)
+                {
+                    Footprint track;
+                    track.Points.Add(glm::vec2(line.PointAt(trim)));
+                    track.Points.Add(glm::vec2(line.PointAt(line.Horizontal - trim)));
+                    track.HalfWidth = 0.5f;
+                    areas.Add(std::move(track));
+                }
             }
         }
 
@@ -696,7 +703,7 @@ namespace Kestrel::Construction
                 else if (record.Kind == Kind::Lift)
                 {
                     TArray<Footprint> areas;
-                    SupportAreas(StoredLine(record), content.Find(record.Definition.ToView()), areas);
+                    SupportAreas(StoredLine(record), content.Find(record.Definition.ToView()), areas, true);
                     for (Footprint& area : areas)
                         held.Add({ record.Id, record.Kind, std::move(area) });
                 }

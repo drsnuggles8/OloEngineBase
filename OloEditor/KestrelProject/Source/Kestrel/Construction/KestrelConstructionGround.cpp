@@ -1207,12 +1207,22 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("The two stations stand too close together to level the ground under both. Make the line longer.");
             }
 
-            Verdict HeldRefusal(const HeldGround& held) const
+            Verdict HeldRefusal(const HeldGround& held, const PadSite& site) const
             {
                 if (held.Record == m_Query.Record)
                     return CloseStations();
-                return Verdict::Refuse(std::format("This would move the ground under another {}. Build farther away from it.",
-                                                   KindName(held.Kind)));
+                glm::vec2 aLow{ 0.0f }, aHigh{ 0.0f }, bLow{ 0.0f }, bHigh{ 0.0f };
+                Shape::Bounds(site.Area, aLow, aHigh);
+                Shape::Bounds(held.Area, bLow, bHigh);
+                const glm::dvec2 aCenter = 0.5 * glm::dvec2(aLow + aHigh);
+                const glm::dvec2 bCenter = 0.5 * glm::dvec2(bLow + bHigh);
+                const f64 cell = std::max(glm::length(m_Parcel.StepX), glm::length(m_Parcel.StepZ));
+                const f64 current = glm::length(aCenter - bCenter);
+                const f64 halfA = 0.5 * std::max(aHigh.x - aLow.x, aHigh.y - aLow.y) + m_Query.Rules.Margin;
+                const f64 halfB = 0.5 * std::max(bHigh.x - bLow.x, bHigh.y - bLow.y);
+                const f64 needed = std::max(std::ceil(current + 1.0), std::ceil(halfA + halfB + cell));
+                return Verdict::Refuse(std::format("This would move the ground under another {}. Build at least {:.0f} m away from it.",
+                                                   KindName(held.Kind), needed));
             }
 
             Verdict Level(const PadSite& site)
@@ -1273,7 +1283,7 @@ namespace Kestrel::Construction
                 if (const f64 slope = site.MaxSlope > 0.0 ? SlopeUnder(*box, columns, rows) : 0.0; slope > site.MaxSlope)
                     return Verdict::Refuse(std::format("The ground is too steep for the {}: it slopes {:.0f} %, and {:.0f} % is the most. Choose a flatter place.", site.Name,
                                                        100.0 * slope, 100.0 * site.MaxSlope));
-                f64 height = sum / (static_cast<f64>(rows) * columns);
+                f64 meanHeight = sum / (static_cast<f64>(rows) * columns);
                 const HeldGround* joined = nullptr;
                 f64 joinedHeight = 0.0;
                 for (const u32 sample : level)
@@ -1288,74 +1298,93 @@ namespace Kestrel::Construction
                         joinedHeight = here;
                     }
                     else if (std::abs(here - joinedHeight) > kJoinTolerance)
-                        return HeldRefusal(*it->second);
-                }
-                if (joined)
-                    height = joinedHeight;
-                // Both limits hold inside the margin: what a builder would dig and fill.
-                const f64 cut = std::max(0.0, highest - height);
-                const f64 fill = std::max(0.0, height - lowest);
-                for (const auto& [depth, most, work] : { std::tuple{ cut, m_Query.Rules.MaxCut, "cut" }, std::tuple{ fill, m_Query.Rules.MaxFill, "fill" } })
-                {
-                    if (depth <= most + kLevelTolerance)
-                        continue;
-                    if (joined && joined->Record == m_Query.Record)
-                        return CloseStations();
-                    if (joined)
-                        return Verdict::Refuse(std::format("Level with the {} beside it, the {} needs a {:.1f} m {}, and {:.1f} m is the most. Build "
-                                                           "farther away from it.",
-                                                           KindName(joined->Kind), site.Name, depth, work, most));
-                    return Verdict::Refuse(std::format("The ground is too steep to level: the {} needs a {:.1f} m {}, and {:.1f} m is the most. Choose a flatter place.",
-                                                       site.Name, depth, work, most));
+                        return HeldRefusal(*it->second, site);
                 }
 
-                GroundPad pad = PadOf(level);
-                pad.Level = static_cast<f32>(height);
-                pad.Cut = cut;
-                pad.Fill = fill;
-                f64 moved = 0.0;
-                const auto around = [](f64 step)
-                { return static_cast<i32>(std::ceil(kPricedBank / step)); };
-                for (i32 j = -around(dv); j < rows + around(dv); ++j)
+                const auto tryAtHeight = [&](f64 height, const HeldGround* against, const HeldGround*& hitHeld, f64& hitHeight) -> Verdict
                 {
-                    for (i32 i = -around(du); i < columns + around(du); ++i)
+                    hitHeld = nullptr;
+                    const f64 cut = std::max(0.0, highest - height);
+                    const f64 fill = std::max(0.0, height - lowest);
+                    for (const auto& [depth, most, work] : { std::tuple{ cut, m_Query.Rules.MaxCut, "cut" }, std::tuple{ fill, m_Query.Rules.MaxFill, "fill" } })
                     {
-                        const f64 u = (i + 0.5) * du;
-                        const f64 v = (j + 0.5) * dv;
-                        const f64 bank = box->Outside(u, v) * m_Query.Rules.MaxBank;
-                        if (!m_Parcel.Uv(glm::vec2(box->At(u, v))))
+                        if (depth <= most + kLevelTolerance)
                             continue;
-                        const f64 here = ground(u, v);
-                        if (std::isfinite(here))
-                            moved += std::abs(here - std::clamp(here, height - bank, height + bank)) * du * dv;
+                        if (against && against->Record == m_Query.Record)
+                            return CloseStations();
+                        if (against)
+                            return Verdict::Refuse(std::format("Level with the {} beside it, the {} needs a {:.1f} m {}, and {:.1f} m is the most. Build "
+                                                               "farther away from it.",
+                                                               KindName(against->Kind), site.Name, depth, work, most));
+                        return Verdict::Refuse(std::format("The ground is too steep to level: the {} needs a {:.1f} m {}, and {:.1f} m is the most. Choose a flatter place.",
+                                                           site.Name, depth, work, most));
                     }
-                }
 
-                std::map<u32, f32> offsets;
-                for (const u32 sample : level)
-                {
-                    if (!m_Held.contains(sample) && std::abs(Metres(sample) - height) > kLevelTolerance)
+                    GroundPad pad = PadOf(level);
+                    pad.Level = static_cast<f32>(height);
+                    pad.Cut = cut;
+                    pad.Fill = fill;
+                    f64 moved = 0.0;
+                    const auto around = [](f64 step)
+                    { return static_cast<i32>(std::ceil(kPricedBank / step)); };
+                    for (i32 j = -around(dv); j < rows + around(dv); ++j)
                     {
-                        if (auto verdict = Move(sample, height, offsets); !verdict.Accepted)
+                        for (i32 i = -around(du); i < columns + around(du); ++i)
+                        {
+                            const f64 u = (i + 0.5) * du;
+                            const f64 v = (j + 0.5) * dv;
+                            const f64 bank = box->Outside(u, v) * m_Query.Rules.MaxBank;
+                            if (!m_Parcel.Uv(glm::vec2(box->At(u, v))))
+                                continue;
+                            const f64 here = ground(u, v);
+                            if (std::isfinite(here))
+                                moved += std::abs(here - std::clamp(here, height - bank, height + bank)) * du * dv;
+                        }
+                    }
+
+                    std::map<u32, f32> offsets;
+                    for (const u32 sample : level)
+                    {
+                        if (!m_Held.contains(sample) && std::abs(Metres(sample) - height) > kLevelTolerance)
+                        {
+                            if (auto verdict = Move(sample, height, offsets); !verdict.Accepted)
+                                return verdict;
+                        }
+                    }
+                    if (!offsets.empty())
+                    {
+                        pad.Moved = moved;
+                        if (auto verdict = Bank(site, level, height, offsets, hitHeld, hitHeight); !verdict.Accepted)
                             return verdict;
                     }
-                }
-                if (!offsets.empty())
+                    Keep(level, offsets);
+                    m_Result.Pads.Add(pad);
+                    // The record's next site joins this one's level ground or keeps off it.
+                    m_Own.push_back({ m_Query.Record, Kind::Lift, area });
+                    return Verdict::Accept();
+                };
+
+                const auto savedMoved = m_Moved;
+                const HeldGround* bankHit = nullptr;
+                f64 bankHitHeight = 0.0;
+                Verdict verdict = tryAtHeight(joined ? joinedHeight : meanHeight, joined, bankHit, bankHitHeight);
+                // Two side-by-side lift stations whose banks meet can share the neighbour station's level terrace.
+                if (!verdict.Accepted && !joined && m_Query.Sites.size() > 1 && bankHit && bankHit->Kind == Kind::Lift && bankHit->Record != m_Query.Record)
                 {
-                    pad.Moved = moved;
-                    if (auto verdict = Bank(site, level, height, offsets); !verdict.Accepted)
-                        return verdict;
+                    m_Moved = savedMoved;
+                    const HeldGround* retryHit = nullptr;
+                    f64 retryHitHeight = 0.0;
+                    if (auto shared = tryAtHeight(bankHitHeight, bankHit, retryHit, retryHitHeight); shared.Accepted)
+                        return shared;
+                    m_Moved = savedMoved;
                 }
-                Keep(level, offsets);
-                m_Result.Pads.Add(pad);
-                // The record's next site joins this one's level ground or keeps off it.
-                m_Own.push_back({ m_Query.Record, Kind::Lift, area });
-                return Verdict::Accept();
+                return verdict;
             }
 
             // Grades the ground around the level samples until it meets the mountain:
             // outwards from them, only as far as a bank would be steeper than allowed.
-            Verdict Bank(const PadSite& site, const Samples& level, f64 height, std::map<u32, f32>& offsets)
+            Verdict Bank(const PadSite& site, const Samples& level, f64 height, std::map<u32, f32>& offsets,
+                         const HeldGround*& hitHeld, f64& hitHeight)
             {
                 TArray<glm::dvec2> rim;
                 Samples seen = level;
@@ -1386,7 +1415,11 @@ namespace Kestrel::Construction
                     if (std::abs(here - banked) <= kLevelTolerance)
                         continue;
                     if (const auto held = m_Held.find(sample); held != m_Held.end())
-                        return HeldRefusal(*held->second);
+                    {
+                        hitHeld = held->second;
+                        hitHeight = here;
+                        return HeldRefusal(*held->second, site);
+                    }
                     if (distance > kMaxBankReach)
                         return Verdict::Refuse(std::format("The ground beside the {} is too steep to level. Choose a flatter place.", site.Name));
                     if (auto verdict = Move(sample, banked, offsets); !verdict.Accepted)

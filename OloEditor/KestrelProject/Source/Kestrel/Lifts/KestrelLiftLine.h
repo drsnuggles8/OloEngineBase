@@ -224,6 +224,9 @@ namespace Kestrel::LiftLine
     // Half the width of the band the carriers sweep, swing included.
     [[nodiscard]] f64 SweptHalfWidth(const Geometry& geometry, f64 corridorHalfWidth);
 
+    // Small clearance margin between two lifts' non-touching swept envelopes.
+    inline constexpr f64 kSideBySideMargin = 0.5;
+
     // One line as the crossing check sees it.
     struct CrossingLine
     {

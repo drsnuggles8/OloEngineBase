@@ -1111,4 +1111,50 @@ namespace Kestrel::Tests
         m_Scene->RebaseOrigin({ -3072.0f, 0.0f, 2048.0f });
         ASSERT_NO_FATAL_FAILURE(stand("after the origin moved"));
     }
+
+    TEST_F(KestrelLevelGround, TwoLiftsCanStandSideBySideAtMinimumEnvelopeDistance)
+    {
+        for (const u32 resolution : { kCoarse, kFine })
+        {
+            for (const std::string_view id : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+            {
+                SCOPED_TRACE(std::format("{} res={}", id, resolution));
+                auto scene = Scene::Create();
+                scene->SetRenderingEnabled(false);
+                scene->PinGameContent();
+                StartSlope(*scene, Slope(0.05f, 0.18f), resolution);
+
+                const auto& type = Definition(id);
+                const auto geometry = LiftLine::GeometryOf(type);
+                ASSERT_TRUE(geometry.has_value());
+                const f32 halfWidth = static_cast<f32>(geometry->CorridorHalfWidth);
+                const f32 band = static_cast<f32>(LiftLine::SweptHalfWidth(*geometry, halfWidth));
+                const f32 minSpacing = 2.0f * band + static_cast<f32>(LiftLine::kSideBySideMargin);
+                const auto liftCmd = [&](glm::vec2 b, glm::vec2 t)
+                {
+                    const std::array line{ b, t };
+                    return Quoted(*scene, C::ShapeAt(C::Kind::Lift, ContentRef::FromId(id), 0, line, halfWidth));
+                };
+
+                const glm::vec2 bottom1{ 100.0f, 40.0f };
+                const glm::vec2 top1{ 100.0f, 200.0f };
+                Apply(*scene, LiftTool::kBuildCommand, liftCmd(bottom1, top1));
+
+                // Side by side at minimum envelope distance + small margin: must be accepted.
+                const glm::vec2 bottom2{ 100.0f + minSpacing + 0.01f, 40.0f };
+                const glm::vec2 top2{ 100.0f + minSpacing + 0.01f, 200.0f };
+                const auto sideBySide = C::QuotePlacement(*scene, liftCmd(bottom2, top2));
+                EXPECT_TRUE(sideBySide.Verdict.Accepted) << "minSpacing=" << minSpacing << " reason=" << sideBySide.Verdict.Reason;
+                if (sideBySide.Verdict.Accepted)
+                    Apply(*scene, LiftTool::kBuildCommand, liftCmd(bottom2, top2));
+
+                // Closer than minimum envelope distance: must be refused and state the needed distance in metres.
+                const glm::vec2 bottomTooClose{ 100.0f - (minSpacing - 0.5f), 40.0f };
+                const glm::vec2 topTooClose{ 100.0f - (minSpacing - 0.5f), 200.0f };
+                const auto tooClose = C::QuotePlacement(*scene, liftCmd(bottomTooClose, topTooClose));
+                EXPECT_FALSE(tooClose.Verdict.Accepted);
+                EXPECT_NE(tooClose.Verdict.Reason.find(" m"), std::string::npos) << "Refusal must state needed distance in metres: " << tooClose.Verdict.Reason;
+            }
+        }
+    }
 } // namespace Kestrel::Tests
