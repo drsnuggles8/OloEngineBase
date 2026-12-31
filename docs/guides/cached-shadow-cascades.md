@@ -159,8 +159,9 @@ and caster lists they already change. No separate invalidation call exists.
   reused whole (cascade 0 included) with no clear, copy, or foliage cull. Cached cascades keep
   their dirty rect so unpausing restores underneath the last active frame's moving casters.
 - Foliage shadow detail: in CSM cascades, `FoliageShadowInvalidation::SelectCascadeShadowDetail`
-  uses a layer's coarser middle mesh (1.5 % of plant reach) or impostor card (5 % of plant reach)
-  only when its silhouette error bound is strictly below one shadow-map texel.
+  uses a layer's authored coarser middle mesh (1.5 % of plant reach) only when its silhouette
+  error bound is strictly below one shadow-map texel; it never swaps an authored mesh to an
+  impostor card in CSM.
 - Visible-slice culling: for uncached cascades and dynamic halves (`All` / `DynamicOnly`, never
   `StaticOnly` static cache rebuilds), `CascadeLayout::BuildVisibleCascadeCullVP` tightens the
   culling frustum to the light-space XY footprint of the camera's sub-frustum slice (padded by 24

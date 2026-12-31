@@ -259,15 +259,16 @@ namespace OloEngine::FoliageShadowInvalidation
     inline constexpr f32 kImpostorErrorHeightFraction = 0.05f;
 
     [[nodiscard]] inline CascadeShadowDetail SelectCascadeShadowDetail(
-        const f32 cascadeTexelWorldSize, const f32 maxPlantHeight, const bool hasMiddleMesh, const bool hasImpostor)
+        const f32 cascadeTexelWorldSize, const f32 maxPlantHeight, const bool hasMiddleMesh, const bool /*hasImpostor*/)
     {
         if (!std::isfinite(cascadeTexelWorldSize) || cascadeTexelWorldSize <= 0.0f ||
             !std::isfinite(maxPlantHeight) || maxPlantHeight <= 0.0f)
         {
             return CascadeShadowDetail::Full;
         }
-        if (hasImpostor && maxPlantHeight * kImpostorErrorHeightFraction < cascadeTexelWorldSize)
-            return CascadeShadowDetail::CardsOnly;
+        // Only switch to an authored coarser middle mesh when its silhouette
+        // error is below one shadow texel; never swap an authored mesh for an
+        // impostor card in CSM cascades (measured diff maxDelta=33..59 with 0 ms gain).
         if (hasMiddleMesh && maxPlantHeight * kMiddleMeshErrorHeightFraction < cascadeTexelWorldSize)
             return CascadeShadowDetail::MiddleOnly;
         return CascadeShadowDetail::Full;

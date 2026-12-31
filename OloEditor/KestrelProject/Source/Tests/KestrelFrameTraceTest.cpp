@@ -5,14 +5,18 @@
 
 #include "OloEnginePCH.h"
 
+#include "KestrelFilmTestSupport.h"
 #include "KestrelTestSupport.h"
 #include "KestrelVisualCapture.h"
 
 #include "Kestrel/Playtest/FrameTrace.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -337,12 +341,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.05f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
         EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.30f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
         EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.50f, 25.0f, true, true), FSI::CascadeShadowDetail::MiddleOnly);
-        // Without a middle mesh, never drops to impostor while impostor error >= 1 texel.
+        // Without a middle mesh, never drops to impostor in CSM cascades.
         EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 25.0f, false, true), FSI::CascadeShadowDetail::Full);
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.30f, 25.0f, false, true), FSI::CascadeShadowDetail::CardsOnly);
-        // 9 m young spruce: impostor error = 0.45 m < 1.0 m cascade 3 texel.
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 9.0f, false, true), FSI::CascadeShadowDetail::CardsOnly);
-        // Without an impostor, stays on middle mesh even at coarse texels.
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.30f, 25.0f, false, true), FSI::CascadeShadowDetail::Full);
+        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 9.0f, false, true), FSI::CascadeShadowDetail::Full);
+        // With a middle mesh, switches to middle mesh once error < 1 texel.
         EXPECT_EQ(FSI::SelectCascadeShadowDetail(2.00f, 9.0f, true, false), FSI::CascadeShadowDetail::MiddleOnly);
         // Zero/invalid texel size always keeps full detail.
         EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.0f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
@@ -383,12 +386,69 @@ namespace Kestrel::Tests
             << "a tree outside the view whose shadow falls into the visible slice must be kept";
     }
 
-    // Visual A/B evidence test (#2091): renders KestrelStart near view at the forest edge with a
-    // low sun and a turning camera, savings OFF vs ON, and writes the pair + 10x difference PNGs
-    // to OloEditor/assets/tests/visual/. Run via card.sh with OLO_KESTREL_SHADOW_SAVINGS_VISUAL=vulkan.
+    TEST(KestrelFrameTrace, VisibleCascadeCullKeepsTallTreeBeyondCascadeFarEdgeAndInvalidatesOnFailureCases)
+    {
+        // A 30 m tree standing BEYOND cascade 0's far split (z = -140 m, farSplit = 120 m) whose
+        // low-sun shadow falls back into cascade 0 (at z = -105 m): MUST be kept.
+        const glm::vec3 eye(0.0f, 50.0f, 0.0f);
+        const glm::mat4 camView = glm::lookAt(eye, eye + glm::vec3(0.0f, 0.0f, -100.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::mat4 camProj = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.5f, 5000.0f);
+        const glm::vec3 lightDir = glm::normalize(glm::vec3(0.0f, -0.45f, 0.89f));
+        const glm::mat4 lightView = glm::lookAt(eye - lightDir * 1000.0f, eye, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::mat4 lightProj = glm::ortho(-300.0f, 300.0f, -300.0f, 300.0f, 500.0f, 1500.0f);
+        const glm::mat4 lightVP = lightProj * lightView;
+        const glm::mat4 cullVP =
+            OloEngine::CascadeLayout::BuildVisibleCascadeCullVP(lightVP, camView, camProj, 0.5f, 120.0f, 4096u, 24.0f);
+        const OloEngine::Frustum tightFrustum(cullVP);
+
+        const glm::vec3 receiverInsideCascade0(0.0f, 35.0f, -105.0f);
+        const glm::vec3 tallTreeBase = receiverInsideCascade0 - lightDir * 40.0f;
+        EXPECT_LT(tallTreeBase.z, -125.0f);
+        const OloEngine::BoundingBox tallTree(tallTreeBase - glm::vec3(3.0f, 0.0f, 3.0f),
+                                              tallTreeBase + glm::vec3(3.0f, 30.0f, 3.0f));
+        EXPECT_TRUE(tightFrustum.IsBoxVisible(tallTree.Min, tallTree.Max))
+            << "a tall tree beyond the cascade far edge whose shadow falls into the cascade must be kept";
+
+        // Failure-case contract: origin rebase, undo/static edit, pause->resume.
+        namespace CSC = OloEngine::CascadeShadowCache;
+        CSC::StillCascadeInputs base;
+        base.PreviouslyValid = true;
+        base.ConsecutiveFrame = true;
+        base.ResourcesUnchanged = true;
+        base.MatrixUnchanged = true;
+        base.OriginUnchanged = true;
+        base.ProgramsUnchanged = true;
+        base.NoStaticEdits = true;
+        base.MeshesUnchanged = true;
+        base.NoMovingFamilies = true;
+        base.FoliageUnchanged = true;
+        base.NotForced = true;
+        EXPECT_TRUE(CSC::CanReuseStillCascade(base));
+
+        auto rebased = base;
+        rebased.OriginUnchanged = false;
+        EXPECT_FALSE(CSC::CanReuseStillCascade(rebased));
+
+        auto undone = base;
+        undone.NoStaticEdits = false;
+        EXPECT_FALSE(CSC::CanReuseStillCascade(undone));
+
+        auto resumed = base;
+        resumed.FoliageUnchanged = false;
+        EXPECT_FALSE(CSC::CanReuseStillCascade(resumed));
+        EXPECT_EQ(CSC::Decide({ .Invalid = false, .LiveDirty = true, .HoldThisFrame = false, .Still = false }),
+                  CSC::Action::Restore);
+    }
+
+    // Visual A/B evidence test in REAL SUNLIGHT (#2091): renders KestrelStart in clear winter
+    // sunlight across 5 views (ForestEdgeNear, Forest300m, Village with real chairlift + towers +
+    // cabins, MountainFar, LowSun) plus dynamic checks (SlowPan, PauseResume, SunMove60s,
+    // OriginRebase). For every view, proves shadows are visibly present via a shadows-off negative
+    // control, then compares OLD (OLO_SHADOW_SAVINGS=0) vs NEW (=1) and writes PNGs + 8x diff PNGs.
     TEST(KestrelFrameTrace, ShadowSavingsMatchBaselineVisually)
     {
         using namespace OloEngine;
+        namespace C = Construction;
         const auto mode = Env::Get("OLO_KESTREL_SHADOW_SAVINGS_VISUAL");
         if (!mode || (*mode != "vulkan" && *mode != "gl"))
             GTEST_SKIP() << "Set OLO_KESTREL_SHADOW_SAVINGS_VISUAL=vulkan|gl to run the GPU visual A/B";
@@ -400,9 +460,14 @@ namespace Kestrel::Tests
         VisualCaptureDevice device;
         ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KestrelShadowSavings", kW, kH));
 
-        auto scene = Scene::Create();
-        scene->SetRenderingEnabled(false);
-        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        Ref<Scene> scene;
+        ASSERT_NO_FATAL_FAILURE(Film::OpenValley(scene));
+        const glm::vec2 liftBottom{ 341.0f, -1791.0f };
+        const glm::vec2 liftTop{ 372.0f, -1914.0f };
+        u64 liftRecord = 0;
+        ASSERT_NO_FATAL_FAILURE(Film::OpenLift(
+            *scene, ConstructionFixture::Shaped(*scene, C::Kind::Lift, "kestrel.lift.single_chair", { liftBottom, liftTop }, 6.0f),
+            liftRecord));
 
         std::vector<Entity> canvases;
         for (const auto entity : scene->GetAllEntitiesWith<UICanvasComponent>())
@@ -413,9 +478,9 @@ namespace Kestrel::Tests
         scene->SetIs3DModeEnabled(true);
         scene->OnViewportResize(kW, kH);
         Renderer3D::OnWindowResize(kW, kH);
+        // Pin exposure during A/B comparisons so auto-exposure never drifts between Old, New, and NoShadows.
+        scene->GetPostProcessSettings().AutoExposureEnabled = false;
         SceneTransition::ApplySceneRenderSettings(*scene);
-        scene->PinGameContent();
-        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
         scene->OnRuntimeStart();
         struct StopOnExit
         {
@@ -432,18 +497,40 @@ namespace Kestrel::Tests
         clock->StepBudgetMicroseconds = 0;
         clock->Pacing.Speed = 0;
 
-        const auto tick = [&](u32 frames, f32 dt = 1.0f / 60.0f)
+        const auto setClearSun = [&]()
         {
-            for (u32 i = 0; i < frames; ++i)
-                scene->OnUpdateRuntime(Timestep{ dt });
+            if (auto* w = Weather::Find(*scene))
+            {
+                for (auto* c : { &w->Today.Station, &w->Today.Summit })
+                {
+                    c->TemperatureC = -8.0f;
+                    c->PrecipitationMm = 0.0f;
+                    c->CloudFraction = 0.05f;
+                    c->WindMetresPerSecond = 2.0f;
+                }
+            }
         };
+        setClearSun();
 
-        // Low afternoon sun (~15:00) casting long tree shadows across the forest edge.
-        const u64 lowSunTime = Clock::Now(*scene) + 7u * 3600u;
-        ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ lowSunTime, 0, 0 }).Accepted);
-        for (u32 i = 0; i < 20'000 && Clock::Now(*scene) < lowSunTime; ++i)
-            tick(1);
-        tick(64, 0.25f);
+        Kestrel::LiftVisuals::World liftWorld;
+        const auto presentAndTick = [&](u32 frames, u32 speed = 0, f32 dt = 1.0f / 60.0f)
+        {
+            scene->SetRenderingEnabled(true);
+            clock->Pacing.Speed = speed;
+            for (u32 i = 0; i < frames; ++i)
+            {
+                device.Frame([&]
+                             {
+                                 Kestrel::LiftVisuals::Present(*scene, liftWorld, static_cast<f64>(clock->State.Now), true);
+                                 Kestrel::WinterLook::Present(*scene, dt);
+                                 scene->OnUpdateRuntime(Timestep{ dt }); });
+            }
+            clock->Pacing.Speed = 0;
+        };
+        // Freeze wall-clock dt = 0 so sky interpolation, auto-exposure, and cabins stay
+        // bit-identical between the Old and New captures of the same instant.
+        const auto presentFrozen = [&](u32 frames)
+        { presentAndTick(frames, 0, 0.0f); };
 
         const auto terrains = scene->GetAllEntitiesWith<TransformComponent, TerrainComponent, FoliageComponent>();
         ASSERT_NE(terrains.begin(), terrains.end());
@@ -460,63 +547,39 @@ namespace Kestrel::Tests
 
         Entity camera = scene->GetPrimaryCameraEntity();
         ASSERT_TRUE(camera);
-        const glm::vec2 forestEdge{ 341.0f, -1791.0f };
-        const auto look = [&](f32 yaw, f32 distance, f32 pitch)
+        const auto look = [&](glm::vec2 focus, f32 yaw, f32 distance, f32 pitch)
         {
-            const glm::vec3 target(forestEdge.x, groundAt(forestEdge) + 2.0f, forestEdge.y);
+            const glm::vec3 target(focus.x, groundAt(focus) + 2.0f, focus.y);
             const glm::vec3 offset(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch));
             auto& transform = camera.GetComponent<TransformComponent>();
             transform.Translation = scene->AbsoluteToRebased(target + distance * offset);
             transform.SetRotationEuler({ -pitch, yaw, 0.0f });
         };
 
-        // Warm up terrain, foliage, and auto-exposure before A/B capture.
-        look(0.0f, 180.0f, 0.55f);
-        scene->SetRenderingEnabled(true);
-        for (u32 i = 0; i < 8; ++i)
-            device.Frame([&]
-                         { Kestrel::WinterLook::Present(*scene, 1.0f / 60.0f); tick(1); });
+        auto suns = scene->GetAllEntitiesWith<DirectionalLightComponent>();
+        ASSERT_NE(suns.begin(), suns.end());
+        Entity sunEntity{ *suns.begin(), scene.get() };
+
+        look(liftBottom, 0.15f, 120.0f, 0.45f);
+        presentAndTick(30, 0);
 
         const auto outDir = ProjectDirectory().parent_path() / "assets" / "tests" / "visual";
         std::filesystem::create_directories(outDir);
 
-        auto renderArm = [&](bool savingsOn, const char* tag) -> std::vector<std::vector<u8>>
+        struct DiffMetrics
         {
-            FoliageShadowInvalidation::SetShadowSavingsOverride(savingsOn ? 1 : 0);
-            Renderer3D::ResetFrameSequences();
-            std::vector<std::vector<u8>> frames;
-            const std::array<std::pair<const char*, f32>, 3> poses{ {
-                { "Near", 0.0f },
-                { "Turned", 0.65f },
-                { "Paused", 0.65f },
-            } };
-            for (const auto& [name, yaw] : poses)
-            {
-                look(yaw, 180.0f, 0.55f);
-                // Render 2 frames at each pose so Paused exercises still-cascade reuse on frame 2.
-                for (u32 f = 0; f < 2; ++f)
-                    device.Frame([&]
-                                 { Kestrel::WinterLook::Present(*scene, 1.0f / 60.0f); tick(1); });
-                frames.push_back(CaptureUIComposite(outDir / std::format("ShadowSavings_{}_{}.png", name, tag), kW, kH));
-            }
-            return frames;
+            u32 MaxDelta = 0;
+            f64 MeanDelta = 0.0;
+            u64 DifferingGt2 = 0;
+            f64 DifferingPct = 0.0;
         };
-
-        const auto offFrames = renderArm(false, "Off");
-        const auto onFrames = renderArm(true, "On");
-        ASSERT_EQ(offFrames.size(), onFrames.size());
-
-        const std::array<const char*, 3> names{ "Near", "Turned", "Paused" };
-        for (sizet idx = 0; idx < names.size(); ++idx)
+        const auto compare = [&](const std::vector<u8>& a, const std::vector<u8>& b, const std::filesystem::path& diffPng) -> DiffMetrics
         {
-            const auto& a = offFrames[idx];
-            const auto& b = onFrames[idx];
-            ASSERT_EQ(a.size(), static_cast<sizet>(kW) * kH * 4);
-            ASSERT_EQ(b.size(), a.size());
+            DiffMetrics m;
+            if (a.size() != b.size() || a.empty())
+                return m;
             std::vector<u8> diff(a.size(), 255u);
-            u32 maxDelta = 0;
             u64 sumDelta = 0;
-            u64 gt2 = 0;
             for (sizet i = 0; i < a.size(); i += 4)
             {
                 u32 pxMax = 0;
@@ -525,21 +588,151 @@ namespace Kestrel::Tests
                     const u32 d = static_cast<u32>(std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])));
                     pxMax = std::max(pxMax, d);
                     sumDelta += d;
-                    diff[i + c] = static_cast<u8>(std::min<u32>(d * 10u, 255u));
+                    diff[i + c] = static_cast<u8>(std::min<u32>(d * 8u, 255u));
                 }
-                maxDelta = std::max(maxDelta, pxMax);
+                m.MaxDelta = std::max(m.MaxDelta, pxMax);
                 if (pxMax > 2u)
-                    ++gt2;
+                    ++m.DifferingGt2;
             }
-            const f64 meanDelta = static_cast<f64>(sumDelta) / (static_cast<f64>(kW) * kH * 3.0);
-            const auto diffPath = outDir / std::format("ShadowSavings_{}_Diff10x.png", names[idx]);
-            EXPECT_NE(stbi_write_png(diffPath.string().c_str(), static_cast<int>(kW), static_cast<int>(kH), 4, diff.data(),
-                                     static_cast<int>(kW * 4)),
-                      0);
-            std::cout << std::format("[ShadowSavings] {} {}: maxDelta={} meanDelta={:.4f} differing(>2)={}\n", *mode,
-                                     names[idx], maxDelta, meanDelta, gt2);
-            EXPECT_LE(maxDelta, 4u) << names[idx] << " differed visually";
-            EXPECT_LT(meanDelta, 0.05) << names[idx] << " mean difference too high";
+            m.MeanDelta = static_cast<f64>(sumDelta) / (static_cast<f64>(kW) * kH * 3.0);
+            m.DifferingPct = 100.0 * static_cast<f64>(m.DifferingGt2) / (static_cast<f64>(kW) * kH);
+            if (!diffPng.empty())
+            {
+                EXPECT_NE(stbi_write_png(diffPng.string().c_str(), static_cast<int>(kW), static_cast<int>(kH), 4, diff.data(),
+                                         static_cast<int>(kW * 4)),
+                          0);
+            }
+            return m;
+        };
+
+        struct ViewSpec
+        {
+            const char* Name;
+            glm::vec2 Focus;
+            f32 Yaw;
+            f32 Distance;
+            f32 Pitch;
+            bool LowSun;
+        };
+        const std::array<ViewSpec, 5> views{ {
+            { "ForestEdgeNear", liftBottom + glm::vec2(-35.0f, -20.0f), 0.15f, 85.0f, 0.42f, false },
+            { "Forest300m", liftBottom, 0.20f, 300.0f, 0.52f, false },
+            { "Village", liftBottom + glm::vec2(10.0f, -30.0f), 0.55f, 115.0f, 0.38f, false },
+            { "MountainFar", liftBottom, 0.10f, 1350.0f, 0.48f, false },
+            { "LowSun", liftBottom + glm::vec2(-20.0f, -25.0f), 0.35f, 130.0f, 0.40f, true },
+        } };
+
+        const u64 morningTime = Clock::Now(*scene);
+        for (const auto& v : views)
+        {
+            if (v.LowSun)
+            {
+                scene->SetRenderingEnabled(false);
+                const u64 afternoon = morningTime + 2u * 3600u + 30u * 60u;
+                ASSERT_NO_FATAL_FAILURE(Film::AdvanceTo(*scene, afternoon, 0));
+                setClearSun();
+                // Let the sky/sun interpolator fully settle at 13:30 while rendering is off.
+                for (u32 i = 0; i < 64; ++i)
+                    scene->OnUpdateRuntime(Timestep{ 0.25f });
+                look(v.Focus, v.Yaw, v.Distance, v.Pitch);
+                presentAndTick(12, 0);
+            }
+            else
+            {
+                look(v.Focus, v.Yaw, v.Distance, v.Pitch);
+                presentAndTick(8, 0);
+            }
+
+            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Renderer3D::ResetFrameSequences();
+            presentFrozen(2);
+            const auto oldImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_Old.png", v.Name), kW, kH);
+
+            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            Renderer3D::ResetFrameSequences();
+            presentFrozen(2);
+            const auto newImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_New.png", v.Name), kW, kH);
+
+            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Renderer3D::ResetFrameSequences();
+            auto& dirLight = sunEntity.GetComponent<DirectionalLightComponent>();
+            dirLight.m_CastShadows = false;
+            presentFrozen(2);
+            const auto noShadows = CaptureUIComposite({}, kW, kH);
+            dirLight.m_CastShadows = true;
+
+            const auto shadowSignal = compare(noShadows, oldImg, {});
+            const auto abDiff = compare(oldImg, newImg, outDir / std::format("ShadowProof_{}_Diff8x.png", v.Name));
+            std::cout << std::format(
+                "[ShadowProof] {} {}: shadowSignal={:.2f}% (mean={:.2f}) | oldVsNew maxDelta={} meanDelta={:.4f} diff(>2)={} ({:.4f}%)\n",
+                *mode, v.Name, shadowSignal.DifferingPct, shadowSignal.MeanDelta, abDiff.MaxDelta, abDiff.MeanDelta,
+                abDiff.DifferingGt2, abDiff.DifferingPct);
+            EXPECT_GT(shadowSignal.DifferingPct, 1.0) << v.Name << " is in shade (shadows not visible!)";
+            EXPECT_LE(abDiff.MaxDelta, 4u) << v.Name << " differed visibly between old and new";
+            EXPECT_LT(abDiff.MeanDelta, 0.05) << v.Name << " mean difference too high";
         }
+
+        const auto runDynamicPair = [&](const char* label, const std::function<void(bool savingsOn)>& body)
+        {
+            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Renderer3D::ResetFrameSequences();
+            body(false);
+            const auto oldImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_Old.png", label), kW, kH);
+
+            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            Renderer3D::ResetFrameSequences();
+            body(true);
+            const auto newImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_New.png", label), kW, kH);
+
+            const auto d = compare(oldImg, newImg, outDir / std::format("ShadowProof_{}_Diff8x.png", label));
+            std::cout << std::format("[ShadowProof] {} {}: maxDelta={} meanDelta={:.4f} diff(>2)={} ({:.4f}%)\n", *mode, label,
+                                     d.MaxDelta, d.MeanDelta, d.DifferingGt2, d.DifferingPct);
+            EXPECT_LE(d.MaxDelta, 4u) << label << " differed visibly";
+            EXPECT_LT(d.MeanDelta, 0.05) << label << " mean difference too high";
+        };
+
+        runDynamicPair("SlowPan", [&](bool)
+                       {
+                           for (int step = 0; step < 6; ++step)
+                           {
+                               look(liftBottom + glm::vec2(step * 4.0f, -20.0f), 0.15f + step * 0.08f, 110.0f, 0.42f);
+                               presentFrozen(1);
+                           } });
+
+        runDynamicPair("PauseResume", [&](bool savingsOn)
+                       {
+                           look(liftBottom + glm::vec2(10.0f, -30.0f), 0.55f, 115.0f, 0.38f);
+                           presentFrozen(3);
+                           if (savingsOn)
+                           {
+                               const auto stats = Renderer3D::GetCascadeCacheStats();
+                               std::cout << std::format("[ShadowProof] PauseResume paused StillReusedMask={:#x}\n",
+                                                        stats.StillReusedMask);
+                               EXPECT_EQ(stats.StillReusedMask, 0xFu);
+                           }
+                           // Advance 3 frames at speed 1 (wind/sun/cabins move) then freeze on the target frame.
+                           const u64 resumeStart = clock->State.Now;
+                           presentAndTick(3, 1);
+                           clock->State.Now = resumeStart; });
+
+        // 60 simulated seconds of moving sun at speed 10: step both arms from the same sun state.
+        const u64 sunStart = Clock::Now(*scene);
+        const DirectionalLightComponent sunBefore = sunEntity.GetComponent<DirectionalLightComponent>();
+        const TimeOfDayComponent todBefore = sunEntity.GetComponent<TimeOfDayComponent>();
+        runDynamicPair("SunMove60s", [&](bool)
+                       {
+                           sunEntity.GetComponent<DirectionalLightComponent>() = sunBefore;
+                           sunEntity.GetComponent<TimeOfDayComponent>() = todBefore;
+                           clock->State.Now = sunStart;
+                           look(liftBottom + glm::vec2(-20.0f, -25.0f), 0.35f, 130.0f, 0.40f);
+                           presentAndTick(12, 1, 0.5f); });
+
+        runDynamicPair("OriginRebase", [&](bool)
+                       {
+                           look(liftBottom, 0.25f, 120.0f, 0.42f);
+                           presentFrozen(2);
+                           scene->RebaseOrigin(glm::vec3(256.0f, 0.0f, -256.0f));
+                           presentFrozen(2);
+                           scene->RebaseOrigin(glm::vec3(-256.0f, 0.0f, 256.0f)); });
     }
 } // namespace Kestrel::Tests
