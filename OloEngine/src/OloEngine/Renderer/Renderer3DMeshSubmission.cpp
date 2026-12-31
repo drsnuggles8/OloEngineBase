@@ -913,6 +913,17 @@ namespace OloEngine
                 shaderToUse = s_Data.PBRShader;
                 draw.Stream = RenderStreamType::ForwardOverlay;
             }
+            // On Forward / Forward+, FoliagePass runs after ScenePass, so an
+            // alpha-blended mesh in ScenePass gets painted over by grass and
+            // trees. Route blended meshes to DebugOverlayPass (which runs after
+            // FoliagePass on every path, into the same scene framebuffer with
+            // the forward PBR shader, honouring the material's DepthTest flag).
+            else if (!deferred && material.GetFlag(MaterialFlag::Blend) &&
+                     s_Data.Pipeline->RenderStreamPasses.DebugOverlay && s_Data.PBRShader)
+            {
+                shaderToUse = s_Data.PBRShader;
+                draw.Stream = RenderStreamType::DebugOverlay;
+            }
             // Route PBR default shader to the G-Buffer write variant when the
             // deferred path is active. Material overrides still win. (Terrain,
             // voxels and foliage are not routed here: they pick their own

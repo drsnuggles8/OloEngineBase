@@ -887,9 +887,10 @@ namespace Kestrel
 
         private static float Flat(Vector3 a, Vector3 b) => (float)Math.Sqrt((a.X - b.X) * (a.X - b.X) + (a.Z - b.Z) * (a.Z - b.Z));
 
-        /// <summary>Length, drop and steepest place of the line, and what is wrong with it: shown beside the
-        /// pointer, or at <see cref="CardPlace"/> when something is.</summary>
-        internal string Card => m_KnotCount < 2 ? null : (Refusal == null ? "" : Refusal + "\n") + (m_Shown.Length > 0 ? Facts : "");
+        /// <summary>Length, drop and steepest place of the line, shown beside the pointer
+        /// (or at <see cref="CardPlace"/> when a section is refused; the refusal itself stands once
+        /// beside the Build button).</summary>
+        internal string Card => m_KnotCount < 2 || m_Shown.Length <= 0 ? null : Facts;
         internal Vector3? CardPlace => Card != null && Refusal != null && m_Shown.HasPlace != 0 ? m_Shown.BadPlace : (Vector3?)null;
 
         private string Facts => $"{m_Shown.Length:0} m long   {m_Shown.Drop:0} m down   steepest {m_Shown.Gradient:0} %";
@@ -913,9 +914,7 @@ namespace Kestrel
             if (shown)
                 title += (Difficulty.Length > 0 ? "   " + Difficulty : "") + (m_Shown.Length > 0 ? "   " + Facts : "");
             string next;
-            if (Refusal != null)
-                next = Refusal;
-            else if (m_Note != null)
+            if (m_Note != null)
                 next = m_Note;
             else if (m_Line.Count == 0)
                 next = "Click the top station of a lift, or where the piste starts.";

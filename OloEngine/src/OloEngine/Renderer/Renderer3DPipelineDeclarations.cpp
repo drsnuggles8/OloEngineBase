@@ -213,6 +213,7 @@ namespace OloEngine
         else
         {
             note(s_Data.PBRShader, DrawContentLane::Geometry);
+            note(s_Data.PBRShader, DrawContentLane::DebugOverlay);
             note(s_Data.PBRSkinnedShader, DrawContentLane::Geometry);
         }
     }

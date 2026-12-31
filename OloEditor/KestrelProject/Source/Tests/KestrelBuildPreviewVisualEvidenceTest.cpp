@@ -14,6 +14,10 @@
 #include "KestrelVisualCapture.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Presentation/BuildPreview.h"
+#include "Kestrel/Presentation/WinterLook.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/Environment.h"
@@ -59,15 +63,24 @@ namespace Kestrel::Tests
             ASSERT_NE(sites.begin(), sites.end());
             sites.get<KestrelConstructionComponent>(*sites.begin()).OpeningCapital = 10'000'000;
             scene->PinGameContent();
-            auto& start = Clock::Ensure(*scene);
-            start.StartYear = 1960;
-            start.StartMonth = 1;
-            scene->PrepareNewGameWorld({});
+            // Midwinter with real snowpack on the ground (matching KestrelPisteVisualEvidenceTest).
+            scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
             auto& clock = Clock::Ensure(*scene);
             clock.Pacing.Speed = 0;
             clock.StepBudgetMicroseconds = 0;
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, 12 * 3600, 0)); // noon daylight
+            if (auto* weather = Weather::Find(*scene))
+            {
+                for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
+                {
+                    sky->TemperatureC = -8.0f;
+                    sky->PrecipitationMm = 0.0f;
+                    sky->CloudFraction = 0.05f;
+                    sky->RelativeHumidity = 0.5f;
+                    sky->WindMetresPerSecond = 2.0f;
+                }
+            }
         }
 
         void ShowScene(Scene& scene)
@@ -152,7 +165,7 @@ namespace Kestrel::Tests
             const glm::vec3 towEye = onGround(towMid + glm::vec2(48.0f, 40.0f), 40.0f);
             const glm::vec3 towTarget = onGround(towMid, 1.5f);
 
-            // Settle noon sky, terrain pages and foliage before the first capture.
+            // Settle noon sky, winter snowpack, terrain pages and foliage before the first capture.
             for (int i = 0; i < kInitialWarmupFrames; ++i)
             {
                 AssetManager::SyncWithAssetThread();
@@ -161,6 +174,7 @@ namespace Kestrel::Tests
                     auto& transform = camera.GetComponent<TransformComponent>();
                     transform.Translation = scene->AbsoluteToRebased(officeValidEye);
                     transform.SetRotation(glm::quatLookAt(glm::normalize(officeValidTarget - officeValidEye), glm::vec3(0, 1, 0)));
+                    WinterLook::Present(*scene, 1.0f / 60.0f);
                     scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
             }
 
@@ -175,6 +189,7 @@ namespace Kestrel::Tests
                         auto& transform = camera.GetComponent<TransformComponent>();
                         transform.Translation = scene->AbsoluteToRebased(eye);
                         transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+                        WinterLook::Present(*scene, 1.0f / 60.0f);
                         scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                 }
                 const auto file = directory / ("BuildPreview_" + label + "_" + backend + "_" +
@@ -191,30 +206,17 @@ namespace Kestrel::Tests
                 Renderer3D::GetRendererSettings().Path = path;
                 Renderer3D::ApplyRendererSettings();
 
-                for (const bool snow : { true, false })
-                {
-                    auto& settings = scene->GetSnowSettings();
-                    settings.Enabled = snow;
-                    settings.HeightStart = -1000.0f;
-                    settings.HeightFull = -999.0f;
-                    const std::string season = snow ? "Snow" : "Bare";
+                capture("BuildingValid_Snow", officeValidEye, officeValidTarget, [&]()
+                        { BuildPreview::ShowBuilding(*scene, officeRef, officeValidBase, 0.0f, true); });
+                capture("BuildingInvalidOverlap_Snow", officeOverlapEye, officeOverlapTarget, [&]()
+                        { BuildPreview::ShowBuilding(*scene, officeRef, officeOverlapBase, 0.0f, false); });
+                BuildPreview::HideBuilding(*scene);
 
-                    capture("BuildingValid_" + season, officeValidEye, officeValidTarget, [&]()
-                            { BuildPreview::ShowBuilding(*scene, officeRef, officeValidBase, 0.0f, true); });
-                    capture("BuildingInvalidOverlap_" + season, officeOverlapEye, officeOverlapTarget, [&]()
-                            { BuildPreview::ShowBuilding(*scene, officeRef, officeOverlapBase, 0.0f, false); });
-                    BuildPreview::HideBuilding(*scene);
-
-                    // Snow + Bare for Deferred; Snow for Forward/Forward+ to keep capture time tight.
-                    if (path == RenderingPath::Deferred || snow)
-                    {
-                        capture("RopeTowValid_" + season, towEye, towTarget, [&]()
-                                { BuildPreview::ShowLift(*scene, towRef, towSupports, true); });
-                        capture("RopeTowInvalid_" + season, towEye, towTarget, [&]()
-                                { BuildPreview::ShowLift(*scene, towRef, towSupports, false); });
-                        BuildPreview::HideLift(*scene);
-                    }
-                }
+                capture("RopeTowValid_Snow", towEye, towTarget, [&]()
+                        { BuildPreview::ShowLift(*scene, towRef, towSupports, true); });
+                capture("RopeTowInvalid_Snow", towEye, towTarget, [&]()
+                        { BuildPreview::ShowLift(*scene, towRef, towSupports, false); });
+                BuildPreview::HideLift(*scene);
             }
 
             BuildPreview::Hide(*scene);

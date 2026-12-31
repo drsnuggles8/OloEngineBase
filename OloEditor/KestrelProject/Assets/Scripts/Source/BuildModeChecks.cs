@@ -552,8 +552,9 @@ namespace Kestrel
             sketch.Delete();
             sketch.Place(new Vector3(130, 0, 400), 0, false);
             sketch.RefreshQuote();
-            Require(sketch.BadSection > 0 && sketch.Refusal != null && sketch.Card.StartsWith(sketch.Refusal) && sketch.CardPlace.HasValue,
-                    "what is wrong is said at the place where it is wrong");
+            Require(sketch.BadSection > 0 && sketch.Refusal != null && sketch.Card != null &&
+                    !sketch.Card.Contains(sketch.Refusal) && sketch.Card.Contains("steepest") && sketch.CardPlace.HasValue,
+                    "the hover card keeps length and steepness without repeating the refusal reason");
             Require(!sketch.CanBuild && sketch.BuildBlockedReason == sketch.Refusal,
                     "Build is disabled with the refusal reason beside it when the piste cannot be built");
         }

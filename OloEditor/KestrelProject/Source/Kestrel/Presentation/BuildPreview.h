@@ -35,10 +35,11 @@ namespace Kestrel::BuildPreview
 {
     // Transparent grey when the placement is valid, transparent red when refused.
     // Primary pass (depth-tested) plus faint covered pass (depth test off).
-    inline constexpr glm::vec4 kValidColor{ 0.62f, 0.64f, 0.68f, 0.38f };
-    inline constexpr glm::vec4 kInvalidColor{ 0.92f, 0.16f, 0.08f, 0.44f };
-    inline constexpr glm::vec4 kValidCoveredColor{ 0.62f, 0.64f, 0.68f, 0.16f };
-    inline constexpr glm::vec4 kInvalidCoveredColor{ 0.96f, 0.18f, 0.08f, 0.24f };
+    // Darker slate grey keeps clear contrast against bright sunlit winter snow.
+    inline constexpr glm::vec4 kValidColor{ 0.24f, 0.26f, 0.30f, 0.55f };
+    inline constexpr glm::vec4 kInvalidColor{ 0.88f, 0.14f, 0.08f, 0.58f };
+    inline constexpr glm::vec4 kValidCoveredColor{ 0.22f, 0.24f, 0.28f, 0.22f };
+    inline constexpr glm::vec4 kInvalidCoveredColor{ 0.92f, 0.16f, 0.08f, 0.28f };
 
     // Tower preview heights are quantized to this step (metres) so dragging does not
     // rebuild a new mesh every centimetre; the cache is capped at kMaxCachedTowers.

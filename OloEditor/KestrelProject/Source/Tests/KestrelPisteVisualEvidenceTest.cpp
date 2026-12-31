@@ -688,8 +688,8 @@ namespace Kestrel::Tests
         EXPECT_TRUE(scene->FindEntityByName("Trail Build Button").GetComponent<UIButtonComponent>().m_Interactable)
             << "right-drag must turn the camera without deleting a point";
 
-        // Right-click without drag deletes the last point -> back to 1 point -> Build disabled.
-        SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+        // Right-click without drag on open snow deletes the last point -> back to 1 point -> Build disabled.
+        SyntheticInput::SetMousePosition({ 300.0f, 540.0f });
         step(2);
         SyntheticInput::SetMouseButton(Mouse::ButtonRight, true);
         step(2);
