@@ -679,10 +679,25 @@ namespace OloEngine
         // published or the edit is not a small one; RequestRebuild does it then.
         [[nodiscard]] bool TryEditClearings(const TArray<FoliageLayer>& layers, const TerrainData& terrainData,
                                             const TerrainMaterial* material, f32 worldSizeX, f32 worldSizeZ, f32 heightScale);
+        // Records a local heightmap edit rectangle (half-open sample bounds) so the next
+        // TryEditClearings can update only the touched chunks and canopy region instead of
+        // rebuilding the entire forest. When revisionBefore/revisionAfter are provided, only
+        // matching height-revision transitions are adopted locally (any unseen sculpt falls back).
+        void QueueHeightEdit(glm::uvec4 bounds, u64 revisionBefore = 0u, u64 revisionAfter = 0u);
+        // Records the splatmap revision pair (before, after) produced by RefreshSplatmapRegion
+        // for a queued height edit, so an unrelated splatmap paint forces a full rebuild.
+        void RecordHeightEditSplatmapChange(u64 revisionBefore, u64 revisionAfter);
         // How many edits TryEditClearings has made since creation.
         [[nodiscard]] u64 GetClearingEditCount() const
         {
             return m_ClearingEdits;
+        }
+        // Whether a local foliage edit changed visible plants or canopy and must therefore
+        // invalidate world temporal histories (TAA, FSR2, ray-traced shadows).
+        [[nodiscard]] static constexpr bool ShouldInvalidateTemporalHistoriesForLocalEdit(bool chunksChanged,
+                                                                                          bool canopyRepainted) noexcept
+        {
+            return chunksChanged || canopyRepainted;
         }
 
         // Warm authored edits retain the complete published generation until
@@ -1417,6 +1432,10 @@ namespace OloEngine
         u32 m_ExclusionChannel = 0;
         TArray<u8> m_ExclusionWeights;
         u64 m_ExclusionRevision = 0;
+        std::optional<glm::uvec4> m_PendingHeightEdit;
+        std::optional<std::pair<u64, u64>> m_HeightEditRevisionChange;
+        bool m_HeightEditRevisionBroken = false;
+        std::optional<std::pair<u64, u64>> m_HeightEditSplatmapChange;
         TArray<FoliageLayer> m_RetryLayers;
         // The list this renderer works on: `authored` itself, or with one more layer per
         // tree kind behind it (FoliageKinds::Expand, #2092). Rebuilt only when `authored`

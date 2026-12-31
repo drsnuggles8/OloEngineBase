@@ -561,16 +561,12 @@ namespace Kestrel::Tests
         Steps(2);
 
         EXPECT_EQ(Text("Lift Eyebrow"), "FOOD AND SHELTER");
-        EXPECT_NE(Text("Lift Summary").find("Test for 10, then open"), std::string::npos) << Text("Lift Summary");
+        EXPECT_EQ(Text("Lift Summary").find("Test"), std::string::npos) << Text("Lift Summary");
+        EXPECT_NE(Text("Lift Summary").find("Closed"), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("m from an open stop"), std::string::npos) << Text("Lift Summary");
-        ASSERT_TRUE(Shown("Route Test"));
+        ASSERT_FALSE(Shown("Route Test"));
         ASSERT_TRUE(Shown("Route Open"));
-        Click("Route Test");
-        EXPECT_EQ(status(), Construction::Lifecycle::Yellow);
-        const auto resume = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*m_Scene) + 120, 0, 0 });
-        ASSERT_TRUE(resume.Accepted) << resume.Reason;
-        Steps(4);
-        EXPECT_NE(Text("Lift Summary").find("The test is done: open it"), std::string::npos) << Text("Lift Summary");
+        EXPECT_EQ(Text("Route Open Label"), "Open");
         Click("Route Open");
         EXPECT_EQ(status(), Construction::Lifecycle::Green);
 
@@ -612,7 +608,11 @@ namespace Kestrel::Tests
         ASSERT_FALSE(threw);
         Steps(2);
         EXPECT_EQ(Text("Lift Eyebrow"), "SKI SCHOOL");
-        EXPECT_NE(Text("Lift Summary").find("Test for 10, then open"), std::string::npos) << Text("Lift Summary");
+        EXPECT_EQ(Text("Lift Summary").find("Test"), std::string::npos) << Text("Lift Summary");
+        EXPECT_NE(Text("Lift Summary").find("Closed"), std::string::npos) << Text("Lift Summary");
+        ASSERT_FALSE(Shown("Route Test"));
+        ASSERT_TRUE(Shown("Route Open"));
+        EXPECT_EQ(Text("Route Open Label"), "Open");
 
         const auto school = [&]() -> const SkiSchool::School&
         { return SkiSchool::SchoolsOf(*m_Scene)[0]; };
@@ -629,10 +629,6 @@ namespace Kestrel::Tests
         EXPECT_EQ(school().Instructors, 3u);
         EXPECT_EQ(Text("Route Edit Label"), "3 instructors   /   Hire one");
 
-        Click("Route Test");
-        const auto resume = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*m_Scene) + 120, 0, 0 });
-        ASSERT_TRUE(resume.Accepted) << resume.Reason;
-        Steps(4);
         Click("Route Open");
         ASSERT_TRUE(school().Open);
         const auto noon = queue.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ (Clock::Now(*m_Scene) / kSecondsPerDay + 1) * kSecondsPerDay + 12 * 3'600, 0, 0 });
@@ -643,6 +639,54 @@ namespace Kestrel::Tests
         const auto& today = school().Today;
         EXPECT_GT(today.Learned, 0u) << "guests learn without being told to";
         EXPECT_NE(Text("Lift Summary").find(std::format("Lessons today {}, income {}", today.Lessons, Money(today.Income))), std::string::npos) << Text("Lift Summary");
+    }
+
+    // Issue #2287 item 2: a lift test started while paused says that the test waits for the
+    // clock and offers a button that starts it.
+    TEST_F(KestrelFinanceScript, APausedLiftTestSaysItWaitsForTheClockAndOffersToStartIt)
+    {
+        Pause();
+        const auto* site = Construction::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        u64 liftId = 0;
+        for (const auto& record : site->Records)
+        {
+            if (record.Present && record.Kind == Construction::Kind::Lift)
+            {
+                liftId = record.Id;
+                break;
+            }
+        }
+        ASSERT_NE(liftId, 0u);
+        auto& queue = m_Scene->GetGameState().Commands;
+        const auto closed = queue.Submit(*m_Scene, Construction::kClose, Construction::ObjectCommand{ liftId });
+        ASSERT_TRUE(closed.Accepted) << closed.Reason;
+        Steps(3);
+
+        ScriptClass themeChecks("Kestrel.UI", "ThemeChecks");
+        u64 idArg = liftId;
+        i32 theme = 0, stage = 8;
+        void* args[] = { &idArg, &theme, &stage };
+        bool threw = false;
+        (void)themeChecks.InvokeMethod(nullptr, themeChecks.GetMethod("PrepareVisualStage", 3), args, &threw);
+        ASSERT_FALSE(threw);
+        Steps(2);
+
+        ASSERT_TRUE(Shown("Route Test"));
+        Click("Route Test");
+        Steps(2);
+        ASSERT_EQ(Construction::QueryAvailability(*m_Scene, liftId)->Status, Construction::Lifecycle::Yellow);
+        ASSERT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, 0u);
+
+        EXPECT_NE(Text("Lift Summary").find("waits for the clock"), std::string::npos) << Text("Lift Summary");
+        ASSERT_TRUE(Shown("Route Edit"));
+        EXPECT_EQ(Text("Route Edit Label"), "Start the clock");
+
+        Click("Route Edit");
+        Steps(2);
+        EXPECT_GT(Clock::Find(*m_Scene)->Pacing.Speed, 0u) << "clicking the button starts the clock";
+        EXPECT_FALSE(Shown("Route Edit"));
+        EXPECT_EQ(Text("Lift Summary").find("waits for the clock"), std::string::npos) << Text("Lift Summary");
     }
 #endif
 } // namespace Kestrel::Tests

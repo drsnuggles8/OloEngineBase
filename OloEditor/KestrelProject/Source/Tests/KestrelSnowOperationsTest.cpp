@@ -101,9 +101,6 @@ namespace Kestrel::Tests
             Apply(scene, C::kPlace, Request(reservoirX, "kestrel.building.reservoir"));
             Apply(scene, C::kPlace, Request(80, "kestrel.building.snow_gun"));
             for (u64 id : { 2u, 3u })
-                Apply(scene, C::kTest, C::ObjectCommand{ id });
-            AdvanceTo(scene, 60);
-            for (u64 id : { 2u, 3u })
                 Apply(scene, C::kOpen, C::ObjectCommand{ id });
         }
 
@@ -569,8 +566,6 @@ namespace Kestrel::Tests
         Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { 60, 30 }, { 60, 180 } }, 3.0f));
         Apply(scene, C::kOpen, C::ObjectCommand{ 1 });
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kPlace, Request(80, "kestrel.building.groomer_depot")));
-        Apply(scene, C::kTest, C::ObjectCommand{ 2 });
-        AdvanceTo(scene, 60);
         auto& field = Mountain(scene);
         const auto shift = [&](i32 crews)
         {

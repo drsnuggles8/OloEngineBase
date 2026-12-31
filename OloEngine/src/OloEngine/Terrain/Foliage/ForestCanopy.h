@@ -130,13 +130,35 @@ namespace OloEngine
         // The published map after a construction edit (#2092): every texel the edit can have changed,
         // painted again exactly as Prepare paints it, in the texture the terrain already has.
         //
-        // CanRepaint says whether that covers the edit: not when it changes a clearing on the horizon,
-        // which is painted from the habitat, or when anything but the clearings changed.
-        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions) const;
+        // CanRepaint says whether that covers the edit: not when a changed clearing or height edit
+        // reaches the horizon or the crown-reach border shared with neighbouring maps, or when
+        // anything else changed.
+        [[nodiscard]] bool CanRepaint(const TerrainData& terrain, glm::vec3 dimensions, bool allowHeightEdit = false,
+                                      std::optional<glm::vec4> heightEditRegion = std::nullopt) const;
+        // Corridors present in one list and not the other (symmetric difference).
+        [[nodiscard]] static TArray<ForestCorridor> ChangedClearings(std::span<const ForestCorridor> before,
+                                                                     std::span<const ForestCorridor> after);
+        // Whether any corridor extends outside the central terrain [0, dimensions.xy].
+        [[nodiscard]] static bool ClearingReachesHorizon(std::span<const ForestCorridor> clearings, glm::vec3 dimensions);
+        // Whether any corridor comes within `crownReach` of the central terrain's border (so its
+        // rim trees can affect an adjacent horizon tile's canopy map).
+        [[nodiscard]] static bool ClearingReachesBorder(std::span<const ForestCorridor> clearings, glm::vec3 dimensions, f32 crownReach);
+        // Whether any corridor can affect the surrounding tile at `square`, including its crown-reach border.
+        [[nodiscard]] static bool ClearingReachesTile(std::span<const ForestCorridor> clearings, glm::ivec2 square,
+                                                      glm::vec3 dimensions, f32 crownReach);
         // The farthest a crown of these layers paints from its tree, in metres.
         // A tree this close to the border, in the play area, can also stand in the map of the tile
         // beyond it. An edit inside the play area leaves that sliver of crown.
         [[nodiscard]] static f32 CrownReach(const TArray<FoliageLayer>& layers);
+        // Whether a local edit can change any pixel of the central canopy map.
+        // False when zero trees changed and either clearings are unchanged or no forest
+        // crown (interior or beyond-border) lies near the edited clearing.
+        [[nodiscard]] static bool NeedsRepaintForEdit(const TArray<FoliageLayer>& layers, const ForestPlacements& trees,
+                                                      const FoliagePlacement::ClearingChange& change, glm::vec2 extent,
+                                                      bool chunksChanged, bool clearingsChanged);
+        // Advances stored height and clearing revisions when NeedsRepaintForEdit is false,
+        // avoiding an unnecessary 4096x4096 mip regeneration.
+        void SyncEditRevisions(const TerrainData& terrain);
         // `squares` is CrownReach in squares of `change`, rounded up. `trees` holds, in the
         // generator's order, every tree within twice that of a mark.
         void Repaint(const TerrainData& terrain, const ForestPlacements& trees, const FoliagePlacement::ClearingChange& change,
@@ -159,6 +181,9 @@ namespace OloEngine
         // is `textureFileName` fail as a GPU readback can. Count 0 disarms it.
         static void FailResidentReadbacksForTesting(std::string_view textureFileName, u32 count);
         [[nodiscard]] static u32 GetPendingFailedResidentReadbacksForTesting();
+        // Test-only lever (#2233): forces the pre-#2233 full rebuild path as an A/B control.
+        static void SetForceFullRebuildForTesting(bool force);
+        [[nodiscard]] static bool IsForceFullRebuildForTesting();
         // Computes the linear mean opaque albedo (rgb) and visibility flag (a = 1 or 0)
         // directly from tightly packed RGBA8 sRGB texels at `alphaCutoff`.
         [[nodiscard]] static glm::vec4 ComputeTextureMeanFromRgba(const u8* rgbaPixels, u64 pixelCount, f32 alphaCutoff);
@@ -232,7 +257,7 @@ namespace OloEngine
         u64 m_CentreId = 0;
         u64 m_HeightRevision = 0;
         u64 m_ClearingRevision = 0;
-        bool m_ClearsHorizon = false;
+        TArray<ForestCorridor> m_Clearings;
         f32 m_Start = 0.0f; // the hand-over of a view without a pixel scale
         f32 m_End = 0.0f;
         // The last view's, because a frame asks once for every terrain tile.

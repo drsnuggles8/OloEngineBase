@@ -622,8 +622,6 @@ namespace Kestrel::Tests
     {
         const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
         Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 120)); // 1
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         // Drawn over the restaurant's terrace, far from the parcel's first row of posts.
         Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 100, 40 } })); // 2
@@ -791,8 +789,6 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100)); // 1
         Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 112, 102)); // 2, on 1's terrace
         ASSERT_TRUE(site.Records[1].GroundSources.Contains(1));
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
         EXPECT_TRUE(site.Records[1].GroundSources.Contains(1)) << "it still says whose ground it needs";
@@ -892,8 +888,6 @@ namespace Kestrel::Tests
         const auto& site = StartSlope(*m_Scene, Slope(0.1f, 0.1f), kFine);
         const auto untouched = GroundOf(*m_Scene);
         Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 100));
-        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        AdvanceTo(*m_Scene, 60);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
         auto bigger = C::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, 100, 100);
         bigger.Object = 1;

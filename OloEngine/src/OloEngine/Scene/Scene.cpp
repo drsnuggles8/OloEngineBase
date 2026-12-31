@@ -10288,8 +10288,10 @@ namespace OloEngine
             return false;
         if (!terrain.m_TerrainData && !terrain.m_HeightmapPath.empty())
             terrain.m_TerrainData = TerrainData::LoadResident(ResolveContentPath(terrain.m_HeightmapPath));
+        const u64 heightRevBefore = terrain.m_TerrainData ? terrain.m_TerrainData->GetHeightRevision() : 0u;
         if (!terrain.m_TerrainData || !terrain.m_TerrainData->ReplaceRegion(x, z, width, depth, samples))
             return false;
+        const u64 heightRevAfter = terrain.m_TerrainData->GetHeightRevision();
         // Keep the resident field. A full rebuild would repeat the Jolt
         // update, recreate all chunk buffers and invalidate every tile's
         // material even for a single interior post.
@@ -10306,7 +10308,12 @@ namespace OloEngine
                 terrain.m_AutoSplatRefreshRegion = UniteHeightRegions(terrain.m_AutoSplatRefreshRegion, glm::uvec4(x, z, x + width, z + depth));
         }
         if (auto* foliage = m_Registry.try_get<FoliageComponent>(terrainEntity))
-            foliage->m_NeedsRebuild = true;
+        {
+            if (foliage->m_Renderer)
+                foliage->m_Renderer->QueueHeightEdit({ x, z, x + width, z + depth }, heightRevBefore, heightRevAfter);
+            else
+                foliage->m_NeedsRebuild = true;
+        }
         if (terrain.m_VirtualTexture)
             terrain.m_VirtualTexture->Invalidate();
         UpdateTerrainCollisionAfterEdit(terrainEntity, x, z, width, depth);
@@ -16121,8 +16128,12 @@ namespace OloEngine
                         if (edited && terrain.m_AutoMaterial && !terrain.m_AutoSplatNeedsRebuild && terrain.m_Material &&
                             terrain.m_Material->IsBuilt() && !terrain.m_LayerRules.IsEmpty())
                         {
+                            const u64 splatRevBefore = terrain.m_Material->GetSplatmapRevision();
                             TerrainGenerator::RefreshSplatmapRegion(*terrain.m_Material, *terrain.m_TerrainData, terrain.m_LayerRules,
                                                                     glm::vec3(extent, terrain.m_HeightScale), *edited, formLayers);
+                            const u64 splatRevAfter = terrain.m_Material->GetSplatmapRevision();
+                            if (auto* foliage = m_Registry.try_get<FoliageComponent>(entity); foliage && foliage->m_Renderer)
+                                foliage->m_Renderer->RecordHeightEditSplatmapChange(splatRevBefore, splatRevAfter);
                             terrain.m_AutoSplatRefreshRegion.reset();
                         }
                     }

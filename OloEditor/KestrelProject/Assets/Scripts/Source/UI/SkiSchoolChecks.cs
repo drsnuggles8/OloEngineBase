@@ -32,7 +32,7 @@ namespace Kestrel
             var stop = new FoodStop(FoodStop.Reach.Open, 34.6f, 80);
             var building = new Building();
             string Summary(SkiSchoolView.Row row, FoodStop at) =>
-                SkiSchoolView.Describe(building, InfoPanel.ForBuilding(building), 0, 1_000, at, row, terms).Summary;
+                SkiSchoolView.Describe(building, InfoPanel.ForBuilding(building), at, row, terms).Summary;
             var row = new SkiSchoolView.Row { State = SkiSchoolView.Status.Teaching, Instructors = 2, Places = 16, Learning = 12, Lessons = 43, Income = 12_900 };
 
             // The three things a player asks: is it running, does it pay, what next.
@@ -59,7 +59,8 @@ namespace Kestrel
             var far = new FoodStop(FoodStop.Reach.None, 0, 80);
             Require(Summary(row, far).Contains("No station or piste end is within 80 m."), "a school out of reach says so");
             building.Lifecycle = BuildingLifecycle.Closed;
-            Require(Summary(row, stop).Contains("Test for 10, then open"), "an untested school says what to do first");
+            string closedSummary = Summary(row, stop);
+            Require(closedSummary.Contains("Closed") && !closedSummary.Contains("Test"), "a closed school opens directly without a test");
 
             // The guests' line in the feed says what the lessons changed.
             Require(SkiSchoolView.Feedback(0, 0, 0, 0) == null && SkiSchoolView.Feedback(12, 0, 0, 0) == "Lessons 12", "no change before a lesson ends");

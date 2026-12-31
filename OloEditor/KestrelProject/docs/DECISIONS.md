@@ -199,7 +199,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | V-22 | Accepted with priority | [V-22](validation/playtesting.md#v-22) |
 | V-23 | Accepted | [V-23](validation/playtesting.md#v-23) |
 | V-24 | Accepted | [V-24](validation/playtesting.md#v-24) |
-| AUD-01 | Accepted direction; sticky ever-opened flag and paid test runs accepted by D-7, other prototype details open | [AUD-01](gameplay/construction.md#aud-01) |
+| AUD-01 | Accepted direction; sticky ever-opened flag and paid test runs (lifts only, 2026-12-25 / 2026-12-30) accepted by D-7, other prototype details open | [AUD-01](gameplay/construction.md#aud-01) |
 | AUD-02 | Accepted baseline | [AUD-02](gameplay/time-and-history.md#aud-02) |
 | AUD-03 | Accepted | [AUD-03](gameplay/time-and-history.md#aud-03) |
 | AUD-04 | Accepted | [AUD-04](gameplay/guests-and-networks.md#aud-04) |
@@ -233,7 +233,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-4 | Accepted; owner decision 2026-12-09, replay part owed by #1849 | [D-4](gameplay/time-and-history.md#d-4) |
 | D-5 | Accepted; owner decision 2026-12-09 | [D-5](validation/steam-and-feedback.md#d-5) |
 | D-6 | Accepted; owner decision 2026-12-09, narrows AUD-27 until release | [D-6](gameplay/time-and-history.md#d-6) |
-| D-7 | Accepted; owner decision 2026-12-09, accepts the AUD-01 refinements as built | [D-7](gameplay/construction.md#d-7) |
+| D-7 | Accepted; owner decision 2026-12-09 (updated 2026-12-25 / 2026-12-30: only lifts are tested), accepts the AUD-01 refinements as built | [D-7](gameplay/construction.md#d-7) |
 | D-8 | Accepted; owner decision 2026-12-09 | [D-8](gameplay/economy.md#d-8) |
 | D-9 | Accepted; owner decision 2026-12-09 | [D-9](gameplay/economy.md#d-9) |
 | D-10 | Accepted; owner decision 2026-12-09 | [D-10](gameplay/economy.md#d-10) |

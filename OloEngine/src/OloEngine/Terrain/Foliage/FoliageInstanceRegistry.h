@@ -435,6 +435,10 @@ namespace OloEngine
         // `layer` and `profile` are what that layer was generated with.
         FoliageInstanceId AddPlant(FoliageInstanceId sibling, const FoliageLayer& layer, const FoliageBoundsProfile& profile,
                                    u32 cellX, u32 cellZ, const FoliageInstanceData& row);
+        // Updates a surviving plant in place (e.g. after a local height edit moved its root or slope),
+        // keeping its id and group membership.
+        void UpdatePlant(FoliageInstanceId id, const FoliageLayer& layer, const FoliageBoundsProfile& profile,
+                         const FoliageInstanceData& row);
         // Puts a plant, or nothing with an invalid id, at a row of its layer's part of the table.
         void SetBufferRow(u32 layerIndex, u32 row, FoliageInstanceId id);
         void EndEdit();
@@ -541,6 +545,11 @@ namespace OloEngine
         {
             return m_RecordsEpoch;
         }
+
+        // Testing hook: forces EndEdit() onto the full-scan slow path so randomized
+        // parity tests can compare fast-path and slow-path states directly.
+        static void SetForceSlowEndEditForTesting(bool force) noexcept;
+        [[nodiscard]] static bool IsForceSlowEndEditForTesting() noexcept;
 
       private:
         // A spatial group's identity. A STRUCT rather than bits packed into a

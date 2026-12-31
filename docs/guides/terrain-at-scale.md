@@ -42,8 +42,11 @@ for undo. Success means the CPU edit committed. Physics updates the dirty region
 once. Between views the renderer unions the edited rectangles and refreshes the
 affected chunk and shadow geometry plus the matching material weights, including
 the normal stencil. Interior grades keep all horizon meshes and materials.
-The height texture still regenerates its mip chain, the min/max pyramid is
-rebuilt, the virtual texture is invalidated and foliage placement is refreshed.
+The height texture uploads only the edited rectangle (`SubImage`) and
+regenerates its mip chain, the min/max quadtree pyramid updates only the nodes
+overlapping the edited region, local foliage and central canopy updates touch
+only the affected chunks and texels (falling back to a full rebuild only for
+large edits or out-of-range chunk bounds), and the virtual texture is invalidated.
 Batch brush samples into one rectangle per transaction. Continuous editor sculpting
 still uses the GPU brush.
 
@@ -173,8 +176,10 @@ painted central splatmap affects the central roots only, so use the recipe mask
 for features that cross. The terrain's own map takes 85 MiB with its mips. Those
 around it are BC7, packed while the game loads (`TextureCompression::EncodeBC7Quick`):
 50 MiB for a radius of 3. A tile's map is painted again when its
-own heights, the species, the mask or a clearing that leaves the terrain
-changes. A grade inside the terrain leaves it alone.
+own heights, the species, the mask or a clearing that changed reaches that tile
+(even when an unchanged clearing, such as an access road, already crosses the
+terrain edge). A grade or clearing inside the terrain leaves all surrounding
+maps alone.
 
 Call `TerrainData::SetForestClearings` with the full set of committed
 `ForestCorridor` segments on the resident field, between frames. Each segment

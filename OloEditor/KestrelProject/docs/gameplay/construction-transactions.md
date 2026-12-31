@@ -155,8 +155,8 @@ The [trail tool](piste-network.md#building-a-named-trail) stages its network edi
 | `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset. Refused for a named trail or for a lift-kind record a registered lift runs on, or that a lift segment of the piste network follows |
 | `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening only: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
 | `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone record, re-quoted and revalidated as a new placement (its deltas quoted again) |
-| `Kestrel.TestConstruction` | `ObjectCommand` | except for pistes, red to yellow; posts the test expense and starts the test timer |
-| `Kestrel.OpenConstruction` | `ObjectCommand` | red to green immediately for pistes, otherwise yellow to green once the test run is complete; places the asset in service, which starts depreciation |
+| `Kestrel.TestConstruction` | `ObjectCommand` | lifts only: red to yellow; posts the test expense and starts the test timer (refused for buildings, pistes and other kinds) |
+| `Kestrel.OpenConstruction` | `ObjectCommand` | lifts: yellow to green once the test run is complete; buildings and other kinds: red to green immediately; places the asset in service, which starts depreciation |
 | `Kestrel.CloseConstruction` | `ObjectCommand` | back to red; never resets the ever-opened flag |
 | `Kestrel.SetConstructionClosures` | `ClosuresCommand`: a mask of daily, weather and safety closures | temporary closures; the lifecycle stays as it is |
 | `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it |
@@ -172,8 +172,7 @@ target height.
 - **First opening is the refund boundary.** The sticky `EverOpened` flag is set by the first opening and
   never cleared ([D-7](construction.md#d-7)). Before it, undo is the correction path; after it, only a paid
   replacement or a demolition changes the record, and closing or retesting never restores the refund.
-- **Pistes never test.** They open directly after placement ([owner CP1 playtest, #2068](https://github.com/drsnuggles8/OloEngineBase/issues/2068)). For other records **a test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused.
-  Test expenses stay posted when a record is undone ([D-7](construction.md#d-7)).
+- **Only lifts are tested** (owner decision of 2026-12-25 ([#2287](https://github.com/drsnuggles8/OloEngineBase/issues/2287)) and 2026-12-30; pistes since [owner CP1 playtest, #2068](https://github.com/drsnuggles8/OloEngineBase/issues/2068)). Buildings, pistes and other kinds open directly after placement with no test cost; first opening remains the refund boundary. For lifts, **a test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused, and test expenses stay posted when a lift is undone ([D-7](construction.md#d-7)). While the game is paused, a lift's panel says that its test waits for the clock and offers a button that starts it.
 - `BuiltAt` records the simulated second the record was last placed, redone or replaced; it is 0 while the
   record is undone.
 
@@ -266,7 +265,7 @@ The trail preview draws both corridor edges. The Runs overlay shows named pistes
 
 ## State, saves and the digest
 
-Construction block 9 rejects yellow trails and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, undo and redo stacks and
+Construction block 9 rejects yellow non-lift records on save and load, and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, undo and redo stacks and
 pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
 The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
 covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes

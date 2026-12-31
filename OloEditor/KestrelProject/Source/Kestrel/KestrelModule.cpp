@@ -16,6 +16,7 @@
 #include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
+#include "Kestrel/Presentation/BuildPreview.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
@@ -84,12 +85,14 @@ namespace OloEngine
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::PeopleAt::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
+        Kestrel::BuildPreview::Register(registry);
         Kestrel::Signs::Register(registry);
         Kestrel::ResortSound::Register(registry);
         // Whether the player hid the interface (#2347), for the HUD's scripts.
         Kestrel::HiddenInterface::Register(registry);
         registry.SetFramePresentation([](Scene& scene, f32 frameSeconds)
                                       {
+                                          Kestrel::BuildPreview::PresentFrame(scene);
                                           Kestrel::GuestCrowd::PresentFrame(scene, frameSeconds);
                                           Kestrel::ResortSound::PresentFrame(scene, frameSeconds); });
         Kestrel::Stress::RegisterAssets(registry);
@@ -98,7 +101,8 @@ namespace OloEngine
                                    Kestrel::Construction::StartWorld(scene);
                                    Kestrel::GeoReference::PinAuthoredOrigin(scene);
                                    // While the scene loads, not in the player's first frame.
-                                   (void)Kestrel::Snow::SimulateAutumn(scene); });
+                                   (void)Kestrel::Snow::SimulateAutumn(scene);
+                                   (void)Kestrel::BuildPreview::PreloadModels(scene); });
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);

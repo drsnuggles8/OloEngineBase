@@ -166,7 +166,7 @@ namespace Kestrel.UI
                     continue;
                 m_Finished.Add(test.Key);
                 bool passed = row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open;
-                string name = row?.Name ?? $"Lift #{test.Key}"; // every building is tested
+                string name = row?.Name ?? $"Lift #{test.Key}";
                 m_Events.Add(m_View.Date, passed ? NotificationKind.Good : NotificationKind.Warning,
                              passed ? row.Lifecycle == BuildingLifecycle.TestRun ? $"{name} passed its test. Open it for guests." : $"{name} passed its test" : $"The test of {name} stopped. Start a new one.",
                              building: row?.Id ?? 0, topic: MessageText.TopicOf(test.Key, m_View));
@@ -234,15 +234,17 @@ namespace Kestrel.UI
             if (route)
                 InternalCalls.Construction_GetOperation(row.Id, out remaining, out _, out opened, out _);
             bool closed = row?.Lifecycle == BuildingLifecycle.Closed;
+            bool paused = m_View.Speed == SimSpeed.Paused && !m_View.Advancing;
+            bool pausedTest = lift && row?.Lifecycle == BuildingLifecycle.TestRun && remaining > 0 && paused;
             foreach (var pair in m_Actions)
             {
                 string key = pair.Key;
                 var action = pair.Value;
                 bool visible = route && (key switch
                 {
-                    "Test" => lift || building,
+                    "Test" => lift,
                     "Return" => school || (lift && m_Return != 0),
-                    "Edit" => school,
+                    "Edit" => school || pausedTest,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -251,7 +253,7 @@ namespace Kestrel.UI
                 action.Button.Interactable = key switch
                 {
                     "Test" => closed,
-                    "Open" => lift || building ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
+                    "Open" => lift ? row.Lifecycle == BuildingLifecycle.TestRun && remaining == 0 : closed,
                     "Close" => !closed,
                     _ => true
                 };
@@ -261,11 +263,12 @@ namespace Kestrel.UI
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
                     "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
                     "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
+                    "Edit" when pausedTest => "Start the clock",
                     "Return" => m_ReturnLabel,
                     "Close" when closed => "Closed",
                     "Open" when row.Lifecycle == BuildingLifecycle.Open => "Open",
-                    "Open" when (lift || building) && closed => "Test first",
-                    "Open" when remaining > 0 => "Wait for test",
+                    "Open" when lift && closed => "Test first",
+                    "Open" when lift && remaining > 0 => "Wait for test",
                     "Test" when row.Lifecycle == BuildingLifecycle.Open => "Close first",
                     "Test" when !closed => remaining > 0 ? "Testing" : "Passed",
                     _ => key
@@ -297,6 +300,12 @@ namespace Kestrel.UI
                 if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
                 {
                     m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
+                    break;
+                }
+                if (key == "Edit" && m_BuildMode?.Construction.IsLift(id) == true)
+                {
+                    if (m_View.Speed == SimSpeed.Paused && !m_View.Advancing)
+                        SpeedControl.TogglePause(m_View, m_Commands);
                     break;
                 }
                 if (key == "Return")
@@ -1658,6 +1667,7 @@ namespace Kestrel.UI
         private (int Open, float Growth, float Width, float Height, MapOverlay Overlay) m_LegendKey;
         private int m_LegendTicks;
         private bool m_LegendCovered;
+        internal Vector4 SafeMapRoom { get; private set; }
 
         // What is open shares the canvas (#2097). A panel that would cover the selection's closes, or the
         // selection's does when it was there first; the readout and the feed keep left of what stands at the
@@ -1697,7 +1707,9 @@ namespace Kestrel.UI
             }
 
             float edge = HudLayout.Canvas.X - HudLayout.Margin + KestrelStyle.PanelGap, above = 0;
-            m_Messages.Lay(RoomForMessages());
+            Vector4 room = RoomForMessages();
+            m_Messages.Lay(room);
+            SafeMapRoom = new Vector4(room.X, room.Y, Math.Min(room.Z, HudLayout.FreeRight), room.W);
             bool covered = false;
             int open = 0, bit = 1;
             float free = HudLayout.Canvas.Y - HudLayout.Margin - HudLayout.LegendLeast - KestrelStyle.PanelGap;
@@ -1786,7 +1798,8 @@ namespace Kestrel.UI
             ILiftView line = expanded ? lift : null;
             string slower = lift?.Status == LiftStatus.Running && !string.IsNullOrEmpty(lift.StatusCause) ? lift.StatusCause : null;
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
-            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line, slower);
+            bool paused = view.Speed == SimSpeed.Paused && !view.Advancing;
+            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line, slower, paused);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>

@@ -266,7 +266,7 @@ namespace Kestrel::Construction
                     (record.Kind == Kind::Building && glm::any(glm::lessThanEqual(record.Size, glm::vec3(0.0f)))) ||
                     (record.Closures & ~kClosureMask) || record.Status > Lifecycle::Green ||
                     (record.Status == Lifecycle::Green && !record.EverOpened) ||
-                    (record.Kind == Kind::Trail && record.Status == Lifecycle::Yellow) ||
+                    (record.Kind != Kind::Lift && record.Status == Lifecycle::Yellow) ||
                     (record.Status == Lifecycle::Yellow) != (record.TestReadyAt != 0) || !ValidShapeAndEffects(record, site.TerrainResolution))
                     return false;
                 last = record.Id;

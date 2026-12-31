@@ -51,7 +51,7 @@ namespace Kestrel
         private ulong m_RequestSubject;
         private StrategyCamera m_Camera;
 
-        private Entity m_Terrain, m_Ghost;
+        private Entity m_Terrain;
         private readonly PadOutline m_Pad = new PadOutline();
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
@@ -60,9 +60,12 @@ namespace Kestrel
         private Vector2 m_Stop;
         private bool m_Valley;
         private readonly ArrivalMarker m_Arrival = new ArrivalMarker();
+        private readonly TrailBuildSign m_TrailSign = new TrailBuildSign();
         private float? m_StopHeight;
         private int m_PreviousControls;
-        private bool m_LeftWasDown;
+        private bool m_LeftWasDown, m_LeftCapturedByUi;
+        private bool m_RightWasDown, m_RightPressOverWorld, m_RightDragged;
+        private Vector2 m_RightPressCursor;
         // The tool would do nothing at the pointer; the pointer says so.
         private bool m_ClickRefused;
         // The active tool's line (what to do next), and what else it knows, for the line's tooltip.
@@ -153,7 +156,7 @@ namespace Kestrel
                     m_Hint = null;
                     m_RequestSubject = id;
                     m_Hud?.SelectConstruction(0);
-                    m_Hud?.Notice("Drag a point to move it, or click the piste to add one. Enter changes it.");
+                    m_Hud?.Notice("Drag a point to move it, or click the piste to add one. Click Change to keep it.");
                     break;
             }
         }
@@ -324,6 +327,7 @@ namespace Kestrel
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Arrival.Find(FindEntityByName);
+            m_TrailSign.Find(FindEntityByName);
             ApplyStyle();
             m_Catalog.Load();
             LogCatalogProblem();
@@ -384,6 +388,7 @@ namespace Kestrel
                 m_Status.Color = KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink;
             m_LaidReadout = default;
             LayReadout();
+            m_TrailSign.ApplyStyle();
         }
 
         private (string Line, float Growth, int Layout) m_LaidReadout;
@@ -431,12 +436,15 @@ namespace Kestrel
         }
 
         internal bool IsPointerOverLine(Vector2 cursor, Vector2 viewport) =>
+            IsPointerOverReadout(cursor, viewport) || m_TrailSign.Contains(cursor, viewport);
+
+        private bool IsPointerOverReadout(Vector2 cursor, Vector2 viewport) =>
             m_Line.Length > 0 && CanvasRect.Contains(m_Readout?.Entity, cursor, viewport, KestrelStyle.CanvasSize);
 
         /// <summary>What the line leaves out while the pointer is on it: the numbers and the tool's keys.</summary>
         internal string LineTooltip(Vector2 cursor, Vector2 viewport)
         {
-            if (!IsPointerOverLine(cursor, viewport))
+            if (!IsPointerOverReadout(cursor, viewport))
                 return null;
             string keys = (m_Trail.Active ? HudTooltips.Piste : m_Lifts.IsActive ? HudTooltips.Lift : m_Signs.Active ? HudTooltips.Signs : HudTooltips.Building).Text;
             return m_LineInfo.Length > 0 ? $"{m_LineInfo}\n{keys}" : keys;
@@ -447,6 +455,7 @@ namespace Kestrel
         {
             m_PointAt = null;
             m_Arrival.Hide();
+            m_TrailSign.Hide();
             m_Trail.Cancel();
             m_Catalog.Cancel();
             m_Lifts.Cancel();
@@ -508,11 +517,14 @@ namespace Kestrel
                 m_Hud = FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
             bool overViewport = onScreen && StrategyCamera.IsOverViewport(cursor, viewport);
             // A click on a HUD widget belongs to the HUD, never to the world.
-            bool overWorld = overViewport && !(m_Hud?.IsPointerOverHud(cursor, viewport) ?? false);
+            bool overWorld = overViewport && !(m_Hud?.IsPointerOverHud(cursor, viewport) ?? false) && !m_TrailSign.Contains(cursor, viewport);
             bool left = Input.IsMouseButtonDown(0);
-            bool confirm = overWorld && left && !m_LeftWasDown &&
+            bool confirm = TrailBuildSign.PollWorldConfirm(left, ref m_LeftWasDown, ref m_LeftCapturedByUi, overWorld) &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
-            m_LeftWasDown = left;
+            if (m_LeftCapturedByUi)
+                overWorld = false;
+            bool rightClick = TrailTool.PollRightClick(ref m_RightWasDown, ref m_RightPressOverWorld, ref m_RightDragged, ref m_RightPressCursor,
+                                                       Input.IsMouseButtonDown(1), overWorld, cursor, viewport.Y, StrategyCamera.HoldsPointer);
             bool naming = m_NameInputAtStart;
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.
@@ -524,20 +536,32 @@ namespace Kestrel
             bool toolKeys = overViewport && !HudKeyboard.IsTaken;
             if (m_Trail.Active)
             {
-                Vector3? hitPoint = null;
-                var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-                if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
+                m_TrailSign.Poll(out bool buildClicked, out bool cancelClicked);
+                if (cancelClicked && !m_Trail.IsWaiting)
                 {
-                    m_Trail.Eye = origin + ConstructionCommands.WorldOrigin;
-                    if (TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
-                        hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                    CancelTools();
                 }
-                // A sketch may be impossible as it is and still take the next point.
-                m_ClickRefused = !hitPoint.HasValue;
-                detail = m_Trail.Update(hitPoint, confirm, toolKeys, m_Request);
-                // Undo or redo can change the subject while a sketch stays active.
-                if (m_Trail.SubmittedSubject is ulong subject)
-                    TrackSubject(subject, inLine: true);
+                else
+                {
+                    Vector3? hitPoint = null;
+                    var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
+                    if (overWorld && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
+                    {
+                        m_Trail.Eye = origin + ConstructionCommands.WorldOrigin;
+                        if (TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                            hitPoint = hit.Position + ConstructionCommands.WorldOrigin;
+                    }
+                    // A sketch may be impossible as it is and still take the next point.
+                    m_ClickRefused = !hitPoint.HasValue;
+                    if (rightClick && !left && !Input.IsMouseButtonDown(2) && !m_Trail.Naming)
+                        m_Trail.DeleteAt(hitPoint);
+                    detail = m_Trail.Update(hitPoint, confirm, toolKeys, m_Request, dt);
+                    if (buildClicked && !m_Request.IsPending)
+                        m_Trail.TryBuild(m_Request);
+                    // Undo or redo can change the subject while a sketch stays active.
+                    if (m_Trail.SubmittedSubject is ulong subject)
+                        TrackSubject(subject, inLine: true);
+                }
             }
             else if (m_Signs.Active)
             {
@@ -562,6 +586,9 @@ namespace Kestrel
             else
                 HideGhost();
 
+            ShowTrailSign();
+            if (m_Trail.Active && !m_Trail.Naming && m_Trail.EditRefusal == null && m_Trail.Count >= 2 && !m_Trail.CanBuild)
+                detail = TrailTool.ReadoutWithFallback(detail, m_Trail.BuildBlockedReason, m_TrailSign.IsReasonShown);
             ShowLine(IsToolActive ? detail : "");
             m_PointerOnGround = overWorld;
             ShowArrival();
@@ -572,6 +599,29 @@ namespace Kestrel
             Input.ShowPointer((int)PointerChoice.For(m_Camera.Gesture, IsToolActive, overWorld, m_ClickRefused));
         }
 
+        private void ShowTrailSign()
+        {
+            if (!m_Trail.Active || m_Trail.Naming || !(m_Trail.LastPoint is Vector3 last))
+            {
+                m_TrailSign.Hide();
+                return;
+            }
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            var local = new Vector3(last.X - origin.X, last.Y - origin.Y, last.Z - origin.Z);
+            m_TrailSign.Show(local, m_Trail.IsEditing, m_Trail.QuotedCost, m_Trail.HasCost, m_Trail.CanBuild, !m_Trail.IsWaiting,
+                             m_Trail.BuildBlockedReason, m_Hud?.SafeMapRoom);
+            if (m_Trail.TryGetWidthGrips(out Vector3 gripA, out Vector3 gripB))
+            {
+                var localA = new Vector3(gripA.X - origin.X, gripA.Y - origin.Y, gripA.Z - origin.Z);
+                var localB = new Vector3(gripB.X - origin.X, gripB.Y - origin.Y, gripB.Z - origin.Z);
+                m_TrailSign.ShowWidth(localA, localB, m_Trail.SelectedWidthCm, m_Hud?.SafeMapRoom);
+            }
+            else
+            {
+                m_TrailSign.HideWidth();
+            }
+        }
+
         // Nothing over the mountain is shown (#2347): the camera has the pointer and the keys to itself, and the
         // tool in hand waits as it is.
         private void RunHidden()
@@ -579,7 +629,11 @@ namespace Kestrel
             // Whatever is held down when the interface is back was pressed before and means nothing.
             m_NameInputAtStart = false;
             m_LeftWasDown = true;
+            m_RightWasDown = true;
+            m_RightPressOverWorld = false;
+            m_RightDragged = false;
             m_PreviousControls = -1;
+            m_TrailSign.Hide();
             m_Trail.LetGo();
             Vector2 viewport = Input.GetWindowSize();
             bool onScreen = viewport.X > 0 && viewport.Y > 0;
@@ -792,9 +846,14 @@ namespace Kestrel
             ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(definition, absoluteHit);
             string refusal = quote.Refusal;
             m_ClickRefused = refusal != null;
-            float centerY = refusal == null ? quote.CenterY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
-            ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            m_Pad.Show(worldOrigin, refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
+            float baseY = refusal == null ? quote.CenterY - definition.Size.Y * 0.5f : absoluteHit.Y;
+            var absoluteBase = new Vector3(absoluteHit.X, baseY, absoluteHit.Z);
+            bool shown = InternalCalls.BuildPreview_ShowBuilding(definition.Reference, ref absoluteBase, 0.0f, refusal == null);
+            Vector4 outlineColor = refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid;
+            m_Pad.Show(worldOrigin, outlineColor);
+            if (!shown && m_Pad.Boxes == 0)
+                m_Pad.ShowBox(new Vector3(absoluteBase.X - worldOrigin.X, absoluteBase.Y - worldOrigin.Y, absoluteBase.Z - worldOrigin.Z),
+                              new Vector2(definition.Size.X, definition.Size.Z), 0.0f, outlineColor);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
             string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
@@ -868,33 +927,9 @@ namespace Kestrel
             return m_ArrivalServed;
         }
 
-        private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)
-        {
-            // A rejected footprint is raised so an existing building cannot
-            // hide the feedback at the exact same site.
-            var position = center;
-            var size = buildingSize;
-            if (!valid)
-            {
-                position.Y += 9.0f - buildingSize.Y * 0.5f;
-                size.Y = 0.7f;
-            }
-            var color = valid ? KestrelStyle.Preview : KestrelStyle.Invalid;
-            if (m_Ghost == null)
-            {
-                m_Ghost = Scene.CreateBuildBox("Placement preview", position, size, color, runtimeOwned: true);
-                return;
-            }
-
-            m_Ghost.Translation = position;
-            m_Ghost.GetComponent<TransformComponent>().Scale = size;
-            m_Ghost.GetComponent<MaterialComponent>().AlbedoColor = color;
-        }
-
         private void HideGhost()
         {
-            Entity.Destroy(m_Ghost);
-            m_Ghost = null;
+            InternalCalls.BuildPreview_HideBuilding();
             m_Pad.Hide();
         }
 

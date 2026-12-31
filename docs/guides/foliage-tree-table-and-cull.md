@@ -56,20 +56,24 @@ A layer with a `CoverRadius` grows around the camera and changes every few metre
 - **A tuft is lit by the ground's normal**, which its chunk holds at the four corners. `GroundNormals` of 0 means none, as for every tree.
 - `FoliageRenderer::TableOf` says which table a layer's draws read. A loop over layers that culls or streams must skip `m_Cover`.
 
-## Cutting a trail
+## Cutting a trail or grading ground
 
-A construction edit (`FoliageRenderer::SetExclusion`, `TerrainData::SetForestClearings`) changes the published forest in the frame it is
-made, without a rebuild ([FoliageClearingEdit.h](../../OloEngine/src/OloEngine/Terrain/Foliage/FoliageClearingEdit.h)):
+A construction edit (`FoliageRenderer::SetExclusion`, `TerrainData::SetForestClearings`, or a local `Scene::EditTerrainHeights` via
+`FoliageRenderer::QueueHeightEdit`) changes the published forest in the frame it is made, without a rebuild
+([FoliageClearingEdit.h](../../OloEngine/src/OloEngine/Terrain/Foliage/FoliageClearingEdit.h)):
 
-1. `CompareClearings` marks where what is built differs, on a map of 256 by 256 squares.
+1. `CompareClearings` marks where what is built differs, on a map of 256 by 256 squares, plus any queued height-edit rectangle expanded by
+   two posts for the normal stencil and splatmap margin.
 2. The cells of the chunks under a mark are generated again and compared with the plants that stand there.
-3. The registry removes and adds those plants in place, and each chunk with other plants is written again. A chunk keeps its square and its
-   rows, so nothing else moves. A tree that comes back gets a new id, as after a rebuild.
+3. The registry removes, adds, and updates moved surviving plants in place, and each touched chunk is written again (expanding its vertical
+   range and re-encoding surviving rows if a height edit moved a plant past the old Y bounds). A chunk keeps its square and its rows, so
+   nothing else moves. Surviving plants whose height changed keep their id; a tree that comes back gets a new id, as after a rebuild.
 4. The canopy map is painted again around the marks, in the texture the terrain already has.
 
 The result is the forest a rebuild places, plant for plant. `TryEditClearings` says no, and the whole forest is rebuilt, when anything
-else changed too, when the edit touches more than a quarter of the plants, when a clearing reaches past the terrain, and when a tree
-comes back where none stood at the last rebuild (a trail that was already there when the save was loaded).
+else changed too, when the edit touches more than a quarter of the plants, when a clearing that changed reaches past the terrain (an
+unchanged clearing crossing the edge, such as an access road, does not force a rebuild), and when a tree comes back where none stood at
+the last rebuild (a trail that was already there when the save was loaded).
 
 ## One cull a view
 
