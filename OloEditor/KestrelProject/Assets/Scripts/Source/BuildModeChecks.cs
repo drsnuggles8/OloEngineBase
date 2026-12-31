@@ -204,12 +204,22 @@ namespace Kestrel
 
             // Moving/hovered sign and press-hold-release capture: clicking Build or Cancel never
             // leaks through to the mountain even if the sign shifts mid-click.
-            Require(TrailBuildSign.HoldsPosition(true, true, pointerInside: true, buttonPressed: false) &&
-                    TrailBuildSign.HoldsPosition(true, true, pointerInside: false, buttonPressed: true) &&
-                    !TrailBuildSign.HoldsPosition(true, true, pointerInside: false, buttonPressed: false),
-                    "sign holds its position while hovered or pressed so hiding Run Hover cannot yank it away");
-            var signBox = new Vector4(400, 300, 560, 340);
+            Require(TrailBuildSign.HoldsPosition(true, true, sameAnchor: true, pointerInside: true, buttonPressed: false) &&
+                    TrailBuildSign.HoldsPosition(true, true, sameAnchor: true, pointerInside: false, buttonPressed: true) &&
+                    !TrailBuildSign.HoldsPosition(true, true, sameAnchor: true, pointerInside: false, buttonPressed: false) &&
+                    !TrailBuildSign.HoldsPosition(true, true, sameAnchor: false, pointerInside: true, buttonPressed: false),
+                    "sign holds its position while hovered or pressed on the same anchor, and moves for a new point");
             var vp = KestrelStyle.CanvasSize;
+            // Setting a point near the top-left edge must never spawn the Build button under the cursor,
+            // so clicking nearby snow after the double-click window never triggers Build by accident.
+            var cornerCursor = new Vector2(140, 80);
+            Vector4 cursorClearance = TrailBuildSign.CursorClearanceBox(cornerCursor, vp, 36);
+            var (bClear, _, _) = TrailBuildSign.Place(cornerCursor, buttons, Vector2.Zero, safe, gap, cursorClearance);
+            var bClearBox = new Vector4(bClear.X, bClear.Y, bClear.X + buttons.X, bClear.Y + buttons.Y);
+            Require(!TrailBuildSign.PointInBox(cornerCursor, vp, bClearBox) &&
+                    !TrailBuildSign.PointInBox(new Vector2(cornerCursor.X + 20, cornerCursor.Y + 20), vp, bClearBox),
+                    "newly placed sign dodges the cursor so clicking nearby snow never hits Build");
+            var signBox = new Vector4(400, 300, 560, 340);
             Require(TrailBuildSign.PointInBox(new Vector2(450, 320), vp, signBox) &&
                     !TrailBuildSign.PointInBox(new Vector2(200, 320), vp, signBox),
                     "previous-frame sign box catches clicks on a moving sign");

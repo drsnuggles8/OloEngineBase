@@ -592,8 +592,12 @@ namespace Kestrel::Tests
         ASSERT_FALSE(save("OnePoint").empty());
 
         // 2. Valid piste with width grips & metre sign across all four themes.
-        for (u32 i = 1; i < run.Count; ++i)
+        // Place the two mid-slope points, then press F to finish at the bottom station
+        // without clicking through the floating Build sign.
+        for (u32 i = 1; i + 1 < run.Count; ++i)
             ASSERT_NO_FATAL_FAILURE(clickWorld(place(run.Points[i])));
+        press(Key::F);
+        step(6);
         // Select a middle point so the width grips and metre sign stand cleanly beside the piste.
         ASSERT_NO_FATAL_FAILURE(clickWorld(place(run.Points[1])));
         // Widen slightly with ] so the metre sign shows a non-default width (e.g. 20 m).
@@ -668,8 +672,8 @@ namespace Kestrel::Tests
         EXPECT_FALSE(isShown("Trail Build Button"));
 
         const i32 recordsBefore = C::Find(*scene)->Records.Num();
-        const glm::vec3 freeA = place(run.Points[1], { 35.0f, 0.0f });
-        const glm::vec3 freeB = place(run.Points[2], { 35.0f, 0.0f });
+        const glm::vec3 freeA = place(run.Points[1]);
+        const glm::vec3 freeB = place(run.Points[2]);
         press(Key::T);
         ASSERT_NO_FATAL_FAILURE(clickWorld(freeA));
         ASSERT_NO_FATAL_FAILURE(clickWorld(freeB));

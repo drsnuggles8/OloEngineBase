@@ -37,6 +37,9 @@ namespace Kestrel.UI
         private string m_LastAction, m_LastPrice, m_LastReason, m_LastWidth;
         private Vector4 m_LastButtonsBox, m_LastReasonBox;
         private Vector4 m_PrevButtonsBox, m_PrevReasonBox;
+        private Vector4 m_AnchorCursorBox;
+        private Vector3 m_LastWorldPoint;
+        private bool m_HasLastWorldPoint;
         private Vector2 m_HeldButtonsPos, m_HeldReasonPos;
         private bool m_HasHeldPos;
 
@@ -95,6 +98,8 @@ namespace Kestrel.UI
             m_LastReasonBox = Vector4.Zero;
             m_PrevButtonsBox = Vector4.Zero;
             m_PrevReasonBox = Vector4.Zero;
+            m_AnchorCursorBox = Vector4.Zero;
+            m_HasLastWorldPoint = false;
             m_HasHeldPos = false;
             m_Visibility.SetShown(m_Build, false);
             m_Visibility.SetShown(m_Cancel, false);
@@ -125,8 +130,17 @@ namespace Kestrel.UI
             return px >= canvasBox.X && py >= canvasBox.Y && px < canvasBox.Z && py < canvasBox.W;
         }
 
-        internal static bool HoldsPosition(bool shown, bool hasHeldPos, bool pointerInside, bool buttonPressed) =>
-            shown && hasHeldPos && (pointerInside || buttonPressed);
+        internal static Vector4 CursorClearanceBox(Vector2 cursor, Vector2 viewport, float radius)
+        {
+            if (radius <= 0 || viewport.X <= 0 || viewport.Y <= 0)
+                return Vector4.Zero;
+            float scale = CanvasRect.Scale(viewport, KestrelStyle.CanvasSize);
+            float cx = cursor.X / scale, cy = cursor.Y / scale;
+            return new Vector4(cx - radius, cy - radius, cx + radius, cy + radius);
+        }
+
+        internal static bool HoldsPosition(bool shown, bool hasHeldPos, bool sameAnchor, bool pointerInside, bool buttonPressed) =>
+            shown && hasHeldPos && sameAnchor && (pointerInside || buttonPressed);
 
         /// <summary>Tracks left-button press/hold/release so a click starting on a UI button
         /// never leaks through to the mountain even if the sign moves or hides during the press.</summary>
@@ -286,7 +300,17 @@ namespace Kestrel.UI
             Vector2 buttonsPos, reasonPos;
             Vector2 curCursor = Input.GetMousePosition();
             Vector2 curViewport = Input.GetWindowSize();
-            if (HoldsPosition(m_Shown, m_HasHeldPos, Contains(curCursor, curViewport), IsButtonPressed))
+            float ddx = worldPoint.X - m_LastWorldPoint.X;
+            float ddy = worldPoint.Y - m_LastWorldPoint.Y;
+            float ddz = worldPoint.Z - m_LastWorldPoint.Z;
+            bool sameAnchor = m_Shown && m_HasLastWorldPoint && (ddx * ddx + ddy * ddy + ddz * ddz) <= 0.01f;
+            if (!sameAnchor)
+            {
+                m_LastWorldPoint = worldPoint;
+                m_HasLastWorldPoint = true;
+                m_AnchorCursorBox = CursorClearanceBox(curCursor, curViewport, KestrelChrome.Px(36));
+            }
+            if (HoldsPosition(m_Shown, m_HasHeldPos, sameAnchor, Contains(curCursor, curViewport), IsButtonPressed))
             {
                 // Keep the buttons stationary while hovered or pressed so hiding Run Hover
                 // cannot yank Build/Cancel out from under the pointer mid-click.
@@ -295,7 +319,7 @@ namespace Kestrel.UI
             }
             else
             {
-                (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap, feedBox, hoverBox);
+                (buttonsPos, reasonPos, _) = Place(anchor, buttonsSize, reasonSize, safeRoom, gap, feedBox, hoverBox, m_AnchorCursorBox);
             }
             m_PrevButtonsBox = m_LastButtonsBox;
             m_PrevReasonBox = m_LastReasonBox;
