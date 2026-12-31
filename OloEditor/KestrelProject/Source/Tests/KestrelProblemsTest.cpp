@@ -1112,14 +1112,11 @@ namespace Kestrel::Tests
         auto* patrol = P::Find(scene);
         ASSERT_NE(patrol, nullptr);
         patrol->Started = true;
-        EXPECT_TRUE(listed(Cause::Unswept) || listed(Cause::SweepPending));
+        patrol->Runs.Reset();
+        EXPECT_TRUE(listed(Cause::Unswept));
         ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
         EXPECT_TRUE(listed(Cause::SweepPending));
-        if (patrol->Runs.IsEmpty())
-            patrol->Runs.Add({ .Segment = 221, .State = P::SweepState::Swept });
-        else
-            for (auto& run : patrol->Runs)
-                run.State = P::SweepState::Swept;
+        patrol->Runs.Add({ .Segment = 221, .State = P::SweepState::Swept });
         EXPECT_FALSE(listed(Cause::SweepPending));
         EXPECT_FALSE(listed(Cause::Unswept));
 

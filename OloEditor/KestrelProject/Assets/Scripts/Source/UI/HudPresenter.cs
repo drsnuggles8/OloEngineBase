@@ -408,10 +408,12 @@ namespace Kestrel.UI
     {
         /// <summary>Real seconds an <see cref="NotificationKind.Info"/> or <see cref="NotificationKind.Good"/> row is shown.</summary>
         internal const float InfoSeconds = 20;
-        /// <summary>And a warning or one that passes.</summary>
+        /// <summary>And one that passes though it is a warning.</summary>
         internal const float PassingSeconds = 60;
+        /// <summary>And a regular warning notice.</summary>
+        internal const float WarningSeconds = 90;
         /// <summary>And a serious problem notice (the Problems list keeps it while active).</summary>
-        internal const float ProblemSeconds = 90;
+        internal const float ProblemSeconds = 120;
 
         private readonly HashSet<int> m_Dismissed = new HashSet<int>();
         private readonly Dictionary<int, float> m_Shown = new Dictionary<int, float>();
@@ -452,8 +454,9 @@ namespace Kestrel.UI
             {
                 ResortNotification row = m_Visible[i];
                 float lifetime = row.Kind == NotificationKind.Info || row.Kind == NotificationKind.Good ? InfoSeconds
-                    : row.Kind == NotificationKind.Problem && !row.Passes ? ProblemSeconds
-                    : PassingSeconds;
+                    : row.Passes ? PassingSeconds
+                    : row.Kind == NotificationKind.Problem ? ProblemSeconds
+                    : WarningSeconds;
                 m_Shown.TryGetValue(row.Id, out float there);
                 m_Shown[row.Id] = there += seconds;
                 if (there >= lifetime)

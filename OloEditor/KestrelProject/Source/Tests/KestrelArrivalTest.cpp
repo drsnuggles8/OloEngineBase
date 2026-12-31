@@ -1748,20 +1748,37 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         Scene& scene = *resort.World;
 
-        // Place and open a ticket office beside the coach stop.
-        const auto stopPos = glm::vec3(static_cast<f32>(A::Places::kStop.X) * 0.01f, 0.0f, static_cast<f32>(A::Places::kStop.Z) * 0.01f);
+        // Place and open a ticket office on clear ground between the coach stop and the lift station.
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        const glm::vec2 stop2(static_cast<f32>(A::Places::kStop.X) * 0.01f, static_cast<f32>(A::Places::kStop.Z) * 0.01f);
+        const glm::vec2 station2(static_cast<f32>(station.X) * 0.01f, static_cast<f32>(station.Z) * 0.01f);
         const auto* site = Construction::Find(scene);
         ASSERT_NE(site, nullptr);
         const u64 beforeCount = site->Records.Num();
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace,
-                                         Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, stopPos.x + 18.0f, stopPos.z + 6.0f)));
+        bool placed = false;
+        for (const f32 frac : { 0.75f, 0.85f, 0.65f, 0.90f })
+        {
+            const glm::vec2 base = glm::mix(stop2, station2, frac);
+            for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
+            {
+                const auto cmd = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
+                if (Construction::QuotePlacement(scene, cmd).Verdict.Accepted)
+                {
+                    ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, cmd));
+                    placed = true;
+                    break;
+                }
+            }
+            if (placed)
+                break;
+        }
+        ASSERT_TRUE(placed) << "could not find a valid site for the ticket office";
         ASSERT_GT(site->Records.Num(), beforeCount);
         const u64 officeId = site->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kOpen, Construction::ObjectCommand{ officeId }));
 
         const auto* valley = A::Of(scene);
         ASSERT_NE(valley, nullptr);
-        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
         const auto door = A::OfficeOnTheWay(scene, *valley, A::Places::kStop, station);
         ASSERT_TRUE(door.has_value());
         const u64 place = A::Pack(*door);

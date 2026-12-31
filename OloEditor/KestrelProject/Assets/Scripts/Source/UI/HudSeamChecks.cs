@@ -650,14 +650,14 @@ namespace Kestrel.UI
             ExpectEqual(2, timed.Visible[0].Id, "the warning is on top now");
 
             // Warnings and problems also leave by themselves once old enough (the Problems list keeps active ones).
-            for (float shown = NotificationFeed.InfoSeconds + 1; shown < NotificationFeed.PassingSeconds + 2; shown += 1.0f)
+            for (float shown = NotificationFeed.InfoSeconds + 1; shown < NotificationFeed.WarningSeconds + 2; shown += 1.0f)
             {
                 timed.Tick(1.0f);
                 timed.Update(mixed);
             }
             ExpectEqual(1, timed.Visible.Count, "old warning leaves by itself");
             ExpectEqual(1, timed.Visible[0].Id, "the serious problem stays a bit longer");
-            for (float shown = 0; shown < 40.0f; shown += 1.0f)
+            for (float shown = NotificationFeed.WarningSeconds + 2; shown < NotificationFeed.ProblemSeconds + 2; shown += 1.0f)
             {
                 timed.Tick(1.0f);
                 timed.Update(mixed);
