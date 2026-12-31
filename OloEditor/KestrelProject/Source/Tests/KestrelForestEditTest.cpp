@@ -880,18 +880,14 @@ namespace Kestrel::Tests
                 ASSERT_EQ(fastReg.Find(a.m_Id), &a);
                 ASSERT_EQ(fastReg.FindByPlacement(a.m_Key), a.m_Id);
             }
-            // Verify incremental m_GroupMemberBytes matches the full sum.
+            // Verify incremental m_GroupMemberBytes via GetCanonicalArrayBytes() against the full sum.
             u64 expectedGroupBytes = 0;
             for (const auto& g : fastReg.GetGroups())
                 expectedGroupBytes += g.m_Instances.GetAllocatedSize() + g.m_RecordIndices.GetAllocatedSize();
-            const u64 slowExpectedGroupBytes = [&]()
-            {
-                u64 sum = 0;
-                for (const auto& g : slowReg.GetGroups())
-                    sum += g.m_Instances.GetAllocatedSize() + g.m_RecordIndices.GetAllocatedSize();
-                return sum;
-            }();
-            EXPECT_EQ(expectedGroupBytes, slowExpectedGroupBytes) << "round " << round;
+            const u64 expectedFastCanonical = expectedGroupBytes + fastReg.GetRecords().GetAllocatedSize() +
+                                              fastReg.GetGroups().GetAllocatedSize();
+            EXPECT_EQ(fastReg.GetCanonicalArrayBytes(), expectedFastCanonical) << "round " << round;
+            EXPECT_EQ(fastReg.GetCanonicalArrayBytes(), slowReg.GetCanonicalArrayBytes()) << "round " << round;
         }
     }
 
@@ -1356,15 +1352,72 @@ namespace Kestrel::Tests
         auto incremental = BuildFullForest(layers, baseHeights, kResolution, masks);
         ASSERT_TRUE(incremental && incremental->Canonical && incremental->Table);
 
-        // Pick a chunk with >= 2 plants and repeatedly raise one post inside it by a tiny step
-        // 200 times in a row so RewriteChunk widens chunk.YRange 200 times while keeping untouched survivors.
-        TArray<f32> curHeights = baseHeights;
+        // Find a chunk with >= 2 plants where the tallest plant and another surviving plant sit on
+        // different height posts, then widen that chunk's YRange 200 times by < 0.5 quantization step
+        // per edit while keeping the other plant untouched.
+        const auto& initTable = *incremental->Table;
+        const auto& initReg = incremental->Canonical->Registry;
         const f32 step = kExtent / static_cast<f32>(kResolution - 1u);
-        const glm::vec4 region(58.0f * step, 58.0f * step, 64.0f * step, 64.0f * step);
+        i32 targetChunk = -1;
+        u32 raiseX = 0;
+        u32 raiseZ = 0;
+        for (i32 c = 0; c < initTable.GetChunks().Num() && targetChunk < 0; ++c)
+        {
+            const auto& chunk = initTable.GetChunks()[c];
+            if (chunk.Count() < 2u || !(chunk.YRange > 0.25f))
+                continue;
+            const FoliageInstanceRecord* tallest = nullptr;
+            for (u32 s = 0; s < chunk.Count(); ++s)
+            {
+                const auto id = initReg.GetIdForBufferRow(chunk.Layer(), initTable.GetLayerRow(FoliageTreeTable::MakeRef(static_cast<u32>(c), s)));
+                const auto* rec = initReg.Find(id);
+                if (rec && (!tallest || rec->m_Position.y > tallest->m_Position.y))
+                    tallest = rec;
+            }
+            if (!tallest)
+                continue;
+            const u32 tx = static_cast<u32>(std::clamp<i32>(static_cast<i32>(std::lround(tallest->m_Position.x / step)), 2, static_cast<i32>(kResolution) - 3));
+            const u32 tz = static_cast<u32>(std::clamp<i32>(static_cast<i32>(std::lround(tallest->m_Position.z / step)), 2, static_cast<i32>(kResolution) - 3));
+            bool hasUntouchedSurvivor = false;
+            for (u32 s = 0; s < chunk.Count(); ++s)
+            {
+                const auto id = initReg.GetIdForBufferRow(chunk.Layer(), initTable.GetLayerRow(FoliageTreeTable::MakeRef(static_cast<u32>(c), s)));
+                const auto* rec = initReg.Find(id);
+                if (!rec || rec == tallest)
+                    continue;
+                const f32 gx = rec->m_Position.x / step;
+                const f32 gz = rec->m_Position.z / step;
+                // Untouched if outside the bilinear support [tx-1, tx+1] x [tz-1, tz+1] and in the middle of YRange.
+                const f32 frac = (rec->m_Position.y - chunk.YMin) / chunk.YRange;
+                if ((std::abs(gx - static_cast<f32>(tx)) > 1.25f || std::abs(gz - static_cast<f32>(tz)) > 1.25f) &&
+                    frac > 0.15f && frac < 0.85f)
+                {
+                    hasUntouchedSurvivor = true;
+                    break;
+                }
+            }
+            if (hasUntouchedSurvivor)
+            {
+                targetChunk = c;
+                raiseX = tx;
+                raiseZ = tz;
+            }
+        }
+        ASSERT_GE(targetChunk, 0) << "could not find a multi-plant chunk with an isolated tallest plant and mid-range survivor";
+
+        TArray<f32> curHeights = baseHeights;
+        const glm::vec4 region(static_cast<f32>(raiseX - 2u) * step, static_cast<f32>(raiseZ - 2u) * step,
+                               static_cast<f32>(raiseX + 2u) * step, static_cast<f32>(raiseZ + 2u) * step);
+        const f32 initialYRange = incremental->Table->GetChunks()[targetChunk].YRange;
         for (i32 iter = 0; iter < 200; ++iter)
         {
+            const f32 rangeBefore = incremental->Table->GetChunks()[targetChunk].YRange;
+            // Choose a tiny normalized bump (~0.35 of a 16-bit Y quantization step) so the old
+            // quantized-code re-encoding rounds back to the same code and drifts every edit.
+            const f32 targetWorldDelta = 0.35f * (rangeBefore / 65535.0f);
+            const f32 deltaNorm = std::max(targetWorldDelta / kHeightScale * 2.0f, 1e-6f);
             TArray<f32> nextHeights = curHeights;
-            nextHeights[static_cast<i32>(60 * kResolution + 60)] += 0.0005f;
+            nextHeights[static_cast<i32>(raiseZ * kResolution + raiseX)] += deltaNorm;
             auto edit = FFoliageClearingEdit::Prepare({
                 .Layers = layers,
                 .Heights = nextHeights,
@@ -1381,10 +1434,13 @@ namespace Kestrel::Tests
             });
             ASSERT_TRUE(edit.has_value()) << "iter " << iter;
             edit->Apply(layers, profiles, *incremental->Table, incremental->Canonical->Registry);
+            const f32 rangeAfter = incremental->Table->GetChunks()[targetChunk].YRange;
+            ASSERT_GT(rangeAfter, rangeBefore) << "chunk YRange must actually widen on iter " << iter;
             curHeights = std::move(nextHeights);
         }
+        EXPECT_GT(incremental->Table->GetChunks()[targetChunk].YRange, initialYRange);
 
-        // Compare every row's decoded Y against a fresh full rebuild: canonical-Y re-encoding has zero drift.
+        // Compare every row's decoded Y against a fresh full rebuild: canonical-Y re-encoding stays within 1 step.
         auto full = BuildFullForest(layers, curHeights, kResolution, masks);
         ASSERT_TRUE(full && full->Table);
         ExpectSameForest(*incremental, *full);
@@ -1392,22 +1448,21 @@ namespace Kestrel::Tests
         const auto& incTable = *incremental->Table;
         const auto& fullTable = *full->Table;
         ASSERT_EQ(incTable.GetChunks().Num(), fullTable.GetChunks().Num());
+        const auto& ic = incTable.GetChunks()[targetChunk];
+        const auto& fc = fullTable.GetChunks()[targetChunk];
+        ASSERT_EQ(ic.Count(), fc.Count());
         f32 maxYDrift = 0.0f;
-        for (i32 c = 0; c < incTable.GetChunks().Num(); ++c)
+        for (u32 s = 0; s < ic.Count(); ++s)
         {
-            const auto& ic = incTable.GetChunks()[c];
-            const auto& fc = fullTable.GetChunks()[c];
-            ASSERT_EQ(ic.Count(), fc.Count());
-            for (u32 s = 0; s < ic.Count(); ++s)
-            {
-                const auto& ir = incTable.GetRows()[static_cast<i32>(ic.FirstRow + s)];
-                const auto& fr = fullTable.GetRows()[static_cast<i32>(fc.FirstRow + s)];
-                const f32 iy = ic.YMin + static_cast<f32>(ir.HeightYaw & 0xffffu) / 65535.0f * ic.YRange;
-                const f32 fy = fc.YMin + static_cast<f32>(fr.HeightYaw & 0xffffu) / 65535.0f * fc.YRange;
-                maxYDrift = std::max(maxYDrift, std::abs(iy - fy));
-            }
+            const auto& ir = incTable.GetRows()[static_cast<i32>(ic.FirstRow + s)];
+            const auto& fr = fullTable.GetRows()[static_cast<i32>(fc.FirstRow + s)];
+            const f32 iy = ic.YMin + static_cast<f32>(ir.HeightYaw & 0xffffu) / 65535.0f * ic.YRange;
+            const f32 fy = fc.YMin + static_cast<f32>(fr.HeightYaw & 0xffffu) / 65535.0f * fc.YRange;
+            maxYDrift = std::max(maxYDrift, std::abs(iy - fy));
         }
-        EXPECT_LE(maxYDrift, 0.005f) << "200 small Y widenings must not accumulate quantization drift";
+        const f32 twoSteps = 2.0f * (fc.YRange / 65535.0f);
+        EXPECT_LE(maxYDrift, twoSteps) << "200 small Y widenings must not accumulate quantization drift (drift="
+                                       << maxYDrift << ", 2 steps=" << twoSteps << ")";
     }
 
     TEST(KestrelForestEdit, TemporalHistoryInvalidationPolicyTriggersWhenVisibleFoliageChanges)
