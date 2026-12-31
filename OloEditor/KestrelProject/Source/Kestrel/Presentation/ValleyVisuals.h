@@ -151,6 +151,21 @@ namespace Kestrel::ValleyVisuals
         std::map<u64, f32> Points; // the ground's height at those places
         u64 WaysKey = ~0ull;
 
+        // Open ticket offices by their packed door place: window position and outward queue axis.
+        struct Office
+        {
+            glm::vec3 Window{ 0.0f };
+            glm::vec3 Out{ 0.0f, 0.0f, 1.0f }; // unit horizontal vector away from the window
+        };
+        std::map<u64, Office> Offices;
+        struct OfficeBuyer
+        {
+            u64 Id = 0;
+            u64 Since = 0;
+            u64 WakeAt = 0;
+        };
+        std::map<u64, std::vector<OfficeBuyer>> OfficeLines;
+
         OloEngine::TArray<u64> Owners;
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame

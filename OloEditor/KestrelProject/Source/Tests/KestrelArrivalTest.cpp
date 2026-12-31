@@ -1741,4 +1741,100 @@ namespace Kestrel::Tests
         // 107 before; what is left stands close together behind the coach for the skis.
         EXPECT_LT(inEachOther, 40u);
     }
+
+    TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        Scene& scene = *resort.World;
+
+        // Place and open a ticket office beside the coach stop.
+        const auto stopPos = glm::vec3(static_cast<f32>(A::Places::kStop.X) * 0.01f, 0.0f, static_cast<f32>(A::Places::kStop.Z) * 0.01f);
+        const auto* site = Construction::Find(scene);
+        ASSERT_NE(site, nullptr);
+        const u64 beforeCount = site->Records.Num();
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace,
+                                         Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, stopPos.x + 18.0f, stopPos.z + 6.0f)));
+        ASSERT_GT(site->Records.Num(), beforeCount);
+        const u64 officeId = site->Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kOpen, Construction::ObjectCommand{ officeId }));
+
+        const auto* valley = A::Of(scene);
+        ASSERT_NE(valley, nullptr);
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        const auto door = A::OfficeOnTheWay(scene, *valley, A::Places::kStop, station);
+        ASSERT_TRUE(door.has_value());
+        const u64 place = A::Pack(*door);
+
+        ValleyVisuals::World vw;
+        ValleyVisuals::Refresh(scene, vw);
+
+        // Two guests in Errand::Paying at the same ticket office, staggered by 10 s.
+        KestrelGuestsComponent guests;
+        G::Guest g1{};
+        g1.Id = Lifts::kGuestRiderBit | 101;
+        g1.Act = G::Activity::Waiting;
+        g1.About = G::Errand::Paying;
+        g1.Where = place;
+        g1.Since = 1000;
+        g1.WakeAt = 1060;
+
+        G::Guest g2 = g1;
+        g2.Id = Lifts::kGuestRiderBit | 102;
+        g2.Since = 1010;
+        g2.WakeAt = 1070;
+
+        guests.Present.Add(g1);
+        guests.Present.Add(g2);
+        ValleyVisuals::LayWays(scene, vw, guests);
+        ValleyVisuals::GiveSpots(vw, &guests);
+
+        ValleyVisuals::Seen seen{};
+        seen.AtOnce = true;
+
+        bool g1Walked = false, g1Stopped = false, g1Left = false;
+        glm::vec3 g1Start{ 0.0f }, g1AtWindow{ 0.0f }, g1End{ 0.0f };
+        bool g1HadStart = false, g1HadWindow = false;
+        f32 minSeparation = 100.0f;
+
+        for (i32 s = 0; s < 60; ++s)
+        {
+            const f64 now = 1000.0 + static_cast<f64>(s);
+            const auto f1 = ValleyVisuals::Person(vw, g1, now, seen);
+            ASSERT_TRUE(f1.has_value());
+            if (!g1HadStart)
+            {
+                g1Start = f1->At.Position;
+                g1HadStart = true;
+            }
+            if (f1->Pose == ValleyVisuals::Look::Walk)
+            {
+                if (!g1Stopped)
+                    g1Walked = true;
+                else
+                    g1Left = true;
+            }
+            if (f1->Pose == ValleyVisuals::Look::Carry && s >= 15 && s <= 45)
+            {
+                g1Stopped = true;
+                g1AtWindow = f1->At.Position;
+                g1HadWindow = true;
+            }
+            g1End = f1->At.Position;
+
+            if (now >= 1010.0)
+            {
+                const auto f2 = ValleyVisuals::Person(vw, g2, now, seen);
+                ASSERT_TRUE(f2.has_value());
+                minSeparation = std::min(minSeparation, glm::distance(glm::vec2(f1->At.Position.x, f1->At.Position.z),
+                                                                      glm::vec2(f2->At.Position.x, f2->At.Position.z)));
+            }
+        }
+        EXPECT_TRUE(g1Walked) << "guest must step up to the window";
+        EXPECT_TRUE(g1Stopped && g1HadWindow) << "guest must stop at the window to buy";
+        EXPECT_TRUE(g1Left) << "guest must step away after buying";
+        EXPECT_GT(glm::distance(glm::vec2(g1Start.x, g1Start.z), glm::vec2(g1AtWindow.x, g1AtWindow.z)), 0.5f) << "guest moves to window";
+        EXPECT_GT(glm::distance(glm::vec2(g1AtWindow.x, g1AtWindow.z), glm::vec2(g1End.x, g1End.z)), 0.5f) << "guest moves on after buying";
+        EXPECT_GT(minSeparation, 0.45f) << "guests queue one after the other without overlapping";
+    }
 } // namespace Kestrel::Tests

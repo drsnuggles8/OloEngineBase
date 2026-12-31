@@ -85,6 +85,9 @@ namespace Kestrel::ValleyVisuals
         constexpr glm::vec2 kBenchAt{ 9.3f, -0.6f };
         // Their places by the office's door.
         constexpr f32 kByTheOffice = 2.2f;
+        constexpr f32 kOfficeStep = 1.15f;          // metres between queued buyers at a ticket window
+        constexpr f64 kOfficeApproachSeconds = 6.0; // stepping up to the window
+        constexpr f64 kOfficeExitSeconds = 5.0;     // stepping aside after buying
         constexpr f32 kStroll = 1.5f; // metres a second over a few steps
         // As long as the clips TakeSkis and PutOnSkis.
         constexpr f64 kTakesSkis = 4.0;
@@ -1527,10 +1530,99 @@ namespace Kestrel::ValleyVisuals
         {
             const auto known = world.Points.find(place);
             const glm::vec2 at = Metres(Arrival::Unpack(place));
+            const f32 y = known != world.Points.end() ? known->second : 0.0f;
+            if (const auto office = world.Offices.find(place); office != world.Offices.end())
+            {
+                const glm::vec3 out = office->second.Out;
+                return { office->second.Window + out * kOfficeStep, YawOf(-out) };
+            }
             const f32 angle = 2.0f * kPi * Unit(guest, 44);
             const f32 radius = kByTheOffice * std::sqrt(Unit(guest, 45));
-            return { { at.x + std::sin(angle) * radius, known != world.Points.end() ? known->second : 0.0f, at.y + std::cos(angle) * radius },
+            return { { at.x + std::sin(angle) * radius, y, at.y + std::cos(angle) * radius },
                      angle + kPi };
+        }
+
+        // At the ticket office: step up to the window, stop and buy, then step aside and go on,
+        // one after the other in deterministic order.
+        [[nodiscard]] Figure PayingAtOffice(const World& world, const Guests::Guest& guest, f64 now, f64 begin, f64 until)
+        {
+            const auto known = world.Points.find(guest.Where);
+            const glm::vec2 door = Metres(Arrival::Unpack(guest.Where));
+            const f32 y = known != world.Points.end() ? known->second : 0.0f;
+            glm::vec3 windowPos(door.x, y, door.y);
+            glm::vec3 out(0.0f, 0.0f, 1.0f);
+            if (const auto office = world.Offices.find(guest.Where); office != world.Offices.end())
+            {
+                windowPos = office->second.Window;
+                out = office->second.Out;
+            }
+            else
+            {
+                const glm::vec2 toStop = Metres(Arrival::Places::kStop) - door;
+                if (glm::length(toStop) > 1e-3f)
+                {
+                    const glm::vec2 dir = glm::normalize(toStop);
+                    out = { dir.x, 0.0f, dir.y };
+                    windowPos = { door.x - dir.x * 0.9f, y, door.y - dir.y * 0.9f };
+                }
+            }
+            const glm::vec3 side(-out.z, 0.0f, out.x);
+            const f32 faceWindow = YawOf(-out);
+
+            const f64 span = std::max(until - begin, 1.0);
+            const f64 exitDur = std::min(kOfficeExitSeconds, span * 0.25);
+            const f64 approachDur = std::min(kOfficeApproachSeconds, span * 0.25);
+
+            // Count buyers ahead of this guest who are still at or waiting for the window at `now`,
+            // and track when the buyer immediately ahead steps aside.
+            u32 ahead = 0;
+            f64 frontClearAt = begin;
+            if (const auto line = world.OfficeLines.find(guest.Where); line != world.OfficeLines.end())
+            {
+                for (const World::OfficeBuyer& other : line->second)
+                {
+                    if (other.Id == guest.Id)
+                        break;
+                    const f64 oSpan = std::max(static_cast<f64>(other.WakeAt) - static_cast<f64>(other.Since), 1.0);
+                    const f64 oExit = std::min(kOfficeExitSeconds, oSpan * 0.25);
+                    const f64 oLeaves = static_cast<f64>(other.WakeAt) - oExit;
+                    if (static_cast<f64>(other.Since) <= now && now < oLeaves)
+                        ++ahead;
+                    if (oLeaves <= now)
+                        frontClearAt = std::max(frontClearAt, oLeaves);
+                }
+            }
+
+            // Phase 3: finished buying -> step aside and move on so the next guest can step up.
+            if (now >= until - exitDur)
+            {
+                const f32 t = static_cast<f32>(std::clamp((now - (until - exitDur)) / std::max(exitDur, 0.01), 0.0, 1.0));
+                const glm::vec3 exitOffset = side * 1.4f + out * 0.8f;
+                const glm::vec3 pos = windowPos + exitOffset * t;
+                const f32 total = glm::length(exitOffset);
+                return Figure{ { pos, YawOf(exitOffset) }, Look::Walk, total * t, { 0.0f, 1.0f, 0.0f }, 0.0f, total * (1.0f - t) };
+            }
+
+            // Phase 1a: waiting in line behind earlier buyers.
+            if (ahead > 0)
+            {
+                const glm::vec3 slot = windowPos + out * (static_cast<f32>(ahead) * kOfficeStep);
+                return Figure{ { slot, faceWindow }, Look::Carry };
+            }
+
+            // Phase 1b: stepping up to the window from one pace back.
+            const f64 stepStart = std::max(begin, frontClearAt);
+            const f64 stepEnd = std::min(stepStart + approachDur, until - exitDur);
+            if (now < stepEnd && stepEnd > stepStart + 0.05)
+            {
+                const f32 t = static_cast<f32>(std::clamp((now - stepStart) / (stepEnd - stepStart), 0.0, 1.0));
+                const glm::vec3 fromPos = windowPos + out * kOfficeStep;
+                const glm::vec3 pos = glm::mix(fromPos, windowPos, t);
+                return Figure{ { pos, faceWindow }, Look::Walk, kOfficeStep * t, { 0.0f, 1.0f, 0.0f }, 0.0f, kOfficeStep * (1.0f - t) };
+            }
+
+            // Phase 2: stopped at the window, buying a ticket.
+            return Figure{ { windowPos, faceWindow }, Look::Carry };
         }
 
         // The valley station at a place people walk to, or null.
@@ -1865,7 +1957,7 @@ namespace Kestrel::ValleyVisuals
                 return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, passed, std::max(0.85 * (until - begin), 1.0)));
             }
             case Errand::Paying:
-                return Figure{ OfficeSpot(world, guest.Where, guest.Id), Look::Carry };
+                return PayingAtOffice(world, guest, now, begin, until);
             case Errand::Opening:
                 return seen.Station ? std::optional(Figure{ *seen.Station }) : std::nullopt;
             case Errand::Coach:
@@ -2376,6 +2468,23 @@ namespace Kestrel::ValleyVisuals
             world.WaysKey = site->Revision;
             world.Ways.clear();
             world.Points.clear();
+            world.Offices.clear();
+            for (const auto& record : site->Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Building || record.Definition.ToView() != Arrival::kTicketOffice)
+                    continue;
+                const f64 x = record.Center.x * 100.0, z = record.Center.z * 100.0;
+                const f64 dx = Arrival::Places::kStop.X - x, dz = Arrival::Places::kStop.Z - z;
+                const f64 away = std::sqrt(dx * dx + dz * dz);
+                const f64 reach = 50.0 * std::max(record.Size.x, record.Size.z) + 150.0;
+                const f64 share = away > reach ? reach / away : 0.0;
+                const Arrival::Point door{ static_cast<i32>(std::lround(x + dx * share)), static_cast<i32>(std::lround(z + dz * share)) };
+                const glm::vec2 doorM = Metres(door);
+                const glm::vec2 out2 = away > 1e-3 ? glm::vec2(static_cast<f32>(dx / away), static_cast<f32>(dz / away)) : glm::vec2(0.0f, 1.0f);
+                const glm::vec2 win2 = doorM - out2 * 0.9f;
+                const f32 winY = Construction::ReadDrawnHeight(scene, site, glm::clamp(win2, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
+                world.Offices.insert_or_assign(Arrival::Pack(door), World::Office{ { win2.x, winY, win2.y }, { out2.x, 0.0f, out2.y } });
+            }
         }
         LayGuestWay(scene, *site, world, guest);
     }
@@ -2384,12 +2493,19 @@ namespace Kestrel::ValleyVisuals
     {
         auto& here = world.Here; // every frame: its memory stays
         here.clear();
+        world.OfficeLines.clear();
         const auto note = [&](const Guests::Guest& guest)
         {
             using Guests::Errand;
             // Not who sits in a coach or has left with one: such records stay for the day, with their errand.
             if (guest.Act != Guests::Activity::Waiting && guest.Act != Guests::Activity::Walking && guest.Act != Guests::Activity::Brought)
                 return;
+            if (guest.About == Errand::Paying && guest.Where != 0)
+            {
+                auto& line = world.OfficeLines[guest.Where];
+                if (std::ranges::find(line, guest.Id, &World::OfficeBuyer::Id) == line.end())
+                    line.push_back({ guest.Id, guest.Since, guest.WakeAt });
+            }
             // From the coach to the end of the way from the stop, and from the beginning of the way there into the coach.
             const bool walks = guest.Act == Guests::Activity::Walking || guest.Act == Guests::Activity::Brought;
             if (guest.About == Errand::Skis || guest.About == Errand::Coach || guest.Act == Guests::Activity::Brought ||
@@ -2402,6 +2518,11 @@ namespace Kestrel::ValleyVisuals
                 note(guest);
             for (const auto& act : ahead)
                 note(act.After);
+        }
+        for (auto& [place, line] : world.OfficeLines)
+        {
+            std::ranges::sort(line, [](const World::OfficeBuyer& a, const World::OfficeBuyer& b)
+                              { return std::tie(a.WakeAt, a.Since, a.Id) < std::tie(b.WakeAt, b.Since, b.Id); });
         }
         std::ranges::sort(here);
         here.erase(std::ranges::unique(here).begin(), here.end());
@@ -2460,6 +2581,23 @@ namespace Kestrel::ValleyVisuals
             world.WaysKey = site->Revision;
             world.Ways.clear();
             world.Points.clear();
+            world.Offices.clear();
+            for (const auto& record : site->Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Building || record.Definition.ToView() != Arrival::kTicketOffice)
+                    continue;
+                const f64 x = record.Center.x * 100.0, z = record.Center.z * 100.0;
+                const f64 dx = Arrival::Places::kStop.X - x, dz = Arrival::Places::kStop.Z - z;
+                const f64 away = std::sqrt(dx * dx + dz * dz);
+                const f64 reach = 50.0 * std::max(record.Size.x, record.Size.z) + 150.0;
+                const f64 share = away > reach ? reach / away : 0.0;
+                const Arrival::Point door{ static_cast<i32>(std::lround(x + dx * share)), static_cast<i32>(std::lround(z + dz * share)) };
+                const glm::vec2 doorM = Metres(door);
+                const glm::vec2 out2 = away > 1e-3 ? glm::vec2(static_cast<f32>(dx / away), static_cast<f32>(dz / away)) : glm::vec2(0.0f, 1.0f);
+                const glm::vec2 win2 = doorM - out2 * 0.9f;
+                const f32 winY = Construction::ReadDrawnHeight(scene, site, glm::clamp(win2, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
+                world.Offices.insert_or_assign(Arrival::Pack(door), World::Office{ { win2.x, winY, win2.y }, { out2.x, 0.0f, out2.y } });
+            }
         }
         for (const auto& guest : guests.Present)
             LayGuestWay(scene, *site, world, guest);
