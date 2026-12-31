@@ -1429,15 +1429,15 @@ namespace Kestrel::Tests
         meadow.LayerIndex = 0;
         meadow.MinHeight = 0.0f;
         meadow.MaxHeight = 1.0f;
-        meadow.MinSlope = 0.0f;
-        meadow.MaxSlope = 30.0f;
+        meadow.MinSlopeDeg = 0.0f;
+        meadow.MaxSlopeDeg = 30.0f;
         rules.Add(meadow);
         TerrainLayerRule cliff;
         cliff.LayerIndex = 1;
         cliff.MinHeight = 0.0f;
         cliff.MaxHeight = 1.0f;
-        cliff.MinSlope = 30.0f;
-        cliff.MaxSlope = 90.0f;
+        cliff.MinSlopeDeg = 30.0f;
+        cliff.MaxSlopeDeg = 90.0f;
         rules.Add(cliff);
 
         TerrainMaterial material;
