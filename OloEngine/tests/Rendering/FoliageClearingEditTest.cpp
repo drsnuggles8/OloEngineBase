@@ -491,6 +491,7 @@ namespace OloEngine::Tests
             .Table = *built->Table,
             .Registry = built->Canonical->Registry,
             .ExtraChangedRegion = region,
+            .OldHeights = &forest.Heights(),
         });
         ASSERT_TRUE(edit.has_value());
         EXPECT_GT(edit->GetUpdated(), 0u);
