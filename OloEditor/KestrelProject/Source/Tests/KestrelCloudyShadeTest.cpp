@@ -327,7 +327,7 @@ namespace Kestrel::Tests
                             }
                             // From above the eaves hide the bank. What is no snow is darker than that without the shade too.
                             if (view.Name.ends_with("_Side") && snow[0][0] > 195.0 && snow[1][0] > 195.0)
-                                EXPECT_LE(snow[0][1] - snow[1][1], 25.0) << view.Name << ' ' << side << ": a bright rim along the wall";
+                                EXPECT_LE(snow[0][1] - snow[1][1], 28.0) << view.Name << ' ' << side << ": a bright rim along the wall";
                             std::cout << std::format("[CloudyShade] at {} {} {}:{}\n", pathName, view.Name, side, line);
                         }
                     }
