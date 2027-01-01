@@ -432,7 +432,7 @@ and its riders share one grip transform (#1744).
 
 | activity | drawn as |
 |---|---|
-| deciding at a node, or stopping there | standing (`Queue` clip) in its own place by the node, on the snow there: 2-6 m from a plain junction, 5-13 m from a lift station and clear of the station, its queue, its line and its way out ([at the lifts](#at-the-lifts)), and of [roads and pistes](#room-beside-roads-and-pistes). At the top of a lift they stand in groups of two to four, or alone, beside where the run begins. Now and then it looks round, stamps, beats its gloves or talks |
+| deciding at a node, or stopping there | standing (`Queue` clip) in its own place by the node, on the snow there: 2-6 m from a plain junction, 5-13 m from a lift station and clear of the station, its queue, its line and its way out ([at the lifts](#at-the-lifts)), and of [roads, pistes and buildings](#where-nobody-stands). At the top of a lift they stand in groups of two to four, or alone, beside where the run begins. Now and then it looks round, stamps, beats its gloves or talks |
 | skiing a run | on the run's centre line, from its own place at the upper node to its own place at the lower one: it sets off at the end of the clock tick it chose in, gets up to speed, and arrives in its simulated second, or later if that would take more than twice the run's pace (always before its next act is known). It glides off from standing (`SetOff`), rides straight for a few metres (`Straight`), turns, and at the end does the same backwards. Between, offset by its `lateral` lane and a weave of linked turns, as many whole ones as fit. How it turns depends on its skill (beginner below 250, intermediate, good from 520, expert from 820) and on the run's mean fall (steep from 26 %): eight clips of two turns each, every one with the length and width of the line it was made for (`GuestMotion::Set::TurnsOf`), a tenth more or less. The clip is held at the weave's own phase, so the lean, the edges and the swing of the pole come where the turn is. The turns are as long as the speed needs that guests ski at (6 m/s, 4.6 to 8.6 by skill): a bend pulls with a third of a beginner's weight and most of an expert's, and they lean as far. Where a run is too narrow for that, good skiers and experts make the expert's short swings instead. A turning clip is entered and left at one phase only, through `JoinGentle` or `JoinSteep`. The skis lie on the slope. No carving skis in the slice era |
 | injured on a run | skis, falls part-way down (30-70 % of the run, moved to where its next turn begins) sliding on at the speed it had over the snow, and stays down, lifting its head and wiping the snow off now and then (`Lie`), for 14 to 22 s. Then it gets up (`GetUp`, `RestOnBack`, `StepBackIn`) and skis on to the run's end, all within the time the run takes, so it skis a little faster than others; the simulation knows nothing of it. On a run of less than 47 s it stays down until the patrol's recovery at the run's end. Whoever hands `MapGuest` a `Casualty` (#1857's ski patrol) keeps the guest down where it fell for as long as it takes, and can have it drawn down the run on a sled: a beginner sits down backwards (`FallBack`); a fast skier (7 m/s) goes over the front (`FallForward`) or head over heels (`FallTumble`); others go down on their side (`Fall`), slide on the back (`FallSlide`), are spun round (`FallSpin`) or lose a ski (`FallLoseSki`). Which of them is the guest's own draw; for now `Movement.json` plays `Fall` and `FallForward` for the rarer four (#1928). It rises out of the turn first, and slides on until it stops. In a resort with a [ski patrol](patrol.md#on-screen) it stays down until the sled brings it down |
 | queueing for a lift, boarding, getting off | [at the lifts](#at-the-lifts) |
@@ -470,15 +470,25 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 | getting off | shortly before the notice of the station (T-bar, rope tow), so that the hand is open where the notice stands (`Summit::Notice`), or as soon as the deck is under the skis (chairs, which have no notice): up while they go straight on, then out to one side, at the rope tow in front of the notice, well away from the wheel, on bent knees, slower, upright at the end, and over to its own place once the lift has handed it back |
 | the attendant | beside the mark; helps with each carrier somebody boards. A T-bar is taken by its end out of the air, drawn down behind the two riders and let go of. In between four short scenes on one leg or the other: along the queue, up the line, a mitten pulled up, back to the wheel. The last one before a carrier lasts until it comes, so the attendant never stands frozen (`AttendantDuty`) |
 
-### Room beside roads and pistes
+<a id="where-nobody-stands"></a>
 
-Nobody waits, rests or has a lesson on a road, nor, where there is any other room, on a piste (#2358, #2377). `ValleyVisuals::CollectKeepOuts` lists both as strips, without the last
-12 m of a piste before a station, where people come together. A queue goes straight on for as long as there is room, then in lanes beside
-each other, turned by up to 34 degrees where that finds more room. That is for some 250 people (`kQueueRoom`, 100 m); a straight queue longer than that goes straight on, whatever is there. It also keeps off the edge of the land and off the lifts beside it:
+### Where nobody stands
+
+Nobody waits, rests or has a lesson on a road or in a building, nor, where there is any other room, on a piste (#2358, #2377).
+`ValleyVisuals::CollectKeepOuts` is the one list of that ground, for queues, people by a station, breaks, the ticket offices'
+lines and the ski schools' classes. It is read again when anything is built, so a house put on a queue moves the queue.
+It leaves out the last 12 m of a piste before a station, where people come together; a queue keeps off those too, and off the
+ticket offices' windows and the coach stop, where there is another way.
+
+A queue goes straight back for as long as there is room, then in lanes beside
+each other, turned by up to 34 degrees where that finds more room. Lanes are for some 250 people (`kQueueRoom`, 100 m), a straight queue for
+up to 140 m. Whoever finds no place before its end (`Valley::Holds`) waits nearby, in groups of four who face each other, on free
+ground within 80 m of that end, and moves on from one place to the next as the queue moves up (`LiftBoarding::WaitNearby`): everybody the lift counts
+stands there, each on a place of their own, up to 800 people. It also keeps off the edge of the land and off the lifts beside it:
 their stations, their lines, and the queues of those built before it (`LiftVisuals::LayQueue`). Where that is not
-enough people stand closer, and only then a queue may go on over a piste, never over a road or through the lift beside it. Such a lift says so in the list of
-[problems](problems.md). A ski class stands on a level place beside its school. Whoever stands on the bank of the road stands on its
-snow, not in it (`ValleyVisuals::SurfaceRise`). Coaches stop for somebody on the road, and drive on from there when it is free, also if they are late by then.
+enough people stand closer, and only then a queue may go on over a piste, never over a road, through a building or through the lift beside it. Such a lift says so in the list of
+[problems](problems.md). The ways to a queue, to a class and back go round buildings. Whoever stands on the bank of the road stands on its
+snow, not in it (`ValleyVisuals::SurfaceRise`). Coaches stop for somebody on the road, and drive on from there when it is free, also if they are late by then. A coach never comes nearer than 11 m to the one before it, whatever run that belongs to: behind a late one the next ones wait.
 Whoever sits in a late coach gets out when it is at the stop. It stands there until everybody is out (75 s), also after its time to leave.
 
 ### In the valley

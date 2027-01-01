@@ -142,9 +142,11 @@ namespace Kestrel::ValleyVisuals
             glm::vec3 At{ 0.0f };
             f32 Yaw = 0.0f;
             i32 Group = 0;
+            bool Free = true; // no building there, nor between there and the middle of the stop
         };
         OloEngine::TArray<Standing> Spots; // where people can stand there; the first WideSpots with room for skis
         i32 WideSpots = 0;
+        u64 SpotsKey = ~0ull; // the construction revision whose buildings they are clear of (Standing::Free)
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
         std::vector<u64> Here;       // its scratch
         // Whether snow lies there, as the simulation has it: at the stop, in the village and along the road. What stands
@@ -181,6 +183,10 @@ namespace Kestrel::ValleyVisuals
             f32 Boards = 0.0f; // the duckboards at the windows
             std::array<f32, static_cast<sizet>(kAcross* kDeep)> Ground{};
             std::array<std::vector<std::pair<f64, u64>>, 2> Lines; // per window: from when it is whose turn, in order
+            // FitOffices: the places beside the lines that are not free, and how far apart people stand in the lines.
+            static constexpr i32 kBeside = 60;
+            std::array<std::array<bool, static_cast<sizet>(kBeside)>, 2> Taken{};
+            f32 Spacing = 1.0f;
         };
         std::map<u64, Office> Offices; // by the place where the simulation has people pay
         u64 OfficesKey = ~0ull;
@@ -227,8 +233,16 @@ namespace Kestrel::ValleyVisuals
     [[nodiscard]] f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight);
 
     // Appends where nobody waits, rests or has a lesson: the road with its banks, the turning circle and the yard as
-    // `valley` has laid them (null: by the line they follow), and every piste but its last metres at a station.
-    void CollectKeepOuts(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
+    // `valley` has laid them (null: by the line they follow), every building and village house, and every piste but its
+    // last metres at a station. Those go to `aprons`: people come together there, but no queue needs to lie across them.
+    void CollectKeepOuts(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out,
+                         OloEngine::TArray<LiftBoarding::KeepOut>* aprons = nullptr);
+    // Every building that stands, and every house of the village, as its box on the ground.
+    void CollectBuildings(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::Area>& out);
+    // Where people wait by themselves, which a queue keeps off: before the ticket offices' windows and at the coach stop.
+    void CollectForecourts(const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
+    // Gives nobody at a ticket office a place on any of `keepOut`.
+    void FitOffices(World& world, std::span<const LiftBoarding::KeepOut> keepOut);
 
     // How somebody on the way in or out is drawn.
     enum class Look : u8

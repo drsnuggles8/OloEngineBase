@@ -339,6 +339,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelPatrolTest.cpp
         Tests/KestrelStandingAboutTest.cpp
         Tests/KestrelGuestsWhereTheyStandTest.cpp
+        Tests/KestrelPeopleKeepClearTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftWindTest.cpp

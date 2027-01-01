@@ -2250,12 +2250,12 @@ namespace Kestrel::Tests
         }
     }
 
-    // How the row moves up and who looks round is worked out for those the camera is near. The
-    // end of a long queue is further away than that when its head is beside the camera.
+    // How the row moves up and who looks round is worked out for those the camera is near. The last of many people stand
+    // near the end of the queue, further away than that when the camera looks down the lift from above its station.
     TEST_F(KestrelLiftTool, OnlyTheNearPartOfALongQueueIsWorkedOutInDetail)
     {
         auto& scene = *m_Scene;
-        constexpr u32 count = 1'500; // 600 m of them
+        constexpr u32 count = LiftBoarding::kMostInLine - 50; // 140 m of queue and the groups by its end
         constexpr f32 foot = 900.0f; // metres from the edge of the land
         const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", count, 100.0f, false, false, foot);
         scene.OnViewportResize(1280, 720);
@@ -2263,7 +2263,7 @@ namespace Kestrel::Tests
         auto& lens = camera.AddComponent<CameraComponent>();
         lens.Primary = true;
         lens.Camera.SetPerspective(glm::radians(45.0f), 0.1f, 20'000.0f);
-        const glm::vec3 eye(138.0f, 2.0f, foot);
+        const glm::vec3 eye(138.0f, 2.0f, foot + 280.0f);
         camera.GetComponent<TransformComponent>().Translation = eye;
         Watched watch{ scene, built.Segment, count };
         auto before = watch.At(0.0);
@@ -2286,18 +2286,19 @@ namespace Kestrel::Tests
                     continue;
                 ++distant;
                 ASSERT_EQ(proxy.Pose, GuestCrowd::Clip::Queue) << "guest " << id << ", " << away << " m away";
-                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 6.0f) << "it still moves up as the queue empties";
+                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 12.0f) << "it still moves up as the queue empties, from one group to the next";
             }
             before = std::move(now);
         }
         EXPECT_GT(lively, 100u) << "control: the others do shuffle";
         EXPECT_GT(waiting, 20u) << "control: and look round";
-        EXPECT_GT(distant, 1'000u);
+        EXPECT_GT(distant, 1'000u) << "control: many are further away";
         const auto last = watch.At(59.0).at(count).Position;
         EXPECT_GT(glm::distance(last, Watched{ scene, built.Segment, count }.At(0.0).at(count).Position), 1.0f) << "and its end has moved up";
 
-        // Beside the end of the queue, more than that from both stations: now it is the end that lives.
-        camera.GetComponent<TransformComponent>().Translation = last + glm::vec3(10.0f, 2.0f, 0.0f);
+        // Behind them, more than that from both stations: now it is the end that lives.
+        const glm::vec3 beyond = last + glm::vec3(10.0f, 2.0f, -280.0f);
+        camera.GetComponent<TransformComponent>().Translation = beyond;
         Watched behind{ scene, built.Segment, count };
         u32 moving = 0;
         std::map<u64, GuestCrowd::Proxy> earlier;
@@ -2316,7 +2317,7 @@ namespace Kestrel::Tests
             earlier = std::move(now);
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
-        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + LiftVisuals::kNearSlack) << "control";
+        ASSERT_GT(glm::distance(stations[0].Origin, beyond), LiftVisuals::kNearMetres + LiftVisuals::kNearSlack) << "control";
         EXPECT_GT(moving, 20u);
     }
 

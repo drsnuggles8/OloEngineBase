@@ -35,8 +35,11 @@ namespace Kestrel::SkiClass
         constexpr f32 kStartEvery = 2.5f;
         constexpr f32 kDescentSeconds = 7.0f;
         constexpr f32 kAllDown = kStartEvery * static_cast<f32>(kLanes - 1) + kDescentSeconds + 1.5f;
-        constexpr f32 kClimbSeconds = 14.0f;
-        constexpr f32 kTurnSeconds = 1.0f;
+        // Up again in side-steps: one is 0.55 m and takes 1.2 s (the SideStep clip), a quarter turn on the spot two short ones.
+        constexpr f32 kClimbSteps = 25.0f;
+        constexpr f32 kClimbSeconds = 1.2f * kClimbSteps;
+        constexpr f32 kTurnSteps = 2.0f;
+        constexpr f32 kTurnSeconds = 2.0f;
         constexpr f32 kRound = kAllDown + kTurnSeconds + kClimbSeconds + kTurnSeconds + 2.0f;
         constexpr f32 kGroupOffset = 11.0f; // groups practise out of step
 
@@ -80,7 +83,7 @@ namespace Kestrel::SkiClass
         std::vector<LiftBoarding::KeepOut> nearby;
         if (!keepOut.empty())
         {
-            constexpr f32 kSearchReach = 90.0f;
+            constexpr f32 kSearchReach = 190.0f;
             for (const auto& k : keepOut)
             {
                 // By all of it: both ends of a long straight piece may be far away.
@@ -89,34 +92,23 @@ namespace Kestrel::SkiClass
             }
         }
 
-        const auto hitsKeepOut = [&](glm::vec2 p, f32 margin) -> bool
-        {
-            for (const auto& k : nearby)
-            {
-                if (k.Contains(p, margin))
-                    return true;
-            }
-            return false;
-        };
-
         const auto groupBlocked = [&](glm::vec2 middle, glm::vec2 down, glm::vec2 across) -> bool
         {
             if (nearby.empty())
                 return false;
             constexpr f32 kMargin = 1.2f;
-            // Check corners, centre and instructor of the group's patch.
+            // Everywhere the group and its instructor are: along every second lane, the instructor's side included.
             const f32 halfW = 0.5f * kLaneMetres * static_cast<f32>(kLanes - 1);
             const f32 halfL = 0.5f * kDescentMetres;
-            for (const f32 u : { -1.0f, 0.0f, 1.0f })
+            constexpr i32 kStrips = 5;
+            for (i32 i = 0; i < kStrips; ++i)
             {
-                for (const f32 v : { -1.0f, 0.0f, 1.0f })
-                {
-                    if (hitsKeepOut(middle + across * (u * halfW) + down * (v * halfL), kMargin))
-                        return true;
-                }
+                const glm::vec2 strip = middle + across * glm::mix(-halfW - kTeacherAside, halfW, static_cast<f32>(i) / static_cast<f32>(kStrips - 1));
+                if (std::ranges::any_of(nearby, [&](const LiftBoarding::KeepOut& k)
+                                        { return k.Crosses(strip - down * halfL, strip + down * halfL, kMargin); }))
+                    return true;
             }
-            const glm::vec2 teacher = middle - across * (halfW + kTeacherAside) + down * (kDescentMetres * (kTeacherDown - 0.5f));
-            return hitsKeepOut(teacher, kMargin);
+            return false;
         };
 
         // Choose the most level clear place beside the school: start with the classic three
@@ -160,7 +152,7 @@ namespace Kestrel::SkiClass
         {
             constexpr i32 kAngles = 24;
             constexpr f32 kTwoPi = 6.283185307179586f;
-            for (const f32 extra : { 0.0f, 8.0f, 16.0f })
+            for (const f32 extra : { 0.0f, 8.0f, 16.0f, 28.0f, 40.0f, 55.0f, 75.0f, 95.0f })
             {
                 if (foundClear && extra > 0.0f)
                     break;
@@ -183,6 +175,7 @@ namespace Kestrel::SkiClass
         meadow.Lanes.Reserve(static_cast<i32>(places));
         const u32 groupCount = (places + kLanes - 1) / kLanes;
         std::vector<glm::vec2> groupMiddles(groupCount);
+        meadow.Outside.Reserve(static_cast<i32>(groupCount));
         constexpr std::array<f32, kGroupsAcross> kColumn{ 0.0f, 1.0f, -1.0f };
         for (u32 group = 0; group < groupCount; ++group)
         {
@@ -194,9 +187,9 @@ namespace Kestrel::SkiClass
                 return std::any_of(groupMiddles.begin(), groupMiddles.begin() + static_cast<std::ptrdiff_t>(group), [&](glm::vec2 other)
                                    { return glm::distance(at, other) < kGroupMetres * 0.9f; });
             };
-            bool found = group == 0 || (!taken(middle) && !groupBlocked(middle, down, across));
+            bool found = !taken(middle) && !groupBlocked(middle, down, across);
             constexpr u32 kTries = 16;
-            for (u32 t = 0; !found && t < 4 * kTries; ++t)
+            for (u32 t = 0; !found && foundClear && t < 4 * kTries; ++t)
             {
                 const u32 turn = t % kTries;
                 const f32 angle = std::atan2(side.x, side.y) + (turn % 2 ? 1.0f : -1.0f) * static_cast<f32>((turn + 1) / 2) * (6.283185307179586f / static_cast<f32>(kTries));
@@ -204,16 +197,19 @@ namespace Kestrel::SkiClass
                 if (taken(at))
                     continue;
                 found = !groupBlocked(at, down, across);
-                // Without any free one, at least on no other group.
-                if (found || taken(middle))
+                if (found)
                     middle = at;
             }
+            meadow.Outside.Add(found);
+            // In nobody's way, for what is laid after it.
+            if (!found)
+                middle = glm::vec2(std::numeric_limits<f32>::max());
             groupMiddles[group] = middle;
         }
         for (u32 place = 0; place < places; ++place)
         {
             const u32 group = place / kLanes;
-            const glm::vec2 middle = groupMiddles[group];
+            const glm::vec2 middle = meadow.Outside[static_cast<i32>(group)] ? groupMiddles[group] : centre;
             const glm::vec2 lane = middle + across * (kLaneMetres * (static_cast<f32>(place % kLanes) - 0.5f * static_cast<f32>(kLanes - 1)));
             Lane strip;
             for (u32 i = 0; i < 3; ++i)
@@ -233,7 +229,7 @@ namespace Kestrel::SkiClass
 
     std::optional<Pose> At(const Meadow& meadow, u32 place, f32 seconds)
     {
-        if (place >= static_cast<u32>(meadow.Lanes.Num()))
+        if (place >= static_cast<u32>(meadow.Lanes.Num()) || !meadow.Outside[static_cast<i32>(place / kLanes)])
             return std::nullopt;
         const Lane& lane = meadow.Lanes[static_cast<i32>(place)];
         const f32 t = std::fmod(std::max(seconds, 0.0f) + kGroupOffset * static_cast<f32>(place / kLanes), kRound);
@@ -245,15 +241,29 @@ namespace Kestrel::SkiClass
         // Skis across the slope to climb, and down it again at the top.
         const f32 turned = Ease(kAllDown, kTurnSeconds, t) - Ease(back, kTurnSeconds, t);
         Pose pose;
-        pose.Position = Along(lane, t < climb ? down : 1.0f - up);
+        pose.Position = Along(lane, t < climb ? LiftBoarding::Steadily(down) : 1.0f - up);
         pose.Yaw = std::atan2(meadow.Downhill.x, meadow.Downhill.z) + turned * 1.5707963f;
         pose.Skiing = down > 0.0f && down < 1.0f;
+        if (up > 0.0f && up < 1.0f)
+        {
+            // Its left is up the slope.
+            pose.Steps = up * kClimbSteps;
+            pose.Aside = true;
+        }
+        else if (turned > 0.0f && turned < 1.0f)
+            pose.Steps = turned * kTurnSteps;
         return pose;
+    }
+
+    f32 NextTurn(u32 place, f32 seconds)
+    {
+        const f32 t = std::fmod(std::max(seconds, 0.0f) + kGroupOffset * static_cast<f32>(place / kLanes), kRound);
+        return t <= kStartEvery * static_cast<f32>(place % kLanes) ? seconds : seconds + kRound - t;
     }
 
     std::optional<Pose> TeacherAt(const Meadow& meadow, u32 group)
     {
-        if (group >= static_cast<u32>(meadow.Teachers.Num()))
+        if (group >= static_cast<u32>(meadow.Teachers.Num()) || !meadow.Outside[static_cast<i32>(group)])
             return std::nullopt;
         // Towards the lanes: across the slope, so the skis hold.
         const glm::vec2 across = Perpendicular({ meadow.Downhill.x, meadow.Downhill.z });
@@ -298,7 +308,10 @@ namespace Kestrel::SkiClass
             }
         }
         if (desk.Today.Learning == 0)
+        {
+            world.Visits.clear();
             return;
+        }
         for (const SkiSchool::Pupil& pupil : office->Pupils)
         {
             if (pupil.State != SkiSchool::Lesson::Learning)
@@ -312,15 +325,9 @@ namespace Kestrel::SkiClass
                 world.Instructors.Add(teaching);
         }
         std::sort(world.Instructors.GetData(), world.Instructors.GetData() + world.Instructors.Num());
-    }
-
-    std::optional<Pose> PoseOf(const World& world, u64 guest, f32 seconds)
-    {
-        const auto pupil = std::lower_bound(world.Pupils.begin(), world.Pupils.end(), guest, [](const Attendance& row, u64 key)
-                                            { return row.Guest < key; });
-        if (pupil == world.Pupils.end() || pupil->Guest != guest)
-            return std::nullopt;
-        const auto meadow = world.Meadows.find(pupil->School);
-        return meadow != world.Meadows.end() ? At(meadow->second, pupil->Place, seconds) : std::nullopt;
+        // Who has gone is forgotten, now and then.
+        if (world.Visits.size() > 2 * static_cast<sizet>(world.Pupils.Num()) + 16)
+            std::erase_if(world.Visits, [&](const auto& visit)
+                          { return std::ranges::find(world.Pupils, visit.first, &Attendance::Guest) == world.Pupils.end(); });
     }
 } // namespace Kestrel::SkiClass

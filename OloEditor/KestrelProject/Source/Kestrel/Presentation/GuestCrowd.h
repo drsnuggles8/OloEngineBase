@@ -120,7 +120,7 @@ namespace Kestrel::GuestCrowd
     struct Surroundings
     {
         OloEngine::TArray<LiftBoarding::Area> Areas;      // ground kept free: stations, queues, tracks
-        OloEngine::TArray<LiftBoarding::KeepOut> KeepOut; // nearby roads and pistes within 35 m of this node
+        OloEngine::TArray<LiftBoarding::KeepOut> KeepOut; // roads, buildings and pistes within 35 m of this node
         std::optional<glm::vec2> Stop;                    // where people who ski there stop before it (#2377)
         u64 Record = 0;                                   // a built line whose station's snow they stand on, or 0
         i32 End = 0;                                      // that station: 0 the valley's, 1 the top one
@@ -205,7 +205,9 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, glm::vec2> Ways;               // which way (x, z) people come to a node on skis, or else leave it (FindWays)
         std::unordered_map<u64, glm::vec2> Aside;              // from a node towards where people ski in from, or else out to (FindWays)
         std::unordered_map<u64, Surroundings> Places;          // of the nodes that are stations
-        std::unordered_map<u64, Shelter> Shelters;             // by construction record
+        // Of the plain nodes: the buildings within reach of those who stop there.
+        std::unordered_map<u64, OloEngine::TArray<LiftBoarding::KeepOut>> Junctions;
+        std::unordered_map<u64, Shelter> Shelters; // by construction record
         ValleyVisuals::World Valley;                           // the way in and out (#2209)
         CalendarConfig Calendar;
         // The clock's tick. What a guest decides inside one is known, and shown,
@@ -222,8 +224,12 @@ namespace Kestrel::GuestCrowd
         mutable std::vector<Settled> Standing;
         mutable Companies Together;
         SkiClass::World Classes; // the ski schools and their pupils (#1859)
-        // Roads and pistes: nobody waits, queues, rests or has a lesson there. A key of what is in it, and of what it was read from.
+        // Roads, buildings and pistes: nobody waits, queues, rests or has a lesson there. A key of what is in it, and of what it was read from.
         OloEngine::TArray<LiftBoarding::KeepOut> KeepOut;
+        OloEngine::TArray<LiftBoarding::KeepOut> Aprons;       // the last metres of the pistes, and where people wait by themselves
+        OloEngine::TArray<LiftBoarding::Area> Buildings;       // what stands there, which the ways on foot go round
+        OloEngine::TArray<LiftBoarding::KeepOut> ClassKeepOut; // all of that, the lifts and their queues: no lesson there
+        u64 ClassKey = ~0ull;
         u64 KeepOutKey = 0;
         u64 KeepOutRead = ~0ull;
         u64 NetworkRevision = ~0ull;
@@ -408,6 +414,10 @@ namespace Kestrel::GuestCrowd
     [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);
     // The built pistes' marks as the last Present left them (#2206).
     [[nodiscard]] const PisteMarks::World* MarkFrame(const OloEngine::Scene& scene);
+    // The coaches as the last Present drew them.
+    // Whether the meadows round a ski school hold that many pupils; true as well where nothing is drawn.
+    [[nodiscard]] bool LessonsHaveRoom(const OloEngine::Scene& scene, u64 school, u32 pupils);
+    [[nodiscard]] std::span<const ValleyVisuals::Coach> CoachFrame(const OloEngine::Scene& scene);
     // The signs on the slopes as the last Present left them (#2186).
     [[nodiscard]] const Signs::World* SignFrame(const OloEngine::Scene& scene);
 

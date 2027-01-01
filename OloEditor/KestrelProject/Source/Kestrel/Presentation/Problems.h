@@ -112,6 +112,7 @@ namespace Kestrel::Problems
         FullToday,       // the same, mostly at another time of the day
         NoFoodInReach,   // an open lift area from which hungry guests cannot reach any open food building
         CrampedQueue,    // road or piste leaves too little room behind a valley station for its queue
+        NoMeadow,        // no free ground round a ski school for its classes
         Count
     };
 

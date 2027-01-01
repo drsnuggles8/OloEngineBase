@@ -118,6 +118,8 @@ namespace Kestrel::Problems
                     return { "has no open hut or restaurant", "have no open hut or restaurant" };
                 case Cause::CrampedQueue:
                     return { "has little room for its queue", "have little room for their queues" };
+                case Cause::NoMeadow:
+                    return { "has no room for lessons outside", "have no room for lessons outside" };
                 case Cause::Count:
                     break;
             }
@@ -548,7 +550,7 @@ namespace Kestrel::Problems
             if (frame && frame->Lines.contains(record.Id) && frame->Lines.at(record.Id).Bottom.Cramped)
             {
                 Problem tight = Make(Cause::CrampedQueue, Level::Note,
-                                     "A road, a piste or another lift leaves too little room behind the valley station, so the queue folds tightly.",
+                                     "A road, a building, a piste or another lift leaves too little room behind the valley station, so the queue folds tightly.",
                                      "Move one of them or leave more open snow behind the station.");
                 tight.Weight = 120;
                 out.Add(std::move(tight));
@@ -690,6 +692,14 @@ namespace Kestrel::Problems
             if (school == desk.Schools.end() || !desk.Rules)
                 return;
             Add(out, Of(SkiSchool::StatusAt(reading.World, *school, reading.Now), reading.Guns));
+            // As it is drawn: without a picture there is no meadow.
+            if (!GuestCrowd::LessonsHaveRoom(reading.World, building.Id, std::max(school->Instructors, 1u) * desk.Rules->Group))
+            {
+                Problem inside = Make(Cause::NoMeadow, Level::Note, "Houses, lifts, pistes and roads leave no free meadow near it: its classes stay inside.",
+                                      "Leave open snow near it, or build a school where there is some.");
+                inside.Weight = 110;
+                out.Add(std::move(inside));
+            }
             if (school->Today.NoPlace == 0)
                 return;
             Problem full = Make(Cause::SchoolFull, Level::Note, std::format("{} {} no place today.", school->Today.NoPlace, school->Today.NoPlace == 1 ? "guest found" : "guests found"),

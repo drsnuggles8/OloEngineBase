@@ -27,7 +27,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <unordered_set>
@@ -1342,7 +1344,7 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // Where the queue of the lift `record` stands: off the roads and pistes of today, and off the lifts beside it. The
+        // Where the queue of the lift `record` stands: off the roads, buildings and pistes of today, and off the lifts beside it. The
         // queues are laid in the order the lifts were built, and each keeps off those before it.
         void LayQueue(const World& world, u64 record, Line& line)
         {
@@ -1367,8 +1369,39 @@ namespace Kestrel::LiftVisuals
                 if (const f32 away = glm::distance(top, foot); away > kOnePlace && away < kBeside)
                     LiftBoarding::AddKeepOuts(other.Top, top, ahead, around);
             }
-            LiftBoarding::FitQueue(line.Bottom, foot, glm::vec2(line.Layout.Direction()), { around.GetData(), static_cast<sizet>(around.Num()) });
+            const glm::vec2 forward(line.Layout.Direction());
+            LiftBoarding::FitQueue(line.Bottom, foot, forward, { around.GetData(), static_cast<sizet>(around.Num()) }, world.Aprons);
+            LiftBoarding::KeepHouses(line.Bottom, foot, forward, world.Buildings);
             line.QueueKey = world.QueueKey;
+        }
+
+        // Where those wait who find no place in a queue: when all of them are laid.
+        void LayNearby(World& world)
+        {
+            TArray<LiftBoarding::KeepOut> around;
+            around.Append(world.KeepOut.data(), static_cast<i32>(world.KeepOut.size()));
+            around.Append(world.Aprons.data(), static_cast<i32>(world.Aprons.size()));
+            for (const u64 id : world.Drawn)
+            {
+                const Line& line = world.Lines.at(id);
+                const glm::vec2 ahead(line.Layout.Direction()), bottom(line.Layout.Bottom), top(line.Layout.Top);
+                LiftBoarding::AddKeepOuts(line.Bottom, bottom, ahead, true, around);
+                LiftBoarding::AddKeepOuts(line.Top, top, ahead, around);
+                // Those who ride a tow are on the snow, and those who rest or meet stand round the stations.
+                around.Add({ bottom, top, 0.5f * line.Gauge + 1.5f, false, false, true });
+                for (const glm::vec2 node : { bottom, top })
+                    around.Add({ node, node, LiftBoarding::kBesideMetres, false, false, false });
+            }
+            for (const u64 id : world.Drawn)
+            {
+                Line& line = world.Lines.at(id);
+                const glm::vec2 ahead(line.Layout.Direction()), bottom(line.Layout.Bottom);
+                const TArray<glm::vec3> before = std::move(line.Bottom.Nearby);
+                LiftBoarding::WaitNearby(line.Bottom, bottom, ahead, { around.GetData(), static_cast<sizet>(around.Num()) });
+                LiftBoarding::AddNearby(line.Bottom, bottom, ahead, LiftBoarding::kMostInLine, around);
+                if (before.Num() != line.Bottom.Nearby.Num() || std::memcmp(before.GetData(), line.Bottom.Nearby.GetData(), static_cast<sizet>(before.Num()) * sizeof(glm::vec3)) != 0)
+                    line.GroundRevision = ~0ull;
+            }
         }
 
         // Where people move and where they stand, once a layout.
@@ -1419,12 +1452,16 @@ namespace Kestrel::LiftVisuals
                     if (end == 0)
                     {
                         constexpr f32 beside = 6.0f;
-                        for (const auto& point : std::span(line.Bottom.Queue.Points).first(line.Bottom.Queue.Count))
+                        const auto cover = [&](glm::vec2 at)
                         {
-                            left = std::min(left, std::floor(point.At.x - beside));
-                            aside = std::max(aside, std::ceil(point.At.x + beside));
-                            up = std::max(up, std::ceil(point.At.z + beside));
-                        }
+                            left = std::min(left, std::floor(at.x - beside));
+                            aside = std::max(aside, std::ceil(at.x + beside));
+                            up = std::max(up, std::ceil(at.y + beside));
+                        };
+                        for (const auto& point : std::span(line.Bottom.Queue.Points).first(line.Bottom.Queue.Count))
+                            cover({ point.At.x, point.At.z });
+                        for (const glm::vec3& place : std::span(line.Bottom.Nearby.GetData(), line.GroundNearby))
+                            cover({ place.x, place.y });
                     }
                     grid.Step = 2.0f;
                     grid.First = { left, end == 0 ? -behind : -reach };
@@ -1751,6 +1788,19 @@ namespace Kestrel::LiftVisuals
                 queueKey = hash.Finish();
             }
             world.QueueKey = queueKey == 0 ? 1 : queueKey;
+            // A road, a piste, a house or a lift has come or gone since: the queues move out of its way.
+            bool laid = false;
+            for (const u64 id : world.Drawn)
+            {
+                auto& line = world.Lines.at(id);
+                if (line.QueueKey == world.QueueKey)
+                    continue;
+                LayQueue(world, id, line);
+                line.GroundRevision = ~0ull;
+                laid = true;
+            }
+            if (laid)
+                LayNearby(world);
             for (const auto& record : site->Records)
             {
                 if (std::ranges::find(world.Drawn, record.Id) == world.Drawn.end())
@@ -1787,11 +1837,10 @@ namespace Kestrel::LiftVisuals
                     std::erase_if(world.Seats, [&](const auto& seat)
                                   { return seat.second.Lift == line.Lift && seat.second.Delivery > now; });
                 }
-                // A road, a piste or a lift beside it has come or gone since: the queue moves out of its way.
                 if (line.QueueKey != world.QueueKey)
                 {
                     LayQueue(world, record.Id, line);
-                    line.GroundRevision = ~0ull;
+                    LayNearby(world);
                 }
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, wind);
@@ -1804,10 +1853,20 @@ namespace Kestrel::LiftVisuals
                 }
                 const u32 coming = (lift ? lift->QueueLength() : 0) + static_cast<u32>(joining.size());
                 f32 behind = std::max(line.GroundBehind, 128.0f);
-                while (behind < LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming)) + 10.0f)
+                const bool nearby = coming > line.Bottom.Holds && !line.Bottom.Nearby.IsEmpty();
+                const f32 back = LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming));
+                while (behind < (nearby ? std::min(back, line.Bottom.Queue.Length()) : back) + 10.0f)
                     behind *= 2.0f;
-                if (line.GroundRevision != site->Revision || behind > line.GroundBehind)
+                // And those who stand by until there is room in it.
+                const u32 loose = nearby ? std::min(std::bit_ceil(coming - line.Bottom.Holds), static_cast<u32>(line.Bottom.Nearby.Num())) : 0;
+                if (line.GroundRevision != site->Revision || behind > line.GroundBehind || loose > line.GroundNearby)
                 {
+                    line.GroundNearby = loose;
+                    for (const glm::vec3& place : std::span(line.Bottom.Nearby.GetData(), loose))
+                    {
+                        while (behind < 10.0f - place.y)
+                            behind *= 2.0f;
+                    }
                     ReadStationGround(scene, *site, line, behind);
                     line.GroundRevision = site->Revision;
                     line.GroundBehind = behind;

@@ -197,6 +197,7 @@ namespace Kestrel::LiftVisuals
         f32 Yaw = 0.0f;                      // the line's heading
         u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
         f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
+        u32 GroundNearby = 0;                // and under how many of Bottom.Nearby
         u64 QueueKey = 0;                    // World's when the queue was laid, 0 before it is
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
@@ -258,8 +259,11 @@ namespace Kestrel::LiftVisuals
         // far ahead of its own time each queue's departures are worked out.
         const std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>>* Joining = nullptr;
         f64 ForecastSeconds = kForecastSeconds;
-        // Roads and pistes, which no queue stands on, set before Present, and a key of all of them.
+        // Roads, buildings and pistes, which no queue stands on, the last metres of the pistes, which it keeps off where it
+        // can, and the buildings again, which the ways to it go round: set before Present, with a key of all of them.
         std::span<const LiftBoarding::KeepOut> KeepOut;
+        std::span<const LiftBoarding::KeepOut> Aprons;
+        std::span<const LiftBoarding::Area> Buildings;
         u64 KeepOutKey = 0;
         u64 QueueKey = 0;             // of those and every lift drawn: where the queues are laid goes by it
         OloEngine::TArray<u64> Drawn; // the lifts with a layout, in the order they were built
