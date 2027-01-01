@@ -537,13 +537,15 @@ void main()
                               albedo, N, ao);
     }
 
-    // Where on a slope the snow stays; open ground adds its own small shapes to it.
-    OloSnowPlace snowPlace = OloSnowPlace(geometricN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy), 0.0);
+    // Where on a slope the snow stays: seeded from the heightmap's own normal `layerN`,
+    // not the view-distance-dependent relief or open-ground normals, so snow cover stays
+    // consistent across camera distances while real steep rock faces still shed snow.
+    OloSnowPlace snowPlace = OloSnowPlace(layerN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
     // Past a hundred metres the open ground takes the layers' place (issue #2173),
     // whichever way they were resolved. The forest and the snow lie on top of it.
     oloTerrainApplyOpenGround(worldPosAbs, placeDx, placeDy, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,
                               distance(u_CameraPosition, v_WorldPos), surveyedNormal, terrainNormalMatrix, albedo, N,
-                              roughness, metallic, ao, snowPlace.Footing, snowPlace.Stand);
+                              roughness, metallic, ao);
 
     // The macro map (issue #1721): after the layer blend or the virtual-texture
     // resolve, before the brush overlay, snow and weather — the same place
@@ -603,6 +605,6 @@ void main()
     // .a: the material profile (#1256) is the snow weight (issue #1451).
     o_GBufferVelocity = vec4(0.0, 0.0, 1.0, snowWeight);
     o_GBufferEntityID = instances[0].EntityID;
-    // .a = 0: no baked lightmap on this surface (issue #865). .b: the gloss a far forest loses.
-    o_GBufferBakedGI = vec4(0.0, 0.0, oloTerrainMatte(canopyCover, crownSnow, snowWeight), 0.0);
+    // .a = 0: no baked lightmap on this surface (issue #865). .b: the gloss a far forest or snow loses.
+    o_GBufferBakedGI = vec4(0.0, 0.0, oloTerrainMatte(canopyCover, crownSnow, snowWeight, roughness), 0.0);
 }

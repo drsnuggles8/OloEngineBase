@@ -24,6 +24,9 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Texture.h"
 
+#include <unordered_map>
+#include <limits>
+#include <array>
 #include <glm/glm.hpp>
 
 #include <map>
@@ -151,6 +154,31 @@ namespace Kestrel::ValleyVisuals
         std::map<u64, f32> Points; // the ground's height at those places
         u64 WaysKey = ~0ull;
 
+        // The ground before a ticket office's two windows, in metres from its middle. Buildings look along +Z.
+        struct Office
+        {
+            static constexpr i32 kAcross = 9, kDeep = 9; // samples, two metres apart
+            glm::vec2 Middle{ 0.0f };
+            f32 Boards = 0.0f; // the duckboards at the windows
+            std::array<f32, static_cast<sizet>(kAcross* kDeep)> Ground{};
+            std::array<std::vector<std::pair<f64, u64>>, 2> Lines; // per window: from when it is whose turn, in order
+        };
+        std::map<u64, Office> Offices; // by the place where the simulation has people pay
+        u64 OfficesKey = ~0ull;
+        // What somebody does there while the simulation has it pay for a minute (GiveSpots).
+        struct Turn
+        {
+            u64 Place = 0;
+            f64 Arrives = 0.0;
+            i32 Window = -1; // none: a friend buys for it
+            f64 From = 0.0;  // steps up to the window
+            f64 To = 0.0;    // and away from it
+            i32 Beside = 0;  // where it waits for the others, on the side of its window
+            bool Seen = false;
+        };
+        std::unordered_map<u64, Turn> Turns;       // by guest
+        std::vector<std::pair<f64, u64>> Arriving; // GiveSpots' scratch
+
         OloEngine::TArray<u64> Owners;
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
@@ -204,7 +232,8 @@ namespace Kestrel::ValleyVisuals
     // Lays the way for a single guest record (e.g. from LookAhead). Before Person.
     void LayWay(const OloEngine::Scene& scene, World& world, const Guests::Guest& guest);
     // Gives everybody at the coach stop, or on the way to it, a place of their own. They keep it until they have left.
-    void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead = {});
+    // The same for who buys a ticket: a turn at a window, one after the other. Whoever comes there within a minute of `now` has one.
+    void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead = {}, f64 now = std::numeric_limits<f64>::max());
     // Whether snow is shown where it lies `depth` metres deep, and was shown before: from 5 cm on, and until less than 2 cm.
     [[nodiscard]] bool ShowsSnow(f32 depth, bool known, bool before);
     // Puts road, gallery, stop and village into the scene when they are not there.

@@ -374,12 +374,7 @@ namespace Kestrel.UI
         private float LayStatusCard(float x, float y, float width, float g, IBuildingView building)
         {
             bool testing = building?.Lifecycle == BuildingLifecycle.TestRun;
-            float progress = 0;
-            if (testing)
-            {
-                InternalCalls.Construction_GetOperation(building.Id, out ulong remaining, out _, out _, out _);
-                progress = TestProgress(remaining, InternalCalls.Construction_GetTestDuration());
-            }
+            float progress = testing ? InternalCalls.Construction_GetTestProgress(building.Id) : 0;
             m_Visibility.SetShown(m_LiftProgressEntity, testing);
             KestrelChrome.Progress(m_LiftProgress, BadgeTone.Caution, progress);
             float badge = 12 * g, left = 9 + badge + 6, text = width - left - 6;
