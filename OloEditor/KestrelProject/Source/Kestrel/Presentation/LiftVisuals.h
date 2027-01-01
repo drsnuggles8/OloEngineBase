@@ -8,10 +8,12 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace OloEngine
 {
@@ -240,9 +242,12 @@ namespace Kestrel::LiftVisuals
             glm::vec2 Max{ 0.0f };
         };
 
-        std::unordered_map<u64, Line> Lines;       // construction object
-        std::optional<glm::vec3> Eye;              // the camera, absolute; nothing without one: then all is near
-        OloEngine::TArray<u64> SharedOwners;       // one owner per compatible mesh batch
+        std::unordered_map<u64, Line> Lines; // construction object
+        std::optional<glm::vec3> Eye;        // the camera, absolute; nothing without one: then all is near
+        OloEngine::TArray<u64> SharedOwners; // one owner per compatible mesh batch
+        // Who keeps the levels of detail of each batch's model (#2354), by asset and piece or height. They
+        // outlast a repack: only a model that is new has its levels made.
+        std::map<std::pair<u64, f32>, u64> Levels;
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         // Where on its carrier each rider sat who came to the top a moment ago.
         struct Seat

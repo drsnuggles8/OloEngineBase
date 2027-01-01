@@ -20,6 +20,7 @@
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -1491,6 +1492,8 @@ namespace Kestrel::ValleyVisuals
                 const auto& order = model->GetIndices();
                 // Each ski and each case of the load whole in one of its shares.
                 const TArray<u32> shareOf = part == CoachLoad ? ThingsOf(all, order) : TArray<u32>{};
+                TArray<u64> owners;
+                TArray<Ref<MeshSource>> pieces;
                 for (i32 piece = 0; piece < model->GetSubmeshes().Num(); ++piece)
                 {
                     const auto& submesh = model->GetSubmeshes()[piece];
@@ -1524,7 +1527,17 @@ namespace Kestrel::ValleyVisuals
                         batch.MeshSource = mesh;
                         batch.OverrideMaterial = model->GetImportedMaterialForSubmesh(static_cast<u32>(piece));
                         world.Movers.Add({ static_cast<u64>(owner.GetUUID()), static_cast<u32>(part), share });
+                        mesh->SetImportSettings(model->GetImportSettings());
+                        owners.Add(static_cast<u64>(owner.GetUUID()));
+                        pieces.Add(mesh);
                     }
+                }
+                // Its levels of detail (#2354), all materials at once: no gap may open between two of them.
+                auto levels = ModelImporter::GeneratePartLODGroups({ pieces.GetData(), static_cast<sizet>(pieces.Num()) });
+                for (i32 i = 0; i < levels.Num(); ++i)
+                {
+                    if (levels[i].Levels.Num() > 1)
+                        ModelImporter::AttachGeneratedLODGroup(*scene.TryGetEntityWithUUID(UUID(owners[i])), std::move(levels[i]));
                 }
             }
         }
