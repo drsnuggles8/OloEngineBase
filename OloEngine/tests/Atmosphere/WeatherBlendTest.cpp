@@ -122,6 +122,24 @@ namespace OloEngine::Tests
         EXPECT_NEAR(late.FogDensity, 0.0000035f, 1e-9f);
     }
 
+    // A dry preset names a kind too (rain by default). Snow used to begin and end as rain because of it: drawn,
+    // heard, and wetting the ground, in January.
+    TEST(WeatherBlend, ADryEndpointHasNoSayInWhatFalls)
+    {
+        WeatherPreset dry;
+        dry.PrecipitationEnabled = false;
+        dry.PrecipitationKind = WeatherPrecipitationType::Rain;
+        WeatherPreset snow;
+        snow.PrecipitationEnabled = true;
+        snow.PrecipitationIntensity = 0.6f;
+        snow.PrecipitationKind = WeatherPrecipitationType::Snow;
+        for (const f32 t : { 0.01f, 0.1f, 0.49f, 0.5f, 0.9f, 0.99f })
+        {
+            EXPECT_EQ(WeatherSystem::BlendPresets(dry, snow, t).PrecipitationKind, WeatherPrecipitationType::Snow) << t;
+            EXPECT_EQ(WeatherSystem::BlendPresets(snow, dry, t).PrecipitationKind, WeatherPrecipitationType::Snow) << t;
+        }
+    }
+
     TEST(WeatherBlend, PrecipitationKindSwitchesAtTheMidpoint)
     {
         WeatherPreset rain = MakeDefaultWeatherPreset(WeatherStateId::Rain);
