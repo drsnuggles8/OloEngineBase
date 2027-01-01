@@ -85,11 +85,11 @@ float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
 float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, float snowWeight)
 {
     const float kWhole = 0.5;     // light lost per unit of turning away, all of the slope
-    const float kPart = 5.0;      // the same, a part of it from the rest
+    const float kPart = 7.5;      // the same, a part of it from the rest
     const float kPartRun = 20.0;  // metres, what a part is measured over
     const float kRestRun = 160.0; // and the rest
     const float kSoft = 0.03;     // how gently the loss begins
-    const float kMost = 0.24;     // and what it comes to on a steep bank: gentle rolls show, banks are no stains
+    const float kMost = 0.30;     // and what it comes to on a steep bank: gentle rolls show, banks are no stains
     float share = u_TerrainOvercast.w * snowWeight;
     if (share <= 0.0)
         return 1.0;
