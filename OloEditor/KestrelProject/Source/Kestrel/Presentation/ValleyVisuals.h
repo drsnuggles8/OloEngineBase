@@ -200,6 +200,7 @@ namespace Kestrel::ValleyVisuals
         OloEngine::TArray<u64> Owners;
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
+        OloEngine::TArray<u64> MoverLevels;         // who keeps the levels of detail of each piece of them (#2354)
 
         // HoldCoachesForPeople (the picture only, never saved or digested): the coaches as they were drawn last, and when.
         mutable OloEngine::TArray<Coach> CoachesWere;
@@ -277,6 +278,9 @@ namespace Kestrel::ValleyVisuals
     void GiveSpots(World& world, const KestrelGuestsComponent* guests, std::span<const LookAhead::Act> ahead = {}, f64 now = std::numeric_limits<f64>::max());
     // Whether snow is shown where it lies `depth` metres deep, and was shown before: from 5 cm on, and until less than 2 cm.
     [[nodiscard]] bool ShowsSnow(f32 depth, bool known, bool before);
+    // Makes the levels of detail of the coach and the sled unless they are there: a quarter of a second, while
+    // the game loads. They outlast a valley that is built again, as it is when the snow comes or goes.
+    void PrepareLevels(OloEngine::Scene& scene, World& world);
     // Puts road, gallery, stop and village into the scene when they are not there.
     void Build(OloEngine::Scene& scene, World& world);
     // Writes the coaches and sleds of this frame.

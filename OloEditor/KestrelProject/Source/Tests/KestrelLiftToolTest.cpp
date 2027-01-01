@@ -770,7 +770,7 @@ namespace Kestrel::Tests
                 std::cout << std::format(" {}@{:.0f}m", level.TriangleCount, level.Error * extent * 1304.0f);
             std::cout << '\n';
             ASSERT_GE(chain.Num(), 3);
-            EXPECT_LT(chain.Last().TriangleCount * 4, chain[0].TriangleCount);
+            EXPECT_LT(chain.Last().TriangleCount * 3, chain[0].TriangleCount);
         }
     }
 

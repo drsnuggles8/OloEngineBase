@@ -102,7 +102,8 @@ namespace OloEngine
                                    Kestrel::GeoReference::PinAuthoredOrigin(scene);
                                    // While the scene loads, not in the player's first frame.
                                    (void)Kestrel::Snow::SimulateAutumn(scene);
-                                   (void)Kestrel::BuildPreview::PreloadModels(scene); });
+                                   (void)Kestrel::BuildPreview::PreloadModels(scene);
+                                   Kestrel::GuestCrowd::PrepareModels(scene); });
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);

@@ -7,6 +7,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 
@@ -17,6 +18,7 @@
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/MeshSource.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -1476,68 +1478,80 @@ namespace Kestrel::ValleyVisuals
 
         // One batch for each material of each part, empty until a coach or a sled is on the map. Their
         // instances carry the place themselves: an entity moved here would be drawn where it was a frame ago.
+        // A moving model as it is drawn: one mesh for each of its materials, and of the load for each share.
+        struct MoverPiece
+        {
+            Ref<MeshSource> Mesh;
+            Ref<Material> Paint;
+            u32 Share = 0;
+        };
+
+        TArray<MoverPiece> CutMover(sizet part)
+        {
+            TArray<MoverPiece> pieces;
+            const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset));
+            if (!model)
+            {
+                OLO_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[part].Path);
+                return pieces;
+            }
+            const auto& all = model->GetVertices();
+            const auto& order = model->GetIndices();
+            // Each ski and each case of the load whole in one of its shares.
+            const TArray<u32> shareOf = part == CoachLoad ? ThingsOf(all, order) : TArray<u32>{};
+            for (i32 piece = 0; piece < model->GetSubmeshes().Num(); ++piece)
+            {
+                const auto& submesh = model->GetSubmeshes()[piece];
+                const u32 last = std::min(submesh.m_BaseIndex + submesh.m_IndexCount, static_cast<u32>(order.Num()));
+                for (u32 share = 0; share < (part == CoachLoad ? kLoadShares : 1u); ++share)
+                {
+                    TArray<Vertex> vertices;
+                    TArray<u32> indices;
+                    std::unordered_map<u32, u32> kept;
+                    for (u32 index = submesh.m_BaseIndex; index < last; ++index)
+                    {
+                        const u32 vertex = order[static_cast<i32>(index)];
+                        if (part == CoachLoad && shareOf[static_cast<i32>(vertex)] != share)
+                            continue;
+                        const auto [slot, fresh] = kept.try_emplace(vertex, static_cast<u32>(vertices.Num()));
+                        if (fresh)
+                            vertices.Add(all[static_cast<i32>(vertex)]);
+                        indices.Add(slot->second);
+                    }
+                    if (indices.IsEmpty())
+                        continue;
+                    Submesh whole;
+                    whole.m_IndexCount = static_cast<u32>(indices.Num());
+                    whole.m_VertexCount = static_cast<u32>(vertices.Num());
+                    auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
+                    mesh->AddSubmesh(whole);
+                    mesh->Build();
+                    mesh->SetImportSettings(model->GetImportSettings());
+                    pieces.Add({ mesh, model->GetImportedMaterialForSubmesh(static_cast<u32>(piece)), share });
+                }
+            }
+            return pieces;
+        }
+
         void BuildMovers(Scene& scene, World& world)
         {
             if (!Project::HasAssetManager())
                 return;
+            PrepareLevels(scene, world);
+            i32 number = 0;
             for (sizet part = 0; part < kMovers.size(); ++part)
             {
-                const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset));
-                if (!model)
+                for (const MoverPiece& piece : CutMover(part))
                 {
-                    OLO_ERROR("[Kestrel] The valley's '{}' did not load; it is not drawn", kMovers[part].Path);
-                    continue;
-                }
-                const auto& all = model->GetVertices();
-                const auto& order = model->GetIndices();
-                // Each ski and each case of the load whole in one of its shares.
-                const TArray<u32> shareOf = part == CoachLoad ? ThingsOf(all, order) : TArray<u32>{};
-                TArray<u64> owners;
-                TArray<Ref<MeshSource>> pieces;
-                for (i32 piece = 0; piece < model->GetSubmeshes().Num(); ++piece)
-                {
-                    const auto& submesh = model->GetSubmeshes()[piece];
-                    const u32 last = std::min(submesh.m_BaseIndex + submesh.m_IndexCount, static_cast<u32>(order.Num()));
-                    for (u32 share = 0; share < (part == CoachLoad ? kLoadShares : 1u); ++share)
-                    {
-                        TArray<Vertex> vertices;
-                        TArray<u32> indices;
-                        std::unordered_map<u32, u32> kept;
-                        for (u32 index = submesh.m_BaseIndex; index < last; ++index)
-                        {
-                            const u32 vertex = order[static_cast<i32>(index)];
-                            if (part == CoachLoad && shareOf[static_cast<i32>(vertex)] != share)
-                                continue;
-                            const auto [slot, fresh] = kept.try_emplace(vertex, static_cast<u32>(vertices.Num()));
-                            if (fresh)
-                                vertices.Add(all[static_cast<i32>(vertex)]);
-                            indices.Add(slot->second);
-                        }
-                        if (indices.IsEmpty())
-                            continue;
-                        Submesh whole;
-                        whole.m_IndexCount = static_cast<u32>(indices.Num());
-                        whole.m_VertexCount = static_cast<u32>(vertices.Num());
-                        auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
-                        mesh->AddSubmesh(whole);
-                        mesh->Build();
-                        Entity owner = Owner(scene, world, "Valley traffic");
-                        auto& batch = owner.AddComponent<InstancedMeshComponent>();
-                        batch.UseGPUSceneHistory = true;
-                        batch.MeshSource = mesh;
-                        batch.OverrideMaterial = model->GetImportedMaterialForSubmesh(static_cast<u32>(piece));
-                        world.Movers.Add({ static_cast<u64>(owner.GetUUID()), static_cast<u32>(part), share });
-                        mesh->SetImportSettings(model->GetImportSettings());
-                        owners.Add(static_cast<u64>(owner.GetUUID()));
-                        pieces.Add(mesh);
-                    }
-                }
-                // Its levels of detail (#2354), all materials at once: no gap may open between two of them.
-                auto levels = ModelImporter::GeneratePartLODGroups({ pieces.GetData(), static_cast<sizet>(pieces.Num()) });
-                for (i32 i = 0; i < levels.Num(); ++i)
-                {
-                    if (levels[i].Levels.Num() > 1)
-                        ModelImporter::AttachGeneratedLODGroup(*scene.TryGetEntityWithUUID(UUID(owners[i])), std::move(levels[i]));
+                    Entity owner = Owner(scene, world, "Valley traffic");
+                    auto& batch = owner.AddComponent<InstancedMeshComponent>();
+                    batch.UseGPUSceneHistory = true;
+                    batch.MeshSource = piece.Mesh;
+                    batch.OverrideMaterial = piece.Paint;
+                    world.Movers.Add({ static_cast<u64>(owner.GetUUID()), static_cast<u32>(part), piece.Share });
+                    if (number < world.MoverLevels.Num())
+                        LiftVisuals::ShareLevels(scene, world.MoverLevels[number], static_cast<u64>(owner.GetUUID()));
+                    ++number;
                 }
             }
         }
@@ -2584,6 +2598,25 @@ namespace Kestrel::ValleyVisuals
         const f32 needs = !known ? 0.035f : before ? 0.02f
                                                    : 0.05f;
         return depth >= needs;
+    }
+
+    void PrepareLevels(Scene& scene, World& world)
+    {
+        if (!Project::HasAssetManager() || !RenderCommand::IsDeviceAvailable())
+            return;
+        if (!world.MoverLevels.IsEmpty() && scene.TryGetEntityWithUUID(UUID(world.MoverLevels[0])))
+            return;
+        world.MoverLevels.Reset();
+        for (sizet part = 0; part < kMovers.size(); ++part)
+        {
+            TArray<Ref<MeshSource>> meshes;
+            for (const MoverPiece& piece : CutMover(part))
+                meshes.Add(piece.Mesh);
+            // All materials at once: no gap may open between two of them.
+            auto levels = ModelImporter::GeneratePartLODGroups({ meshes.GetData(), static_cast<sizet>(meshes.Num()) });
+            for (i32 i = 0; i < meshes.Num(); ++i)
+                world.MoverLevels.Add(LiftVisuals::KeepLevels(scene, i < levels.Num() ? std::move(levels[i]) : LODGroup{}));
+        }
     }
 
     void Build(Scene& scene, World& world)

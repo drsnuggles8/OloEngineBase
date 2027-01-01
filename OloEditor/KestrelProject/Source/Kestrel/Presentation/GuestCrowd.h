@@ -399,6 +399,8 @@ namespace Kestrel::GuestCrowd
     void CreateRenderOwners(OloEngine::Scene& scene, std::array<OloEngine::UUID, kMaxBodies>& owners,
                             std::array<BodyClips, kMaxBodies>& clips);
     void Present(OloEngine::Scene& scene, f32 realSeconds, bool loadModels);
+    // While the game loads, not in the player's first frame: the simpler far models of lifts, coach and sled (#2354).
+    void PrepareModels(OloEngine::Scene& scene);
 
     // How often the current crowd was looked ahead for (0 at the numbered speeds).
     [[nodiscard]] u32 LookAheadRuns(const OloEngine::Scene& scene);

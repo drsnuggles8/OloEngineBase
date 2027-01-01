@@ -23,6 +23,7 @@
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Crowd/CrowdAnimationComponent.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -3834,23 +3835,39 @@ namespace Kestrel::GuestCrowd
         clips = state.Clips;
     }
 
-    void Present(Scene& scene, f32 realSeconds, bool loadModels)
+    namespace
     {
-        CrowdState* found = nullptr;
+        // The scene's, made on first use; nothing in a scene without a resort.
+        CrowdState* StateOf(Scene& scene)
         {
             auto roots = scene.GetAllEntitiesWith<CrowdState>();
             if (roots.begin() != roots.end())
-                found = &roots.get<CrowdState>(*roots.begin());
-        }
-        if (!found)
-        {
+                return &roots.get<CrowdState>(*roots.begin());
             // Empty lifts run even before the first guest arrives.
             if (!Guests::Find(scene) && !Lifts::Find(scene) && !Construction::Find(scene) && !Patrol::Find(std::as_const(scene)))
-                return;
+                return nullptr;
             Entity root = scene.CreateEntity("Kestrel Guest Crowd");
             scene.MarkRuntimeOwned(root);
-            found = &root.AddComponent<CrowdState>();
+            return &root.AddComponent<CrowdState>();
         }
+    } // namespace
+
+    void PrepareModels(Scene& scene)
+    {
+        if (!Project::HasAssetManager() || !RenderCommand::IsDeviceAvailable())
+            return;
+        if (CrowdState* state = StateOf(scene))
+        {
+            LiftVisuals::PrepareLevels(scene, state->World.Cableways);
+            ValleyVisuals::PrepareLevels(scene, state->World.Valley);
+        }
+    }
+
+    void Present(Scene& scene, f32 realSeconds, bool loadModels)
+    {
+        CrowdState* found = StateOf(scene);
+        if (!found)
+            return;
         auto& state = *found;
         // Before anything reads it: the ticks ahead run on a copy, which has no terrain to read.
         Arrival::PrepareIfReadable(scene);

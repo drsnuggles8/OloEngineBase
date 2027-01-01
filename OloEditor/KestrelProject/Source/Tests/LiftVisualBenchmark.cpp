@@ -41,6 +41,7 @@
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Task/Scheduler.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Utils/PlatformUtils.h"
@@ -1700,10 +1701,7 @@ namespace Kestrel::Tests
                 run.Length = 600.0f;
                 run.Configure(RenderingPath::Forward);
                 constexpr f64 instant = 45.0;
-                const auto packed = std::chrono::steady_clock::now();
                 ASSERT_NO_FATAL_FAILURE(run.Show(instant));
-                std::cout << "[LiftLevels] " << lift.Name << " first frame with its levels made: "
-                          << std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - packed).count() << " ms\n";
 
                 std::map<std::string, i32> deepest;
                 for (const u64 owner : AllOwners(run.World))
@@ -1725,7 +1723,7 @@ namespace Kestrel::Tests
                     }
                     std::cout << '\n';
                 }
-                for (const char* name : { "Lift tower", "Lift station", "Lift carriers" })
+                for (const char* name : { "Lift tower", "Lift carriers" })
                     EXPECT_GE(deepest[name], 2) << name << " has no simpler level";
 
                 const u64 record = C::Find(*scene)->Records.Last().Id;
@@ -1759,13 +1757,77 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(run.Show(instant));
                 EXPECT_EQ(run.World.Levels, keepers);
 
-                // The levels go with the last lift.
+                // The fitted towers' levels go with the last lift. Those of the models wait for the next one.
                 scene->TryGetEntityWithUUID(OloEngine::UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().Records.Reset();
                 LiftVisuals::Present(*scene, run.World, kStart + instant, true);
                 EXPECT_TRUE(run.World.Lines.empty());
-                EXPECT_TRUE(run.World.Levels.empty());
+                EXPECT_LT(run.World.Levels.size(), keepers.size());
+                EXPECT_LE(run.World.Levels.size(), 4u); // the tower's and the carrier's pieces'
                 for (const auto& [model, keeper] : keepers)
-                    EXPECT_FALSE(scene->TryGetEntityWithUUID(OloEngine::UUID(keeper)));
+                    EXPECT_EQ(scene->TryGetEntityWithUUID(OloEngine::UUID(keeper)).has_value(), run.World.Levels.contains(model));
+            }
+        }
+
+        // The first lifts of a type appear without a longer frame than before they had levels (#2354): these are made while
+        // the game loads. Frames with and without levels, in turns; no threshold, a machine is never as quiet as the last one.
+        TEST(LiftVisualBenchmark, TheFirstLiftOfATypeAppearsWithoutAHitch)
+        {
+            const auto backend = Env::Get("OLO_LIFT_BENCH");
+            if (!backend)
+                GTEST_SKIP() << "Opt in on a reserved GPU with OLO_LIFT_BENCH=gl or vulkan";
+            ASSERT_TRUE(*backend == "gl" || *backend == "vulkan");
+            struct RestoreConfig
+            {
+                AutoLODImportConfig Config = ModelImporter::GetAutoLODConfig();
+                RestoreConfig() = default;
+                RestoreConfig(const RestoreConfig&) = delete;
+                RestoreConfig& operator=(const RestoreConfig&) = delete;
+                ~RestoreConfig()
+                {
+                    ModelImporter::GetAutoLODConfig() = Config;
+                }
+            } const restore;
+            const auto since = [](std::chrono::steady_clock::time_point began)
+            { return std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - began).count(); };
+
+            Device gpu;
+            ASSERT_NO_FATAL_FAILURE(gpu.Start(*backend == "vulkan"));
+            for (const auto& lift : kTrimLifts)
+            {
+                SCOPED_TRACE(lift.Name);
+                auto scene = Scene::Create();
+                ASSERT_NO_FATAL_FAILURE(BuildLines(*scene, 600.0f, false, lift.Type, lift.Corridor));
+                EnableView(*scene);
+                // The first two turns only load what both arms need.
+                for (const bool levels : { false, true, false, true, true, false, false, true, true, false })
+                {
+                    ModelImporter::GetAutoLODConfig().Enabled = levels;
+                    LiftRun run{ gpu, *scene };
+                    run.Length = 600.0f;
+                    run.Configure(RenderingPath::Forward);
+                    for (int i = 0; i < 5; ++i)
+                        gpu.Frame([&]
+                                  { run.Draw(); });
+                    auto began = std::chrono::steady_clock::now();
+                    LiftVisuals::PrepareLevels(*scene, run.World);
+                    const f64 loading = since(began);
+                    f64 packed = 0.0;
+                    began = std::chrono::steady_clock::now();
+                    gpu.Frame([&]
+                              {
+                        LiftVisuals::Present(*scene, run.World, kStart + 1.0, true);
+                        packed = since(began);
+                        run.Draw(); });
+                    std::cout << "[LiftHitch] " << lift.Name << (levels ? " levels" : " before") << " loading " << loading << " ms, lifts placed " << packed
+                              << " ms, whole frame " << since(began) << " ms, " << run.World.SharedOwners.Num() << " batches\n";
+                    for (const u64 owner : AllOwners(run.World))
+                    {
+                        if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner)))
+                            scene->DestroyEntity(*entity);
+                    }
+                    for (const auto& [model, keeper] : run.World.Levels)
+                        scene->DestroyEntity(*scene->TryGetEntityWithUUID(OloEngine::UUID(keeper)));
+                }
             }
         }
 

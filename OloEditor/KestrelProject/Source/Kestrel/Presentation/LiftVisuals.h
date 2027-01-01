@@ -19,6 +19,7 @@ namespace OloEngine
 {
     class MeshSource;
     struct Vertex;
+    struct LODGroup;
 } // namespace OloEngine
 
 namespace Kestrel::LiftVisuals
@@ -246,7 +247,7 @@ namespace Kestrel::LiftVisuals
         std::optional<glm::vec3> Eye;        // the camera, absolute; nothing without one: then all is near
         OloEngine::TArray<u64> SharedOwners; // one owner per compatible mesh batch
         // Who keeps the levels of detail of each batch's model (#2354), by asset and piece or height. They
-        // outlast a repack: only a model that is new has its levels made.
+        // outlast a repack, and those of the models themselves the last lift.
         std::map<std::pair<u64, f32>, u64> Levels;
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         // Where on its carrier each rider sat who came to the top a moment ago.
@@ -290,6 +291,13 @@ namespace Kestrel::LiftVisuals
     [[nodiscard]] glm::mat4 SupportFrame(const LiftLine::Layout& layout, const LiftLine::Support& support);
     void FitTowerVertices(OloEngine::TArray<OloEngine::Vertex>& vertices, f32 nominal, f32 height);
     [[nodiscard]] OloEngine::Ref<OloEngine::MeshSource> BuildFittedTowerMesh(const OloEngine::MeshSource& source, f32 nominal, f32 height);
+
+    // Makes the levels of detail of every lift type's tower and carriers (#2354), which takes a quarter of a
+    // second. While the game loads: then no frame waits for them when the first lift of a type is built.
+    void PrepareLevels(OloEngine::Scene& scene, World& world);
+    // An entity that owns a model's levels, and a batch of that model that uses them. They go with the first.
+    [[nodiscard]] u64 KeepLevels(OloEngine::Scene& scene, OloEngine::LODGroup&& levels);
+    void ShareLevels(OloEngine::Scene& scene, u64 keeper, u64 batch);
 
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.
