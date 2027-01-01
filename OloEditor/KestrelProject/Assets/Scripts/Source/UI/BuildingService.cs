@@ -155,6 +155,8 @@ namespace Kestrel.UI
         public static bool ServesFood(string definitionId) =>
             definitionId == "kestrel.building.restaurant" || definitionId == "kestrel.building.hut";
 
+        public const string TicketOffice = "kestrel.building.ticket_office";
+
         /// <summary>One line on where the guests would come from, or why none come: the module's words.</summary>
         public static string Reach(FoodStop stop) => ProblemList.Describe(ProblemText.FoodStop, (uint)stop.State, stop.Metres);
 

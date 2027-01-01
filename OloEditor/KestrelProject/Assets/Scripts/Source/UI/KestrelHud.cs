@@ -94,6 +94,8 @@ namespace Kestrel.UI
         private LiftQueueCard m_QueueCard; // #1861
         private PistePanel m_Piste; // #2288
         private CrewRow m_LiftCrew;
+        private readonly CrewRow[] m_PassRows = new CrewRow[FinancePanel.PassKinds]; // the ticket office's prices
+        private int m_PriceStamp;
         private string m_HoverGuests;
         private float m_HoverAge;
         private ulong m_ReturnLift;
@@ -220,7 +222,8 @@ namespace Kestrel.UI
             // A ski school's two spare buttons set its price and its instructors (#1859).
             bool school = building && m_BuildMode.Construction.SkiSchool.Has(row.Id);
             long extSeats = 0, extCost = 0;
-            bool extendable = building && !school && m_BuildMode.Construction.CanExtend(row.Id, out extSeats, out extCost);
+            bool tickets = building && IsTicketOffice(row.Id);
+            bool extendable = building && !school && !tickets && m_BuildMode.Construction.CanExtend(row.Id, out extSeats, out extCost);
             // Construction publishes on lifecycle and network changes. Clock
             // ticks alone change the countdown, but never the return graph.
             ulong liftId = lift ? row.Id : 0;
@@ -246,7 +249,7 @@ namespace Kestrel.UI
                 {
                     "Test" => lift,
                     "Return" => school || (lift && m_Return != 0),
-                    "Edit" => school || pausedTest || extendable,
+                    "Edit" => school || tickets || pausedTest || extendable,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -265,6 +268,7 @@ namespace Kestrel.UI
                     "Remove" => opened == 0 ? "Undo build" : opened == 2 ? "Undo extension" : "Demolish",
                     "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
                     "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
+                    "Edit" when tickets => "Guests and income",
                     "Edit" when extendable => $"Extend to {extSeats} seats, {KestrelMoney.FormatMoney(extCost * 100)}",
                     "Edit" when pausedTest => "Start the clock",
                     "Return" => m_ReturnLabel,
@@ -279,6 +283,8 @@ namespace Kestrel.UI
                 SetText(action.Label, label);
             }
         }
+
+        private bool IsTicketOffice(ulong id) => m_BuildMode?.Construction.DefinitionOf(id) == BuildingService.TicketOffice;
 
         // Before it opened for the first time taking it away gives the money back, and so does a new extension.
         private static bool GivesMoneyBack(ulong id)
@@ -303,6 +309,12 @@ namespace Kestrel.UI
                 if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
                 {
                     m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
+                    break;
+                }
+                if (key == "Edit" && IsTicketOffice(id))
+                {
+                    m_Finance.Open(FinancePanel.Tab.Prices);
+                    CloseAllBut(m_Finance);
                     break;
                 }
                 if (key == "Edit" && m_BuildMode?.Construction.CanExtend(id, out _, out _) == true)
@@ -669,6 +681,11 @@ namespace Kestrel.UI
             m_Piste = new PistePanel(FindEntityByName, m_Visibility);
             m_LiftCrew = new CrewRow(FindEntityByName, m_Visibility, "Lift Crew");
             m_LiftCrew.Show(false);
+            for (int i = 0; i < m_PassRows.Length; ++i)
+            {
+                m_PassRows[i] = new CrewRow(FindEntityByName, m_Visibility, $"Ticket Price {i}");
+                m_PassRows[i].Show(false);
+            }
             m_Name = new NameField(FindEntityByName, m_Visibility, "Lift Rename");
             m_LiftCloseEntity = FindEntityByName("Lift Close");
             m_LiftClose = new ButtonClick(m_LiftCloseEntity);
@@ -1032,6 +1049,12 @@ namespace Kestrel.UI
             {
                 m_EventsAt = m_View.Revision;
                 m_Events.Update(m_View, m_Problems.Problems);
+            }
+            // A new price shows at once, also while the clock is paused.
+            if (m_SelectedBuilding != 0 && m_PriceStamp != m_Finance.PriceStamp && IsTicketOffice(m_SelectedBuilding))
+            {
+                m_PriceStamp = m_Finance.PriceStamp;
+                m_PresentedRevision = -1;
             }
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Messages.State.Dismissed, m_Messages.State.From, textScale, HudLayout.Revision);
             // The build mode reads the grooming orders and the ski schools for itself, later in the frame than
@@ -1402,6 +1425,15 @@ namespace Kestrel.UI
             CrewStep operators = m_LiftCrew.Poll();
             if (operators != CrewStep.None && m_ShowDetail)
                 StepOperators(SelectedLift(), operators);
+            for (int i = 0; i < m_PassRows.Length; ++i)
+            {
+                CrewStep price = m_PassRows[i].Poll();
+                if ((price == CrewStep.Fewer || price == CrewStep.More) && SelectedBuildingId != 0 && IsTicketOffice(SelectedBuildingId))
+                {
+                    m_Finance.StepPrice(i, price == CrewStep.More);
+                    m_PresentedRevision = -1;
+                }
+            }
             int tab = m_Piste.Tab;
             PisteAction piste = m_BuildMode == null ? PisteAction.None : m_Piste.Update(m_BuildMode.Construction);
             // Another thing can have been selected on the frame the click ends.

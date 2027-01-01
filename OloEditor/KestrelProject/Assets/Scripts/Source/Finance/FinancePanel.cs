@@ -401,6 +401,33 @@ namespace Kestrel
             return null;
         }
 
+        internal const int PassKinds = Passes;
+
+        /// <summary>For the ticket office's own panel: what a pass is called, what it costs or will cost once the click
+        /// has arrived, and a note under it. Null where the product is not known.</summary>
+        internal (string Name, long Price, string Note)? PassPrice(int pass)
+        {
+            m_Products.RefreshIfStale();
+            return Pass(pass) is PassProductViewRow row
+                ? (GameContent.GetString(s_PassIds[pass], "Name"), m_WantedPrice[pass] ?? row.EffectivePrice, m_PriceRefusal ?? FinanceText.PassNote(row))
+                : ((string, long, string)?)null;
+        }
+
+        private string m_PriceRefusal;
+
+        /// <summary>Changes with everything PassPrice says.</summary>
+        internal int PriceStamp
+        {
+            get
+            {
+                m_Products.RefreshIfStale();
+                return (m_Products.Version, m_WantedPrice[0], m_WantedPrice[1], m_PriceRefusal).GetHashCode();
+            }
+        }
+
+        /// <summary>One click on - or +, from the ticket office's panel too.</summary>
+        internal void StepPrice(int pass, bool more) => StepPrice(pass, more ? s_PriceSteps[pass] : -s_PriceSteps[pass]);
+
         /// <summary>Asks for a price one step away. Further clicks count from the price asked for, not
         /// from the one still in force.</summary>
         internal void StepPrice(int pass, long step)
@@ -411,6 +438,7 @@ namespace Kestrel
             if (target == (m_WantedPrice[pass] ?? row.EffectivePrice))
                 return;
             m_WantedPrice[pass] = target;
+            m_PriceRefusal = null;
             m_Stale = true;
             // One command at a time; the next one is sent when it is settled.
             if (m_Pending == 0)
@@ -428,6 +456,7 @@ namespace Kestrel
             {
                 m_WantedPrice[pass] = null;
                 m_PendingPass = -1;
+                m_PriceRefusal = m_Result;
             }
         }
 
@@ -512,6 +541,7 @@ namespace Kestrel
             if (pass < 0)
                 return;
             m_Products.Refresh();
+            m_PriceRefusal = status == CommandStatus.Applied ? null : m_Result;
             // Clicks made while it was queued: send where they ended, unless it was refused.
             if (status == CommandStatus.Applied && m_WantedPrice[pass] is long wanted && Pass(pass) is PassProductViewRow row && row.EffectivePrice != wanted)
                 SendPrice(pass);
