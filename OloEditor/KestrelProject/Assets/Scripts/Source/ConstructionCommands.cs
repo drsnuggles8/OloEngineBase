@@ -134,6 +134,7 @@ namespace Kestrel
         private const string History = "Kestrel.ConstructionHistory";
         private ulong[] m_Ids, m_Definitions, m_BuiltAt;
         private Vector3[] m_Centers, m_Sizes;
+        private float[] m_Headings;
         private long[] m_Paid;
         private uint[] m_Kinds, m_Lifecycle, m_Closures;
         private uint[] m_Undo, m_Undoable, m_Redo;
@@ -173,6 +174,7 @@ namespace Kestrel
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "DefinitionKey", ref m_Definitions));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Center", ref m_Centers));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Size", ref m_Sizes));
+                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Heading", ref m_Headings));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Paid", ref m_Paid));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Lifecycle", ref m_Lifecycle));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Closures", ref m_Closures));
@@ -253,6 +255,15 @@ namespace Kestrel
                 if (m_Ids[i] == id)
                     return (ConstructionCommands.Kind)m_Kinds[i];
             return null;
+        }
+
+        /// <summary>How far a building is turned about the vertical axis, in radians.</summary>
+        public float HeadingOf(ulong id)
+        {
+            for (int i = 0; i < m_Count; ++i)
+                if (m_Ids[i] == id)
+                    return m_Headings[i];
+            return 0;
         }
 
         /// <summary>The content ID a record was built from, or null.</summary>

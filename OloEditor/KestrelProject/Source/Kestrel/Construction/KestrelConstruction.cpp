@@ -1908,6 +1908,7 @@ namespace Kestrel::Construction
             const auto keys = records.Column<u64>("DefinitionKey");
             const auto center = records.Column<glm::vec3>("Center");
             const auto size = records.Column<glm::vec3>("Size");
+            const auto heading = records.Column<f32>("Heading");
             const auto paid = records.Column<i64>("Paid");
             const auto status = records.Column<u32>("Lifecycle");
             const auto closures = records.Column<u32>("Closures");
@@ -1922,6 +1923,7 @@ namespace Kestrel::Construction
                 keys[row] = ContentRef::FromId(record.Definition.ToView()).Value;
                 center[row] = record.Center;
                 size[row] = record.Size;
+                heading[row] = record.Kind == Kind::Building ? record.TargetHeight : 0.0f;
                 paid[row] = record.Paid;
                 status[row] = static_cast<u32>(record.Status);
                 closures[row] = record.Closures;
@@ -2454,7 +2456,7 @@ namespace Kestrel::Construction
         AddAction(registry, kDemolish, Action::Demolish);
         registry.AddCommand<ClosuresCommand>(std::string(kSetClosures), &ValidateClosures, &ApplyClosures);
 
-        registry.AddStateView({ std::string(kRecordsView), { { "Id", GameViewColumnType::U64 }, { "Kind", GameViewColumnType::U32 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 } } });
+        registry.AddStateView({ std::string(kRecordsView), { { "Id", GameViewColumnType::U64 }, { "Kind", GameViewColumnType::U32 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Heading", GameViewColumnType::F32 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 } } });
         registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Undoable", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kSiteView), { { std::string(Ledger::kColumnResort), GameViewColumnType::U64 }, { std::string(Ledger::kColumnOwner), GameViewColumnType::U64 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING

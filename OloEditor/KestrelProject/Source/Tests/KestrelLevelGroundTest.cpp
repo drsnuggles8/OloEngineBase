@@ -1304,6 +1304,9 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_TRUE(foundVisual);
+        const auto published = m_Scene->GetGameState().Views.GetColumn<f32>(C::kRecordsView, "Heading");
+        ASSERT_EQ(published.size(), 1u) << "what a click picks it by, and what its replacement keeps";
+        EXPECT_NEAR(published[0], heading, 1e-5f);
 
         // Save/load preserves heading and digest.
         auto loaded = Scene::Create();

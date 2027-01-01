@@ -780,8 +780,10 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(m_Catalog.SelectedBuilding, record.Center, selected);
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, quote, selected), "Building modified", selected);
+                // The new building looks where the old one did.
+                float heading = m_Construction.HeadingOf(selected);
+                ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(m_Catalog.SelectedBuilding, record.Center, selected, heading);
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, quote, selected, heading), "Building modified", selected);
                 return;
             }
             Hint("Select a building to modify");

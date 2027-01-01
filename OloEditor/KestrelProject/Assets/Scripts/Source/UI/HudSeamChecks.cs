@@ -206,6 +206,7 @@ namespace Kestrel.UI
             EveryTooltipNamesItsKeys();
             ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
             SlowerAndFasterLeaveAStoppedClockAlone();
+            ATurnedHouseIsPickedWhereItStands();
             TheRevisionMovesOnlyWhenTheViewChanges();
             RevenueIsARunningTotalAndSnowIsKept();
             BuildingsMirrorTheBuildToolsAndFillThePanel();
@@ -1184,6 +1185,19 @@ namespace Kestrel.UI
             public (int Opens, int Closes)? OperatingHours => null;
             public OloEngine.Vector3 Center => OloEngine.Vector3.Zero;
             public OloEngine.Vector3 Size => OloEngine.Vector3.Zero;
+        }
+
+        // A 40 x 10 m house, turned a quarter: straight down beside its old long side it is met, over its old end it is not.
+        private static void ATurnedHouseIsPickedWhereItStands()
+        {
+            var size = new OloEngine.Vector3(40, 8, 10);
+            var down = new OloEngine.Vector3(0, -1, 0);
+            bool Met(float x, float z, double heading) =>
+                KestrelHud.RayTurnedBox(new OloEngine.Vector3(100 + x, 50, 200 + z), down, new OloEngine.Vector3(100, 0, 200), size, (float)heading, out _);
+            Expect(Met(17, 0, 0) && !Met(0, 17, 0), "an unturned house lies along X");
+            Expect(!Met(17, 0, Math.PI / 2) && Met(0, 17, Math.PI / 2), "turned a quarter it lies along Z");
+            // Its long axis points from (c, -s).
+            Expect(Met(12, -12, Math.PI / 4) && !Met(12, 12, Math.PI / 4), "and it turns the way the building is drawn");
         }
 
         private static void SlowerAndFasterLeaveAStoppedClockAlone()
