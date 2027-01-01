@@ -700,14 +700,13 @@ namespace OloEngine
             // items, in cascade order — before any of them records.
             const bool cascadesAreSampled = m_ShadowMap->IsDirectionalShadowRequested();
             const bool savingsEnabled = Levers::ShadowSavings() != Levers::Tristate::Off;
-            const bool cullingFrozen =
-                !Math::BitwiseEqual(Renderer3D::GetCullViewPosition(), CommandDispatch::GetViewPosition());
             // Water mirrors and realtime probes sample the cascades at places
             // the camera does not see: their casters must all be there.
-            const bool useVisibleCull = savingsEnabled && !cullingFrozen && !Renderer3D::HasOffscreenShadowReceivers();
+            const bool useVisibleCull = savingsEnabled && !Renderer3D::IsCullingCameraFrozen() && !Renderer3D::HasOffscreenShadowReceivers();
             const glm::mat4& camView = Renderer3D::GetViewMatrix();
             const glm::mat4& camProj = Renderer3D::GetProjectionMatrix();
             const glm::vec4 splitDistances = m_ShadowMap->GetCascadePlaneDistances();
+            const f32 lightShaftReach = Renderer3D::GetLightShaftReach();
             const ShadowSettings& sampling = m_ShadowMap->GetSettings();
             const auto receiverPad = [&](const u32 cascade)
             {
@@ -720,7 +719,11 @@ namespace OloEngine
                 const glm::mat4& lightVP = m_ShadowMap->GetCSMMatrix(cascade);
                 const f32 nearSplit = (cascade == 0u) ? 0.0f
                                                       : splitDistances[static_cast<i32>(cascade - 1u)] * CascadeLayout::kVisibleSliceNear;
-                const f32 farSplit = splitDistances[static_cast<i32>(cascade)] * CascadeLayout::kVisibleSliceFar;
+                f32 farSplit = splitDistances[static_cast<i32>(cascade)] * CascadeLayout::kVisibleSliceFar;
+                // No surface is shadowed beyond the last split, but the fog's light shafts are, as far
+                // as the last cascade's map reaches (fogCsmShadowTap in FroxelFogScatter.comp).
+                if (cascade + 1u == ShadowMap::MAX_CSM_CASCADES)
+                    farSplit = std::max(farSplit, lightShaftReach);
                 const glm::mat4 cullVP =
                     useVisibleCull
                         ? CascadeLayout::BuildVisibleCascadeCullVP(lightVP, camView, camProj, nearSplit, farSplit, resolution,

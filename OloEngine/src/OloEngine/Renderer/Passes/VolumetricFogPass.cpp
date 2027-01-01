@@ -178,7 +178,7 @@ namespace OloEngine
 
         // The fog volume spans [cameraNear, fogFar]: deep enough to carry the
         // atmosphere, shallow enough that 64 exponential slices stay dense.
-        const f32 fogFar = std::min(std::clamp(fog.End, 20.0f, 500.0f), cameraFar);
+        const f32 fogFar = std::min(fog.GetFroxelReach(), cameraFar);
         const f32 fogNear = std::max(cameraNear, ClusteredLighting::kMinNearPlane);
 
         // Upload the froxel UBO.

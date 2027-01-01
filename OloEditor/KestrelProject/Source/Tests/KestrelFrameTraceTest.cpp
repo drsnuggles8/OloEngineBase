@@ -1382,7 +1382,9 @@ namespace Kestrel::Tests
         //    Place a building in sunlight, warm still-reuse to 0xf, disable invalidation,
         //    undo the building while paused, and verify the stale shadow stays behind!
         look(base + glm::vec2(45.0f, 35.0f), 0.25f, 95.0f, 0.42f);
-        ASSERT_NO_FATAL_FAILURE(apply(C::kPlace, placeBuildingCmd("kestrel.building.ticket_office")));
+        const auto staleOffice = placeBuildingCmd("kestrel.building.ticket_office");
+        ASSERT_NO_FATAL_FAILURE(apply(C::kPlace, staleOffice));
+        ASSERT_NO_FATAL_FAILURE(showOffice(staleOffice.Points[0]));
         const u64 negId = C::Find(*scene)->Records.Last().Id;
         Levers::SetShadowSavings(Levers::Tristate::On);
         for (u32 i = 0; i < 4; ++i)
@@ -1391,6 +1393,7 @@ namespace Kestrel::Tests
 
         Levers::SetFaultCsmStaticCacheNoInvalidation(true);
         ASSERT_NO_FATAL_FAILURE(apply(C::kUndo, C::ObjectCommand{ negId }));
+        ASSERT_NO_FATAL_FAILURE(hideOffice());
         renderFrame(0, 0.0f);
         const u8 staleMask = Renderer3D::GetCascadeCacheStats().StillReusedMask;
         const auto staleImg = CaptureUIComposite({}, kW, kH);

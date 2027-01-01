@@ -166,6 +166,9 @@ and caster lists they already change. No separate invalidation call exists.
   stays open, so off-screen casters toward the sun still cast into the view.
   - The slice starts at `kVisibleSliceNear` (0.89) of the previous split: `PBRCommon.glsl` blends
     into the next cascade over the last 10 % of a split, so 0.95 loses shadows in half that band.
+  - It ends at the cascade's own split, beyond which no surface is shadowed. The fog's light shafts
+    sample the last cascade further out, so with them on its slice ends where the froxel volume does
+    (`Renderer3D::GetLightShaftReach`).
   - `ReceiverPadTexels` widens the footprint by the filter's reach and the normal bias.
   - The moving half of a cached cascade is scissored to the rect `DynamicTexelRect` gives, and the
     next frame restores exactly that rect. So no caster leaves depth outside it, whatever its bounds
@@ -183,7 +186,7 @@ and caster lists they already change. No separate invalidation call exists.
   `CachedShadowCascadeEvidenceTest` (cached against rebuild-every-frame, byte for byte, on every
   path and both backends, with the negative control; a moving caster that leaves a still picture;
   one that reached over the edge of the visible slice, guests, and plants drawn without a GPU cull,
-  each gone before a turn of the camera), and
+  each gone before a turn of the camera; the light shaft of a caster beyond the last split), and
   `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`.
 
 ## Limits

@@ -139,6 +139,12 @@ namespace OloEngine
         return ddgiPass && ddgiPass->HasVolume();
     }
 
+    f32 Renderer3D::GetLightShaftReach()
+    {
+        const FogSettings& fog = s_Data.Scene.Fog;
+        return fog.Enabled && fog.EnableVolumetric && fog.EnableLightShafts ? fog.GetFroxelReach() : 0.0f;
+    }
+
     bool Renderer3D::IsDDGICollectingCasters()
     {
         if (s_Data.Frame.AuxCasterSink != nullptr)
