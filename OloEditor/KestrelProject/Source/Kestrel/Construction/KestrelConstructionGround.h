@@ -234,8 +234,8 @@ namespace Kestrel::Construction
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
 
     // Measures the area (in square metres) of natural, not-yet-cleared forest inside
-    // `areas` (ignoring `exclude`). Open snow, valley openings, above-treeline ground,
-    // and ground already cleared by another present record count as 0.
+    // `areas` (ignoring `exclude`). Open snow, valley openings, above-treeline ground, and
+    // ground cleared by another record that has been open count as 0.
     [[nodiscard]] OloEngine::GameCommandVerdict MeasureLiftClearing(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                                                     u64 exclude, std::span<const Footprint> areas, f64& clearedArea,
                                                                     TerrainRead read = TerrainRead::VerifySource);
