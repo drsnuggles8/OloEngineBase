@@ -2,7 +2,8 @@
 
 // Headless 1920x1080 pictures of the camera that follows somebody (issue #2370): in a chair, down the run and into
 // the restaurant, from behind and through their eyes, the card, and a snowfall that stands still while the view
-// turns. Run in its own process with OLO_KESTREL_FOLLOW_VISUAL=gl or vulkan. No window is shown. The PNGs
+// turns. Run in its own process with OLO_KESTREL_FOLLOW_VISUAL=gl or vulkan, and OLO_KESTREL_FOLLOW_ONLY=Chair (or Tow,
+// Skiing, Hut, Card) for a part of it. No window is shown. The PNGs
 // (KestrelFollow_<Backend>_<Scene>_<View>_<n>.png) go to git-ignored OloEditor/assets/tests/visual/; look at them.
 
 #include "OloEnginePCH.h"
@@ -15,9 +16,11 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/SyntheticInput.h"
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <filesystem>
 #include <format>
 #include <functional>
@@ -128,8 +131,13 @@ namespace Kestrel::Tests
             { "Hut", 130, [&](const auto&, const auto& guest)
               { return toTheDoor(guest); } },
         } };
+        const auto only = Env::Get("OLO_KESTREL_FOLLOW_ONLY");
+        const auto wanted = [&](const std::string_view name)
+        { return !only || only->empty() || only->find(name) != std::string::npos; };
         for (const auto& strip : strips)
         {
+            if (!wanted(strip.Name))
+                continue;
             for (const View view : { View::Behind, View::Eyes })
             {
                 const std::string name = std::format("{}_{}", strip.Name, view == View::Behind ? "Behind" : "Eyes");
@@ -147,6 +155,8 @@ namespace Kestrel::Tests
             }
         }
 
+        if (!wanted("Card"))
+            return;
         // The card, and the whole interface round it.
         const auto skier = find([](const auto&, const auto& guest)
                                 { return guest.Act == Guests::Activity::Skiing; });
@@ -156,6 +166,44 @@ namespace Kestrel::Tests
         hidden.Show();
         draw(30);
         capture("Card");
+
+        // A real click: the card opens, C follows, and a click on the card's button looks through their eyes.
+        SyntheticInput::Reset();
+        FC::Cut(scene);
+        resort.SetSpeed(0);
+        const auto* member = DrawnMember(scene, skier->Id);
+        ASSERT_TRUE(member);
+        const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member->Transform[3])) + glm::vec3(0.0f, 0.9f, 0.0f);
+        ASSERT_TRUE(StrategyCameraDriver::LookFrom(scene, scene.GetPrimaryCameraEntity().GetUUID(), resort.Camera().GetRig().GetSettings(),
+                                                   scene.AbsoluteToRebased(at), 0.4f, 0.9f, 40.0f));
+        draw(60);
+        const auto click = [&](const glm::vec2& pixel)
+        {
+            SyntheticInput::SetMousePosition(pixel);
+            draw(10);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
+            draw(4);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
+            draw(10);
+        };
+        const auto pixel = PixelOf(scene, at);
+        ASSERT_TRUE(pixel);
+        click(*pixel);
+        capture("Clicked");
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+        const auto middleOf = [&](const char* widget)
+        {
+            const auto& rect = scene.FindEntityByName(widget).GetComponent<UIResolvedRectComponent>();
+            return rect.m_Position + 0.5f * rect.m_Size;
+        };
+        click(middleOf("Follow Button"));
+        EXPECT_EQ(FC::Followed(scene), *skier) << "the button follows whoever was clicked";
+        click(middleOf("Follow Button"));
+        EXPECT_EQ(FC::Shown(scene), View::Eyes);
+        draw(60);
+        capture("CardEyes");
+        SyntheticInput::Reset();
+        FC::Show(scene, View::Behind);
         ASSERT_TRUE(hidden.Hide(scene));
 
         // Snow in the air while the clock stands: it stays where it is while the player looks around.

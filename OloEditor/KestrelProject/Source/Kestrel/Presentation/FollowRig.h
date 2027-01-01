@@ -125,6 +125,8 @@ namespace Kestrel::Follow
       private:
         void Move(f32 dt, const Subject* subject);
         void Turn(f32 dt, const Hands& hands);
+        // Never lost: they are always well inside the picture.
+        void KeepInPicture();
         [[nodiscard]] Pose FromBehind(f32 dt, const Around& around);
         [[nodiscard]] Pose FromTheEyes() const;
         // The steepest the camera must look down to see the place over the ground between.
@@ -151,7 +153,7 @@ namespace Kestrel::Follow
         f32 m_Distance = 6.0f;
         glm::vec2 m_BehindTurn{ 0.0f }, m_EyesTurn{ 0.0f };
         f32 m_Steeper = 0.0f; // than asked for, to see over the ground
-        f32 m_Free = 1.0e6f;  // metres behind them
+        f32 m_Free = 1.0f;    // the share of the distance with nothing in the way
         f32 m_Lift = 0.0f;
         f32 m_AtEyes = 0.0f; // 0 from behind, 1 at their eyes
         bool m_TooFast = false;

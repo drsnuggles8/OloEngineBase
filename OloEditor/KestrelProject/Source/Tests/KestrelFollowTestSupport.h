@@ -80,12 +80,11 @@ namespace Kestrel::Tests
             Apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
         }
 
-        // One displayed frame as the game has it: the step, the player's hands, everybody in place, the view.
-        void Frame(const OloEngine::StrategyCameraSample& hands = {}, f32 seconds = kFollowFrame)
+        // One displayed frame as the game has it: the step, the player's camera, everybody in place, the view.
+        void Frame(f32 seconds = kFollowFrame)
         {
             Valley->OnUpdateRuntime(OloEngine::Timestep{ seconds });
             GuestCrowd::Present(*Valley, seconds, false);
-            Camera().Step(*Valley, seconds, hands, {});
             FollowCamera::PresentFrame(*Valley, seconds);
         }
 

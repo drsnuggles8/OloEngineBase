@@ -176,6 +176,15 @@ namespace Kestrel.UI
             hud.LookAt(new Vector3(x, y, z), distance);
         }
 
+        /// <summary>As a click on somebody, a chair or a coach does (FollowCard).</summary>
+        public static void ChooseSomebody(uint kind, uint place, ulong id)
+        {
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.ChooseSomebody(new FollowTarget { Kind = kind, Place = place, Id = id });
+        }
+
         /// <summary>Plans a hut at an absolute place after the stage is set, seen from so many metres.</summary>
         public static void PlanHut(float x, float y, float z, float distance)
         {

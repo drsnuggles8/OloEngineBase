@@ -368,7 +368,9 @@ namespace Kestrel::Tests
                 const std::string when = std::format("guest {} frame {}", chosen->Id, i);
                 const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member->Transform[3])) + glm::vec3(0.0f, 1.0f, 0.0f);
                 const f32 off = std::acos(std::clamp(glm::dot(shown.Orientation * glm::vec3(0.0f, 0.0f, -1.0f), glm::normalize(at - shown.Position)), -1.0f, 1.0f));
-                EXPECT_LT(off, 0.39f) << when << ": out of the picture";
+                // With a house or a tree right behind them the camera is over their head and looks down.
+                const f32 metres = glm::distance(at, shown.Position);
+                EXPECT_LT(off, metres < 4.0f ? 0.6f : 0.39f) << when << ": out of the picture, seen from " << metres << " m";
                 ExpectClear(scene, shown.Position, when);
                 if (::testing::Test::HasFailure())
                     return;
@@ -426,64 +428,76 @@ namespace Kestrel::Tests
         resort.Frame();
         const auto guest = FindDrawnGuest(scene, IsSkiing);
         ASSERT_TRUE(guest);
-        StrategyCameraSample rest;
-        rest.Viewport = { 1920.0f, 1080.0f };
-        rest.Pointer = { 960.0f, 540.0f };
-        rest.OverWorld = rest.Keyboard = true;
-        const auto play = [&](const StrategyCameraSample& hands, const u32 frames)
+        struct Rested
+        {
+            Rested()
+            {
+                SyntheticInput::Reset();
+            }
+            ~Rested()
+            {
+                SyntheticInput::Reset();
+                Input::Update();
+                Input::DiscardPendingKeyPresses();
+            }
+        } rested;
+        const auto point = [](const f32 x)
+        { SyntheticInput::SetMousePosition({ x, 540.0f }); };
+        const auto play = [&](const u32 frames)
         {
             for (u32 i = 0; i < frames; ++i)
-                resort.Frame(hands);
+            {
+                // As the scripts say while no panel is under the pointer.
+                resort.Camera().Allow(true, true, true);
+                Input::Update();
+                resort.Frame();
+            }
         };
         const auto follows = [&]
         { return FC::Followed(scene) == *guest; };
-        play(rest, 2);
+        point(960.0f);
+        play(2);
         const glm::vec3 stood = GameEye(scene);
         ASSERT_TRUE(FC::Start(scene, *guest));
-        play(rest, 180);
+        play(180);
         ASSERT_TRUE(follows());
         EXPECT_LT(glm::distance(GameEye(scene), stood), 0.01f) << "the game's own camera waits";
 
         // The pointer lies at the edge, as it does when a player lets go of the mouse.
-        auto edge = rest;
-        edge.Pointer = { 1919.0f, 540.0f };
-        edge.EdgeMoves = false; // as the driver reads it while it is lent
-        play(edge, 60);
+        point(1'919.0f);
+        play(60);
         EXPECT_TRUE(follows());
-        play(rest, 60);
+        point(960.0f);
+        play(60);
 
         const auto before = Shown(scene);
-        auto wheel = rest;
-        wheel.WheelTotal = -4.0;
-        play(wheel, 120);
+        Input::OnMouseScrolled(0.0f, -4.0f);
+        play(120);
         EXPECT_TRUE(follows());
         EXPECT_GT(glm::distance(Shown(scene).Position, before.Position), 1.0f) << "further away";
-        auto turn = wheel;
-        turn.TurnButton = true;
-        play(turn, 1);
-        turn.Pointer.x += 400.0f;
-        play(turn, 30);
+        SyntheticInput::SetMouseButton(Mouse::ButtonRight, true);
+        play(1);
+        point(1'360.0f);
+        play(30);
         EXPECT_TRUE(follows());
         EXPECT_LT(std::abs(glm::dot(Shown(scene).Orientation, before.Orientation)), 0.99f) << "turned";
-        play(wheel, 2);
+        SyntheticInput::SetMouseButton(Mouse::ButtonRight, false);
+        point(960.0f);
+        play(2);
 
-        for (const auto& move : { std::function<void(StrategyCameraSample&)>([](auto& hands)
-                                                                             { hands.Forward = 1.0f; }),
-                                  std::function<void(StrategyCameraSample&)>([](auto& hands)
-                                                                             { hands.TurnRight = 1.0f; }),
-                                  std::function<void(StrategyCameraSample&)>([](auto& hands)
-                                                                             { hands.ZoomOut = 1.0f; }) })
+        for (const KeyCode key : { Key::W, Key::E, Key::PageDown })
         {
+            SCOPED_TRACE(static_cast<i32>(key));
             ASSERT_TRUE(FC::Start(scene, *guest));
-            play(wheel, 120);
+            play(120);
             const glm::vec3 shown = Shown(scene).Position;
-            auto hands = wheel;
-            move(hands);
-            play(hands, 1);
+            SyntheticInput::SetKey(key, true);
+            play(1);
+            SyntheticInput::SetKey(key, false);
             EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
             EXPECT_FALSE(resort.Camera().IsLent());
             EXPECT_LT(glm::distance(Shown(scene).Position, shown), 2.0f) << "no jump";
-            play(wheel, 60);
+            play(60);
             EXPECT_EQ(scene.GetPresentationOverride(), nullptr) << "the game's own view again";
             EXPECT_LT(glm::distance(GameEye(scene), shown), 60.0f) << "and it is there, not where it was before";
         }
@@ -694,7 +708,7 @@ namespace Kestrel::Tests
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
     // The card and its key in the real HUD; no GPU.
-    TEST(KestrelFollowCard, TheKeyFollowsWhoeverIsUnderThePointerAndEscLetsGo)
+    TEST(KestrelFollowCard, TheKeyFollowsWhoeverIsChosenThenChangesTheViewAndEscLetsGo)
     {
         ASSERT_TRUE(StartScriptRuntimeOnce());
         std::ifstream fixture(ProjectDirectory() / "Fixtures" / "cp2-first-business.json"), season(ProjectDirectory() / "Fixtures" / "cp2-first-business-season.json");
@@ -717,8 +731,6 @@ namespace Kestrel::Tests
             {
                 scene->OnUpdateRuntimeFixed(Timestep{ kFrame }, kFrame);
                 GuestCrowd::Present(*scene, kFrame, false);
-                if (auto* driver = StrategyCameraDriver::Find(*scene))
-                    driver->StepView(*scene, kFrame);
                 FC::PresentFrame(*scene, kFrame);
             }
         };
@@ -741,54 +753,34 @@ namespace Kestrel::Tests
         ASSERT_TRUE(guest) << "nobody came";
         ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }).Accepted);
         play(4);
-        const auto* member = DrawnMember(*scene, guest->Id);
-        if (!member)
-        {
+        if (!DrawnMember(*scene, guest->Id))
             guest = FindDrawnGuest(*scene, [](const Guests::Guest&)
                                    { return true; });
-            ASSERT_TRUE(guest);
-            member = DrawnMember(*scene, guest->Id);
-        }
-        const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member->Transform[3])) + glm::vec3(0.0f, 0.9f, 0.0f);
+        ASSERT_TRUE(guest);
+        // As a click on them does: where the pointer is on the mountain is known only to a drawn picture
+        // (KestrelFollowVisualEvidenceTest clicks).
         ScriptClass checks("Kestrel.UI", "ThemeChecks");
-        MonoMethod* lookAt = checks.GetMethod("LookAt", 4);
-        ASSERT_NE(lookAt, nullptr);
-        f32 distance = 40.0f;
-        glm::vec3 place = at;
-        void* arguments[4] = { &place.x, &place.y, &place.z, &distance };
-        bool threw = false;
-        (void)checks.InvokeMethod(nullptr, lookAt, arguments, &threw);
-        ASSERT_FALSE(threw);
-        play(3);
-        // Where they are on the screen.
-        const auto* camera = StrategyCameraDriver::Find(*scene);
-        ASSERT_NE(camera, nullptr);
-        glm::vec2 pointer(640.0f, 360.0f);
-        f32 nearest = 1.0e9f;
-        for (f32 x = 100.0f; x < 1'180.0f; x += 2.0f)
+        MonoMethod* choose = checks.GetMethod("ChooseSomebody", 3);
+        ASSERT_NE(choose, nullptr);
+        const auto chooseGuest = [&]
         {
-            for (f32 y = 100.0f; y < 620.0f; y += 2.0f)
-            {
-                glm::vec3 from(0.0f), way(0.0f);
-                if (!scene->RenderedCameraScreenToWorldRay({ x / 1280.0f, 1.0f - y / 720.0f }, from, way))
-                    continue;
-                const glm::vec3 to = scene->AbsoluteToRebased(at) - from;
-                const f32 off = glm::length(to - way * glm::dot(to, way));
-                if (off < nearest)
-                {
-                    nearest = off;
-                    pointer = { x, y };
-                }
-            }
-        }
-        ASSERT_LT(nearest, 0.3f);
-        SyntheticInput::SetMousePosition(pointer);
-        play(4);
+            u32 kind = static_cast<u32>(guest->What);
+            void* arguments[3] = { &kind, &guest->Place, &guest->Id };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, choose, arguments, &threw);
+            EXPECT_FALSE(threw);
+            play(4);
+        };
         const auto shown = [&]
         { return scene->FindEntityByName("Follow Card").GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x < 50'000.0f; };
         EXPECT_FALSE(shown());
         press(Key::C);
-        ASSERT_EQ(FC::Followed(*scene).What, FC::Kind::Person);
+        EXPECT_EQ(FC::Followed(*scene).What, FC::Kind::Nobody) << "nobody is chosen";
+        chooseGuest();
+        EXPECT_TRUE(shown());
+        EXPECT_EQ(FC::Followed(*scene).What, FC::Kind::Nobody) << "the card alone moves nothing";
+        press(Key::C);
+        ASSERT_EQ(FC::Followed(*scene), *guest);
         EXPECT_TRUE(shown());
         EXPECT_NE(scene->FindEntityByName("Follow Words").GetComponent<UITextComponent>().m_Text.find("Guest"), std::string::npos);
         EXPECT_EQ(FC::Shown(*scene), View::Behind);
@@ -803,22 +795,10 @@ namespace Kestrel::Tests
         play(60);
         EXPECT_EQ(scene->GetPresentationOverride(), nullptr);
 
-        // A click opens the card without following; a click beside them puts it away.
-        (void)checks.InvokeMethod(nullptr, lookAt, arguments, &threw);
-        play(3);
-        const auto click = [&]
-        {
-            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
-            play(2);
-            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
-            play(2);
-        };
-        click();
+        // Esc puts the card away as well.
+        chooseGuest();
         EXPECT_TRUE(shown());
-        EXPECT_EQ(FC::Followed(*scene).What, FC::Kind::Nobody);
-        SyntheticInput::SetMousePosition({ 200.0f, 560.0f });
-        play(2);
-        click();
+        press(Key::Escape);
         EXPECT_FALSE(shown());
         FC::Cut(*scene);
     }

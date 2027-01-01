@@ -35,7 +35,7 @@ namespace Kestrel::Follow
         constexpr f32 kWayInView = 0.8f;
         constexpr f32 kPeopleSki = 14.0f;
         // Of the distance: no further from the middle of the picture, whose edge is at 0.41.
-        constexpr f32 kInPicture = 0.3f;
+        constexpr f32 kInPicture = 0.27f;
 
         constexpr f32 kFarAbove = 0.75f; // radians above the line behind them, from far away
         constexpr f32 kNear = 50.0f, kFar = 300.0f;
@@ -45,7 +45,8 @@ namespace Kestrel::Follow
         constexpr f32 kHeadReach = 0.75f;
         constexpr f32 kWallRoom = 0.6f;
         constexpr f32 kTightest = 0.5f;
-        constexpr f32 kOverHead = 1.9f;
+        constexpr f32 kOverHead = 2.6f;
+        constexpr f32 kInDoorway = -0.3f;
         // Further than this a tree or a house does not fill the view, and the camera rises over it.
         constexpr f32 kBeside = 50.0f;
 
@@ -154,6 +155,12 @@ namespace Kestrel::Follow
         m_Above += (m_Subject.Above - m_Above) * Gone(dt, kPosture);
     }
 
+    void Rig::KeepInPicture()
+    {
+        if (const f32 behind = glm::length(m_Behind), most = kInPicture * m_Distance * m_Free; behind > most)
+            m_Behind *= most / behind;
+    }
+
     void Rig::Turn(const f32 dt, const Hands& hands)
     {
         glm::vec2& turn = m_View == View::Eyes ? m_EyesTurn : m_BehindTurn;
@@ -166,9 +173,7 @@ namespace Kestrel::Follow
         const f32 wide = kWayInView * std::max(m_Speed - kPeopleSki, 0.0f) * std::clamp(m_Chosen / m_Subject.Usual, 0.4f, 3.0f);
         const f32 wanted = std::min(std::max(m_Chosen, wide), kFarthestMetres);
         m_Distance *= std::exp(std::log(wanted / m_Distance) * Gone(dt, std::abs(hands.Zoom) > 0.0f || wanted > m_Distance ? kDrawBack : kDrawNear));
-        // Never lost: they are always well inside the picture.
-        if (const f32 behind = glm::length(m_Behind), most = kInPicture * m_Distance; behind > most)
-            m_Behind *= most / behind;
+        KeepInPicture();
     }
 
     std::optional<f32> Rig::Floor(const glm::vec3& at, const Around& around, const bool overAll)
@@ -237,8 +242,8 @@ namespace Kestrel::Follow
         f32 free = distance;
         const auto until = [&](const auto& solid)
         {
-            // Whoever stands in a doorway or under a branch is not shut in by it.
-            if (Inside(solid, place, kWallRoom))
+            // Whoever stands in a doorway or under a branch is not shut in by it; in front of it they are.
+            if (Inside(solid, place, kInDoorway))
                 return;
             for (f32 at = kStep; at < free; at += kStep)
             {
@@ -264,7 +269,7 @@ namespace Kestrel::Follow
 
     Pose Rig::FromBehind(const f32 dt, const Around& around)
     {
-        const glm::vec3 place = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Middle, 0.0f);
+        glm::vec3 place = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Middle, 0.0f);
         const f32 farAway = glm::smoothstep(kNear, kFar, m_Distance);
         const f32 yaw = m_Yaw + m_BehindTurn.x;
         // Turned to the side or round to the front, the line behind them is no longer the slope's.
@@ -274,18 +279,13 @@ namespace Kestrel::Follow
         const f32 pitch = std::clamp(asked + m_Steeper, kPitchLeast, kPitchMost);
         const glm::vec3 back = -DirectionOf(yaw, pitch);
 
-        f32 distance = m_Distance;
-        if (distance <= kBeside)
-        {
-            // In front of a tree at once; away again slowly, or a wood would shake the view.
-            const f32 free = FreeBehind(place, back, distance, around);
-            m_Free = free < distance ? std::min(free, m_Free + (free - m_Free) * (free < m_Free ? 1.0f : Gone(dt, kRoomAgain)))
-                                     : m_Free + (distance - m_Free) * Gone(dt, kRoomAgain);
-            distance = std::clamp(m_Free, std::min(kTightest, distance), distance);
-        }
-        else
-            m_Free = distance;
-        m_Free = std::min(m_Free, m_Distance);
+        // In front of a tree at once; away again slowly, or a wood would shake the view.
+        const f32 free = m_Distance > kBeside ? 1.0f : std::max(FreeBehind(place, back, m_Distance, around), kTightest) / m_Distance;
+        m_Free = free < m_Free ? free : m_Free + (free - m_Free) * Gone(dt, kRoomAgain);
+        const f32 distance = m_Distance * m_Free;
+        // Suddenly nearer, the camera has to be closer to where they are too.
+        KeepInPicture();
+        place = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Middle, 0.0f);
 
         Pose pose;
         pose.Position = place + back * distance;
@@ -294,12 +294,14 @@ namespace Kestrel::Follow
         // They are a little below the middle, and where they go is in the picture.
         const glm::vec3 aim = place + glm::vec3(0.0f, 0.08f * distance, 0.0f);
 
-        const auto floor = Floor(pose.Position, around, m_Distance > kBeside);
+        // At the clock's speeds the camera's own way cuts through what they go round.
+        const bool overAll = m_Distance > kBeside || m_Speed > kCalmMetresPerSecond;
+        const auto floor = Floor(pose.Position, around, overAll);
         const f32 lift = floor ? std::max(*floor - pose.Position.y, 0.0f) : 0.0f;
         m_Lift += (lift - m_Lift) * Gone(dt, lift > m_Lift ? 0.08f : 0.7f);
         pose.Position.y += m_Lift;
         // Softly, but never in it. What was raised may meet something else.
-        if (const auto hard = Floor(pose.Position, around, m_Distance > kBeside); hard && pose.Position.y < *hard - 0.15f)
+        if (const auto hard = Floor(pose.Position, around, overAll); hard && pose.Position.y < *hard - 0.15f)
         {
             m_Lift += *hard - 0.15f - pose.Position.y;
             pose.Position.y = *hard - 0.15f;
@@ -338,8 +340,8 @@ namespace Kestrel::Follow
             return m_Pose = behind;
         const f32 share = m_AtEyes * m_AtEyes * (3.0f - 2.0f * m_AtEyes);
         m_Pose = Between(behind, FromTheEyes(), share);
-        // Over the head, not through it.
-        m_Pose.Position.y += 2.2f * share * (1.0f - share);
+        // Over the head, not through it, which is a hand's breadth from where the eyes are.
+        m_Pose.Position.y += 2.2f * std::sqrt(share * (1.0f - share));
         return m_Pose;
     }
 } // namespace Kestrel::Follow

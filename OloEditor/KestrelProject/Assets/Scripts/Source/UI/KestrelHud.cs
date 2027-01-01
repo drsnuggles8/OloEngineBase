@@ -561,6 +561,8 @@ namespace Kestrel.UI
                 ? target
                 : default;
 
+        internal void ChooseSomebody(FollowTarget target) => m_Follow.Choose(target);
+
         // C follows whoever is chosen, or else whoever is under the pointer, and then changes the view. With the
         // interface hidden only the view: nobody sees whom the pointer is on.
         private void HandleFollow(float dt, Vector2 cursor, Vector2 viewport)
