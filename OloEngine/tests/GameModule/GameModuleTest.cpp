@@ -1091,7 +1091,7 @@ namespace OloEngine::Tests
         const UUID marker = scene->CreateEntity("AfterTheSave").GetUUID();
         {
             // What a refusal says it loads.
-            GameModuleRegistry range{ kTestGameModule }, single{ kTestGameModule };
+            GameModuleRegistry range{ std::string(kTestGameModule) }, single{ std::string(kTestGameModule) };
             range.SetSaveVersion(3, 2);
             single.SetSaveVersion(3);
             EXPECT_EQ(range.DescribeLoadedSaveVersions(), "2 to 3");
