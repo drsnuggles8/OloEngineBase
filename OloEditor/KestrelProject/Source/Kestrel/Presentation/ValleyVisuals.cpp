@@ -1684,12 +1684,13 @@ namespace Kestrel::ValleyVisuals
             return coach.At.Position + LeftOf(forward) * left + forward * (ahead * std::cos(coach.Pitch)) + glm::vec3(0.0f, ahead * std::sin(coach.Pitch), 0.0f);
         }
 
-        // Where somebody takes the skis from the coach, or puts them up: behind it, in one of four places. TakeSkis
+        // Where somebody takes the skis from the coach, or puts them up: behind it, in one of four places, one after
+        // the other: they come out in the order of their numbers, and two at one place stand in each other. TakeSkis
         // (people_motion.py) is made for this distance, with the skis leaning at its back.
         [[nodiscard]] Spot RackOf(const Coach& coach, u64 guest)
         {
             constexpr f32 kBack = -4.16f, kReach = 0.62f;
-            return { ByCoach(coach, -0.9f + 0.6f * std::floor(4.0f * Unit(guest, 51)), kBack - kReach), coach.At.Yaw };
+            return { ByCoach(coach, -0.9f + 0.6f * static_cast<f32>(guest % 4), kBack - kReach), coach.At.Yaw };
         }
 
         // Between the coach's door and its rack, along its side; and between the rack and somebody's place at the stop.
@@ -1991,11 +1992,22 @@ namespace Kestrel::ValleyVisuals
             world.CoachAlong.clear();
         world.CoachAt = now;
 
+        constexpr f32 kMaxResumeSpeed = 14.0f;
+        // One that was held is still on its way when by the timetable it stands at the stop or has gone: it drives there, it
+        // does not appear there.
+        const auto keyOf = [](const Coach& coach)
+        { return (coach.Run << 4) | (coach.Index & 0xFu); };
+        const auto late = [&](const Coach& coach)
+        {
+            const auto was = world.CoachAlong.find(keyOf(coach));
+            return was != world.CoachAlong.end() && coach.Along - was->second > kMaxResumeSpeed * dt + 0.01f;
+        };
+
         // Only check when at least one coach is visible and moving (door closed).
         bool anyMoving = false;
         for (const Coach& coach : coaches)
         {
-            if (!coach.Hidden && coach.Door <= 0.01f && std::abs(coach.Along - world.StandsAt) > 0.5f)
+            if (late(coach) || (!coach.Hidden && coach.Door <= 0.01f && std::abs(coach.Along - world.StandsAt) > 0.5f))
             {
                 anyMoving = true;
                 break;
@@ -2017,7 +2029,6 @@ namespace Kestrel::ValleyVisuals
         // Project a person onto world.Drive within [minAlong, maxAlong], returning its Drive distance if within lane width.
         constexpr f32 kCoachHalfWidth = 2.0f; // 1.35 m coach half-width + person clearance
         constexpr f32 kStopBuffer = 2.2f;     // stop this far in front of a person on the road
-        constexpr f32 kMaxResumeSpeed = 14.0f;
 
         auto firstBlocker = [&](f32 fromAlong, f32 toAlong) -> std::optional<f32>
         {
@@ -2056,8 +2067,9 @@ namespace Kestrel::ValleyVisuals
         std::unordered_map<u64, f32> frontOfRun;
         for (Coach& coach : coaches)
         {
-            const u64 key = (coach.Run << 4) | (coach.Index & 0xFu);
-            if (coach.Hidden || coach.Door > 0.01f || std::abs(coach.Along - world.StandsAt) <= 0.5f)
+            const u64 key = keyOf(coach);
+            const bool isLate = late(coach);
+            if (!isLate && (coach.Hidden || coach.Door > 0.01f || std::abs(coach.Along - world.StandsAt) <= 0.5f))
             {
                 world.CoachAlong[key] = coach.Along;
                 frontOfRun[coach.Run] = coach.Along;
@@ -2086,6 +2098,8 @@ namespace Kestrel::ValleyVisuals
                 const glm::vec3 behind = world.Drive.At(clamped - 2.4f).Position;
                 const glm::vec3 axis = ahead - behind;
                 coach.Along = clamped;
+                if (isLate)
+                    coach.Door = 0.0f;
                 coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
                 coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
                 coach.Hidden = std::min(clamped, driveLen - clamped) + kHalfCoach < kPartition;

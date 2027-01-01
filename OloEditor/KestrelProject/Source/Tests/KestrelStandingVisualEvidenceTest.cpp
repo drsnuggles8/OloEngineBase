@@ -15,6 +15,8 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/ValleyVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -24,6 +26,7 @@
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
 
 #include <glm/gtc/quaternion.hpp>
@@ -58,6 +61,9 @@ namespace Kestrel::Tests
         ResetWaterSystems();
         auto scene = Scene::Create();
         scene->SetRenderingEnabled(false);
+        // The game's scene first, as the game does: how snow on the ground looks is the scene's and not in a save, and
+        // without it the ground is bare grass in January.
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
         scene->PinGameContent();
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, payload));
         // The HUD's scripts do not run here, so its canvases would only show placeholders.
@@ -152,6 +158,23 @@ namespace Kestrel::Tests
             const glm::vec3 high = ground(top - 10.0f * up + 30.0f * side) + glm::vec3(0.0f, 16.0f, 0.0f);
             ASSERT_NO_FATAL_FAILURE(shoot("Top" + tag, high, top + glm::vec3(0.0f, 1.0f, 0.0f)));
             ASSERT_NO_FATAL_FAILURE(shoot("Wide" + tag, foot - 60.0f * up + glm::vec3(0.0f, 110.0f, 0.0f), foot));
+        }
+        // Who is beside or on the road in those pictures, and why: whoever crosses it may be there, whoever waits may not.
+        TArray<LiftBoarding::KeepOut> keepOut;
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(*scene, valley);
+        ValleyVisuals::CollectKeepOuts(*scene, &valley, keepOut);
+        for (const auto& body : GuestCrowd::Members(*scene))
+        {
+            for (const auto& member : body)
+            {
+                const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                const auto* guest = GuestCrowd::GuestShown(*scene, Lifts::kGuestRiderBit | member.StableID);
+                if (guest && std::ranges::any_of(keepOut, [&](const auto& one)
+                                                 { return one.Road && one.Contains({ at.x, at.z }, 2.0f); }))
+                    std::cout << "[Standing] by the road: guest " << member.StableID << " act " << static_cast<u32>(guest->Act) << " since "
+                              << guest->Since << " until " << guest->WakeAt << " at " << at.x << ", " << at.z << "\n";
+            }
         }
         for (const auto& school : SkiSchool::SchoolsOf(*scene))
             ASSERT_NO_FATAL_FAILURE(shoot("School", school.Center + glm::vec3(40.0f, 38.0f, 40.0f), school.Center));

@@ -172,84 +172,53 @@ namespace Kestrel::Tests
         ValleyVisuals::Refresh(*scene, valley);
         ASSERT_FALSE(valley.Drive.Points.IsEmpty());
 
-        // Pick a point on the incoming road well before the turning circle.
-        const f32 along = std::max(valley.StandsAt - 80.0f, 60.0f);
-        const auto onRoad = valley.Drive.At(along);
-        // Advance to when the first morning coach is approaching that spot.
-        const auto* clock = Clock::Find(*scene);
-        const auto config = Clock::ConfigOf(*clock);
+        // Somebody stands in the middle of the lane, well before the turning circle, until a minute after it should have come by, and then goes.
+        const glm::vec3 person = valley.Drive.At(std::max(valley.StandsAt - 80.0f, 60.0f)).Position;
+        const auto config = Clock::ConfigOf(*Clock::Find(*scene));
         const auto run = Arrival::NextEntering(Clock::Now(*scene), config);
         ASSERT_TRUE(run.has_value());
-        const u64 approachTime = (run->Enters() + Arrival::Tuning::kRideSeconds / 2) / 60 * 60;
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, approachTime));
-
-        // Put a guest standing right on the road at `onRoad.Position` by creating a Deciding guest at a node there.
-        const u64 roadNode = 999'001;
-        PisteNetwork::Node node;
-        node.Key = roadNode;
-        node.Position = { static_cast<i32>(std::llround(onRoad.Position.x * 100.0f)),
-                          static_cast<i32>(std::llround(onRoad.Position.z * 100.0f)) };
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, PisteNetwork::kEditNode, node));
-
-        auto& guests = Guests::Ensure(*scene);
-        Guests::Guest g;
-        g.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
-        g.Home = roadNode;
-        g.Where = roadNode;
-        g.Since = Clock::Now(*scene);
-        g.WakeAt = g.Since + 3'600;
-        g.Act = Guests::Activity::Deciding;
-        g.Mood = 700;
-        g.Skill = 500;
-        g.StaminaSeconds = Guests::Tuning::kStaminaMax;
-        guests.Present.Add(g);
-        Guests::Recount(guests);
-
-        // Step through the coach's passage at watch speed and verify no coach ever overlaps the guest!
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
-        GuestCrowd::ProxyWorld world;
-        GuestCrowd::Refresh(*scene, world);
-        std::array<GuestCrowd::BodyClips, GuestCrowd::kMaxBodies> clips{};
-        GuestCrowd::Frame prev, cur;
-        f64 now = GuestCrowd::PresentationSeconds(*scene);
-        f32 minClearance = std::numeric_limits<f32>::max();
-        bool sawCoach = false;
-        // Until one has come right up to that person, and long enough after for it to drive on if it did not stop.
-        for (u32 step = 0, after = 0; step < 4'000 && after < 80; ++step, after += minClearance < 6.0f)
+        struct Passage
         {
-            now += 0.25;
-            GuestCrowd::BuildMembers(*scene, world, now, static_cast<f32>(step) * 0.25f, clips, prev, cur);
-            // Find the guest's actual drawn position
-            std::optional<glm::vec3> guestPos;
-            for (const auto& body : cur.Members)
+            f32 Nearest = std::numeric_limits<f32>::max(); // while somebody stands there, metres from the coach's side
+            bool DroveOn = false;                          // past that place, once nobody did
+            f32 Fastest = 0.0f;
+        };
+        const auto drive = [&](bool stops)
+        {
+            Passage passage;
+            std::map<std::pair<u64, u32>, f32> before;
+            constexpr f64 kStep = 0.1;
+            const f64 from = static_cast<f64>(run->Enters());
+            const f64 goes = from + Arrival::Tuning::kRideSeconds + 60.0;
+            for (f64 now = from; now < goes + 240.0; now += kStep)
             {
-                for (const auto& m : body)
+                TArray<ValleyVisuals::Coach> coaches;
+                ValleyVisuals::PlaceCoaches(valley, Guests::Find(*scene), config, now, coaches);
+                const bool there = now < goes;
+                if (stops)
+                    ValleyVisuals::HoldCoachesForPeople(valley, now, there ? std::span(&person, 1) : std::span<const glm::vec3>{}, coaches);
+                for (const auto& coach : coaches)
                 {
-                    if (m.StableID == (g.Id & ~Lifts::kGuestRiderBit))
-                        guestPos = scene->RebasedToAbsolute(glm::vec3(m.Transform[3]));
+                    const glm::vec2 offset(person.x - coach.At.Position.x, person.z - coach.At.Position.z), ahead(std::sin(coach.At.Yaw), std::cos(coach.At.Yaw));
+                    const f32 along = glm::dot(offset, ahead), across = std::abs(glm::dot(offset, glm::vec2(ahead.y, -ahead.x)));
+                    if (there && !coach.Hidden)
+                        passage.Nearest = std::min(passage.Nearest, std::max(std::abs(along) - 4.3f, across - 1.35f)); // half a coach
+                    passage.DroveOn |= !there && coach.Along > valley.StandsAt - 1.0f;
+                    const auto [was, first] = before.try_emplace({ coach.Run, coach.Index }, coach.Along);
+                    if (!first)
+                        passage.Fastest = std::max(passage.Fastest, static_cast<f32>((coach.Along - was->second) / kStep));
+                    was->second = coach.Along;
                 }
             }
-            ASSERT_TRUE(guestPos.has_value());
-            for (const auto& coach : cur.Coaches)
-            {
-                if (coach.Hidden)
-                    continue;
-                sawCoach = true;
-                const glm::vec2 diff(guestPos->x - coach.At.Position.x, guestPos->z - coach.At.Position.z);
-                const glm::vec2 fwd(std::sin(coach.At.Yaw), std::cos(coach.At.Yaw));
-                const glm::vec2 right(fwd.y, -fwd.x);
-                const f32 alongCoach = std::abs(glm::dot(diff, fwd));
-                const f32 acrossCoach = std::abs(glm::dot(diff, right));
-                // Coach box is ~4.3m half-length x ~1.35m half-width.
-                const f32 boxDist = std::max(alongCoach - 4.3f, acrossCoach - 1.35f);
-                minClearance = std::min(minClearance, boxDist);
-            }
-            std::swap(prev, cur);
-        }
-        EXPECT_TRUE(sawCoach) << "control: a coach drove along the road";
-        std::cout << "[CoachSafety] minClearance=" << minClearance << " m\n";
-        EXPECT_LT(minClearance, 6.0f) << "control: a coach came up to that person";
-        EXPECT_GT(minClearance, 0.2f) << "coach drove through the guest on the road!";
+            return passage;
+        };
+        const auto through = drive(false), held = drive(true);
+        std::cout << "[CoachSafety] " << through.Nearest << " m without, " << held.Nearest << " m with the stop, at most " << held.Fastest << " m/s\n";
+        EXPECT_LT(through.Nearest, 0.0f) << "control: it would have driven through them";
+        EXPECT_GT(held.Nearest, 0.5f) << "a coach drove through somebody on the road";
+        EXPECT_LT(held.Nearest, 6.0f) << "control: it came up to them";
+        EXPECT_TRUE(held.DroveOn) << "and waits no longer than they stand there";
+        EXPECT_LT(held.Fastest, 20.0f) << "nor does it leap to where it would have been";
     }
 
     // Point 16: ski lessons stay off roads and pistes, on a level place beside the school.
