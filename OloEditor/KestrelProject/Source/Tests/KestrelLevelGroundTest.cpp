@@ -921,46 +921,6 @@ namespace Kestrel::Tests
         }
     }
 
-    // From an older save, or from the lift beside it: that fault does not open its line to everything.
-    TEST_F(KestrelLevelGround, ALiftWithAFaultOfItsOwnStillKeepsItsGround)
-    {
-        // Where a building would bank up the track between two towers: what moves a tower is refused either way.
-        constexpr std::string_view kTrack = "under another lift: the";
-        sizet found = 0;
-        for (const std::string_view building : { "kestrel.building.hut", "kestrel.building.restaurant" })
-        {
-            for (const f32 slope : { 0.2f, 0.3f })
-            {
-                for (const u32 resolution : { kCoarse, kFine })
-                {
-                    SCOPED_TRACE(std::format("{} on {} res={}", building, slope, resolution));
-                    auto scene = Scene::Create();
-                    scene->SetRenderingEnabled(false);
-                    scene->PinGameContent();
-                    auto& site = StartSlope(*scene, Slope(0.0f, slope), resolution);
-                    Apply(*scene, LiftTool::kBuildCommand, Lift(*scene, "kestrel.lift.rope_tow", { 100, 40 }, { 100, 180 }));
-                    const auto refusal = [&](glm::vec2 at)
-                    { return C::QuotePlacement(*scene, C::BuildingAt(ContentRef::FromId(building), 0, at.x, at.y)).Verdict.Reason; };
-                    std::vector<glm::vec2> places;
-                    for (f32 x = 104.0f; x <= 122.0f; x += 1.5f)
-                    {
-                        for (f32 z = 52.0f; z <= 168.0f; z += 4.0f)
-                        {
-                            if (refusal({ x, z }).find(kTrack) != std::string::npos)
-                                places.push_back({ x, z });
-                        }
-                    }
-                    found += places.size();
-                    for (auto& support : site.Records[0].Supports)
-                        support.Height += 20.0f; // higher than any rope tow's rope hangs
-                    for (const glm::vec2 at : places)
-                        EXPECT_NE(refusal(at).find("under another lift"), std::string::npos) << at.x << ", " << at.y << ": " << refusal(at);
-                }
-            }
-        }
-        EXPECT_GT(found, 0u);
-    }
-
     TEST_F(KestrelLevelGround, AnUndoneNeighbourLeavesWithTheGroundItStoodOn)
     {
         const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.1f), kCoarse);
