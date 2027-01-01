@@ -1021,9 +1021,16 @@ namespace OloEngine::Tests
             registry.SetSaveVersion(3);
         }
 
+        void RegisterTestGameModuleSaveVersion3ReadingFrom2(GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetSaveVersion(3, 2);
+        }
+
         // A digest of every counter's total, plus a salt the test moves to make
         // the restored world digest differently from the saved one.
         u64 s_CounterDigestSalt = 0;
+        u32 s_CounterDigestVersion = 1; // the recipe's
 
         void RegisterDigestedTestGameModule(GameModuleRegistry& registry)
         {
@@ -1032,7 +1039,7 @@ namespace OloEngine::Tests
                                     {
                                         GameStateDigest digest;
                                         digest.Scheme = "test-counters";
-                                        digest.Version = 1;
+                                        digest.Version = s_CounterDigestVersion;
                                         u64 value = s_CounterDigestSalt;
                                         for (auto [entity, counter] : scene.GetAllEntitiesWith<GameModuleTestCounter>().each())
                                             value = value * 1'000'003u + static_cast<u64>(counter.Total * 16.0f);
@@ -1065,6 +1072,70 @@ namespace OloEngine::Tests
         ASSERT_TRUE(same.IsInstalled());
         EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::Restored) << "positive control";
         EXPECT_FALSE(scene->TryGetEntityWithUUID(marker).has_value());
+    }
+
+    // A module that names the oldest version its blocks still read (SetSaveVersion) takes a save of it, and still no
+    // newer one and none before.
+    TEST(GameModuleSaveGameTest, ACheckpointOfAnOlderModuleSaveVersionTheModuleStillReadsIsRestored)
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->CreateEntity("Counter").AddComponent<GameModuleTestCounter>().Step = 3.0f;
+        const auto saved = [&](GameModuleHost::RegisterFn module)
+        {
+            GameModuleHost::ScopedModuleForTesting writer{ kTestGameModule, module };
+            EXPECT_TRUE(writer.IsInstalled());
+            return SaveGameSerializer::CaptureSceneState(*scene);
+        };
+        const std::vector<u8> one = saved(&RegisterTestGameModule), two = saved(&RegisterTestGameModuleSaveVersion2), three = saved(&RegisterTestGameModuleSaveVersion3);
+        const UUID marker = scene->CreateEntity("AfterTheSave").GetUUID();
+        {
+            // What a refusal says it loads.
+            GameModuleRegistry range{ std::string(kTestGameModule) }, single{ std::string(kTestGameModule) };
+            range.SetSaveVersion(3, 2);
+            single.SetSaveVersion(3);
+            EXPECT_EQ(range.DescribeLoadedSaveVersions(), "2 to 3");
+            EXPECT_EQ(single.DescribeLoadedSaveVersions(), "3");
+        }
+        {
+            GameModuleHost::ScopedModuleForTesting reader{ kTestGameModule, &RegisterTestGameModuleSaveVersion3ReadingFrom2 };
+            ASSERT_TRUE(reader.IsInstalled());
+            EXPECT_EQ(SaveGameSerializer::Restore(*scene, one), SaveGameRestoreResult::IncompatibleModuleVersion) << "older than the oldest";
+            EXPECT_TRUE(scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the scene";
+            EXPECT_EQ(SaveGameSerializer::Restore(*scene, three), SaveGameRestoreResult::Restored) << "its own";
+            EXPECT_EQ(SaveGameSerializer::Restore(*scene, two), SaveGameRestoreResult::Restored) << "the oldest it reads";
+            EXPECT_FALSE(scene->TryGetEntityWithUUID(marker).has_value());
+        }
+        GameModuleHost::ScopedModuleForTesting older{ kTestGameModule, &RegisterTestGameModuleSaveVersion2 };
+        ASSERT_TRUE(older.IsInstalled());
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, three), SaveGameRestoreResult::IncompatibleModuleVersion) << "a newer one";
+    }
+
+    // Its digest may be of an older recipe, which no restored world gives: that is no mismatch. Of the same recipe it still is.
+    TEST(GameModuleSaveGameTest, AnOlderSaveIsComparedWithItsDigestOnlyIfTheRecipeIsStillTheSame)
+    {
+        constexpr auto older = [](GameModuleRegistry& registry)
+        { RegisterDigestedTestGameModule(registry); registry.SetSaveVersion(2); };
+        constexpr auto newer = [](GameModuleRegistry& registry)
+        { RegisterDigestedTestGameModule(registry); registry.SetSaveVersion(3, 2); };
+        TGuardValue<u64> resetSalt(s_CounterDigestSalt, 0);
+        TGuardValue<u32> resetVersion(s_CounterDigestVersion, 1);
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->CreateEntity("Counter").AddComponent<GameModuleTestCounter>() = { 3.0f, 42.0f };
+        std::vector<u8> save;
+        {
+            GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, older };
+            ASSERT_TRUE(module.IsInstalled());
+            save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty());
+        }
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, newer };
+        ASSERT_TRUE(module.IsInstalled());
+        s_CounterDigestSalt = 1;
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::StateMismatch) << "the same recipe, another world";
+        s_CounterDigestVersion = 2;
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::Restored) << "another recipe";
     }
 
     // The payload carries the module's state digest, and the staged world must

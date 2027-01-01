@@ -18,6 +18,7 @@
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LookAhead.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -259,6 +260,9 @@ namespace Kestrel::Tests
                     // Over a run of a second beside a station it stands.
                     if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id) || act.By.Rest != 0 || act.By.OffLift != 0)
                         continue;
+                    // Whoever stops for breath beside the run stands there, and starts from there (#2358).
+                    if (act.After.Day.Standing == Guests::Halt::Breather || act.After.Day.Standing == Guests::Halt::AfterBreather)
+                        continue;
                     ++onward;
                     stopped += pace[id] < 0.02f;
                 }
@@ -445,17 +449,21 @@ namespace Kestrel::Tests
 
         ASSERT_NO_FATAL_FAILURE(watched.Watch());
         std::map<u64, glm::vec3> before;
+        f64 then = GC::PresentationSeconds(scene);
         const auto run = [&](u32 frames)
         {
             for (u32 i = 0; i < frames; ++i)
             {
                 scene.OnUpdateRuntime(Timestep{ kFrame });
                 GC::Present(scene, kFrame, false);
+                // An order takes a moment of its own between two frames.
+                const f64 passed = GC::PresentationSeconds(scene) - std::exchange(then, GC::PresentationSeconds(scene));
+                const f32 most = GC::kWatchMetresPerSecond * static_cast<f32>(std::max<f64>(passed, kFrame)) + 0.03f; // and a step aside for somebody
                 auto places = Places(scene, GC::Members(scene));
                 for (const auto& [id, at] : places)
                 {
                     if (const auto last = before.find(id); last != before.end())
-                        ASSERT_LT(glm::distance(at, last->second), 0.3f) << "guest " << id << ", frame " << i;
+                        ASSERT_LT(glm::distance(at, last->second), most) << "guest " << id << ", frame " << i;
                 }
                 before = std::move(places);
             }
@@ -649,6 +657,14 @@ namespace Kestrel::Tests
                 EXPECT_LT(glm::distance(at, there.at(id)), 2.0f * Arrival::kStopReach) << DoesWhat(scene, id);
                 continue;
             }
+            // Nor who came to whom at the top of a lift (#2358): after a load they stand in other company there, beside
+            // the same start of the run.
+            if (guest && guest->Act == Guests::Activity::Deciding && guest->Day.Standing != Guests::Halt::None && glm::distance(at, there.at(id)) > 0.05f)
+            {
+                ++atTheStop;
+                EXPECT_LT(glm::distance(at, there.at(id)), 45.0f) << DoesWhat(scene, id);
+                continue;
+            }
             if (glm::distance(at, there.at(id)) > 0.05f)
             {
                 ++apart;
@@ -707,5 +723,47 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(arrivals, 2u);
         EXPECT_GT(onTheirWay, 0u) << "control: they were still on their way when it was saved";
+    }
+
+    TEST(KestrelWatchSpeed, LiftTestProgressFillsAtEverySpeedWhenPausedAndAfterLoading)
+    {
+        Ref<Scene> world;
+        ASSERT_NO_FATAL_FAILURE(BuildFirstDescent(world));
+        Clock::Find(*world)->StepBudgetMicroseconds = 0;
+        const auto* site = Construction::Find(*world);
+        ASSERT_NE(site, nullptr);
+        ASSERT_EQ(site->TestDurationSeconds, 60u);
+        const u64 record = site->Records[0].Id;
+
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*world, Construction::kTest, Construction::ObjectCommand{ record }));
+        EXPECT_NEAR(World::TestProgress(*world, record), 0.0f, 0.01f);
+
+        // At Watch speed (1 sim s / real s), 30 real seconds is halfway through the 60 s test.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*world, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
+        for (int i = 0; i < 30; ++i)
+            world->OnUpdateRuntime(Timestep{ 1.0f });
+        const f32 halfWatch = World::TestProgress(*world, record);
+        EXPECT_GT(halfWatch, 0.45f) << "bar must fill during watch speed even within a 60 s tick";
+        EXPECT_LT(halfWatch, 0.55f);
+
+        // Paused: progress holds its value.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*world, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }));
+        for (int i = 0; i < 5; ++i)
+            world->OnUpdateRuntime(Timestep{ 1.0f });
+        EXPECT_NEAR(World::TestProgress(*world, record), halfWatch, 0.01f) << "paused holds progress";
+
+        // Save and load mid-test: progress survives intact.
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(*world)));
+        EXPECT_NEAR(World::TestProgress(*restored, record), halfWatch, 0.01f) << "save/load preserves progress";
+
+        // Resume at speed 1 (10 sim s / real s): 1.5 real seconds adds 15 sim seconds -> ~0.75.
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*restored, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 }));
+        for (int i = 0; i < 15; ++i)
+            restored->OnUpdateRuntime(Timestep{ 0.1f });
+        const f32 threeQuarters = World::TestProgress(*restored, record);
+        EXPECT_GT(threeQuarters, 0.70f) << "bar fills at faster speeds too";
+        EXPECT_LT(threeQuarters, 0.80f);
     }
 } // namespace Kestrel::Tests

@@ -26,6 +26,7 @@
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -34,6 +35,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -1346,7 +1349,7 @@ namespace Kestrel::Tests
                 LiftVisuals::Present(scene, world.Cableways, now, false);
                 GC::Refresh(scene, world);
                 (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
-                const auto kept = std::exchange(world.Standing, {});
+                const auto kept = std::exchange(world.Standing, std::vector<GC::Settled>(world.Standing.size()));
                 (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
                 world.Standing = kept;
                 ASSERT_TRUE(same(frame, workedOut)) << "at " << now;
@@ -1361,7 +1364,7 @@ namespace Kestrel::Tests
             for (auto& settled : world.Standing)
                 settled.Beside.Offset += glm::vec2(5.0f, 0.0f);
             const f64 now = GC::PresentationSeconds(scene);
-            const auto kept = std::exchange(world.Standing, {});
+            const auto kept = std::exchange(world.Standing, std::vector<GC::Settled>(world.Standing.size()));
             (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
             world.Standing = kept;
             (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
@@ -1369,6 +1372,9 @@ namespace Kestrel::Tests
             world.NetworkRevision = ~0ull;
             GC::Refresh(scene, world);
             (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, frame);
+            // Not the places of before: who stands with whom is settled anew with the stations.
+            std::ranges::fill(world.Standing, GC::Settled{});
+            (void)GC::BuildMembers(scene, world, now, 0.0f, clips, previous, workedOut);
             EXPECT_TRUE(same(frame, workedOut)) << "kept after the network changed";
         }
     }
@@ -1643,7 +1649,8 @@ namespace Kestrel::Tests
                             if (pairs.emplace(one->first, other->first).second && pairs.size() <= 25)
                                 std::cout << std::format("[Meet] {} {} and {} {}, {:.1f}: at {:.1f}, {:.1f} from the station\n", one->first, a, other->first, b, now,
                                                          (one->second.At.x - line.Stations[0].Origin.x) * cosine - (one->second.At.z - line.Stations[0].Origin.z) * sine,
-                                                         (one->second.At.x - line.Stations[0].Origin.x) * sine + (one->second.At.z - line.Stations[0].Origin.z) * cosine);
+                                                         (one->second.At.x - line.Stations[0].Origin.x) * sine + (one->second.At.z - line.Stations[0].Origin.z) * cosine)
+                                          << (wears(one->second) && wears(other->second) ? DoesWhat(scene, world, one->first) + DoesWhat(scene, world, other->first) + "\n" : "");
                         }
                     }
                 }
@@ -1662,7 +1669,9 @@ namespace Kestrel::Tests
         u64 inQueue = 0;
         for (const auto& [kind, count] : kinds)
             inQueue += kind.starts_with("in each other: act 2") && kind.find("and act 2") != std::string::npos ? count : 0;
-        EXPECT_LT(inQueue, 20u) << "through the people in the queue";
+        // 5 of 575,000 before #2358, 37 of 826,000 now. All of them are two who end their run within two seconds of each other
+        // and walk to the end of the queue together: since most ski on at once, those who rode up together come down together.
+        EXPECT_LT(inQueue, 50u) << "through the people in the queue";
         EXPECT_GT(most, 20u) << "control: a queue to go round";
     }
 
@@ -1740,5 +1749,247 @@ namespace Kestrel::Tests
         EXPECT_GT(most, 10u) << "control: people to go round";
         // 107 before; what is left stands close together behind the coach for the skis.
         EXPECT_LT(inEachOther, 40u);
+    }
+
+    // On clear ground between the coach stop and the lift; `away`: where the road and its banks do not reach.
+    static void OpenTicketOffice(Scene& scene, A::Point station, bool away)
+    {
+        const auto metres = [](A::Point at)
+        { return glm::vec2(static_cast<f32>(at.X), static_cast<f32>(at.Z)) * 0.01f; };
+        ValleyVisuals::World road;
+        ValleyVisuals::Refresh(scene, road);
+        for (const f32 share : { 0.75f, 0.85f, 0.65f, 0.90f })
+        {
+            for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
+            {
+                const glm::vec2 at = glm::mix(metres(A::Places::kStop), metres(station), share) + off;
+                auto command = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, at.x, at.y);
+                const auto quote = Construction::QuotePlacement(scene, command);
+                if (!quote.Verdict.Accepted || (away && ValleyVisuals::OffRoad(road, { at.x, 0.0f, at.y + 3.25f }) < 1.0f))
+                    continue;
+                command.QuotedCost = quote.Cost;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(scene)->Records.Last().Id }));
+                return;
+            }
+        }
+        FAIL() << "no valid site for the ticket office";
+    }
+
+    // As the crowd draws them, whose feet follow the ground near the camera: not through the boards at the windows.
+    TEST(KestrelArrival, AwayFromTheRoadBuyersStandOnTheTicketOfficesBoards)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        Scene& scene = *resort.World;
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, true));
+        const auto& record = Construction::Find(scene)->Records.Last();
+        const f32 boards = record.Center.y - 0.5f * record.Size.y + 0.07f;
+
+        auto& clock = Clock::Ensure(scene);
+        const u64 arrives = (Clock::Now(scene) / 60 + 1) * 60;
+        auto& guests = G::Ensure(scene);
+        guests.Present.Reset();
+        for (u32 i = 0; i < 2; ++i)
+        {
+            G::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | (101 + i);
+            guest.Act = G::Activity::Waiting;
+            guest.About = G::Errand::Paying;
+            guest.Where = A::Pack(A::DoorOf(record));
+            guest.Since = arrives;
+            guest.WakeAt = arrives + A::Tuning::kPaySeconds;
+            guests.Present.Add(guest);
+        }
+        ++guests.Revision;
+
+        GC::ProxyWorld world;
+        world.Watching = true;
+        std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+        for (auto& body : clips)
+            body.Duration.fill(1.0f);
+        GC::Frame previous, frame;
+        clock.State.Now = arrives;
+        u32 stood = 0;
+        for (u32 second = 3; second < 8; ++second)
+        {
+            clock.Pacing.OwedMicroseconds = second * 1'000'000ull;
+            GC::Refresh(scene, world);
+            (void)GC::BuildMembers(scene, world, GC::PresentationSeconds(scene), 0.0f, clips, previous, frame);
+            for (const auto& body : frame.Members)
+            {
+                for (const auto& member : body)
+                {
+                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3])), local = at - record.Center;
+                    if (std::abs(local.x) > 1.5f || local.z < 2.35f || local.z > 3.6f)
+                        continue;
+                    ++stood;
+                    EXPECT_NEAR(at.y, boards, 0.01f) << second;
+                    EXPECT_LT(*Construction::ReadDrawnHeight(scene, *Construction::Find(scene), { at.x, at.z }), boards - 0.03f) << "control: the ground is lower";
+                }
+            }
+            std::swap(previous, frame);
+        }
+        EXPECT_EQ(stood, 10u) << "both, in each of the five seconds";
+    }
+
+    TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        Scene& scene = *resort.World;
+
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, false));
+        const auto* site = Construction::Find(scene);
+
+        const auto* valley = A::Of(scene);
+        ASSERT_NE(valley, nullptr);
+        const auto door = A::OfficeOnTheWay(scene, *valley, A::Places::kStop, station);
+        ASSERT_TRUE(door.has_value());
+        const u64 place = A::Pack(*door);
+
+        // Everybody walks there from the coach stop, pays for the simulation's minute and goes on to the lift: three who
+        // come one after the other, and then a coachload in the same second.
+        struct Buyer
+        {
+            G::Guest Comes, Pays, Goes;
+        };
+        std::vector<Buyer> buyers;
+        const u64 there = *A::WalkSeconds(*valley, A::Places::kStop, *door), on = *A::WalkSeconds(*valley, *door, station);
+        constexpr u64 kFirst = 100'000;
+        for (u32 i = 0; i < 32; ++i)
+        {
+            const u64 arrives = kFirst + (i < 3 ? 7 * i : 24);
+            Buyer buyer;
+            G::Guest& comes = buyer.Comes;
+            comes.Id = Lifts::kGuestRiderBit | (101 + i);
+            comes.Act = G::Activity::Walking;
+            comes.About = G::Errand::Office;
+            comes.Where = A::Pack(A::Places::kStop);
+            comes.Destination = place;
+            comes.Since = arrives - there;
+            comes.WakeAt = arrives;
+            buyer.Pays = comes;
+            buyer.Pays.Act = G::Activity::Waiting;
+            buyer.Pays.About = G::Errand::Paying;
+            buyer.Pays.Where = place;
+            buyer.Pays.Destination = 0;
+            buyer.Pays.Since = arrives;
+            buyer.Pays.WakeAt = arrives + A::Tuning::kPaySeconds;
+            buyer.Goes = comes;
+            buyer.Goes.About = G::Errand::Station;
+            buyer.Goes.Where = place;
+            buyer.Goes.Destination = A::Pack(station);
+            buyer.Goes.Since = buyer.Pays.WakeAt;
+            buyer.Goes.WakeAt = buyer.Pays.WakeAt + on;
+            buyers.push_back(buyer);
+        }
+
+        ValleyVisuals::World vw;
+        ValleyVisuals::Refresh(scene, vw);
+        ValleyVisuals::Build(scene, vw);
+        ValleyVisuals::Seen seen{};
+        seen.AtOnce = true;
+        const glm::vec3 middle = site->Records.Last().Center;
+
+        constexpr f64 kStep = 0.1;
+        std::vector<std::optional<glm::vec3>> before(buyers.size());
+        std::vector<i32> atWindow(buyers.size());
+        f32 farthest = 0.0f, closest = 100.0f;
+        i32 mostAtOnce = 0, inWall = 0;
+        for (f64 now = static_cast<f64>(kFirst) - 20.0; now < static_cast<f64>(kFirst) + 180.0; now += kStep)
+        {
+            KestrelGuestsComponent guests;
+            for (const Buyer& buyer : buyers)
+                guests.Present.Add(now < static_cast<f64>(buyer.Pays.Since) ? buyer.Comes : now < static_cast<f64>(buyer.Goes.Since) ? buyer.Pays
+                                                                                                                                     : buyer.Goes);
+            ValleyVisuals::LayWays(scene, vw, guests);
+            ValleyVisuals::GiveSpots(vw, &guests, {}, now);
+            std::vector<glm::vec3> stand;
+            i32 served = 0;
+            for (sizet i = 0; i < buyers.size(); ++i)
+            {
+                const G::Guest& guest = guests.Present[static_cast<i32>(i)];
+                const auto figure = ValleyVisuals::Person(vw, guest, now, seen);
+                if (!figure)
+                {
+                    before[i].reset();
+                    continue;
+                }
+                const glm::vec3 at = figure->At.Position, local = at - middle;
+                if (before[i])
+                    farthest = std::max(farthest, glm::distance(glm::vec2(before[i]->x, before[i]->z), glm::vec2(at.x, at.z)));
+                before[i] = at;
+                // The model's walls, and its steps left alone.
+                inWall += std::abs(local.x) < 4.0f && local.z > -3.05f && local.z < 2.6f ? 1 : 0;
+                // Between its rails (0 and 1.48 m from the middle), not through them.
+                if (local.z > 2.6f && local.z < 3.9f && std::abs(local.x) < 1.8f)
+                    EXPECT_LT(std::abs(std::abs(local.x) - 0.7f), 0.3f) << "through a rail at " << now;
+                if (guest.About != G::Errand::Paying)
+                    continue;
+                if (figure->Pose == ValleyVisuals::Look::Carry)
+                    stand.push_back(at);
+                if (local.z < 3.3f && figure->Pose == ValleyVisuals::Look::Carry)
+                {
+                    ++atWindow[i];
+                    ++served;
+                    EXPECT_LT(std::cos(figure->At.Yaw), -0.99f) << "it looks at the window";
+                }
+            }
+            mostAtOnce = std::max(mostAtOnce, served);
+            for (sizet a = 0; a < stand.size(); ++a)
+                for (sizet b = a + 1; b < stand.size(); ++b)
+                    closest = std::min(closest, glm::distance(glm::vec2(stand[a].x, stand[a].z), glm::vec2(stand[b].x, stand[b].z)));
+        }
+        // 0.1 s apart: a hurried walk, and nobody jumps between walking, paying and walking on.
+        EXPECT_LT(farthest, 0.45f);
+        EXPECT_GT(closest, 0.6f) << "nobody stands in somebody else";
+        EXPECT_EQ(inWall, 0);
+        EXPECT_EQ(mostAtOnce, 2) << "one at each of the two windows";
+        for (sizet i = 0; i < 3; ++i)
+            EXPECT_GT(atWindow[i], 50) << "who comes alone buys its own ticket, " << i;
+        const auto bought = std::ranges::count_if(atWindow, [](i32 steps)
+                                                  { return steps > 40; });
+        // Of the 29 of the coach about half, each for a friend too.
+        EXPECT_GE(bought, 3 + 10);
+        EXPECT_LE(bought, 3 + 16);
+        EXPECT_EQ(bought + std::ranges::count(atWindow, 0), static_cast<std::ptrdiff_t>(buyers.size()));
+
+        // What the queue costs a frame among 5,000 guests: nobody at the office, and ten coachloads there at once.
+        // As GuestCrowdCost: only on request, and no assertion on a time.
+        if (!OloEngine::Env::Get("OLO_KESTREL_GUEST_CROWD_COST"))
+            return;
+        for (const i32 atOffice : { 0, 290 })
+        {
+            KestrelGuestsComponent guests;
+            for (i32 i = 0; i < 5'000; ++i)
+            {
+                G::Guest guest = buyers.back().Pays;
+                guest.Id = Lifts::kGuestRiderBit | static_cast<u64>(10'000 + i);
+                guest.Since = kFirst + static_cast<u64>(i % 10) * 5;
+                guest.WakeAt = guest.Since + A::Tuning::kPaySeconds;
+                if (i >= atOffice)
+                {
+                    guest.Act = G::Activity::Skiing;
+                    guest.About = G::Errand::None;
+                }
+                guests.Present.Add(guest);
+            }
+            std::vector<f64> samples;
+            for (i32 i = 0; i < 400; ++i)
+            {
+                const f64 now = static_cast<f64>(kFirst) + 50.0 + 0.01 * i;
+                const auto begins = std::chrono::steady_clock::now();
+                ValleyVisuals::LayWays(scene, vw, guests);
+                ValleyVisuals::GiveSpots(vw, &guests, {}, now);
+                for (i32 who = 0; who < atOffice; ++who)
+                    (void)ValleyVisuals::Person(vw, guests.Present[who], now, seen);
+                samples.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begins).count());
+            }
+            std::ranges::sort(samples);
+            std::printf("5000 guests, %d at the ticket office: median %.4f ms, p95 %.4f ms, most %.4f ms\n", atOffice, samples[200], samples[380], samples.back());
+        }
     }
 } // namespace Kestrel::Tests

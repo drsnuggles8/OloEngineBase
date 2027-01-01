@@ -422,14 +422,18 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
     albedo *= mix(vec3(1.0), crowns, canopy);
 }
 
-// How much of its gloss a far forest loses. A stand of trees hides its own highlights:
-// without this every slope towards a low sun shines pale, like smooth ground. Snow, in the
-// crowns or on the ground, keeps the gloss it has. 0 on a terrain without a generated canopy.
-// The lights' specular half is multiplied by 1 minus this, the sky's by 1 minus half of it: the
-// sky also reaches the crowns from above. Terrain_GBuffer hands it on in RT5's blue lane.
-float oloTerrainMatte(float canopy, float crownSnow, float snowWeight)
+// How much of its gloss a far forest or snow loses. A stand of trees hides its own highlights:
+// without this every slope towards a low sun shines pale, like smooth ground. Snow has no smooth
+// skin to shine with: it is crystals, and oloSnowLayerSparkle lights those one by one. One even
+// highlight over all of it reads as plastic, and against a low sun it burns out. A crust or wet
+// snow keeps a trace of it.
+// The lights' specular half is multiplied by 1 minus this, the sky's by 1 minus half of it.
+// Terrain_GBuffer hands it on in RT5's blue lane.
+float oloTerrainMatte(float canopy, float crownSnow, float snowWeight, float snowRoughness)
 {
-    return 0.95 * canopy * (1.0 - clamp(1.4 * crownSnow, 0.0, 1.0)) * (1.0 - snowWeight);
+    float forest = 0.95 * canopy * (1.0 - clamp(1.4 * crownSnow, 0.0, 1.0)) * (1.0 - snowWeight);
+    float snow = oloSnowLayerMapped() ? snowWeight * mix(0.93, 0.98, smoothstep(0.54, 0.72, snowRoughness)) : 0.0;
+    return max(forest, snow);
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL

@@ -57,7 +57,8 @@ namespace Kestrel::SkiClass
         }
     } // namespace
 
-    Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground)
+    Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground,
+                  std::span<const LiftBoarding::KeepOut> keepOut)
     {
         const glm::vec2 centre{ school.Center.x, school.Center.z };
         const f32 floor = school.Center.y - 0.5f * school.Size.y;
@@ -73,17 +74,104 @@ namespace Kestrel::SkiClass
 
         const glm::vec2 way = stop - centre;
         const glm::vec2 toStop = glm::dot(way, way) > 1e-4f ? glm::normalize(way) : glm::vec2(0.0f, -1.0f);
-        const f32 distance = 0.5f * glm::length(glm::vec2(school.Size.x, school.Size.z)) + kClearMetres + 0.5f * kGroupMetres;
+        const f32 baseDistance = 0.5f * glm::length(glm::vec2(school.Size.x, school.Size.z)) + kClearMetres + 0.5f * kGroupMetres;
 
-        // Either side of the way to the stop, or behind the school: the gentlest.
-        glm::vec2 side = Perpendicular(toStop);
-        f32 gentlest = std::numeric_limits<f32>::max();
-        for (const glm::vec2 candidate : { Perpendicular(toStop), -Perpendicular(toStop), -toStop })
+        // Filter keepOut to those near the school for fast candidate scoring.
+        std::vector<LiftBoarding::KeepOut> nearby;
+        if (!keepOut.empty())
         {
-            if (const f32 steepness = glm::length(gradient(centre + candidate * distance)); steepness < gentlest)
+            constexpr f32 kSearchReach = 90.0f;
+            for (const auto& k : keepOut)
             {
-                gentlest = steepness;
-                side = candidate;
+                // By all of it: both ends of a long straight piece may be far away.
+                if (LiftBoarding::KeepOut{ k.A, k.B, k.HalfWidth }.Contains(centre, kSearchReach))
+                    nearby.push_back(k);
+            }
+        }
+
+        const auto hitsKeepOut = [&](glm::vec2 p, f32 margin) -> bool
+        {
+            for (const auto& k : nearby)
+            {
+                if (k.Contains(p, margin))
+                    return true;
+            }
+            return false;
+        };
+
+        const auto groupBlocked = [&](glm::vec2 middle, glm::vec2 down, glm::vec2 across) -> bool
+        {
+            if (nearby.empty())
+                return false;
+            constexpr f32 kMargin = 1.2f;
+            // Check corners, centre and instructor of the group's patch.
+            const f32 halfW = 0.5f * kLaneMetres * static_cast<f32>(kLanes - 1);
+            const f32 halfL = 0.5f * kDescentMetres;
+            for (const f32 u : { -1.0f, 0.0f, 1.0f })
+            {
+                for (const f32 v : { -1.0f, 0.0f, 1.0f })
+                {
+                    if (hitsKeepOut(middle + across * (u * halfW) + down * (v * halfL), kMargin))
+                        return true;
+                }
+            }
+            const glm::vec2 teacher = middle - across * (halfW + kTeacherAside) + down * (kDescentMetres * (kTeacherDown - 0.5f));
+            return hitsKeepOut(teacher, kMargin);
+        };
+
+        // Choose the most level clear place beside the school: start with the classic three
+        // directions beside/behind the school, and when roads/pistes block them also try
+        // 24 angles around the school (and stepped-out distances if needed).
+        glm::vec2 side = Perpendicular(toStop);
+        f32 distance = baseDistance;
+        f32 bestScore = std::numeric_limits<f32>::max();
+        bool foundClear = false;
+
+        auto evaluate = [&](glm::vec2 candDir, f32 candDist, f32 anglePenalty)
+        {
+            const glm::vec2 middle = centre + candDir * candDist;
+            const glm::vec2 slope = gradient(middle);
+            const glm::vec2 down = glm::length(slope) > kFlatGradient ? -glm::normalize(slope) : candDir;
+            const glm::vec2 across = Perpendicular(down);
+            const bool blocked = groupBlocked(middle, down, across);
+            if (blocked && foundClear)
+                return;
+            // Sample steepness at centre and 4 points around the meadow to prefer a genuinely level patch.
+            f32 steepness = glm::length(slope);
+            if (!nearby.empty())
+            {
+                for (const glm::vec2 off : { across * 4.0f, -across * 4.0f, down * 4.0f, -down * 4.0f })
+                    steepness = std::max(steepness, glm::length(gradient(middle + off)));
+            }
+            const f32 score = steepness + anglePenalty + (candDist - baseDistance) * 0.005f;
+            if ((!blocked && !foundClear) || (blocked == !foundClear && score < bestScore))
+            {
+                foundClear = !blocked;
+                bestScore = score;
+                side = candDir;
+                distance = candDist;
+            }
+        };
+
+        for (const glm::vec2 candidate : { Perpendicular(toStop), -Perpendicular(toStop), -toStop })
+            evaluate(candidate, baseDistance, 0.0f);
+
+        if (!nearby.empty())
+        {
+            constexpr i32 kAngles = 24;
+            constexpr f32 kTwoPi = 6.283185307179586f;
+            for (const f32 extra : { 0.0f, 8.0f, 16.0f })
+            {
+                if (foundClear && extra > 0.0f)
+                    break;
+                for (i32 a = 0; a < kAngles; ++a)
+                {
+                    const f32 ang = kTwoPi * static_cast<f32>(a) / static_cast<f32>(kAngles);
+                    const glm::vec2 cand(std::sin(ang), std::cos(ang));
+                    // Slight preference against standing directly in front of the way to the stop.
+                    const f32 pen = std::max(glm::dot(cand, toStop), 0.0f) * 0.05f;
+                    evaluate(cand, baseDistance + extra, pen);
+                }
             }
         }
 
@@ -93,13 +181,39 @@ namespace Kestrel::SkiClass
         Meadow meadow;
         meadow.Downhill = { down.x, 0.0f, down.y };
         meadow.Lanes.Reserve(static_cast<i32>(places));
+        const u32 groupCount = (places + kLanes - 1) / kLanes;
+        std::vector<glm::vec2> groupMiddles(groupCount);
+        constexpr std::array<f32, kGroupsAcross> kColumn{ 0.0f, 1.0f, -1.0f };
+        for (u32 group = 0; group < groupCount; ++group)
+        {
+            glm::vec2 middle = centre + side * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross)) +
+                               Perpendicular(side) * (kGroupMetres * kColumn[group % kGroupsAcross]);
+            // Not where another group already is, nor on a road or piste: then the nearest free place round the school.
+            const auto taken = [&](glm::vec2 at)
+            {
+                return std::any_of(groupMiddles.begin(), groupMiddles.begin() + static_cast<std::ptrdiff_t>(group), [&](glm::vec2 other)
+                                   { return glm::distance(at, other) < kGroupMetres * 0.9f; });
+            };
+            bool found = group == 0 || (!taken(middle) && !groupBlocked(middle, down, across));
+            constexpr u32 kTries = 16;
+            for (u32 t = 0; !found && t < 4 * kTries; ++t)
+            {
+                const u32 turn = t % kTries;
+                const f32 angle = std::atan2(side.x, side.y) + (turn % 2 ? 1.0f : -1.0f) * static_cast<f32>((turn + 1) / 2) * (6.283185307179586f / static_cast<f32>(kTries));
+                const glm::vec2 at = centre + glm::vec2(std::sin(angle), std::cos(angle)) * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross + 1 + t / kTries));
+                if (taken(at))
+                    continue;
+                found = !groupBlocked(at, down, across);
+                // Without any free one, at least on no other group.
+                if (found || taken(middle))
+                    middle = at;
+            }
+            groupMiddles[group] = middle;
+        }
         for (u32 place = 0; place < places; ++place)
         {
             const u32 group = place / kLanes;
-            // The middle column first, then one either side, then the next row out.
-            constexpr std::array<f32, kGroupsAcross> kColumn{ 0.0f, 1.0f, -1.0f };
-            const glm::vec2 middle = centre + side * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross)) +
-                                     Perpendicular(side) * (kGroupMetres * kColumn[group % kGroupsAcross]);
+            const glm::vec2 middle = groupMiddles[group];
             const glm::vec2 lane = middle + across * (kLaneMetres * (static_cast<f32>(place % kLanes) - 0.5f * static_cast<f32>(kLanes - 1)));
             Lane strip;
             for (u32 i = 0; i < 3; ++i)
@@ -146,7 +260,8 @@ namespace Kestrel::SkiClass
         return Pose{ meadow.Teachers[static_cast<i32>(group)], std::atan2(across.x, across.y), false };
     }
 
-    void Refresh(const Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey)
+    void Refresh(const Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey,
+                 std::span<const LiftBoarding::KeepOut> keepOut)
     {
         world.Pupils.Reset();
         world.Instructors.Reset();
@@ -179,7 +294,7 @@ namespace Kestrel::SkiClass
                 }
                 // Room for every instructor it may ever have: hiring moves nobody.
                 const u32 places = std::min(desk.Rules->MaxInstructors * desk.Rules->Group, SkiSchool::kMaxPlaces);
-                world.Meadows.emplace(school.Id, LayOut(school, places, stop, ground));
+                world.Meadows.emplace(school.Id, LayOut(school, places, stop, ground, keepOut));
             }
         }
         if (desk.Today.Learning == 0)

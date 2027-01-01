@@ -1041,6 +1041,94 @@ namespace Kestrel::Tests
         EXPECT_TRUE(list[0].Things.IsEmpty());
     }
 
+    // What the player can put right leaves the list with its cause, not at midnight and not an hour later. What counts
+    // the day's guests stays until midnight on purpose (GuestsHungry, GuestsCold), and a queue is read once an hour.
+    TEST_F(KestrelProblems, WhatWasPutRightLeavesTheListAtOnce)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        const auto listed = [&](Cause cause)
+        { return FindCause(Problems::Collect(scene), cause) != nullptr; };
+
+        // 1. NotOpen -> cleared when tested & opened.
+        EXPECT_TRUE(listed(Cause::NotOpen));
+        ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
+        RunUntil(scene, At(9));
+        // 2. TestRun (finished test waiting to open) -> cleared when opened.
+        EXPECT_TRUE(listed(Cause::TestRun));
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
+        EXPECT_FALSE(listed(Cause::NotOpen));
+        EXPECT_FALSE(listed(Cause::TestRun));
+
+        // 3. NoOperator -> cleared when staffing is satisfied.
+        ApplyNow(scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 0 });
+        ApplyNow(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 0, 0 });
+        EXPECT_TRUE(listed(Cause::NoOperator));
+        ApplyNow(scene, L::kSatisfyStaffingCommand, L::SatisfyStaffingCommand{ 1, 0 });
+        EXPECT_FALSE(listed(Cause::NoOperator));
+
+        // 4. ClosedForNow (temporary closure) -> cleared when closure ends.
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ mountain.Lift, C::Weather });
+        EXPECT_TRUE(listed(Cause::ClosedForNow));
+        ApplyNow(scene, C::kSetClosures, C::ClosuresCommand{ mountain.Lift, 0 });
+        EXPECT_FALSE(listed(Cause::ClosedForNow));
+
+        // 5. WindStop -> cleared when wind drops.
+        Entity ground = scene.TryGetEntityWithUUID(UUID(kTerrainId)).value_or(Entity{});
+        ASSERT_TRUE(ground);
+        ground.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = Weather::kValleyFloorMetres;
+        auto& weather = ground.AddComponent<KestrelWeatherComponent>();
+        Weather::OpenDay(scene, weather, Clock::ConfigOf(*Clock::Find(scene)), 0);
+        weather.Today.Station.GustMetresPerSecond = weather.Today.Summit.GustMetresPerSecond = 120.0f;
+        EXPECT_TRUE(listed(Cause::WindStop));
+        weather.Today.Station.GustMetresPerSecond = weather.Today.Summit.GustMetresPerSecond = 2.0f;
+        EXPECT_FALSE(listed(Cause::WindStop));
+
+        // 6. Debt -> cleared when cash is restored.
+        auto& ledger = *Ledger::Find(scene);
+        const auto cash = Ledger::Balance(*Ledger::FindBook(ledger, C::kBook), Ledger::Account::Cash);
+        ASSERT_EQ(Ledger::RecordExpense(ledger, C::kBook, { 1958, 1 }, Ledger::ExpenseCategory::OtherExpense, cash + 50'000), Ledger::PostingError::None);
+        EXPECT_TRUE(listed(Cause::Debt));
+        ASSERT_EQ(Ledger::RecordRevenue(ledger, C::kBook, { 1958, 1 }, Ledger::RevenueCategory::PassSales, cash + 50'000), Ledger::PostingError::None);
+        EXPECT_FALSE(listed(Cause::Debt));
+
+        // 7. NoSnow & NotGroomed -> cleared when snowpack & grooming outcome are healthy.
+        const auto& runRecord = *std::ranges::find(C::Find(scene)->Records, mountain.Run, &C::Record::Id);
+        auto& snow = Simulation::WorldEntity(scene).AddOrReplaceComponent<KestrelSnowpackComponent>().Mountain;
+        snow.Operations.Add({ .Id = mountain.Run, .Asset = runRecord.Asset, .Kind = Snow::Service::Piste, .Cover = Snow::RunCover::Thin, .SnowMm = 50, .Result = Snow::Outcome::NoShift });
+        EXPECT_TRUE(listed(Cause::NoSnow));
+        snow.Operations.Last().Cover = Snow::RunCover::Open;
+        snow.Operations.Last().SnowMm = 300;
+        EXPECT_FALSE(listed(Cause::NoSnow));
+        EXPECT_TRUE(listed(Cause::NotGroomed));
+        snow.Operations.Last().Result = Snow::Outcome::Packed;
+        EXPECT_FALSE(listed(Cause::NotGroomed));
+        Simulation::WorldEntity(scene).RemoveComponent<KestrelSnowpackComponent>();
+
+        // 8. Unswept & SweepPending -> cleared when patrol sweeps.
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 0, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
+        auto* patrol = P::Find(scene);
+        ASSERT_NE(patrol, nullptr);
+        patrol->Started = true;
+        patrol->Runs.Reset();
+        EXPECT_TRUE(listed(Cause::Unswept));
+        ApplyNow(scene, P::kSetPatrolCommand, P::SetPatrolCommand{ 1, 0, static_cast<u32>(P::SweepPolicy::Automatic), 0 });
+        EXPECT_TRUE(listed(Cause::SweepPending));
+        patrol->Runs.Add({ .Segment = 221, .State = P::SweepState::Swept });
+        EXPECT_FALSE(listed(Cause::SweepPending));
+        EXPECT_FALSE(listed(Cause::Unswept));
+
+        // 9. SkierHurt -> cleared when patrol reaches the skier.
+        patrol->Tasks.Add({ .Id = 999, .Subject = 1, .Segment = 221, .ReportedAt = Clock::Now(scene), .Kind = P::TaskKind::Crash });
+        EXPECT_TRUE(listed(Cause::SkierHurt));
+        patrol->Tasks.Last().State = P::TaskState::Working;
+        patrol->Tasks.Last().Patroller = 1;
+        patrol->Tasks.Last().ReachedAt = Clock::Now(scene);
+        EXPECT_FALSE(listed(Cause::SkierHurt));
+    }
+
     // Nothing reads the list but the player (G-17).
     TEST_F(KestrelProblems, ReadingTheListChangesNothing)
     {

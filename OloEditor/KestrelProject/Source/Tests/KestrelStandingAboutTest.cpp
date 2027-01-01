@@ -13,6 +13,7 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -127,15 +128,15 @@ namespace Kestrel::Tests
                     // Whoever stops at the top or waits for a queue to get shorter says so (#2293): that is no
                     // standing about without a reason, for as long as it can take: one stop, or a day's breaks in a row.
                     if (const auto says = PeopleAt::Describe(*scene, member.StableID);
-                        says.ends_with("\nCatches their breath and looks around") || says.ends_with("\nWaits for the queue to get shorter"))
+                        says.contains("\nRests") || says.ends_with("\nLooks at the view") || says.ends_with("\nWaits for the queue to get shorter"))
                     {
-                        const bool looks = says.ends_with("around");
+                        const bool looks = !says.ends_with("shorter");
                         if (looks)
                             farthest = std::max(farthest, glm::distance(glm::vec2(at.x, at.z), top));
                         person.Explained = person.Said == says ? person.Explained + (now - person.Asked) : 0;
                         person.Said = says;
                         person.Asked = now;
-                        EXPECT_LE(person.Explained, looks ? 2 * Guests::Tuning::kLookMax : Guests::Tuning::kQueueBreaks * Guests::Tuning::kQueueBreakMax)
+                        EXPECT_LE(person.Explained, looks ? Guests::Energy::kStopLongest : Guests::Tuning::kQueueBreaks * Guests::Tuning::kQueueBreakMax)
                             << "guest " << member.StableID << ": " << says;
                         person.Since = now;
                         ++explained;
@@ -194,13 +195,13 @@ namespace Kestrel::Tests
                         const f32 up = glm::dot(glm::vec2(at.x, at.z) - foot, glm::normalize(top - foot));
                         if (up > 20.0f)
                         {
-                            EXPECT_TRUE(words.ends_with("Rides the lift")) << words << ", " << up << " m up the line";
+                            EXPECT_TRUE(words.contains("Rides the lift")) << words << ", " << up << " m up the line";
                             towed += boarded ? 0 : 1;
                         }
                     }
                     if (shown->Act == live->Act)
                         continue;
-                    const bool byLift = words.ends_with("s the lift") || words.ends_with("for the lift");
+                    const bool byLift = words.contains("Rides the lift") || words.ends_with("for the lift");
                     EXPECT_EQ(byLift, shown->Act == Guests::Activity::WithLift) << words;
                     ++ahead;
                 }

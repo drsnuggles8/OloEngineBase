@@ -10,6 +10,7 @@
 // fixes its group and lane for the whole lesson, so nobody jumps when a class
 // around it changes. An instructor stands beside each class, skis across the slope (#1748).
 
+#include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchoolComponent.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -20,6 +21,7 @@
 #include <array>
 #include <functional>
 #include <optional>
+#include <span>
 #include <unordered_map>
 
 namespace OloEngine
@@ -55,8 +57,9 @@ namespace Kestrel::SkiClass
     using Ground = std::function<std::optional<f32>(glm::vec2)>;
 
     // The meadow of a school with `places` places. `stop` is the node its pupils come
-    // from: the classes keep clear of the way between the two.
-    [[nodiscard]] Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground);
+    // from: the classes keep clear of the way between the two, and of every road/piste in `keepOut`.
+    [[nodiscard]] Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground,
+                                std::span<const LiftBoarding::KeepOut> keepOut = {});
 
     // Where the pupil at `place` is after `seconds` of the class's practice. Continuous
     // in `seconds`. Empty for a place the meadow does not have.
@@ -92,6 +95,7 @@ namespace Kestrel::SkiClass
 
     // Rebuilds the meadows when `groundKey` (the construction records and the terrain) or
     // the content changed, and reads who is in class. Reads only.
-    void Refresh(const OloEngine::Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey);
+    void Refresh(const OloEngine::Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey,
+                 std::span<const LiftBoarding::KeepOut> keepOut = {});
     [[nodiscard]] std::optional<Pose> PoseOf(const World& world, u64 guest, f32 seconds);
 } // namespace Kestrel::SkiClass
