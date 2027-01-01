@@ -1,0 +1,826 @@
+// OLO_TEST_LAYER: Functional
+
+// The camera that follows somebody (issue #2370). First its rig alone: calm at every speed and frame
+// rate, never in anything, never without them. Then the running game: it stays with a guest in the
+// queue, on the lift, down the run and at the restaurant's door, ends when they go home, when what is
+// followed is taken away or when the player moves the camera, and the game knows nothing of it. What
+// it looks like is KestrelFollowVisualEvidenceTest's.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelFollowTestSupport.h"
+#include "KestrelSceneSession.h"
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Picture/PictureMode.h"
+#include "Kestrel/Playtest/HiddenInterface.h"
+#include "Kestrel/Presentation/FollowCamera.h"
+#include "Kestrel/Presentation/FollowRig.h"
+#include "Kestrel/Presentation/ResortSound.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+
+#include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/SyntheticInput.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
+
+#include <nlohmann/json.hpp>
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <functional>
+#include <optional>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    namespace FC = FollowCamera;
+    using Follow::Around;
+    using Follow::Rig;
+    using Follow::Subject;
+    using Follow::View;
+
+    namespace
+    {
+        constexpr f32 kFrame = kFollowFrame;
+
+        // ── The rig alone ───────────────────────────────────────────────────
+
+        // Down a slope of one in four in linked turns, `metres` a second.
+        Subject Skiing(const f32 seconds, const f32 metres)
+        {
+            const f32 down = metres * seconds, turn = 0.18f * down;
+            Subject subject;
+            subject.At = { 6.0f * std::sin(turn), 500.0f - 0.25f * down, down };
+            subject.Looks = glm::normalize(glm::vec3(6.0f * 0.18f * std::cos(turn), 0.0f, 1.0f));
+            return subject;
+        }
+
+        const auto kSlope = [](const glm::vec2 at) -> std::optional<f32>
+        { return 500.0f - 0.25f * at.y; };
+
+        // Radians between the middle of the picture and them.
+        f32 AwayFromMiddle(const Follow::Pose& pose, const glm::vec3& at)
+        {
+            return std::acos(std::clamp(glm::dot(pose.Forward(), glm::normalize(at - pose.Position)), -1.0f, 1.0f));
+        }
+
+        Around OnTheSlope()
+        {
+            Around around;
+            around.Ground = kSlope;
+            return around;
+        }
+    } // namespace
+
+    TEST(KestrelFollowRig, ThePathIsTheSameAtEveryFrameRate)
+    {
+        std::vector<Follow::Pose> ends;
+        for (const u32 rate : { 30u, 60u, 144u })
+        {
+            Rig rig;
+            rig.Begin(Skiing(0.0f, 12.0f));
+            const f32 dt = 1.0f / static_cast<f32>(rate);
+            for (u32 i = 1; i <= 8 * rate; ++i)
+            {
+                const Subject now = Skiing(static_cast<f32>(i) * dt, 12.0f);
+                (void)rig.Step(dt, &now, {}, OnTheSlope());
+            }
+            ends.push_back(rig.Get());
+        }
+        for (const auto& end : ends)
+        {
+            EXPECT_LT(glm::distance(end.Position, ends[1].Position), 0.15f);
+            EXPECT_NEAR(end.Yaw, ends[1].Yaw, 0.03f);
+        }
+    }
+
+    // At the pace of life they stand still in the picture while they turn; at the clock's speeds, where a run
+    // takes a second, they are well inside it all the same and the view does not swing.
+    TEST(KestrelFollowRig, TheyStayInThePictureAndTheViewIsCalmAtEverySpeed)
+    {
+        for (const f32 faster : { 1.0f, 10.0f, 60.0f, 600.0f })
+        {
+            SCOPED_TRACE(faster);
+            Rig rig;
+            rig.Begin(Skiing(0.0f, 12.0f));
+            (void)rig.Step(kFrame, nullptr, {}, OnTheSlope());
+            f32 yaw = rig.Get().Yaw, most = 0.0f, swing = 0.0f;
+            glm::vec3 last(0.0f), velocity(0.0f);
+            f32 jolt = 0.0f;
+            for (u32 i = 1; i <= 600; ++i)
+            {
+                // Down to the valley and up again at once, as guests do at those speeds.
+                const f32 along = std::fmod(static_cast<f32>(i) * kFrame * 12.0f * faster, 1'200.0f);
+                const Subject now = Skiing(along, 1.0f);
+                const auto pose = rig.Step(kFrame, &now, {}, OnTheSlope());
+                most = std::max(most, AwayFromMiddle(pose, now.At + glm::vec3(0.0f, 1.0f, 0.0f)));
+                swing = std::max(swing, std::abs(std::remainder(pose.Yaw - yaw, 6.2831853f)) / kFrame);
+                yaw = pose.Yaw;
+                // In the frame of whoever is followed: what shakes there shakes in the picture.
+                const glm::vec3 from = pose.Position - now.At, moved = from - last;
+                if (i > 2 && faster <= 1.0f)
+                    jolt = std::max(jolt, glm::distance(moved, velocity));
+                last = from;
+                velocity = moved;
+            }
+            EXPECT_LT(most, 0.38f) << "half the picture's height is 0.39";
+            EXPECT_LT(swing, 1.7f) << "radians a second";
+            EXPECT_LT(jolt, 0.02f) << "metres from one frame to the next";
+        }
+    }
+
+    TEST(KestrelFollowRig, WhereNothingMovesThePictureStandsStill)
+    {
+        for (const View view : { View::Behind, View::Eyes })
+        {
+            Rig rig;
+            Subject waiting = Skiing(0.0f, 1.0f);
+            rig.Begin(waiting);
+            rig.Show(view);
+            for (u32 i = 0; i < 300; ++i)
+                (void)rig.Step(kFrame, &waiting, {}, OnTheSlope());
+            const auto before = rig.Get();
+            for (u32 i = 0; i < 60; ++i)
+            {
+                // Shuffling from one foot to the other in a queue.
+                waiting.At.x += i % 2 == 0 ? 0.004f : -0.004f;
+                (void)rig.Step(kFrame, &waiting, {}, OnTheSlope());
+            }
+            EXPECT_LT(glm::distance(rig.Get().Position, before.Position), 0.02f);
+            EXPECT_NEAR(rig.Get().Yaw, before.Yaw, 1.0e-3f);
+            // In a hut: nobody to see, and the camera waits where it is.
+            for (u32 i = 0; i < 600; ++i)
+                (void)rig.Step(kFrame, nullptr, {}, OnTheSlope());
+            EXPECT_LT(glm::distance(rig.Get().Position, before.Position), 0.02f);
+        }
+    }
+
+    TEST(KestrelFollowRig, TheWheelChangesTheDistanceAndTheMouseTurns)
+    {
+        Rig rig;
+        const Subject waiting = Skiing(0.0f, 1.0f);
+        rig.Begin(waiting);
+        const auto settle = [&](const Follow::Hands& first)
+        {
+            (void)rig.Step(kFrame, &waiting, first, OnTheSlope());
+            for (u32 i = 0; i < 300; ++i)
+                (void)rig.Step(kFrame, &waiting, {}, OnTheSlope());
+            return rig.Get();
+        };
+        const auto at = [&](const Follow::Pose& pose)
+        { return glm::distance(pose.Position, waiting.At + glm::vec3(0.0f, waiting.Middle, 0.0f)); };
+        const auto before = settle({});
+        const auto away = settle({ {}, 1.0f });
+        EXPECT_NEAR(at(away) / at(before), std::exp(1.0f), 0.15f);
+        EXPECT_LT(at(settle({ {}, -9.0f })), 3.0f);
+        EXPECT_GE(at(rig.Get()), 1.5f) << "not into their back";
+        const f32 yaw = rig.Get().Yaw;
+        const auto turned = settle({ { 1.2f, 0.0f }, 0.0f });
+        EXPECT_NEAR(std::remainder(turned.Yaw - yaw, 6.2831853f), -1.2f, 0.01f) << "to the right";
+        EXPECT_GT(settle({ { 0.0f, 0.5f }, 0.0f }).Pitch, turned.Pitch + 0.3f) << "from higher up";
+    }
+
+    // Through a wood, past a hut, over a bank and through a crowd, in both views.
+    TEST(KestrelFollowRig, ItIsNeverInTheGroundATreeAHouseOrAHead)
+    {
+        const auto ground = [](const glm::vec2 at) -> std::optional<f32>
+        { return 500.0f - 0.25f * at.y + 1.5f * std::sin(at.y * 0.21f) + 1.2f * std::sin(at.x * 0.3f); };
+        std::vector<Follow::Cone> trees;
+        std::vector<glm::vec3> heads;
+        for (i32 i = 0; i < 120; ++i)
+        {
+            const f32 side = i % 2 == 0 ? 1.0f : -1.0f;
+            const glm::vec2 at(side * (8.5f + static_cast<f32>(i % 5)), 3.0f * static_cast<f32>(i));
+            trees.push_back({ { at.x, *ground(at), at.y }, 14.0f, 2.0f });
+            const glm::vec2 stands(side * 2.5f, 4.0f * static_cast<f32>(i) + 1.0f);
+            heads.push_back({ stands.x, *ground(stands), stands.y });
+        }
+        const std::array<Follow::Box, 1> houses{ { { { -11.0f, *ground({ -11.0f, 150.0f }) + 3.0f, 150.0f }, { 4.0f, 5.0f, 6.0f }, 0.4f } } };
+        for (const f32 turned : { 0.0f, 1.5f, 3.0f })
+        {
+            for (const f32 faster : { 1.0f, 8.0f })
+            {
+                SCOPED_TRACE(std::format("turned {}, {} times as fast", turned, faster));
+                Rig rig;
+                const auto there = [&](const f32 seconds)
+                {
+                    Subject subject = Skiing(seconds * faster, 10.0f);
+                    subject.At.y = *ground({ subject.At.x, subject.At.z });
+                    return subject;
+                };
+                rig.Begin(there(0.0f));
+                for (u32 i = 1; i < 60 * 30 && there(static_cast<f32>(i) * kFrame).At.z < 330.0f; ++i)
+                {
+                    const Subject now = there(static_cast<f32>(i) * kFrame);
+                    const auto pose = rig.Step(kFrame, &now, { { i == 1 ? turned : 0.0f, 0.0f }, 0.0f }, { ground, houses, trees, heads });
+                    const glm::vec3 eye = pose.Position;
+                    ASSERT_GT(eye.y, *ground({ eye.x, eye.z }) + 0.5f) << i;
+                    for (const auto& tree : trees)
+                    {
+                        const f32 up = (eye.y - tree.Foot.y) / tree.Height;
+                        const f32 crown = up > 0.0f && up < 1.0f ? tree.Radius * (1.0f - up) : 0.0f;
+                        ASSERT_GT(glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(tree.Foot.x, tree.Foot.z)), crown) << i;
+                    }
+                    for (const auto& feet : heads)
+                        ASSERT_FALSE(glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(feet.x, feet.z)) < 0.35f && eye.y > feet.y && eye.y < feet.y + 1.9f) << i;
+                    const glm::vec3 from = eye - houses[0].Centre;
+                    const f32 c = std::cos(houses[0].Heading), s = std::sin(houses[0].Heading);
+                    ASSERT_FALSE(std::abs(c * from.x - s * from.z) < 4.0f && std::abs(from.y) < 5.0f && std::abs(s * from.x + c * from.z) < 6.0f) << i;
+                }
+            }
+        }
+    }
+
+    TEST(KestrelFollowRig, ThroughTheirEyesOnlyAsLongAsOneCanLook)
+    {
+        Rig rig;
+        rig.Begin(Skiing(0.0f, 12.0f));
+        rig.Show(View::Eyes);
+        f32 along = 0.0f;
+        const auto ski = [&](const f32 speed, const u32 frames)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                along += speed * kFrame;
+                const Subject now = Skiing(along, 1.0f);
+                (void)rig.Step(kFrame, &now, {}, OnTheSlope());
+                // On the way there and back it goes over the head.
+                const glm::vec3 head = now.At + glm::vec3(0.0f, 1.6f, 0.0f);
+                EXPECT_GT(glm::distance(rig.Get().Position, head), 0.25f) << i;
+            }
+            return glm::distance(rig.Get().Position, Skiing(along, 1.0f).At);
+        };
+        EXPECT_LT(ski(12.0f, 120), 2.0f);
+        EXPECT_GT(ski(700.0f, 120), 20.0f) << "nobody can look through the eyes of somebody that fast";
+        EXPECT_EQ(rig.Shown(), View::Eyes) << "and it is what the player chose";
+        EXPECT_LT(ski(12.0f, 300), 2.0f) << "slower again";
+    }
+
+    // ── In the running game ─────────────────────────────────────────────────
+
+    namespace
+    {
+        bool IsSkiing(const Guests::Guest& guest)
+        {
+            return guest.Act == Guests::Activity::Skiing;
+        }
+
+        // Nothing the camera could be in, as the game has it.
+        void ExpectClear(const Scene& scene, const glm::vec3& eye, const std::string& when)
+        {
+            const auto& site = *Construction::Find(scene);
+            if (const auto ground = Construction::ReadDrawnHeight(scene, site, { eye.x, eye.z }))
+                EXPECT_GT(eye.y, *ground + 0.45f) << when;
+            for (const auto& record : site.Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Building)
+                    continue;
+                const glm::vec3 from = eye - record.Center;
+                const f32 c = std::cos(record.TargetHeight), s = std::sin(record.TargetHeight);
+                EXPECT_FALSE(std::abs(c * from.x - s * from.z) < 0.5f * record.Size.x && std::abs(from.y) < 0.5f * record.Size.y &&
+                             std::abs(s * from.x + c * from.z) < 0.5f * record.Size.z)
+                    << when << ": in a building";
+            }
+            TArray<Construction::StandingTree> trees;
+            (void)Construction::ReadStandingTrees(scene, site, { eye.x, eye.z }, 4.0f, trees);
+            for (const auto& tree : trees)
+            {
+                const f32 up = (eye.y - tree.Foot.y) / tree.Height;
+                if (up > 0.0f && up < 1.0f)
+                    EXPECT_GT(glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(tree.Foot.x, tree.Foot.z)), tree.Crown * (1.0f - up)) << when << ": in a tree";
+            }
+        }
+
+        const ScenePresentationOverride& Shown(const Scene& scene)
+        {
+            const auto* shown = scene.GetPresentationOverride();
+            EXPECT_NE(shown, nullptr);
+            static const ScenePresentationOverride none;
+            return shown ? *shown : none;
+        }
+
+        glm::vec3 GameEye(Scene& scene)
+        {
+            return scene.RebasedToAbsolute(glm::vec3(scene.ComputeWorldTransform(scene.GetPrimaryCameraEntity())[3]));
+        }
+
+        // Waits until somebody is as wanted.
+        std::optional<FC::Target> WaitFor(FollowResort& resort, const std::function<bool(const Guests::Guest&)>& wanted, const u32 frames = 3'000)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                if (auto found = FindDrawnGuest(*resort.Valley, wanted))
+                    return found;
+                resort.Frame();
+            }
+            return std::nullopt;
+        }
+    } // namespace
+
+    // The heart of it, in one guest's morning: they are in the picture wherever they are drawn, nothing is in
+    // the way, and the camera neither loses them nor lets go.
+    TEST(KestrelFollowCamera, ItStaysWithAGuestInTheQueueOnTheLiftDownTheRunAndAtTheDoor)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(1);
+        resort.Frame();
+        bool queued = false, rode = false, skied = false, inside = false, cameOut = false, sat = false;
+        for (u32 tries = 0; tries < 6 && !(queued && rode && skied && inside && cameOut && sat); ++tries)
+        {
+            // Whoever is hungry soon goes to the restaurant.
+            const auto chosen = WaitFor(resort, [&](const Guests::Guest& guest)
+                                        { return IsSkiing(guest) && guest.Leaving == Guests::Departure::None && (tries == 0 || guest.Id % 7 == tries); });
+            if (!chosen)
+                continue;
+            ASSERT_TRUE(FC::Start(scene, *chosen));
+            for (u32 i = 0; i < 6'000 && FC::Followed(scene).What != FC::Kind::Nobody; ++i)
+            {
+                resort.Frame();
+                if (FC::Followed(scene).What == FC::Kind::Nobody)
+                    break;
+                ASSERT_EQ(FC::Followed(scene), *chosen);
+                const auto* member = DrawnMember(scene, chosen->Id);
+                const auto* guest = GuestCrowd::GuestShown(scene, Lifts::kGuestRiderBit | chosen->Id);
+                const bool away = !member;
+                cameOut |= inside && !away;
+                inside |= away && guest && guest->Act == Guests::Activity::Resting;
+                if (away || i < 120)
+                    continue;
+                const auto* ride = RideOf(scene, *chosen);
+                rode |= ride != nullptr;
+                sat |= ride && ride->Seated;
+                skied |= guest && IsSkiing(*guest);
+                queued |= guest && guest->Act == Guests::Activity::WithLift && !ride;
+                const auto& shown = Shown(scene);
+                const std::string when = std::format("guest {} frame {}", chosen->Id, i);
+                const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member->Transform[3])) + glm::vec3(0.0f, 1.0f, 0.0f);
+                const f32 off = std::acos(std::clamp(glm::dot(shown.Orientation * glm::vec3(0.0f, 0.0f, -1.0f), glm::normalize(at - shown.Position)), -1.0f, 1.0f));
+                EXPECT_LT(off, 0.39f) << when << ": out of the picture";
+                ExpectClear(scene, shown.Position, when);
+                if (::testing::Test::HasFailure())
+                    return;
+            }
+        }
+        EXPECT_TRUE(queued);
+        EXPECT_TRUE(rode);
+        EXPECT_TRUE(sat) << "in the chair";
+        EXPECT_TRUE(skied);
+        EXPECT_TRUE(inside) << "and waited at the restaurant";
+        EXPECT_TRUE(cameOut) << "until they came out again";
+    }
+
+    TEST(KestrelFollowCamera, TheGameTheDigestAndASaveKnowNothingOfIt)
+    {
+        FollowResort resort, twin;
+        const auto both = [&](const u32 frames)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                resort.Frame();
+                twin.Frame();
+            }
+        };
+        both(2);
+        const auto guest = FindDrawnGuest(*resort.Valley, IsSkiing);
+        ASSERT_TRUE(guest);
+        const auto before = StateDigest::Compute(*resort.Valley);
+        ASSERT_EQ(before, StateDigest::Compute(*twin.Valley));
+        ASSERT_TRUE(FC::Start(*resort.Valley, *guest));
+        for (const u32 speed : { 1u, 0u, 3u, Clock::kWatchSpeed, 5u })
+        {
+            SCOPED_TRACE(speed);
+            resort.SetSpeed(speed);
+            twin.SetSpeed(speed);
+            FC::Show(*resort.Valley, speed % 2 == 0 ? View::Eyes : View::Behind);
+            both(60);
+            EXPECT_EQ(StateDigest::Compute(*resort.Valley), StateDigest::Compute(*twin.Valley));
+            EXPECT_EQ(SaveGameSerializer::CaptureSceneState(*resort.Valley), SaveGameSerializer::CaptureSceneState(*twin.Valley)) << "not even the camera's place";
+            if (speed == 1)
+                EXPECT_EQ(FC::Followed(*resort.Valley), *guest) << "the control: it does follow";
+        }
+        EXPECT_NE(StateDigest::Compute(*resort.Valley), before) << "the control: the game went on";
+        FC::Stop(*resort.Valley);
+        both(60);
+        EXPECT_EQ(StateDigest::Compute(*resort.Valley), StateDigest::Compute(*twin.Valley));
+    }
+
+    // Turning and the wheel are the view's own; any other movement of the camera ends it, where it is.
+    TEST(KestrelFollowCamera, ThePlayerTurnsAndZoomsItAndMovingTheCameraEndsIt)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        StrategyCameraSample rest;
+        rest.Viewport = { 1920.0f, 1080.0f };
+        rest.Pointer = { 960.0f, 540.0f };
+        rest.OverWorld = rest.Keyboard = true;
+        const auto play = [&](const StrategyCameraSample& hands, const u32 frames)
+        {
+            for (u32 i = 0; i < frames; ++i)
+                resort.Frame(hands);
+        };
+        const auto follows = [&]
+        { return FC::Followed(scene) == *guest; };
+        play(rest, 2);
+        const glm::vec3 stood = GameEye(scene);
+        ASSERT_TRUE(FC::Start(scene, *guest));
+        play(rest, 180);
+        ASSERT_TRUE(follows());
+        EXPECT_LT(glm::distance(GameEye(scene), stood), 0.01f) << "the game's own camera waits";
+
+        // The pointer lies at the edge, as it does when a player lets go of the mouse.
+        auto edge = rest;
+        edge.Pointer = { 1919.0f, 540.0f };
+        edge.EdgeMoves = false; // as the driver reads it while it is lent
+        play(edge, 60);
+        EXPECT_TRUE(follows());
+        play(rest, 60);
+
+        const auto before = Shown(scene);
+        auto wheel = rest;
+        wheel.WheelTotal = -4.0;
+        play(wheel, 120);
+        EXPECT_TRUE(follows());
+        EXPECT_GT(glm::distance(Shown(scene).Position, before.Position), 1.0f) << "further away";
+        auto turn = wheel;
+        turn.TurnButton = true;
+        play(turn, 1);
+        turn.Pointer.x += 400.0f;
+        play(turn, 30);
+        EXPECT_TRUE(follows());
+        EXPECT_LT(std::abs(glm::dot(Shown(scene).Orientation, before.Orientation)), 0.99f) << "turned";
+        play(wheel, 2);
+
+        for (const auto& move : { std::function<void(StrategyCameraSample&)>([](auto& hands)
+                                                                             { hands.Forward = 1.0f; }),
+                                  std::function<void(StrategyCameraSample&)>([](auto& hands)
+                                                                             { hands.TurnRight = 1.0f; }),
+                                  std::function<void(StrategyCameraSample&)>([](auto& hands)
+                                                                             { hands.ZoomOut = 1.0f; }) })
+        {
+            ASSERT_TRUE(FC::Start(scene, *guest));
+            play(wheel, 120);
+            const glm::vec3 shown = Shown(scene).Position;
+            auto hands = wheel;
+            move(hands);
+            play(hands, 1);
+            EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+            EXPECT_FALSE(resort.Camera().IsLent());
+            EXPECT_LT(glm::distance(Shown(scene).Position, shown), 2.0f) << "no jump";
+            play(wheel, 60);
+            EXPECT_EQ(scene.GetPresentationOverride(), nullptr) << "the game's own view again";
+            EXPECT_LT(glm::distance(GameEye(scene), shown), 60.0f) << "and it is there, not where it was before";
+        }
+    }
+
+    TEST(KestrelFollowCamera, ItEndsWhenTheyGoHomeAndWhenWhatItFollowsIsTakenAway)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(1);
+        resort.Frame();
+
+        // A chair, until its lift is gone.
+        const auto* lifts = GuestCrowd::LiftFrame(scene);
+        ASSERT_NE(lifts, nullptr);
+        ASSERT_TRUE(lifts->Lines.contains(resort.Chair));
+        ASSERT_GT(lifts->Lines.at(resort.Chair).Grips.Num(), 3);
+        const FC::Target chair{ FC::Kind::Carrier, 2, resort.Chair };
+        EXPECT_TRUE(FC::Describe(scene, chair).starts_with("Chair\n")) << FC::Describe(scene, chair);
+        ASSERT_TRUE(FC::Start(scene, chair));
+        for (u32 i = 0; i < 1'200; ++i)
+        {
+            resort.Frame();
+            ASSERT_EQ(FC::Followed(scene), chair);
+            if (i > 120)
+                ExpectClear(scene, Shown(scene).Position, std::format("chair, frame {}", i));
+        }
+        const glm::vec3 last = Shown(scene).Position;
+        auto& site = *const_cast<KestrelConstructionComponent*>(Construction::Find(scene));
+        std::ranges::find(site.Records, resort.Chair, &Construction::Record::Id)->Present = false;
+        ++site.Revision;
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+        EXPECT_TRUE(FC::Describe(scene, chair).empty());
+        EXPECT_EQ(scene.GetPresentationOverride(), nullptr);
+        EXPECT_LT(glm::distance(GameEye(scene), last), 60.0f) << "the camera stays there";
+        EXPECT_FALSE(FC::Start(scene, chair)) << "nobody to follow";
+
+        // A guest, until the coach has taken them over the edge of the map.
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        ASSERT_TRUE(FC::Start(scene, *guest));
+        resort.SetSpeed(4);
+        for (u32 i = 0; i < 6'000 && FC::Followed(scene).What != FC::Kind::Nobody; ++i)
+            resort.Frame();
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+        EXPECT_FALSE(resort.Camera().IsLent()) << "the player has the camera again";
+    }
+
+    TEST(KestrelFollowCamera, AMessageALoadedGameAndPictureModeTakeTheCamera)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        const auto follow = [&]
+        {
+            ASSERT_TRUE(FC::Start(scene, *guest));
+            for (u32 i = 0; i < 180; ++i)
+                resort.Frame();
+            ASSERT_EQ(FC::Followed(scene), *guest);
+        };
+        // Clicked while it follows: the camera goes to what the message is about.
+        ASSERT_NO_FATAL_FAILURE(follow());
+        resort.LookAtTheBase();
+        resort.Frame();
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+        EXPECT_EQ(scene.GetPresentationOverride(), nullptr);
+
+        // Picture mode begins from what the player saw, and gives the same back.
+        ASSERT_NO_FATAL_FAILURE(follow());
+        const auto shown = Shown(scene);
+        const auto root = FreshTempDir("FollowPicture");
+        Picture::Mode mode;
+        ASSERT_TRUE(mode.Enter(scene, { root / "Pictures", root / "PictureMode.json" }));
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+        EXPECT_LT(glm::distance(Shown(scene).Position, shown.Position), 0.5f);
+        EXPECT_FALSE(FC::Start(scene, *guest)) << "picture mode has the camera";
+        mode.Leave();
+        for (u32 i = 0; i < 5; ++i)
+            resort.Frame();
+        EXPECT_EQ(scene.GetPresentationOverride(), nullptr);
+
+        // Another game: nothing of the first is left in it.
+        ASSERT_NO_FATAL_FAILURE(follow());
+        FollowResort other;
+        other.Frame();
+        EXPECT_EQ(FC::Followed(*other.Valley).What, FC::Kind::Nobody);
+        EXPECT_EQ(other.Valley->GetPresentationOverride(), nullptr);
+        EXPECT_FALSE(other.Camera().IsLent());
+    }
+
+    // F10 (#2347) before it, during it and after it.
+    TEST(KestrelFollowCamera, TheInterfaceHidesAndComesBackWhileItFollows)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        const auto play = [&]
+        {
+            for (u32 i = 0; i < 120; ++i)
+                resort.Frame();
+        };
+        HiddenInterface hidden;
+        ASSERT_TRUE(FC::Start(scene, *guest));
+        play();
+        const glm::vec3 from = Shown(scene).Position;
+        EXPECT_FALSE(Shown(scene).HideUI);
+        ASSERT_TRUE(hidden.Hide(scene));
+        play();
+        EXPECT_TRUE(Shown(scene).HideUI);
+        EXPECT_GT(Shown(scene).HiddenEntities.Num(), 0) << "the working marks go too";
+        EXPECT_LT(glm::distance(Shown(scene).Position, from), 0.05f);
+        hidden.Show();
+        EXPECT_FALSE(Shown(scene).HideUI);
+        EXPECT_EQ(Shown(scene).HiddenEntities.Num(), 0);
+        play();
+        EXPECT_EQ(FC::Followed(scene), *guest);
+
+        // It ends while nothing is shown over the mountain: that stays so.
+        ASSERT_TRUE(hidden.Hide(scene));
+        FC::Stop(scene);
+        play();
+        EXPECT_TRUE(Shown(scene).HideUI);
+        EXPECT_FALSE(Shown(scene).OwnView) << "the game's own camera";
+        // And it can begin there.
+        ASSERT_TRUE(FC::Start(scene, *guest));
+        play();
+        EXPECT_TRUE(Shown(scene).HideUI && Shown(scene).OwnView);
+        FC::Stop(scene);
+        play();
+        hidden.Show();
+        EXPECT_EQ(scene.GetPresentationOverride(), nullptr);
+    }
+
+    // What is drawn by distance, and heard, is drawn and heard for whoever looks.
+    TEST(KestrelFollowCamera, TheEarIsWhereTheEyeIs)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        ASSERT_TRUE(FC::Start(scene, *guest));
+        for (u32 i = 0; i < 120; ++i)
+            resort.Frame();
+        const auto ear = ResortSound::CameraListener(scene);
+        ASSERT_TRUE(ear);
+        EXPECT_LT(glm::distance(ear->Position, Shown(scene).Position), 0.01f);
+        EXPECT_GT(glm::dot(ear->Forward, Shown(scene).Orientation * glm::vec3(0.0f, 0.0f, -1.0f)), 0.999f);
+        FC::Stop(scene);
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        EXPECT_LT(glm::distance(ResortSound::CameraListener(scene)->Position, GameEye(scene)), 0.01f);
+    }
+
+    TEST(KestrelFollowCamera, TheRayFindsPeopleCoachesAndChairs)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(1);
+        resort.Frame();
+        const auto look = [&](const glm::vec3& at)
+        {
+            const glm::vec3 from = at + glm::vec3(18.0f, 30.0f, 12.0f);
+            return FC::Along(scene, from, glm::normalize(at - from), 200.0f);
+        };
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        const auto* member = DrawnMember(scene, guest->Id);
+        EXPECT_EQ(look(scene.RebasedToAbsolute(glm::vec3(member->Transform[3])) + glm::vec3(0.0f, 1.0f, 0.0f)), *guest);
+        const auto& line = GuestCrowd::LiftFrame(scene)->Lines.at(resort.Chair);
+        std::optional<FC::Target> chair;
+        for (i32 grip = 0; grip < line.Grips.Num() && !(chair && chair->What == FC::Kind::Carrier); ++grip)
+            chair = look(glm::vec3(line.Grips[grip][3]) - glm::vec3(0.0f, 1.5f, 0.0f));
+        ASSERT_TRUE(chair);
+        EXPECT_EQ(chair->What, FC::Kind::Carrier);
+        EXPECT_EQ(chair->Id, resort.Chair);
+        bool coach = false;
+        for (u32 i = 0; i < 6'000 && !coach; ++i)
+        {
+            resort.Frame();
+            for (const auto& each : GuestCrowd::Coaches(scene))
+            {
+                if (each.Hidden)
+                    continue;
+                const FC::Target target{ FC::Kind::Coach, each.Index, each.Run };
+                EXPECT_TRUE(FC::Describe(scene, target).starts_with("Coach\n"));
+                EXPECT_TRUE(FC::Start(scene, target));
+                coach = true;
+                break;
+            }
+        }
+        EXPECT_TRUE(coach) << "a coach came";
+        for (u32 i = 0; i < 120 && FC::Followed(scene).What == FC::Kind::Coach; ++i)
+            resort.Frame();
+        FC::Cut(scene);
+    }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    // The card and its key in the real HUD; no GPU.
+    TEST(KestrelFollowCard, TheKeyFollowsWhoeverIsUnderThePointerAndEscLetsGo)
+    {
+        ASSERT_TRUE(StartScriptRuntimeOnce());
+        std::ifstream fixture(ProjectDirectory() / "Fixtures" / "cp2-first-business.json"), season(ProjectDirectory() / "Fixtures" / "cp2-first-business-season.json");
+        auto scene = PrepareGameFixtureScene(nlohmann::json::parse(fixture), nlohmann::json::parse(season).at("configurations").at(0), 42);
+        ResetWaterSystems();
+        scene->OnViewportResize(1280, 720);
+        SceneSession session(*scene);
+        World::OpenResort(*scene);
+        struct Rested
+        {
+            ~Rested()
+            {
+                SyntheticInput::Reset();
+                Input::DiscardPendingKeyPresses();
+            }
+        } rested;
+        const auto play = [&](const u32 frames)
+        {
+            for (u32 i = 0; i < frames; ++i)
+            {
+                scene->OnUpdateRuntimeFixed(Timestep{ kFrame }, kFrame);
+                GuestCrowd::Present(*scene, kFrame, false);
+                if (auto* driver = StrategyCameraDriver::Find(*scene))
+                    driver->StepView(*scene, kFrame);
+                FC::PresentFrame(*scene, kFrame);
+            }
+        };
+        const auto press = [&](const KeyCode key)
+        {
+            SyntheticInput::SetKey(key, true);
+            Input::OnKeyAction(key, true);
+            play(2);
+            SyntheticInput::SetKey(key, false);
+            Input::OnKeyAction(key, false);
+            play(2);
+        };
+        std::optional<FC::Target> guest;
+        for (u32 i = 0; i < 400 && !guest; ++i)
+        {
+            play(1);
+            guest = FindDrawnGuest(*scene, [](const Guests::Guest& each)
+                                   { return each.Act == Guests::Activity::Skiing || each.Act == Guests::Activity::Deciding || each.Act == Guests::Activity::WithLift; });
+        }
+        ASSERT_TRUE(guest) << "nobody came";
+        ASSERT_TRUE(scene->GetGameState().Commands.Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 }).Accepted);
+        play(4);
+        const auto* member = DrawnMember(*scene, guest->Id);
+        if (!member)
+        {
+            guest = FindDrawnGuest(*scene, [](const Guests::Guest&)
+                                   { return true; });
+            ASSERT_TRUE(guest);
+            member = DrawnMember(*scene, guest->Id);
+        }
+        const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(member->Transform[3])) + glm::vec3(0.0f, 0.9f, 0.0f);
+        ScriptClass checks("Kestrel.UI", "ThemeChecks");
+        MonoMethod* lookAt = checks.GetMethod("LookAt", 4);
+        ASSERT_NE(lookAt, nullptr);
+        f32 distance = 40.0f;
+        glm::vec3 place = at;
+        void* arguments[4] = { &place.x, &place.y, &place.z, &distance };
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, lookAt, arguments, &threw);
+        ASSERT_FALSE(threw);
+        play(3);
+        // Where they are on the screen.
+        const auto* camera = StrategyCameraDriver::Find(*scene);
+        ASSERT_NE(camera, nullptr);
+        glm::vec2 pointer(640.0f, 360.0f);
+        f32 nearest = 1.0e9f;
+        for (f32 x = 100.0f; x < 1'180.0f; x += 2.0f)
+        {
+            for (f32 y = 100.0f; y < 620.0f; y += 2.0f)
+            {
+                glm::vec3 from(0.0f), way(0.0f);
+                if (!scene->RenderedCameraScreenToWorldRay({ x / 1280.0f, 1.0f - y / 720.0f }, from, way))
+                    continue;
+                const glm::vec3 to = scene->AbsoluteToRebased(at) - from;
+                const f32 off = glm::length(to - way * glm::dot(to, way));
+                if (off < nearest)
+                {
+                    nearest = off;
+                    pointer = { x, y };
+                }
+            }
+        }
+        ASSERT_LT(nearest, 0.3f);
+        SyntheticInput::SetMousePosition(pointer);
+        play(4);
+        const auto shown = [&]
+        { return scene->FindEntityByName("Follow Card").GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x < 50'000.0f; };
+        EXPECT_FALSE(shown());
+        press(Key::C);
+        ASSERT_EQ(FC::Followed(*scene).What, FC::Kind::Person);
+        EXPECT_TRUE(shown());
+        EXPECT_NE(scene->FindEntityByName("Follow Words").GetComponent<UITextComponent>().m_Text.find("Guest"), std::string::npos);
+        EXPECT_EQ(FC::Shown(*scene), View::Behind);
+        press(Key::C);
+        EXPECT_EQ(FC::Shown(*scene), View::Eyes);
+        press(Key::C);
+        EXPECT_EQ(FC::Shown(*scene), View::Behind);
+        play(60);
+        press(Key::Escape);
+        EXPECT_EQ(FC::Followed(*scene).What, FC::Kind::Nobody);
+        EXPECT_FALSE(shown());
+        play(60);
+        EXPECT_EQ(scene->GetPresentationOverride(), nullptr);
+
+        // A click opens the card without following; a click beside them puts it away.
+        (void)checks.InvokeMethod(nullptr, lookAt, arguments, &threw);
+        play(3);
+        const auto click = [&]
+        {
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, true);
+            play(2);
+            SyntheticInput::SetMouseButton(Mouse::ButtonLeft, false);
+            play(2);
+        };
+        click();
+        EXPECT_TRUE(shown());
+        EXPECT_EQ(FC::Followed(*scene).What, FC::Kind::Nobody);
+        SyntheticInput::SetMousePosition({ 200.0f, 560.0f });
+        play(2);
+        click();
+        EXPECT_FALSE(shown());
+        FC::Cut(*scene);
+    }
+#endif
+} // namespace Kestrel::Tests

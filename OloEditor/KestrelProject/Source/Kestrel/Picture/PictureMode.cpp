@@ -4,6 +4,7 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Presentation/FollowCamera.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -192,6 +193,8 @@ namespace Kestrel::Picture
         const auto* site = Construction::Find(scene);
         if (!eye || !eye.HasComponent<CameraComponent>() || !site || !site->Parcel)
             return false;
+        // From where the player sees the mountain now.
+        FollowCamera::Cut(scene);
 
         m_Scene = &scene;
         m_Held = Ref<Scene>(&scene);

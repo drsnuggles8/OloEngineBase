@@ -411,6 +411,10 @@ namespace Kestrel::GuestCrowd
     // The signs on the slopes as the last Present left them (#2186).
     [[nodiscard]] const Signs::World* SignFrame(const OloEngine::Scene& scene);
 
+    // The coaches as the last Present left them, and the start valley they drive in.
+    [[nodiscard]] std::span<const ValleyVisuals::Coach> Coaches(const OloEngine::Scene& scene);
+    [[nodiscard]] const ValleyVisuals::World* ValleyFrame(const OloEngine::Scene& scene);
+
     // The crowd members the owners hold now, per body (0 before the first Present).
     [[nodiscard]] std::array<std::span<const OloEngine::InstanceData>, kMaxBodies> Members(const OloEngine::Scene& scene);
 

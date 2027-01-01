@@ -222,6 +222,16 @@ namespace Kestrel::ValleyVisuals
     // A coach that was held drives on from there, never back, and its passengers stay in it until it is at the stop.
     void HoldCoachesForPeople(const World& world, f64 now, std::span<const glm::vec3> people, OloEngine::TArray<Coach>& coaches);
 
+    // The walls of the village's houses and the church, for a camera that stays out of them. Absolute; a heading
+    // is from +Z towards +X.
+    struct HouseWalls
+    {
+        glm::vec3 Middle{ 0.0f };
+        glm::vec3 Half{ 0.0f };
+        f32 Heading = 0.0f;
+    };
+    [[nodiscard]] OloEngine::TArray<HouseWalls> WallsOfHouses(const World& world);
+
     // Metres the drawn road bed, turning circle, yard and snow banks rise above the raw terrain
     // height `rawHeight` at `point` (0 far from the road). Fast-skips outside the road's bounds.
     [[nodiscard]] f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight);

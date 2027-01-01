@@ -2025,6 +2025,32 @@ namespace Kestrel::ValleyVisuals
         }
     }
 
+    TArray<HouseWalls> WallsOfHouses(const World& world)
+    {
+        constexpr f32 kEaves = 0.8f; // the roof reaches out over the walls
+        constexpr f32 kTall = 11.0f;
+        TArray<HouseWalls> walls;
+        if (!world.Valley)
+            return walls;
+        for (i32 i = 0; i < world.Doors.Num(); ++i)
+        {
+            const auto& house = Arrival::Places::kHouses[static_cast<sizet>(i)];
+            const HousePlan& plan = kHousePlans[PlanOf(static_cast<sizet>(i))];
+            const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
+            const glm::vec2 at = Metres(house.At);
+            const glm::vec3 middle = glm::vec3(at.x, world.Doors[i].Threshold.y - plan.Sill + 0.5f * kTall, at.y) + Heading(yaw) * plan.Back;
+            walls.Add({ middle, { plan.Half.x + kEaves, 0.5f * kTall, plan.Half.y + kEaves }, yaw });
+        }
+        if (!walls.IsEmpty())
+        {
+            // The church stands by the first houses; its foot is not kept, and its tower is taller than any wrong guess.
+            constexpr f32 kTower = 30.0f;
+            const glm::vec2 at = Metres(Arrival::Places::kChurch.At);
+            walls.Add({ { at.x, walls[0].Middle.y, at.y }, { 5.3f + kEaves, kTower, 11.0f + kEaves }, static_cast<f32>(Arrival::Places::kChurch.Yaw) * 0.001f });
+        }
+        return walls;
+    }
+
     f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight)
     {
         if (!world.Valley || world.Road.Points.IsEmpty())

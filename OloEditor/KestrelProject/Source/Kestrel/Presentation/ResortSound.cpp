@@ -26,6 +26,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 
 #include <glm/geometric.hpp>
 
@@ -506,6 +507,9 @@ namespace Kestrel::ResortSound
 
     std::optional<Audio::AmbientListener> CameraListener(const Scene& scene)
     {
+        // Somebody is followed (FollowCamera): what is heard is what is there.
+        if (const auto* shown = scene.GetPresentationOverride(); shown && shown->OwnView)
+            return Audio::AmbientListener{ shown->Position, shown->Orientation * glm::vec3(0.0f, 0.0f, -1.0f), shown->Orientation * glm::vec3(0.0f, 1.0f, 0.0f) };
         const Entity camera = scene.GetPrimaryCameraEntity();
         if (!camera || !camera.HasComponent<TransformComponent>())
             return std::nullopt;

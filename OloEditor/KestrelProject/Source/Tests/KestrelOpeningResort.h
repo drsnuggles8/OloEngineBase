@@ -63,8 +63,9 @@ namespace Kestrel::Tests
         std::vector<u64> Runs;
         u64 Day = 44; // since the start: 15 December, when the season opens
 
-        // `capital`: the opening money in minor units, 0 for the game's own.
-        explicit OpeningResort(u64 winter, u32 lifts = 1, i64 capital = 0)
+        // `capital`: the opening money in minor units, 0 for the game's own. `running`: with physics and
+        // scripts, as the game has it; whoever asks for it ends the runtime.
+        explicit OpeningResort(u64 winter, u32 lifts = 1, i64 capital = 0, bool running = false)
         {
             ResetWaterSystems();
             Valley = OloEngine::Scene::Create();
@@ -76,7 +77,10 @@ namespace Kestrel::Tests
             if (capital > 0)
                 data["opening_capital_minor"] = capital;
             Valley->PrepareNewGameWorld({ .Seed = winter, .Data = data });
-            OloEngine::GameModuleHost::GetActive()->StartWorld(*Valley);
+            if (running)
+                Valley->OnRuntimeStart();
+            else
+                OloEngine::GameModuleHost::GetActive()->StartWorld(*Valley);
             World::OpenResort(*Valley);
             Valley->OnUpdateRuntime(OloEngine::Timestep{ 0.0f });
             AdvanceTo(FirstDescent::kNewGameMorning);
@@ -87,7 +91,7 @@ namespace Kestrel::Tests
             Apply(PisteNetwork::kBuildTrail, run);
             Runs.push_back(NewestRecord());
             if (lifts > 1)
-                BuildSecondTow(run);
+                BuildSecondLift();
             for (const u64 lift : Tows)
                 Apply(Construction::kTest, Construction::ObjectCommand{ lift });
             AdvanceTo(Clock::Now(*Valley) + Construction::Find(*Valley)->TestDurationSeconds);
@@ -217,27 +221,26 @@ namespace Kestrel::Tests
                 longest = std::max(longest, Lifts::WaitEstimateSeconds(*Valley, lift));
             return longest;
         }
-        // The second tow of BuildSecondTow, priced now, whether or not it is there.
-        [[nodiscard]] Construction::PlacementCommand SecondTow() const
+        // The second lift of BuildSecondLift, priced now, whether or not it is there.
+        [[nodiscard]] Construction::PlacementCommand SecondTow(std::string_view type = "kestrel.lift.rope_tow", f32 halfWidth = 2.0f) const
         {
             const std::array line{ glm::vec2(3'575.0f, -2'805.0f), glm::vec2(3'585.0f, -3'020.0f) };
-            auto second = Construction::ShapeAt(Construction::Kind::Lift, OloEngine::ContentRef::FromId("kestrel.lift.rope_tow"), 0, line, 2.0f);
+            auto second = Construction::ShapeAt(Construction::Kind::Lift, OloEngine::ContentRef::FromId(type), 0, line, halfWidth);
             const auto quote = Construction::QuotePlacement(*Valley, second);
             second.QuotedCost = quote.Cost;
             second.Uses = quote.Required;
             return second;
         }
 
-      private:
-        [[nodiscard]] u64 NewestRecord() const
+        // The second lift, and the first run on its other side the ground and the forest allow. Both are shut.
+        void BuildSecondLift(std::string_view type = "kestrel.lift.rope_tow", f32 halfWidth = 2.0f)
         {
-            return Construction::Find(*Valley)->Records.Last().Id;
-        }
-
-        // The second tow, and the first run on its other side the ground and the forest allow.
-        void BuildSecondTow(const PisteNetwork::TrailCommand& first)
-        {
-            Apply(LiftTool::kBuildCommand, SecondTow());
+            PisteNetwork::TrailCommand first;
+            first.Work = OloEngine::ContentRef::FromId("kestrel.work.trail");
+            first.Count = 4;
+            std::fill_n(first.WidthsCm.begin(), first.Count, 1'200u);
+            std::ranges::copy(std::string_view("Larch Meadow"), first.Name.begin());
+            Apply(LiftTool::kBuildCommand, SecondTow(type, halfWidth));
             Tows.push_back(NewestRecord());
             const auto tow = LiftTool::FindBuilt(*Valley, Tows.back());
             std::string refused = "no second tow";
@@ -275,6 +278,12 @@ namespace Kestrel::Tests
                 }
             }
             throw std::runtime_error("the second tow has no run: " + refused);
+        }
+
+      private:
+        [[nodiscard]] u64 NewestRecord() const
+        {
+            return Construction::Find(*Valley)->Records.Last().Id;
         }
     };
 } // namespace Kestrel::Tests

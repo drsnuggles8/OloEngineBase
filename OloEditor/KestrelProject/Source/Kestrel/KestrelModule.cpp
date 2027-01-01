@@ -17,6 +17,7 @@
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Presentation/BuildPreview.h"
+#include "Kestrel/Presentation/FollowCamera.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
@@ -84,6 +85,7 @@ namespace OloEngine
         Kestrel::PisteReport::Register(registry);
         Kestrel::GuestCrowd::Register(registry);
         Kestrel::PeopleAt::Register(registry);
+        Kestrel::FollowCamera::Register(registry);
         Kestrel::LiftVisuals::Register(registry);
         Kestrel::BuildPreview::Register(registry);
         Kestrel::Signs::Register(registry);
