@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/PisteReport.h"
 #include "OloEngine/Project/Project.h"
@@ -17,6 +18,7 @@
 #include <cmath>
 #include <string_view>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <string>
 
@@ -603,5 +605,310 @@ namespace Kestrel::Tests
         EXPECT_NE(legend.Legend.Classes[0].Label.ToView().find("Square"), std::string_view::npos);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
         EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(1).Assessed.ToView(), "kestrel.piste_rule.square");
+    }
+
+    TEST_F(KestrelTrails, BranchCanStartAndEndAnywhereAlongAnExistingOpenPisteAndUndoRestoresIt)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        // Build and open the main piste (40..220 along X at Z=100; vertices at 40, 90, 170, 220).
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const u64 mainId = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ mainId }));
+        ASSERT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        const i64 mainPaid = site.Records[0].Paid;
+        const auto mainName = site.Records[0].Trail.Name;
+        const auto cashBeforeBranch = Cash(*m_Scene);
+        const auto graphBeforeBranch = Trails::Find(*m_Scene)->GetGraph();
+        const auto segmentsBeforeBranch = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments;
+
+        // Snap to two interior points on the long middle segment (90..170 at Z=100), far from vertices.
+        glm::vec3 startHit{ 110.0f, 0.0f, 102.0f };
+        const Trails::Id startSnap = Trails::SnapTrailPoint(*m_Scene, startHit);
+        ASSERT_NE(startSnap, 0u);
+        ASSERT_NE(startSnap & Trails::kCorridorSnapFlag, 0u) << "must snap to corridor interior";
+        EXPECT_NEAR(startHit.x, 110.0f, 0.5f);
+        EXPECT_NEAR(startHit.z, 100.0f, 0.5f);
+
+        glm::vec3 endHit{ 150.0f, 0.0f, 98.0f };
+        const Trails::Id endSnap = Trails::SnapTrailPoint(*m_Scene, endHit);
+        ASSERT_NE(endSnap, 0u);
+        ASSERT_NE(endSnap & Trails::kCorridorSnapFlag, 0u);
+        EXPECT_EQ(endSnap, startSnap) << "a piste goes by its first segment, which every split leaves";
+        EXPECT_NEAR(endHit.x, 150.0f, 0.5f);
+        EXPECT_NEAR(endHit.z, 100.0f, 0.5f);
+
+        // Build a branch starting at x=110 and rejoining the same segment at x=150.
+        Trails::TrailCommand branch;
+        branch.Work = ContentRef::FromId("kestrel.work.trail");
+        branch.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        branch.From = startSnap;
+        branch.To = endSnap;
+        branch.Count = 3;
+        branch.Points = {
+            Trails::Point{ static_cast<i32>(std::lround(startHit.x * 100.0f)), static_cast<i32>(std::lround(startHit.z * 100.0f)) },
+            Trails::Point{ 13000, 14000 },
+            Trails::Point{ static_cast<i32>(std::lround(endHit.x * 100.0f)), static_cast<i32>(std::lround(endHit.z * 100.0f)) }
+        };
+        branch.WidthsCm = { 800, 800, 800 };
+        std::ranges::copy(std::string_view("Mid Branch"), branch.Name.begin());
+        const auto preview = C::GetTrailPreview(*m_Scene, branch);
+        ASSERT_TRUE(preview.Verdict.Accepted) << preview.Verdict.Reason;
+        branch.QuotedCost = preview.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, branch));
+        const u64 branchId = site.Records.Last().Id;
+
+        // Old piste keeps name, price, and Green open state.
+        EXPECT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        EXPECT_EQ(site.Records[0].Paid, mainPaid);
+        EXPECT_EQ(site.Records[0].Trail.Name, mainName);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments.Num(), 5);
+
+        // Save/load round-trip preserves the split network.
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene));
+        loaded->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+
+        // Undo the branch heals the old piste's split back to its original segments and restores cash.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ branchId }));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments, segmentsBeforeBranch);
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph(), graphBeforeBranch);
+        EXPECT_EQ(Cash(*m_Scene), cashBeforeBranch);
+        EXPECT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        EXPECT_EQ(site.Records[0].Paid, mainPaid);
+        EXPECT_EQ(site.Records[0].Trail.Name, mainName);
+
+        // Redo re-splits the old piste cleanly.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 }));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments.Num(), 5);
+    }
+
+    TEST_F(KestrelTrails, OpenEndOfExistingPisteConnectsToNewStationInTwoPoints)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const u64 mainId = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ mainId }));
+        const i64 mainPaid = site.Records[0].Paid;
+
+        // Snap to the open end of the existing piste (220, 100) and extend to a new point (250, 100).
+        glm::vec3 endHit{ 221.0f, 0.0f, 100.0f };
+        const Trails::Id endNode = Trails::SnapTrailPoint(*m_Scene, endHit);
+        ASSERT_NE(endNode, 0u);
+        EXPECT_EQ(endNode & Trails::kCorridorSnapFlag, 0u) << "snaps directly to the open end node";
+
+        Trails::TrailCommand ext;
+        ext.Work = ContentRef::FromId("kestrel.work.trail");
+        ext.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+        ext.From = endNode;
+        ext.Count = 2;
+        ext.Points = {
+            Trails::Point{ static_cast<i32>(std::lround(endHit.x * 100.0f)), static_cast<i32>(std::lround(endHit.z * 100.0f)) },
+            Trails::Point{ 25000, 10000 }
+        };
+        ext.WidthsCm = { 1200, 1200 };
+        std::ranges::copy(std::string_view("Station Link"), ext.Name.begin());
+        const auto preview = C::GetTrailPreview(*m_Scene, ext);
+        ASSERT_TRUE(preview.Verdict.Accepted) << preview.Verdict.Reason;
+        ext.QuotedCost = preview.Cost;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, ext));
+
+        EXPECT_EQ(site.Records[0].Status, C::Lifecycle::Green);
+        EXPECT_EQ(site.Records[0].Paid, mainPaid);
+    }
+
+    namespace
+    {
+        // A loop of 40 m beside the run of DrawRun, both ends between two of its points.
+        Trails::TrailCommand Loop(const Scene& scene, f32 from, f32 to, i32 outZ, std::string_view name)
+        {
+            glm::vec3 start{ from, 0.0f, 101.0f }, end{ to, 0.0f, 99.0f };
+            Trails::TrailCommand loop;
+            loop.Work = ContentRef::FromId("kestrel.work.trail");
+            loop.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_red");
+            loop.From = Trails::SnapTrailPoint(scene, start);
+            loop.To = Trails::SnapTrailPoint(scene, end);
+            EXPECT_TRUE((loop.From & Trails::kCorridorSnapFlag) && (loop.To & Trails::kCorridorSnapFlag));
+            const auto cm = [](f32 metres)
+            { return static_cast<i32>(std::lround(metres * 100.0f)); };
+            loop.Count = 3;
+            loop.Points = { Trails::Point{ cm(start.x), cm(start.z) }, { cm(0.5f * (from + to)), outZ }, { cm(end.x), cm(end.z) } };
+            loop.WidthsCm = { 800, 800, 800 };
+            std::ranges::copy(name, loop.Name.begin());
+            loop.QuotedCost = C::GetTrailPreview(scene, loop).Cost;
+            return loop;
+        }
+
+        // Every segment with its centreline, in text, to compare.
+        std::string Lines(const Scene& scene)
+        {
+            std::string text;
+            for (const auto& [id, corridor] : Trails::Find(scene)->GetCorridors())
+            {
+                text += std::format("{}:{}>{} of {}:", id, corridor.Edge.From, corridor.Edge.To, corridor.Edge.ConstructionObject);
+                for (const auto& sample : corridor.Samples)
+                    text += std::format(" {},{},{}", sample.Position.X, sample.Position.Z, sample.Width);
+                text += '\n';
+            }
+            for (const auto& [id, node] : Trails::Find(scene)->GetNodes())
+                text += std::format("{} at {},{} of {}\n", id, node.Position.X, node.Position.Z, node.ConstructionObject);
+            return text;
+        }
+
+        // Where the run's part `segment` has somebody at that second, in metres along X.
+        f64 SkiedTo(const Scene& scene, const Guests::Guest& guest, u64 now)
+        {
+            const auto& samples = Trails::Find(scene)->GetCorridors().at(guest.Where).Samples;
+            const f64 share = static_cast<f64>(now - guest.Since) / static_cast<f64>(guest.WakeAt - guest.Since);
+            return 0.01 * std::lerp(static_cast<f64>(samples[0].Position.X), static_cast<f64>(samples.Last().Position.X), share);
+        }
+    } // namespace
+
+    TEST_F(KestrelTrails, AnOpenPisteStaysOpenAllTheWayWhileAPisteIsBuiltOffItsMiddle)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const u64 run = site.Records.Last().Id;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ run }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop")));
+        ASSERT_EQ(site.Records.Last().Status, C::Lifecycle::Red);
+
+        // Every part of the open run and both of its ends answer to the run, not to the piste still being built.
+        const auto& network = *Trails::Find(*m_Scene);
+        const auto& parts = network.GetPistes().at(site.Records[0].Trail.Piste).Segments;
+        ASSERT_EQ(parts.Num(), 5);
+        for (const Trails::Id part : parts)
+        {
+            const auto& edge = network.GetCorridors().at(part).Edge;
+            for (const u64 owner : { edge.ConstructionObject, network.GetNodes().at(edge.From).ConstructionObject, network.GetNodes().at(edge.To).ConstructionObject })
+            {
+                EXPECT_EQ(owner, run);
+                const auto gate = C::QueryAvailability(*m_Scene, owner);
+                EXPECT_TRUE(gate && gate->AcceptsOrdinaryGuests());
+            }
+        }
+    }
+
+    TEST_F(KestrelTrails, TwoPistesOffOneRunAreTakenBackInEitherOrderAndBuiltAgainTheSame)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        const auto alone = Lines(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 103.0f, 125.0f, 12500, "Left")));
+        const u64 left = site.Records.Last().Id;
+        const auto one = Lines(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 138.0f, 157.0f, 7800, "Right")));
+        const u64 right = site.Records.Last().Id;
+        const auto both = Lines(*m_Scene);
+
+        // The last one first, and both again: with the same segments, which saves and orders name.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ right }));
+        EXPECT_EQ(Lines(*m_Scene), one);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ left }));
+        EXPECT_EQ(Lines(*m_Scene), alone);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 }));
+        EXPECT_EQ(Lines(*m_Scene), one);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 }));
+        EXPECT_EQ(Lines(*m_Scene), both);
+
+        // The first one first: the second keeps its place on the run.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ left }));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments.Num(), 5);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ right }));
+        EXPECT_EQ(Lines(*m_Scene), alone);
+    }
+
+    TEST_F(KestrelTrails, GuestsOnARunKeepTheirPlaceAndPaceWhenAPisteJoinsItAndWhenItGoesAgain)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records[0].Id }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, 1200));
+        const auto loop = Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop");
+        ASSERT_TRUE(C::GetTrailPreview(*m_Scene, loop).Verdict.Accepted) << C::GetTrailPreview(*m_Scene, loop).Verdict.Reason;
+
+        // Four on the part from x = 90 to 170, a metre a second: before, between and after the two joins.
+        const auto middle = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments[1];
+        auto& guests = Guests::Ensure(*m_Scene);
+        guests.Present.Reset();
+        constexpr std::array<u64, 4> kGone{ 10, 30, 50, 70 };
+        for (const u64 gone : kGone)
+        {
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | (100 + gone);
+            guest.Act = Guests::Activity::Skiing;
+            guest.Where = middle;
+            guest.Destination = Trails::Find(*m_Scene)->GetCorridors().at(middle).Edge.To;
+            guest.Since = 1200 - gone;
+            guest.WakeAt = guest.Since + 80;
+            guests.Present.Add(guest);
+        }
+        ++guests.Revision;
+        const auto before = guests.Present;
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, loop));
+        const auto& parts = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments;
+        ASSERT_EQ(parts.Num(), 5);
+        ASSERT_EQ(guests.Present.Num(), 4);
+        constexpr std::array kPart{ 1, 2, 2, 3 };
+        for (i32 i = 0; i < 4; ++i)
+        {
+            SCOPED_TRACE(i);
+            const auto& guest = guests.Present[i];
+            const auto& corridor = Trails::Find(*m_Scene)->GetCorridors().at(guest.Where);
+            EXPECT_EQ(guest.Where, parts[kPart[static_cast<sizet>(i)]]);
+            EXPECT_EQ(guest.Destination, corridor.Edge.To);
+            EXPECT_NEAR(SkiedTo(*m_Scene, guest, 1200), 90.0 + static_cast<f64>(kGone[static_cast<sizet>(i)]), 1.01);
+            const f64 metres = 0.01 * (corridor.Samples.Last().Position.X - corridor.Samples[0].Position.X);
+            EXPECT_NEAR(static_cast<f64>(guest.WakeAt - guest.Since), metres, 1.01) << "a metre a second, as before";
+            EXPECT_EQ(guests.Occupancy.at(guest.Where), kPart[static_cast<sizet>(i)] == 2 ? 2u : 1u);
+        }
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id }));
+        ASSERT_EQ(guests.Present.Num(), 4);
+        for (i32 i = 0; i < 4; ++i)
+        {
+            EXPECT_EQ(guests.Present[i].Where, middle);
+            EXPECT_EQ(guests.Present[i].Destination, before[i].Destination);
+            EXPECT_NEAR(static_cast<f64>(guests.Present[i].Since), static_cast<f64>(before[i].Since), 2.0);
+            EXPECT_NEAR(static_cast<f64>(guests.Present[i].WakeAt), static_cast<f64>(before[i].WakeAt), 2.0);
+        }
+
+        // Somebody who lies there is found at a share of the run's length.
+        guests.Present[1].Day.Injured = Guests::kDown;
+        Refuses(*m_Scene, loop, "hurt skier");
+    }
+
+    TEST_F(KestrelTrails, APartOfACheckedRunIsCheckedAndTheWholeOnlyWhenAllPartsAre)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records[0].Id }));
+        const auto middle = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments[1];
+        auto& patrol = Patrol::Ensure(*m_Scene);
+        patrol.Started = true;
+        patrol.Runs.Reset();
+        patrol.Runs.Add({ middle, 500, Patrol::SweepOrder::First, Patrol::SweepState::Swept });
+        const auto split = [&]
+        {
+            auto network = *Trails::Find(*m_Scene);
+            return network.GetPistes().at(site.Records[0].Trail.Piste).Segments;
+        };
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop")));
+        const auto parts = split();
+        for (const i32 i : { 1, 2, 3 })
+        {
+            const auto* run = Patrol::FindRun(patrol, parts[i]);
+            ASSERT_NE(run, nullptr) << i;
+            EXPECT_EQ(run->State, Patrol::SweepState::Swept) << i;
+            EXPECT_EQ(run->Order, Patrol::SweepOrder::First) << i;
+        }
+        std::ranges::find(patrol.Runs, parts[3], &Patrol::RunSweep::Segment)->State = Patrol::SweepState::Pending;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id }));
+        const auto* whole = Patrol::FindRun(patrol, middle);
+        ASSERT_NE(whole, nullptr);
+        EXPECT_EQ(whole->State, Patrol::SweepState::Pending);
     }
 } // namespace Kestrel::Tests

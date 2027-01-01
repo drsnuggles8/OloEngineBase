@@ -329,7 +329,7 @@ namespace Kestrel::Tests
         {
             for (f32 z = -4'500.0f; z <= -1'000.0f; z += 250.0f)
             {
-                const auto spot = Guests::LookAtSpot(*scene, x, z);
+                const auto spot = Guests::LookAtSpot(*scene, x, z, 0.0f);
                 if (!spot)
                     continue;
                 ++looked;
@@ -368,10 +368,10 @@ namespace Kestrel::Tests
                     continue;
                 house.QuotedCost = quote.Cost;
                 house.Uses = quote.Required;
-                const auto promised = Guests::LookAtSpot(*scene, x, z, quote.Pads[0].Level);
+                const auto promised = Guests::LookAtSpot(*scene, x, z, 0.0f, quote.Pads[0].Level);
                 ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, house));
                 scene->OnUpdateRuntime(Timestep{ 0.0f });
-                const auto standing = Guests::LookAtSpot(*scene, x, z);
+                const auto standing = Guests::LookAtSpot(*scene, x, z, 0.0f);
                 ASSERT_TRUE(promised && standing);
                 EXPECT_EQ(promised->ShadedHours, standing->ShadedHours) << x << " " << z;
                 EXPECT_EQ(promised->View, standing->View) << x << " " << z;
@@ -381,21 +381,90 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GT(built, 20u);
-        const auto before = Guests::LookAtSpot(*scene, wood.x, wood.y);
+        const auto before = Guests::LookAtSpot(*scene, wood.x, wood.y, 0.0f);
         const std::array square{ wood + glm::vec2(-25, -25), wood + glm::vec2(25, -25), wood + glm::vec2(25, 25), wood + glm::vec2(-25, 25) };
         auto clearing = Construction::ShapeAt(Construction::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, square, 0.0f);
         clearing.QuotedCost = Construction::QuotePlacement(*scene, clearing).Cost;
         ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, clearing));
-        const auto after = Guests::LookAtSpot(*scene, wood.x, wood.y);
+        const auto after = Guests::LookAtSpot(*scene, wood.x, wood.y, 0.0f);
         ASSERT_TRUE(before && after);
         std::cout << std::format("sun {} -> {}, view {} -> {}\n", before->SunHours(), after->SunHours(), before->View, after->View);
         EXPECT_GT(after->SunHours() * 100 + after->View, before->SunHours() * 100 + before->View) << "the trees hid it";
         // The same whether the clearing has reached the drawn forest yet or not.
         scene->OnUpdateRuntime(Timestep{ 0.0f });
-        const auto drawn = Guests::LookAtSpot(*scene, wood.x, wood.y);
+        const auto drawn = Guests::LookAtSpot(*scene, wood.x, wood.y, 0.0f);
         ASSERT_TRUE(drawn);
         EXPECT_EQ(drawn->ShadedHours, after->ShadedHours);
         EXPECT_EQ(drawn->View, after->View);
+    }
+
+    // A hut that is turned (#2318): the preview and the built hut give the same spot, and its extension stands turned like it.
+    TEST(KestrelArrival, ATurnedHutHasTheSpotItsPreviewPromisedAndIsExtendedAsItStands)
+    {
+        ResetWaterSystems();
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld(BareJanuary());
+        Clock::Ensure(*scene).Pacing.Speed = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto& site = *Construction::Find(std::as_const(*scene));
+
+        u32 built = 0, other = 0;
+        for (f32 x = 1'900.0f; x <= 4'500.0f; x += 130.0f)
+        {
+            for (f32 z = -4'000.0f; z <= -1'500.0f; z += 190.0f)
+            {
+                const f32 heading = glm::radians(15.0f * static_cast<f32>(1 + built % 23));
+                auto hut = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, x, z, heading);
+                const auto quote = Construction::QuotePlacement(*scene, hut);
+                if (!quote.Verdict.Accepted || quote.Pads.IsEmpty())
+                    continue;
+                hut.QuotedCost = quote.Cost;
+                hut.Uses = quote.Required;
+                const auto promised = Guests::LookAtSpot(*scene, x, z, heading, quote.Pads[0].Level);
+                const auto straight = Guests::LookAtSpot(*scene, x, z, 0.0f, quote.Pads[0].Level);
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, hut));
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                const Construction::Record placed = site.Records.Last();
+                const auto standing = Guests::LookAtSpot(*scene, placed.Center.x, placed.Center.z, placed.TargetHeight);
+                ASSERT_TRUE(promised && straight && standing);
+                EXPECT_EQ(placed.TargetHeight, heading);
+                EXPECT_EQ(promised->ShadedHours, standing->ShadedHours) << x << " " << z;
+                EXPECT_EQ(promised->View, standing->View) << x << " " << z;
+                other += promised->ShadedHours != straight->ShadedHours;
+
+                const auto expectTurned = [&](bool extended)
+                {
+                    const Construction::Record& now = site.Records.Last();
+                    EXPECT_EQ(now.Id, placed.Id);
+                    EXPECT_TRUE(now.Present);
+                    EXPECT_EQ(now.Extended, extended);
+                    EXPECT_EQ(now.TargetHeight, heading);
+                    EXPECT_EQ(now.Center, placed.Center);
+                    EXPECT_EQ(now.Size, placed.Size);
+                    EXPECT_EQ(now.Shape.Points, placed.Shape.Points);
+                    Construction::DrawBuildings(*scene);
+                    const Entity drawn = scene->FindEntityByName("Hut");
+                    ASSERT_TRUE(drawn);
+                    EXPECT_NEAR(drawn.GetComponent<TransformComponent>().GetRotationEuler().y, heading, 1.0e-4f);
+                };
+                if (built < 3)
+                {
+                    ASSERT_NO_FATAL_FAILURE(expectTurned(false));
+                    ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kExtend, Construction::ObjectCommand{ placed.Id }));
+                    ASSERT_NO_FATAL_FAILURE(expectTurned(true));
+                    ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kUndo, Construction::ObjectCommand{ placed.Id }));
+                    ASSERT_NO_FATAL_FAILURE(expectTurned(false));
+                }
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kUndo, Construction::ObjectCommand{ placed.Id }));
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                ++built;
+            }
+        }
+        EXPECT_GT(built, 20u);
+        EXPECT_GT(other, 0u) << "control: trees somewhere shade a turned terrace at another hour than a straight one";
     }
 
     TEST(KestrelArrival, TheRoadIsThereBeforeAnythingIsBuilt)
@@ -1844,8 +1913,15 @@ namespace Kestrel::Tests
         EXPECT_LT(inEachOther, 40u);
     }
 
+    // From an office's middle to a place before its front, turned with it, and back with the other sign.
+    static glm::vec2 TurnedBy(f32 heading, glm::vec2 at)
+    {
+        const f32 c = std::cos(heading), s = std::sin(heading);
+        return { c * at.x + s * at.y, c * at.y - s * at.x };
+    }
+
     // On clear ground between the coach stop and the lift; `away`: where the road and its banks do not reach.
-    static void OpenTicketOffice(Scene& scene, A::Point station, bool away)
+    static void OpenTicketOffice(Scene& scene, A::Point station, bool away, f32 heading)
     {
         const auto metres = [](A::Point at)
         { return glm::vec2(static_cast<f32>(at.X), static_cast<f32>(at.Z)) * 0.01f; };
@@ -1856,9 +1932,10 @@ namespace Kestrel::Tests
             for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
             {
                 const glm::vec2 at = glm::mix(metres(A::Places::kStop), metres(station), share) + off;
-                auto command = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, at.x, at.y);
+                auto command = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, at.x, at.y, heading);
                 const auto quote = Construction::QuotePlacement(scene, command);
-                if (!quote.Verdict.Accepted || (away && ValleyVisuals::OffRoad(road, { at.x, 0.0f, at.y + 3.25f }) < 1.0f))
+                const glm::vec2 window = at + TurnedBy(heading, { 0.0f, 3.25f });
+                if (!quote.Verdict.Accepted || (away && ValleyVisuals::OffRoad(road, { window.x, 0.0f, window.y }) < 1.0f))
                     continue;
                 command.QuotedCost = quote.Cost;
                 ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
@@ -1870,13 +1947,13 @@ namespace Kestrel::Tests
     }
 
     // As the crowd draws them, whose feet follow the ground near the camera: not through the boards at the windows.
-    TEST(KestrelArrival, AwayFromTheRoadBuyersStandOnTheTicketOfficesBoards)
+    static void ExpectBuyersOnTheBoards(f32 heading)
     {
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         Scene& scene = *resort.World;
         const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
-        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, true));
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, true, heading));
         const auto& record = Construction::Find(scene)->Records.Last();
         const f32 boards = record.Center.y - 0.5f * record.Size.y + 0.07f;
 
@@ -1914,8 +1991,9 @@ namespace Kestrel::Tests
             {
                 for (const auto& member : body)
                 {
-                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3])), local = at - record.Center;
-                    if (std::abs(local.x) > 1.5f || local.z < 2.35f || local.z > 3.6f)
+                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    const glm::vec2 local = TurnedBy(-heading, { at.x - record.Center.x, at.z - record.Center.z });
+                    if (std::abs(local.x) > 1.5f || local.y < 2.35f || local.y > 3.6f)
                         continue;
                     ++stood;
                     EXPECT_NEAR(at.y, boards, 0.01f) << second;
@@ -1927,14 +2005,28 @@ namespace Kestrel::Tests
         EXPECT_EQ(stood, 10u) << "both, in each of the five seconds";
     }
 
-    TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
+    TEST(KestrelArrival, AwayFromTheRoadBuyersStandOnTheTicketOfficesBoards)
+    {
+        ExpectBuyersOnTheBoards(0.0f);
+    }
+
+    TEST(KestrelArrival, ATurnedTicketOfficeHasItsBuyersOnItsBoards)
+    {
+        for (const f32 degrees : { 75.0f, 180.0f, 285.0f })
+        {
+            SCOPED_TRACE(degrees);
+            ExpectBuyersOnTheBoards(glm::radians(degrees));
+        }
+    }
+
+    static void ExpectOneBuyerAfterAnother(f32 heading)
     {
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         Scene& scene = *resort.World;
 
         const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
-        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, false));
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, false, heading));
         const auto* site = Construction::Find(scene);
 
         const auto* valley = A::Of(scene);
@@ -2011,7 +2103,9 @@ namespace Kestrel::Tests
                     before[i].reset();
                     continue;
                 }
-                const glm::vec3 at = figure->At.Position, local = at - middle;
+                const glm::vec3 at = figure->At.Position;
+                const glm::vec2 flat = TurnedBy(-heading, { at.x - middle.x, at.z - middle.z });
+                const glm::vec3 local(flat.x, at.y - middle.y, flat.y);
                 if (before[i])
                     farthest = std::max(farthest, glm::distance(glm::vec2(before[i]->x, before[i]->z), glm::vec2(at.x, at.z)));
                 before[i] = at;
@@ -2028,7 +2122,7 @@ namespace Kestrel::Tests
                 {
                     ++atWindow[i];
                     ++served;
-                    EXPECT_LT(std::cos(figure->At.Yaw), -0.99f) << "it looks at the window";
+                    EXPECT_LT(std::cos(figure->At.Yaw - heading), -0.99f) << "it looks at the window";
                 }
             }
             mostAtOnce = std::max(mostAtOnce, served);
@@ -2050,6 +2144,8 @@ namespace Kestrel::Tests
         EXPECT_LE(bought, 3 + 16);
         EXPECT_EQ(bought + std::ranges::count(atWindow, 0), static_cast<std::ptrdiff_t>(buyers.size()));
 
+        if (std::abs(heading) > 0.0f)
+            return;
         // What the queue costs a frame among 5,000 guests: nobody at the office, and ten coachloads there at once.
         // As GuestCrowdCost: only on request, and no assertion on a time.
         if (!OloEngine::Env::Get("OLO_KESTREL_GUEST_CROWD_COST"))
@@ -2083,6 +2179,21 @@ namespace Kestrel::Tests
             }
             std::ranges::sort(samples);
             std::printf("5000 guests, %d at the ticket office: median %.4f ms, p95 %.4f ms, most %.4f ms\n", atOffice, samples[200], samples[380], samples.back());
+        }
+    }
+
+    TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
+    {
+        ExpectOneBuyerAfterAnother(0.0f);
+    }
+
+    // Windows, line, rails and the way aside turn with it, and nobody walks through its walls.
+    TEST(KestrelArrival, ATurnedTicketOfficeServesItsLineAtItsWindows)
+    {
+        for (const f32 degrees : { 75.0f, 180.0f, 285.0f })
+        {
+            SCOPED_TRACE(degrees);
+            ExpectOneBuyerAfterAnother(glm::radians(degrees));
         }
     }
 } // namespace Kestrel::Tests

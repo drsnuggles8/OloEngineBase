@@ -73,6 +73,11 @@ namespace Kestrel::Clock
     struct SceneListener;
 }
 
+namespace Kestrel::PisteNetwork
+{
+    struct Stretch;
+}
+
 namespace Kestrel::Guests
 {
     // Commands.
@@ -364,6 +369,9 @@ namespace Kestrel::Guests
     // How many coaches a run needs when it comes over the edge of the map, or 0 when nobody
     // has to do with it (one comes all the same). The picture asks before that tick has run.
     [[nodiscard]] u32 CoachesNeeded(const KestrelGuestsComponent& guests, const CalendarConfig& config, const Arrival::Run& run);
+    // A junction split a piste into other segments, or it is whole again: whoever is on it stays
+    // where it is and as fast as it is, and skis to the end of the segment it is on now.
+    void FollowPiste(OloEngine::Scene& scene, const OloEngine::TArray<PisteNetwork::Stretch>& before, const OloEngine::TArray<PisteNetwork::Stretch>& after);
     // Recomputes the kept counts from the records (after a load or a direct edit).
     void Recount(KestrelGuestsComponent& guests);
 
@@ -469,7 +477,7 @@ namespace Kestrel::Guests
     // What the ground gives a hut or restaurant at this spot today (#2318): the build preview shows it, and the
     // guests of one that stands there get it. `floor` is the height a building not yet there will stand at, for the
     // ground is levelled under it. Empty where the ground is not known.
-    [[nodiscard]] std::optional<FoodSpot> LookAtSpot(const OloEngine::Scene& scene, f32 x, f32 z, std::optional<f32> floor = std::nullopt);
+    [[nodiscard]] std::optional<FoodSpot> LookAtSpot(const OloEngine::Scene& scene, f32 x, f32 z, f32 heading, std::optional<f32> floor = std::nullopt);
     // The spot of an open food stop, as its guests know it. Null for any other.
     [[nodiscard]] const FoodSpot* SpotOf(const RoutingCache& cache, u64 building);
     // How often guests came to the stops a hut here would serve, today or yesterday, whichever was more.

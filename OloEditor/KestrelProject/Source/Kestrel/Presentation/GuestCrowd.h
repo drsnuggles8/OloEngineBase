@@ -134,6 +134,7 @@ namespace Kestrel::GuestCrowd
     {
         glm::vec3 Middle{ 0.0f };
         glm::vec2 Half{ 0.0f };
+        f32 Heading = 0.0f;
     };
 
     inline constexpr f32 kQueueGroundStep = 4.0f;

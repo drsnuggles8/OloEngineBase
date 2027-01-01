@@ -2288,8 +2288,10 @@ namespace Kestrel::GuestCrowd
             const glm::vec3 way = shelter->second.Middle - stand->Position;
             const glm::vec2 flat(way.x, way.z);
             const f32 length = glm::length(flat);
-            // Where that line meets the wall.
-            const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(flat), glm::vec2(1e-3f));
+            // Where that line meets the wall (in the shelter's rotated frame).
+            const f32 c = std::cos(shelter->second.Heading), s = std::sin(shelter->second.Heading);
+            const glm::vec2 localFlat(flat.x * c - flat.y * s, flat.x * s + flat.y * c);
+            const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(localFlat), glm::vec2(1e-3f));
             const f32 outside = length * std::max(1.0f - std::min(share.x, share.y), 0.0f);
             const f32 done = static_cast<f32>(std::min(gone, left)) * kPace;
             if (done > outside)
@@ -2604,7 +2606,7 @@ namespace Kestrel::GuestCrowd
                 {
                     if (record.Kind == Construction::Kind::Building && Guests::ServesFood(record.Definition.ToView()))
                         world.Shelters.emplace(record.Id, Shelter{ record.Center - glm::vec3(0.0f, 0.5f * record.Size.y, 0.0f),
-                                                                   0.5f * glm::vec2(record.Size.x, record.Size.z) });
+                                                                   0.5f * glm::vec2(record.Size.x, record.Size.z), record.TargetHeight });
                 }
             }
             if (network)

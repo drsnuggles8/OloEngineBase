@@ -339,9 +339,9 @@ namespace Kestrel
                 ApplyNetworkEdit(scene, kEditNode, Node{ bottom, { x, 0 }, NodeKind::LiftStation });
                 ApplyNetworkEdit(scene, kEditNode, Node{ bottom + 1, { x, 100'000 }, NodeKind::LiftStation });
                 // The lift's construction record (#1990): its whole line, of the
-                // lift's own type and length, 12 m from its neighbour on the flat
-                // parcel, priced through the command's quote.
-                const f32 lineX = 20.0f + 12.0f * static_cast<f32>(i);
+                // lift's own type and length, as near its neighbour as their queues and
+                // crews allow (12.5 m at most in this cycle of types) on the flat parcel, priced through the command's quote.
+                const f32 lineX = 20.0f + 12.6f * static_cast<f32>(i);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ lineX, 20.0f }, glm::vec2{ lineX, 20.0f + static_cast<f32>(FixtureLiftLength(i)) } };
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(kFixtureLiftTypes[i % kFixtureLiftTypes.size()]),
                                                           0, line, kFixtureLiftCorridor);
@@ -438,9 +438,9 @@ namespace Kestrel
         // ── The guest fixture (#1745, AUD-21 scale evidence) ────────────────
 
         // Two lifts a group, each on its own lift record: 1,280 lines fit the 4 km
-        // parcel at 330 a row.
+        // parcel at 320 a row.
         constexpr u32 kMaxGuestGroups = 640;
-        constexpr u32 kGuestLinesPerRow = 330;
+        constexpr u32 kGuestLinesPerRow = 320;
         constexpr PisteNetwork::Id kGuestAccessNode = 1;
         constexpr PisteNetwork::Id kGuestNodeBase = 1'000;
         constexpr PisteNetwork::Id kGuestLiftBase = 100'000;
@@ -599,7 +599,7 @@ namespace Kestrel
             TArray<u64> objects;
             for (u32 i = 0; i < 2 * groups; ++i)
             {
-                const f32 x = 20.0f + 12.0f * static_cast<f32>(i % kGuestLinesPerRow);
+                const f32 x = 20.0f + 12.6f * static_cast<f32>(i % kGuestLinesPerRow);
                 const f32 z = 22.0f + 850.0f * static_cast<f32>(i / kGuestLinesPerRow);
                 const std::array<glm::vec2, 2> line{ glm::vec2{ x, z }, glm::vec2{ x, z + static_cast<f32>(liftLength(i)) } };
                 auto construction = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId(liftType(i)), 0, line, kFixtureLiftCorridor);

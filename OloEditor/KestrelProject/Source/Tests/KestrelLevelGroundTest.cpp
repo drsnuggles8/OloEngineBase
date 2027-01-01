@@ -8,6 +8,7 @@
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Construction/KestrelTrailLine.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Construction/KestrelConstructionShape.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -20,6 +21,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/TerrainData.h"
@@ -30,6 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -410,16 +413,24 @@ namespace Kestrel::Tests
                                   top - glm::vec2(edge("TopClearRightMetres"), edge("TopClearDownhillMetres")) };
             const std::array high{ bottom + glm::vec2(edge("BottomClearLeftMetres"), edge("BottomClearUphillMetres")),
                                    top + glm::vec2(edge("TopClearLeftMetres"), edge("TopClearUphillMetres")) };
+            const auto geometry = LiftLine::GeometryOf(type);
+            ASSERT_TRUE(geometry.has_value());
+            const f32 lineHalfWidth = static_cast<f32>(LiftLine::SweptHalfWidth(*geometry, geometry->CorridorHalfWidth));
+            const glm::vec2 lineLow{ bottom.x - lineHalfWidth, bottom.y + edge("BottomClearUphillMetres") };
+            const glm::vec2 lineHigh{ top.x + lineHalfWidth, top.y - edge("TopClearDownhillMetres") };
             const auto inside = [&](glm::vec2 point, f32 margin)
             {
-                return std::ranges::any_of(std::array{ 0, 1 }, [&](int end)
-                                           { return glm::all(glm::greaterThan(point, low[end] - margin)) && glm::all(glm::lessThan(point, high[end] + margin)); });
+                const bool inStation = std::ranges::any_of(std::array{ 0, 1 }, [&](int end)
+                                                           { return glm::all(glm::greaterThan(point, low[end] - margin)) && glm::all(glm::lessThan(point, high[end] + margin)); });
+                const bool inLine = glm::all(glm::greaterThan(point, lineLow - margin)) && glm::all(glm::lessThan(point, lineHigh + margin));
+                return inStation || inLine;
             };
             const glm::vec2 pad(type.GetNumber("StationPadWidthMetres").value(), type.GetNumber("StationPadLengthMetres").value());
             EXPECT_TRUE(inside(bottom - 0.5f * pad - 0.9f, 0.0f) && inside(top + 0.5f * pad + 0.9f, 0.0f)) << "the level ground is cleared";
             f64 area = 0.0;
             for (const int end : { 0, 1 })
                 area += static_cast<f64>(high[end].x - low[end].x) * (high[end].y - low[end].y);
+            area += static_cast<f64>(lineHigh.x - lineLow.x) * (lineHigh.y - lineLow.y);
 
             const auto cash = Cash(*m_Scene);
             const auto command = Lift(*m_Scene, id, bottom, top);
@@ -427,18 +438,23 @@ namespace Kestrel::Tests
             ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
             EXPECT_NEAR(static_cast<f64>(quote.Clearing), area * static_cast<f64>(perMetre), static_cast<f64>(perMetre));
             EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, 0.5f * (bottom + top)));
             Apply(*m_Scene, LiftTool::kBuildCommand, command);
             EXPECT_EQ(cash - Cash(*m_Scene), quote.Cost) << "the clearing is a part of the price shown before";
-            EXPECT_EQ(site.Records.Last().Forest.Areas.Num(), 2);
+            EXPECT_EQ(site.Records.Last().Forest.Areas.Num(), 3);
             const auto built = TreesOn(*m_Scene);
             for (const glm::vec2 tree : built)
                 ASSERT_FALSE(inside(tree, -0.01f)) << "a tree at " << tree.x << ", " << tree.y;
             for (const int end : { 0, 1 })
             {
                 EXPECT_TRUE(C::IsForestCleared(*m_Scene, low[end] + 0.1f) && C::IsForestCleared(*m_Scene, high[end] - 0.1f));
-                EXPECT_FALSE(C::IsForestCleared(*m_Scene, low[end] - 0.1f) || C::IsForestCleared(*m_Scene, high[end] + 0.1f));
+                EXPECT_FALSE(C::IsForestCleared(*m_Scene, glm::vec2(low[end].x - 0.1f, 0.5f * (low[end].y + high[end].y))));
+                EXPECT_FALSE(C::IsForestCleared(*m_Scene, glm::vec2(high[end].x + 0.1f, 0.5f * (low[end].y + high[end].y))));
             }
-            EXPECT_FALSE(C::IsForestCleared(*m_Scene, 0.5f * (bottom + top))) << "the line itself stays the player's order";
+            const glm::vec2 mid = 0.5f * (bottom + top);
+            EXPECT_TRUE(C::IsForestCleared(*m_Scene, mid)) << "the lift line itself is cleared";
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, mid + glm::vec2(lineHalfWidth + 0.5f, 0.0f))) << "trees untouched by the line stay";
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, mid - glm::vec2(lineHalfWidth + 0.5f, 0.0f))) << "trees untouched by the line stay";
 
             // A world that loads the save shows the same forest.
             auto loaded = Scene::Create();
@@ -447,10 +463,12 @@ namespace Kestrel::Tests
             loaded->OnUpdateRuntime(Timestep{ 0.0f });
             EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
             EXPECT_TRUE(C::IsForestCleared(*loaded, bottom));
+            EXPECT_TRUE(C::IsForestCleared(*loaded, mid));
 
             Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id });
             EXPECT_EQ(Cash(*m_Scene), cash);
             EXPECT_FALSE(C::IsForestCleared(*m_Scene, bottom));
+            EXPECT_FALSE(C::IsForestCleared(*m_Scene, mid));
             const auto restored = TreesOn(*m_Scene);
             const auto standing = [&](const std::vector<glm::vec2>& trees)
             { return std::ranges::count_if(trees, [&](glm::vec2 tree)
@@ -582,11 +600,11 @@ namespace Kestrel::Tests
         project(bad);
     }
 
-    // Ground another record cleared is no cheaper: undoing that record for a full refund
-    // would leave the stations cleared for nothing.
+    // Ground another record cleared is no cheaper while that one can be undone for a full
+    // refund: it would leave the lift's ground cleared for nothing.
     TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)
     {
-        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
         const auto lift = [&](f32 x)
         { return Lift(*m_Scene, "kestrel.lift.t_bar", { x, 43 }, { x, 203 }); };
         const auto alone = C::QuotePlacement(*m_Scene, lift(101));
@@ -609,11 +627,131 @@ namespace Kestrel::Tests
         EXPECT_EQ(cash - Cash(*m_Scene), alone.Cost) << "the lift has paid for all the ground it keeps cleared";
         EXPECT_TRUE(C::IsForestCleared(*m_Scene, shared));
 
-        // A second lift whose stations share ground with the first pays for all of its own.
-        const auto beside = C::QuotePlacement(*m_Scene, lift(109));
-        ASSERT_TRUE(beside.Verdict.Accepted) << beside.Verdict.Reason;
-        ASSERT_TRUE(C::IsForestCleared(*m_Scene, { 106, 43 })) << "the two lifts' areas overlap";
-        EXPECT_EQ(beside.Clearing, alone.Clearing);
+        // Once it has been open nothing is refunded in full any more, and its trees are not felled twice.
+        const auto asked = [&]
+        {
+            f64 area = -1.0;
+            const auto& areas = site.Records.Last().Forest.Areas;
+            EXPECT_TRUE(C::MeasureLiftClearing(*m_Scene, site, 0, { areas.GetData(), static_cast<sizet>(areas.Num()) }, area, C::TerrainRead::Preview).Accepted);
+            return area;
+        };
+        EXPECT_GT(asked(), 100.0);
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 2 });
+        AdvanceTo(*m_Scene, 120);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
+        EXPECT_NEAR(asked(), 0.0, 1e-6);
+    }
+
+    TEST_F(KestrelLevelGround, OpenSnowClearingCostsNothingAndForestedLineCostsExtra)
+    {
+        // Verify on the real KestrelStart.olo mountain (SliceValley.terrain.json):
+        // open snow meadow costs 0 to clear and fits within OpeningCapital (10000),
+        // while a T-bar into natural forest charges extra and undo refunds exact Paid.
+        ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld({});
+        auto& clock = Clock::Ensure(*m_Scene);
+        clock.Pacing.Speed = 0;
+        clock.State.Now = 0;
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+
+        auto* site = C::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        EXPECT_EQ(site->OpeningCapital, 10'000);
+
+        // Starter rope tow on the open valley meadow: clearing costs 0.
+        const auto openQuote = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.rope_tow", { 322.0f, -1816.0f }, { 322.0f, -1960.0f }));
+        ASSERT_TRUE(openQuote.Verdict.Accepted) << openQuote.Verdict.Reason;
+        EXPECT_EQ(openQuote.Clearing, 0) << "open snow costs nothing to clear";
+        EXPECT_DOUBLE_EQ(openQuote.ClearedArea, 0.0);
+        EXPECT_LE(openQuote.Cost, 1'000'000) << "starter tow on open snow fits in OpeningCapital ($10,000 = 1,000,000 cents)";
+
+        // Contribute capital & research T-bar, then place a T-bar into natural forest.
+        const auto today = Calendar::DateOf(clock.State.Now, Clock::ConfigOf(clock));
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_Scene), C::kBook, { today.Year, today.Month }, 5'000'000),
+                  Ledger::PostingError::None);
+        const auto content = GameModuleHost::GetActiveContent();
+        Apply(*m_Scene, Research::kResearchCommand,
+              Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.t_bar"), content->Database->Find("kestrel.tech.t_bar")->GetInteger("ResearchCost").value() });
+
+        C::PlacementCommand forestCmd;
+        C::PlacementQuote forestQuote;
+        bool foundForest = false;
+        for (const glm::vec2 base : { glm::vec2(3526.0f, -3134.0f), glm::vec2(3580.0f, -3120.0f), glm::vec2(450.0f, -1900.0f), glm::vec2(200.0f, -1900.0f) })
+        {
+            const auto cmd = Lift(*m_Scene, "kestrel.lift.t_bar", base, base + glm::vec2(0.0f, -220.0f));
+            const auto q = C::QuotePlacement(*m_Scene, cmd);
+            if (q.Verdict.Accepted && q.Clearing > 0)
+            {
+                forestCmd = cmd;
+                forestQuote = q;
+                foundForest = true;
+                break;
+            }
+        }
+        ASSERT_TRUE(foundForest) << "expected a forested slope accepting a T-bar with Clearing > 0";
+        EXPECT_GT(forestQuote.Clearing, 0) << "forested line costs extra";
+        EXPECT_GT(forestQuote.ClearedArea, 0.0);
+        const auto cashBefore = Cash(*m_Scene);
+        Apply(*m_Scene, LiftTool::kBuildCommand, forestCmd);
+        EXPECT_EQ(cashBefore - Cash(*m_Scene), forestQuote.Cost);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site->Records.Last().Id });
+        EXPECT_EQ(Cash(*m_Scene), cashBefore);
+    }
+
+    // The real mountain's posts are 10 m apart and its slopes bend: a second tow at the least distance fits
+    // beside most tows all the same, without moving along the slope.
+    TEST_F(KestrelLevelGround, ASecondTowFitsBesideMostTowsOnTheRealMountain)
+    {
+        ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld({});
+        auto& clock = Clock::Ensure(*m_Scene);
+        clock.Pacing.Speed = 0;
+        clock.State.Now = 0;
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto* site = C::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        const auto today = Calendar::DateOf(clock.State.Now, Clock::ConfigOf(clock));
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_Scene), C::kBook, { today.Year, today.Month }, 5'000'000),
+                  Ledger::PostingError::None);
+
+        constexpr std::string_view kTow = "kestrel.lift.rope_tow";
+        const auto geometry = LiftLine::GeometryOf(Definition(kTow));
+        ASSERT_TRUE(geometry.has_value());
+        const f32 half = static_cast<f32>(geometry->CorridorHalfWidth);
+        const f32 spacing = static_cast<f32>(std::max({ 2.0 * LiftLine::SweptHalfWidth(*geometry, half) + LiftLine::kSideBySideMargin,
+                                                        geometry->BottomStation.Left + geometry->BottomStation.Right,
+                                                        geometry->TopStation.Left + geometry->TopStation.Right })) +
+                            0.05f;
+        const auto accepted = [&](glm::vec2 bottom, glm::vec2 top)
+        {
+            const std::array line{ bottom, top };
+            return C::QuotePlacement(*m_Scene, C::ShapeAt(C::Kind::Lift, ContentRef::FromId(kTow), 0, line, half)).Verdict.Accepted;
+        };
+        i32 asked = 0, fitting = 0;
+        for (i32 place = 0; place < 9 * 8; ++place)
+        {
+            const f32 angle = static_cast<f32>(place % 8) * std::numbers::pi_v<f32> / 4.0f;
+            const glm::vec2 along(std::sin(angle), std::cos(angle)), across(-along.y, along.x);
+            const glm::vec2 bottom = glm::vec2(322.0f, -1816.0f) + glm::vec2(static_cast<f32>(place / 8 % 3 - 1) * 53.0f, static_cast<f32>(place / 24 - 1) * 61.0f);
+            const glm::vec2 top = bottom + along * 140.0f;
+            if (!accepted(bottom, top))
+                continue;
+            Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, kTow, bottom, top));
+            for (const f32 side : { -spacing, spacing })
+            {
+                ++asked;
+                fitting += accepted(bottom + across * side, top + across * side) ? 1 : 0;
+            }
+            Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site->Records.Last().Id });
+        }
+        EXPECT_GE(asked, 20);
+        EXPECT_GT(2 * fitting, asked) << fitting << " of " << asked;
     }
 
     // A command may ask what a record's ground moves before anything else has read the
@@ -1110,5 +1248,123 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(stand("at first"));
         m_Scene->RebaseOrigin({ -3072.0f, 0.0f, 2048.0f });
         ASSERT_NO_FATAL_FAILURE(stand("after the origin moved"));
+    }
+
+    TEST_F(KestrelLevelGround, TwoLiftsCanStandSideBySideAtMinimumEnvelopeDistance)
+    {
+        for (const u32 resolution : { kCoarse, kFine })
+        {
+            for (const std::string_view id : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+            {
+                SCOPED_TRACE(std::format("{} res={}", id, resolution));
+                auto scene = Scene::Create();
+                scene->SetRenderingEnabled(false);
+                scene->PinGameContent();
+                StartSlope(*scene, Slope(0.05f, 0.18f), resolution);
+
+                const auto& type = Definition(id);
+                const auto geometry = LiftLine::GeometryOf(type);
+                ASSERT_TRUE(geometry.has_value());
+                const f32 halfWidth = static_cast<f32>(geometry->CorridorHalfWidth);
+                const f32 band = static_cast<f32>(LiftLine::SweptHalfWidth(*geometry, halfWidth));
+                const f32 lineSpacing = 2.0f * band + static_cast<f32>(LiftLine::kSideBySideMargin);
+                const f32 stationSpacing = static_cast<f32>(std::max(
+                    geometry->BottomStation.Left + geometry->BottomStation.Right,
+                    geometry->TopStation.Left + geometry->TopStation.Right));
+                const f32 minSpacing = std::max(lineSpacing, stationSpacing);
+                const auto liftCmd = [&](glm::vec2 b, glm::vec2 t)
+                {
+                    const std::array line{ b, t };
+                    return Quoted(*scene, C::ShapeAt(C::Kind::Lift, ContentRef::FromId(id), 0, line, halfWidth));
+                };
+
+                const glm::vec2 bottom1{ 100.0f, 40.0f };
+                const glm::vec2 top1{ 100.0f, 200.0f };
+                Apply(*scene, LiftTool::kBuildCommand, liftCmd(bottom1, top1));
+
+                // Side by side at minimum people-safe spacing: must be accepted.
+                const glm::vec2 bottom2{ 100.0f + minSpacing + 0.05f, 40.0f };
+                const glm::vec2 top2{ 100.0f + minSpacing + 0.05f, 200.0f };
+                const auto sideBySide = C::QuotePlacement(*scene, liftCmd(bottom2, top2));
+                EXPECT_TRUE(sideBySide.Verdict.Accepted) << "minSpacing=" << minSpacing << " reason=" << sideBySide.Verdict.Reason;
+                if (sideBySide.Verdict.Accepted)
+                    Apply(*scene, LiftTool::kBuildCommand, liftCmd(bottom2, top2));
+
+                // Closer than minimum people-safe spacing: must be refused and state the needed distance in metres.
+                const glm::vec2 bottomTooClose{ 100.0f - (minSpacing - 0.5f), 40.0f };
+                const glm::vec2 topTooClose{ 100.0f - (minSpacing - 0.5f), 200.0f };
+                const auto tooClose = C::QuotePlacement(*scene, liftCmd(bottomTooClose, topTooClose));
+                EXPECT_FALSE(tooClose.Verdict.Accepted);
+                EXPECT_NE(tooClose.Verdict.Reason.find(" m"), std::string::npos) << "Refusal must state needed distance in metres: " << tooClose.Verdict.Reason;
+                // And what it says is enough.
+                constexpr std::string_view kSays = "at least ";
+                const auto says = tooClose.Verdict.Reason.find(kSays);
+                ASSERT_NE(says, std::string::npos) << tooClose.Verdict.Reason;
+                const f32 enough = std::stof(tooClose.Verdict.Reason.substr(says + kSays.size()));
+                const auto moved = C::QuotePlacement(*scene, liftCmd({ 100.0f - enough, 40.0f }, { 100.0f - enough, 200.0f }));
+                EXPECT_TRUE(moved.Verdict.Accepted) << enough << " m: " << moved.Verdict.Reason;
+            }
+        }
+    }
+
+    TEST_F(KestrelLevelGround, ARotatedBuildingLevelsGroundRotatesVisualAndSurvivesSaveAndUndo)
+    {
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kFine);
+        const auto untouched = GroundOf(*m_Scene);
+        const auto cash = Cash(*m_Scene);
+        const f32 heading = static_cast<f32>(std::numbers::pi_v<f64> / 2.0); // 90 degrees
+
+        auto cmd = C::BuildingAt(ContentRef::FromId("kestrel.building.ticket_office"), 0, 120.0f, 120.0f, heading);
+        const auto quote = C::QuotePlacement(*m_Scene, cmd);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        EXPECT_GT(quote.Earthworks, 0);
+        cmd.QuotedCost = quote.Cost;
+        cmd.Uses = quote.Required;
+
+        Apply(*m_Scene, C::kPlace, cmd);
+        ASSERT_EQ(site.Records.Num(), 1);
+        const auto& rec = site.Records[0];
+        EXPECT_NEAR(rec.TargetHeight, heading, 1e-5f);
+        // Ticket office is 10x8: rotated 90 degrees, its footprint spans 8 m in X and 10 m in Z.
+        glm::vec2 low{ 0.0f }, high{ 0.0f };
+        C::Shape::Bounds(rec.Shape, low, high);
+        EXPECT_NEAR(high.x - low.x, 8.0f, 0.05f);
+        EXPECT_NEAR(high.y - low.y, 10.0f, 0.05f);
+
+        // Ground under the rotated 8x10 footprint is level.
+        const auto relief = ReliefIn(*m_Scene, { 120.0f, 120.0f }, { 8.0f, 10.0f });
+        EXPECT_NEAR(relief.High - relief.Low, 0.0f, 0.02f);
+
+        // Drawn visual entity carries the rotated yaw.
+        C::DrawBuildings(*m_Scene);
+        bool foundVisual = false;
+        for (const auto handle : m_Scene->GetAllEntitiesWith<TransformComponent>())
+        {
+            Entity entity(handle, m_Scene.get());
+            if (entity.GetName() == "Ticket office")
+            {
+                EXPECT_NEAR(entity.GetComponent<TransformComponent>().GetRotationEuler().y, heading, 1e-4f);
+                foundVisual = true;
+            }
+        }
+        EXPECT_TRUE(foundVisual);
+        const auto published = m_Scene->GetGameState().Views.GetColumn<f32>(C::kRecordsView, "Heading");
+        ASSERT_EQ(published.size(), 1u) << "what a click picks it by, and what its replacement keeps";
+        EXPECT_NEAR(published[0], heading, 1e-5f);
+
+        // Save/load preserves heading and digest.
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene));
+        loaded->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+        EXPECT_NEAR(C::Find(*loaded)->Records[0].TargetHeight, heading, 1e-5f);
+
+        // Undo restores ground and cash; Redo restores heading.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ rec.Id });
+        EXPECT_EQ(Cash(*m_Scene), cash);
+        EXPECT_EQ(GroundOf(*m_Scene), untouched);
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 });
+        EXPECT_NEAR(site.Records[0].TargetHeight, heading, 1e-5f);
     }
 } // namespace Kestrel::Tests

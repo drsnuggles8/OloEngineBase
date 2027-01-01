@@ -16,6 +16,10 @@ namespace Kestrel::PisteNetwork
 {
     inline constexpr std::string_view kBuildTrail = "Kestrel.BuildTrail";
 
+    // Set in TrailCommand::From / To when that end lies between two points of a built piste. The
+    // other bits then name that piste by its first segment; the build splits it at the end's place.
+    inline constexpr Id kCorridorSnapFlag = 1ull << 63;
+
     // TrailCommand::Flags.
     enum TrailFlag : u32
     {
@@ -142,11 +146,14 @@ namespace Kestrel::PisteNetwork
         // stays on State until TakeBack.
         [[nodiscard]] TrailProblem Lay(const OloEngine::Scene& scene, Construction::Record& record, const TrailSurroundings& around,
                                        const TrailGround& ground, TrailQuote& quote, bool redo);
-        void TakeBack(const Construction::Record& record);
+        void TakeBack(const OloEngine::Scene& scene, const Construction::Record& record);
 
       private:
         [[nodiscard]] TrailProblem LayOut(const OloEngine::Scene& scene, Construction::Record& record, const Construction::TrailLine& line,
                                           TrailQuote& quote, bool redo, const Construction::GroundHeightQuery& height, PisteEdit& piste);
+        [[nodiscard]] TrailProblem SplitCorridor(const OloEngine::Scene& scene, Id encodedJoin, Id junctionKey, Point at, u64 newOwner,
+                                                 Id nextSegmentFloor, Id& targetOwner, bool redo);
+        [[nodiscard]] std::string HealSplit(const OloEngine::Scene& scene, Id junctionKey, u64 recordId, bool strict);
     };
 
     // The first conflict between a trail and one lift. With the network and the lift's record,

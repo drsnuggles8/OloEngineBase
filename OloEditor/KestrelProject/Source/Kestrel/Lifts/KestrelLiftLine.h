@@ -86,6 +86,19 @@ namespace Kestrel::LiftLine
         f64 MaxTowerSlope = 0.0; // rise over run
         f64 CorridorHalfWidth = 0.0;
         i64 CostPerTower = 0; // minor units
+        struct StationClear
+        {
+            f64 Downhill = 0.0;
+            f64 Uphill = 0.0;
+            f64 Left = 0.0;
+            f64 Right = 0.0;
+            [[nodiscard]] bool HasArea() const
+            {
+                return (Downhill + Uphill) > 0.0 && (Left + Right) > 0.0;
+            }
+        };
+        StationClear BottomStation;
+        StationClear TopStation;
         OloEngine::FString Name;
     };
 
@@ -223,6 +236,9 @@ namespace Kestrel::LiftLine
 
     // Half the width of the band the carriers sweep, swing included.
     [[nodiscard]] f64 SweptHalfWidth(const Geometry& geometry, f64 corridorHalfWidth);
+
+    // Clearance margin between two lifts' non-touching swept envelopes along the line.
+    inline constexpr f64 kSideBySideMargin = 1.0;
 
     // One line as the crossing check sees it.
     struct CrossingLine

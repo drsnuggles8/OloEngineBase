@@ -780,22 +780,26 @@ namespace Kestrel::Guests
         return {};
     }
 
-    std::optional<FoodSpot> LookAtSpot(const Scene& scene, f32 x, f32 z, std::optional<f32> floor)
+    std::optional<FoodSpot> LookAtSpot(const Scene& scene, f32 x, f32 z, f32 heading, std::optional<f32> floor)
     {
         // Metres: where somebody sitting there has their eyes, how far a tree still hides the sun or the view
         // from them, and how close one would stand in the building.
         constexpr f32 kEyes = 1.5f, kTrees = 100.0f, kOwnGround = 9.0f;
         constexpr f32 kViewTrees = 60.0f;
         constexpr std::array<f32, 12> kAway{ 30, 60, 100, 160, 250, 400, 600, 850, 1'200, 1'700, 2'400, 3'400 };
-        // Where on the terrace its sun is looked for.
+        // Where on the terrace its sun is looked for, before the building is turned.
         constexpr std::array<glm::vec2, 5> kSeats{ { { 0, 0 }, { 4, 0 }, { -4, 0 }, { 0, 4 }, { 0, -4 } } };
         constexpr u32 kLooks = 16;      // directions of the view
         constexpr f32 kFullView = 0.7f; // the part of them that is all a slope can give
 
         const auto* site = Construction::Find(scene);
-        if (!site || !std::isfinite(x) || !std::isfinite(z))
+        if (!site || !std::isfinite(x) || !std::isfinite(z) || !std::isfinite(heading))
             return std::nullopt;
         const glm::vec2 here(x, z);
+        // Turned as the building is (Record::TargetHeight).
+        const f32 c = std::cos(heading), s = std::sin(heading);
+        const auto turned = [c, s](glm::vec2 seat)
+        { return glm::vec2(seat.x * c + seat.y * s, seat.y * c - seat.x * s); };
         TArray<Construction::StandingTree> trees;
         Construction::ReadStandingTrees(scene, *site, here, kTrees, trees);
 
@@ -859,7 +863,7 @@ namespace Kestrel::Guests
                         const f32 slope = sun.y / flat;
                         shaded = horizon(way) > slope ||
                                  std::ranges::count_if(kSeats, [&](glm::vec2 seat)
-                                                       { return meetsTree(here + seat, way, slope, kTrees); }) > static_cast<std::ptrdiff_t>(kSeats.size() / 2);
+                                                       { return meetsTree(here + turned(seat), way, slope, kTrees); }) > static_cast<std::ptrdiff_t>(kSeats.size() / 2);
                     }
                     if (shaded)
                         spot.ShadedHours |= 1u << hour;
@@ -924,7 +928,7 @@ namespace Kestrel::Guests
                 const auto record = std::ranges::find(site->Records, stop.Building, &Construction::Record::Id);
                 if (record == site->Records.end())
                     continue;
-                if (const auto spot = LookAtSpot(scene, record->Center.x, record->Center.z))
+                if (const auto spot = LookAtSpot(scene, record->Center.x, record->Center.z, record->TargetHeight))
                     cache.Spots.Add({ stop.Building, *spot });
             }
         }

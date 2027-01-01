@@ -24,6 +24,12 @@ namespace Kestrel
         private const int BackBit = 1 << 25;
         private const int RaiseBit = 1 << 26;
         private const int LowerBit = 1 << 27;
+        private const int RotateBit = 1 << 28;
+        private const float BuildingStepRadians = (float)(System.Math.PI / 12.0); // 15 degrees
+        private const float RotateHoldDelay = 0.30f;
+        private const float RotateRepeatSeconds = 0.15f;
+        private float m_BuildingHeading;
+        private float m_RotateHoldTime;
 
         // The buildings, from the content definitions, and the rules that keep what
         // the build mode charges on the content the fingerprint names. Checked about
@@ -539,7 +545,7 @@ namespace Kestrel
             bool naming = m_NameInputAtStart;
             // Still sample the controls while renaming. Holding Escape into
             // the next tick should cancel the rename only, not the sketch.
-            UpdateToolAndHistory(overViewport && !naming);
+            UpdateToolAndHistory(overViewport && !naming, dt);
 
             m_ClickRefused = false;
             string detail = "";
@@ -652,7 +658,7 @@ namespace Kestrel
                            wheel: onScreen, zoomKeys: true);
         }
 
-        private void UpdateToolAndHistory(bool active)
+        private void UpdateToolAndHistory(bool active, float dt)
         {
             int controls = 0;
             for (int i = 0; i < BuildToolCatalog.ToolKeys && i < m_Catalog.Buildings.Length; ++i)
@@ -687,11 +693,25 @@ namespace Kestrel
                 controls |= RaiseBit;
             if (Input.IsKeyDown(KeyCode.LeftBracket))
                 controls |= LowerBit;
+            if (!control && Input.IsKeyDown(KeyCode.R))
+                controls |= RotateBit;
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
             if (!active && !m_NameInputAtStart)
                 pressed &= EscapeBit;
+            if (active && !m_NameInputAtStart && m_Catalog.Selected >= 0 && (controls & RotateBit) != 0 && (pressed & RotateBit) == 0)
+            {
+                m_RotateHoldTime += dt;
+                if (m_RotateHoldTime >= RotateRepeatSeconds)
+                {
+                    m_RotateHoldTime -= RotateRepeatSeconds;
+                    bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+                    TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
+                }
+            }
+            else if ((controls & RotateBit) == 0)
+                m_RotateHoldTime = 0;
             if (m_NameInputAtStart || pressed == 0)
                 return;
 
@@ -722,6 +742,15 @@ namespace Kestrel
                     m_Lifts.RaiseClearance(1);
                 if ((pressed & LowerBit) != 0)
                     m_Lifts.RaiseClearance(-1);
+            }
+            else if (m_Catalog.Selected >= 0)
+            {
+                bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+                if ((pressed & RotateBit) != 0)
+                {
+                    TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
+                    m_RotateHoldTime = -RotateHoldDelay;
+                }
             }
             if ((pressed & EscapeBit) != 0)
             {
@@ -762,8 +791,10 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(m_Catalog.SelectedBuilding, record.Center, selected);
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, quote, selected), "Building modified", selected);
+                // The new building looks where the old one did.
+                float heading = m_Construction.HeadingOf(selected);
+                ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(m_Catalog.SelectedBuilding, record.Center, selected, heading);
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, quote, selected, heading), "Building modified", selected);
                 return;
             }
             Hint("Select a building to modify");
@@ -854,44 +885,47 @@ namespace Kestrel
                 // The quote carries the price with its earthworks and the grading and forest
                 // clearing under the footprint; the placement sends them, and the module
                 // refuses it if they no longer match.
-                Track(ConstructionCommands.Place(definition, absoluteHit, ConstructionCommands.QuoteBuilding(definition, absoluteHit)),
+                Track(ConstructionCommands.Place(definition, absoluteHit, ConstructionCommands.QuoteBuilding(definition, absoluteHit, 0, m_BuildingHeading), 0, m_BuildingHeading),
                       $"{definition.Name} placed");
             }
 
-            ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(definition, absoluteHit);
+            ConstructionCommands.BuildingQuote quote = ConstructionCommands.QuoteBuilding(definition, absoluteHit, 0, m_BuildingHeading);
             string refusal = quote.Refusal;
             m_ClickRefused = refusal != null;
             float baseY = refusal == null ? quote.CenterY - definition.Size.Y * 0.5f : absoluteHit.Y;
             var absoluteBase = new Vector3(absoluteHit.X, baseY, absoluteHit.Z);
-            bool shown = InternalCalls.BuildPreview_ShowBuilding(definition.Reference, ref absoluteBase, 0.0f, refusal == null);
+            bool shown = InternalCalls.BuildPreview_ShowBuilding(definition.Reference, ref absoluteBase, m_BuildingHeading, refusal == null);
             Vector4 outlineColor = refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid;
             m_Pad.Show(worldOrigin, outlineColor);
             if (!shown && m_Pad.Boxes == 0)
                 m_Pad.ShowBox(new Vector3(absoluteBase.X - worldOrigin.X, absoluteBase.Y - worldOrigin.Y, absoluteBase.Z - worldOrigin.Z),
-                              new Vector2(definition.Size.X, definition.Size.Z), 0.0f, outlineColor);
+                              new Vector2(definition.Size.X, definition.Size.Z), m_BuildingHeading, outlineColor);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
+            const string Turn = "R / Shift+R to turn";
             bool servesFood = BuildingService.ServesFood(definition.Id);
             string site = servesFood || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
             if (servesFood && refusal == null)
             {
                 // The spot stands beside the price; the walk there goes to the tooltip, unless nobody comes by.
-                FoodSpot spot = SpotAt(absoluteBase);
+                FoodSpot spot = SpotAt(absoluteBase, m_BuildingHeading);
                 if (spot.Known)
-                    return spot.Passes > 0 ? $"{site}\n{build}   ·   {spot.Summary()}" : $"{build}   ·   {spot.Summary()}   ·   {site}";
+                    return spot.Passes > 0 ? $"{site}\n{build}   ·   {spot.Summary()}   ·   {Turn}" : $"{build}   ·   {spot.Summary()}   ·   {site}   ·   {Turn}";
             }
+            build += $"   ·   {Turn}";
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 
         // The spot under the pointer, looked at again every two metres and twice a second: the horizon and the trees
         // around it cost more than the rest of the preview.
-        private FoodSpot SpotAt(Vector3 absolute)
+        private FoodSpot SpotAt(Vector3 absolute, float heading)
         {
-            if (++m_SpotAge > 30 || System.Math.Abs(absolute.X - m_SpotPlace.X) > 2 || System.Math.Abs(absolute.Z - m_SpotPlace.Z) > 2)
+            if (++m_SpotAge > 30 || System.Math.Abs(heading - m_SpotHeading) > 1e-4f || System.Math.Abs(absolute.X - m_SpotPlace.X) > 2 || System.Math.Abs(absolute.Z - m_SpotPlace.Z) > 2)
             {
                 m_SpotAge = 0;
                 m_SpotPlace = absolute;
-                m_Spot = FoodSpot.At(absolute);
+                m_SpotHeading = heading;
+                m_Spot = FoodSpot.At(absolute, heading);
             }
             return m_Spot;
         }
@@ -944,6 +978,7 @@ namespace Kestrel
         // Asked again twice a second at most: the answer walks the whole network.
         private FoodSpot m_Spot;
         private Vector3 m_SpotPlace;
+        private float m_SpotHeading;
         private int m_SpotAge = 30;
         private const int ArrivalFrames = 30;
         private int m_ArrivalAge = ArrivalFrames;
@@ -964,6 +999,16 @@ namespace Kestrel
                 break;
             }
             return m_ArrivalServed;
+        }
+
+        private void TurnBuilding(float deltaRadians)
+        {
+            const float twoPi = (float)(2.0 * System.Math.PI);
+            m_BuildingHeading = (m_BuildingHeading + deltaRadians) % twoPi;
+            if (m_BuildingHeading < 0.0f)
+                m_BuildingHeading += twoPi;
+            if (m_BuildingHeading < 1e-4f || twoPi - m_BuildingHeading < 1e-4f)
+                m_BuildingHeading = 0.0f;
         }
 
         private void HideGhost()

@@ -1572,7 +1572,7 @@ namespace Kestrel.UI
                 // The published extents of a lift or a trail go round its whole line, across everything beside it.
                 if (m_BuildMode?.Construction.IsLift(building.Id) == true || m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
                     continue;
-                if (!RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance))
+                if (!RayTurnedBox(absoluteOrigin, direction, building.Center, building.Size, m_BuildMode?.Construction.HeadingOf(building.Id) ?? 0, out float distance))
                     continue;
                 if (m_BuildMode?.Construction.IsGroundWork(building.Id) == true)
                 {
@@ -1583,6 +1583,15 @@ namespace Kestrel.UI
                     (solid, solidAt) = (building.Id, distance);
             }
             return solid;
+        }
+
+        // The box of a building turned about the vertical axis: met in its own frame.
+        internal static bool RayTurnedBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, float heading, out float distance)
+        {
+            float c = (float)Math.Cos(heading), s = (float)Math.Sin(heading);
+            float x = origin.X - center.X, z = origin.Z - center.Z;
+            return RayBox(new Vector3(center.X + c * x - s * z, origin.Y, center.Z + s * x + c * z),
+                          new Vector3(c * direction.X - s * direction.Z, direction.Y, s * direction.X + c * direction.Z), center, size, out distance);
         }
 
         private static bool RayBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, out float distance)

@@ -216,12 +216,13 @@ namespace Kestrel::LiftTool
         // command's corridor and sources. The line is kept for
         // Construction_GetLiftPreviewSupport.
         MonoString* GetLiftQuote(u64 type, f32 bottomX, f32 bottomZ, f32 topX, f32 topZ, f32 margin, f32 pin0, f32 pin1, f32 pin2, f32 pin3,
-                                 i32 pinCount, i64* cost, i64* earthworks, i64* clearing, f32* halfWidth, f32* length, f32* rise, i32* capacity, i32* towers, f32* leastClearance,
+                                 i32 pinCount, i64* cost, i64* earthworks, i64* clearing, f32* clearedArea, f32* halfWidth, f32* length, f32* rise, i32* capacity, i32* towers, f32* leastClearance,
                                  i32* refusal, u64* terrainSource, u64* forestSource)
         {
             *cost = 0;
             *earthworks = 0;
             *clearing = 0;
+            *clearedArea = 0.0f;
             Construction::PreviewPads().Reset();
             *halfWidth = 0.0f;
             *length = 0.0f;
@@ -266,6 +267,7 @@ namespace Kestrel::LiftTool
             *cost = quote.Cost;
             *earthworks = quote.Earthworks;
             *clearing = quote.Clearing;
+            *clearedArea = static_cast<f32>(quote.ClearedArea);
             Construction::PreviewPads() = std::move(quote.Pads);
             *refusal = static_cast<i32>(quote.LiftRefusal);
             *terrainSource = quote.Required.TerrainSource;

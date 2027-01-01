@@ -828,6 +828,52 @@ namespace Kestrel::Patrol
         return AddTask(*patrol, task) != 0;
     }
 
+    void FollowPiste(Scene& scene, const TArray<PisteNetwork::Stretch>& before, const TArray<PisteNetwork::Stretch>& after)
+    {
+        Component* patrol = Find(scene);
+        if (!patrol || !patrol->Started)
+            return;
+        const auto isIn = [](const TArray<PisteNetwork::Stretch>& parts, u64 segment)
+        { return std::ranges::find(parts, segment, &PisteNetwork::Stretch::Segment) != parts.end(); };
+        bool changed = false;
+        for (const auto& part : after)
+        {
+            if (isIn(before, part.Segment))
+                continue;
+            const RunSweep* whole = FindRun(*patrol, PisteNetwork::StretchAt(before, 0.5 * (part.From + part.To)).Segment);
+            if (!whole)
+                continue;
+            RunSweep run = *whole;
+            run.Segment = part.Segment;
+            // The patroller on its way down checks only the part it set out on.
+            if (run.State == SweepState::Sweeping)
+            {
+                run.State = SweepState::Pending;
+                run.At = 0;
+            }
+            EnsureRun(*patrol, part.Segment) = run;
+            changed = true;
+        }
+        for (const auto& part : before)
+        {
+            const RunSweep* gone = isIn(after, part.Segment) ? nullptr : FindRun(*patrol, part.Segment);
+            if (!gone || (gone->State != SweepState::Pending && gone->State != SweepState::Sweeping))
+                continue;
+            RunSweep& whole = EnsureRun(*patrol, PisteNetwork::StretchAt(after, 0.5 * (part.From + part.To)).Segment);
+            if (whole.State == SweepState::Swept)
+            {
+                whole.State = SweepState::Pending;
+                whole.At = 0;
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            ++patrol->SweepRevision;
+            ++patrol->Revision;
+        }
+    }
+
     u64 ReportAvalanche(Scene& scene, const AvalancheCall& call)
     {
         return AddAvalancheTask(scene, call, TaskKind::AvalancheRescue);

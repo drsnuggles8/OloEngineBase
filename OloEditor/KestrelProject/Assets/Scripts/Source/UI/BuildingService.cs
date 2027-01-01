@@ -10,7 +10,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern uint Guests_GetFoodStop(float x, float z, out float metres, out uint walk);
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool Guests_GetFoodSpot(float x, float floor, float z, out uint sunHours, out uint view, out ulong passes);
+        internal static extern bool Guests_GetFoodSpot(float x, float floor, float z, float heading, out uint sunHours, out uint view, out ulong passes);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Guests_GetSeating(ulong building, out uint insideTaken, out uint inside,
                                                       out uint terraceTaken, out uint terrace, out uint outdoors,
@@ -81,9 +81,10 @@ namespace Kestrel.UI
         }
 
         /// <param name="floor">The middle of the levelled ground it would stand on.</param>
-        public static FoodSpot At(Vector3 floor)
+        /// <param name="heading">How far it is turned, radians.</param>
+        public static FoodSpot At(Vector3 floor, float heading)
         {
-            bool known = InternalCalls.Guests_GetFoodSpot(floor.X, floor.Y, floor.Z, out uint sunHours, out uint view, out ulong passes);
+            bool known = InternalCalls.Guests_GetFoodSpot(floor.X, floor.Y, floor.Z, heading, out uint sunHours, out uint view, out ulong passes);
             return new FoodSpot(known, sunHours, view, passes);
         }
 

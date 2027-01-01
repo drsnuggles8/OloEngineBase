@@ -2153,7 +2153,7 @@ namespace Kestrel::Tests
 
     // The owner's picture of 31 December 2026: a guest on the way from the top station to a hut on the slope below stood
     // in the snow to the knees. It walked the straight line between the two, wherever the ground went.
-    TEST(GuestCrowd, WhoWalksOverToAHutStandsOnTheSnowAllTheWay)
+    static void ExpectWalksOverToAHut(f32 heading)
     {
         OpeningResort resort(OfferedWinters(1).front(), 1, 4'000'000);
         Scene& scene = *resort.Valley;
@@ -2178,7 +2178,7 @@ namespace Kestrel::Tests
             {
                 const f32 angle = 0.2618f * static_cast<f32>(i);
                 const glm::vec2 at = station + metres * glm::vec2(std::sin(angle), std::cos(angle));
-                auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.y);
+                auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.y, heading);
                 const auto quote = Construction::QuotePlacement(scene, command);
                 if (!quote.Verdict.Accepted || bulge(at) <= most)
                     continue;
@@ -2204,8 +2204,18 @@ namespace Kestrel::Tests
         guests.Present.Add(guest);
         auto& pacing = Clock::Find(scene)->Pacing;
         pacing.Speed = 0;
+        const Construction::Record house = Construction::Find(scene)->Records.Last();
+        // How far a place is from the house's walls, as they stand turned; below 0 inside them.
+        const auto fromWall = [&](const glm::vec3& at)
+        {
+            const f32 c = std::cos(heading), s = std::sin(heading);
+            const glm::vec2 way(at.x - house.Center.x, at.z - house.Center.z);
+            const glm::vec2 out = glm::abs(glm::vec2(way.x * c - way.y * s, way.x * s + way.y * c)) - 0.5f * glm::vec2(house.Size.x, house.Size.z);
+            return std::max(out.x, out.y);
+        };
+        f32 nearest = std::numeric_limits<f32>::max();
         u32 seen = 0;
-        for (u64 second = 0; second < 50; second += 2)
+        for (u64 second = 0; second < 60; ++second)
         {
             pacing.OwedMicroseconds = second * 1'000'000;
             GC::Present(scene, 0.0f, false);
@@ -2220,11 +2230,23 @@ namespace Kestrel::Tests
                     // The skis lie across the edge of the hut's level ground: a little over the snow there, or a hand deep in its edge.
                     EXPECT_LT(at.y, snow + 0.4f) << second << " s";
                     EXPECT_GT(at.y, snow - 0.15f) << second << " s: metres over the snow, " << glm::distance(glm::vec2(at.x, at.z), station) << " m from the station";
+                    EXPECT_GT(fromWall(at), -0.1f) << second << " s: inside the wall";
+                    nearest = std::min(nearest, fromWall(at));
                     ++seen;
                 }
             }
         }
-        EXPECT_GT(seen, 10u) << "it is seen on its way";
+        EXPECT_GT(seen, 20u) << "it is seen on its way";
+        EXPECT_LT(nearest, 2.0f) << "and goes as far as the wall";
+    }
+
+    TEST(GuestCrowd, WhoWalksOverToAHutStandsOnTheSnowAllTheWay)
+    {
+        for (const f32 degrees : { 0.0f, 45.0f, 105.0f })
+        {
+            SCOPED_TRACE(degrees);
+            ExpectWalksOverToAHut(glm::radians(degrees));
+        }
     }
 
     // The 1k rung of the guest fixture at 12:30, when guests ski, queue, ride and rest.

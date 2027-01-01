@@ -17,6 +17,8 @@
 #include "OloEngine/Terrain/CorridorMask.h"
 #include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/Foliage/Forest.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
 
@@ -36,7 +38,9 @@
 #include <set>
 #include <span>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::Construction
 {
@@ -103,6 +107,23 @@ namespace Kestrel::Construction
 
     // Scene copies may share these decoded inputs. The pinned fingerprint belongs
     // to the world, and the cache follows the current authored terrain source.
+    // What decides where the mountain has trees.
+    struct ForestKey
+    {
+        ForestMask Mask;
+        bool HasMask = false;
+        bool HasLimits = false;
+        f32 Lowest = 0.0f;
+        f32 Highest = 0.0f;
+        f32 MaxSlope = 0.0f;
+
+        [[nodiscard]] bool operator==(const ForestKey& other) const
+        {
+            return HasMask == other.HasMask && HasLimits == other.HasLimits && Mask == other.Mask && Math::BitwiseEqual(Lowest, other.Lowest) &&
+                   Math::BitwiseEqual(Highest, other.Highest) && Math::BitwiseEqual(MaxSlope, other.MaxSlope);
+        }
+    };
+
     struct GroundCache
     {
         EffectSet Effects;
@@ -118,6 +139,10 @@ namespace Kestrel::Construction
         u64 SourceKey = 0;
         u64 HeightFingerprint = 0;
         u32 Resolution = 0;
+        std::optional<ForestMask> Forest;
+        // Where trees grow, by the whole metre, for the forest and limits of TreesKey (NaturalForest).
+        std::unordered_map<u64, bool> Trees;
+        std::optional<ForestKey> TreesKey;
         std::optional<CachedSample> LastSample;
         std::chrono::steady_clock::time_point NextPreviewCheck{};
         bool PreviewSourceAvailable = false;
@@ -215,6 +240,15 @@ namespace Kestrel::Construction
             cache.SourceKey = *key;
             cache.HeightFingerprint = hash.Finish();
             cache.Resolution = resolution;
+            cache.Forest.reset();
+            cache.Trees.clear();
+            if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Forest)
+                cache.Forest = terrain.m_TerrainData->GetRecipe()->Forest;
+            else if (terrain.m_HeightmapPath.ends_with(".terrain.json"))
+            {
+                if (const auto recipe = TerrainRecipe::Read(ResolveContentPath(terrain.m_HeightmapPath)); recipe && recipe->Forest)
+                    cache.Forest = recipe->Forest;
+            }
             cache.LastSample.reset();
             cache.Effects = {};
             cache.Composed = cache.Heights;
@@ -1208,12 +1242,22 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("The two stations stand too close together to level the ground under both. Make the line longer.");
             }
 
-            Verdict HeldRefusal(const HeldGround& held) const
+            Verdict HeldRefusal(const HeldGround& held, const PadSite& site) const
             {
                 if (held.Record == m_Query.Record)
                     return CloseStations();
-                return Verdict::Refuse(std::format("This would move the ground under another {}. Build farther away from it.",
-                                                   KindName(held.Kind)));
+                glm::vec2 aLow{ 0.0f }, aHigh{ 0.0f }, bLow{ 0.0f }, bHigh{ 0.0f };
+                Shape::Bounds(site.Area, aLow, aHigh);
+                Shape::Bounds(held.Area, bLow, bHigh);
+                const glm::dvec2 aCenter = 0.5 * glm::dvec2(aLow + aHigh);
+                const glm::dvec2 bCenter = 0.5 * glm::dvec2(bLow + bHigh);
+                const f64 cell = std::max(glm::length(m_Parcel.StepX), glm::length(m_Parcel.StepZ));
+                const f64 current = glm::length(aCenter - bCenter);
+                const f64 halfA = 0.5 * std::max(aHigh.x - aLow.x, aHigh.y - aLow.y) + m_Query.Rules.Margin;
+                const f64 halfB = 0.5 * std::max(bHigh.x - bLow.x, bHigh.y - bLow.y);
+                const f64 needed = std::max(std::ceil(current + 1.0), std::ceil(halfA + halfB + cell));
+                return Verdict::Refuse(std::format("This would move the ground under another {}. Build at least {:.0f} m away from it.",
+                                                   KindName(held.Kind), needed));
             }
 
             Verdict Level(const PadSite& site)
@@ -1274,7 +1318,7 @@ namespace Kestrel::Construction
                 if (const f64 slope = site.MaxSlope > 0.0 ? SlopeUnder(*box, columns, rows) : 0.0; slope > site.MaxSlope)
                     return Verdict::Refuse(std::format("The ground is too steep for the {}: it slopes {:.0f} %, and {:.0f} % is the most. Choose a flatter place.", site.Name,
                                                        100.0 * slope, 100.0 * site.MaxSlope));
-                f64 height = sum / (static_cast<f64>(rows) * columns);
+                f64 meanHeight = sum / (static_cast<f64>(rows) * columns);
                 const HeldGround* joined = nullptr;
                 f64 joinedHeight = 0.0;
                 for (const u32 sample : level)
@@ -1289,74 +1333,122 @@ namespace Kestrel::Construction
                         joinedHeight = here;
                     }
                     else if (std::abs(here - joinedHeight) > kJoinTolerance)
-                        return HeldRefusal(*it->second);
-                }
-                if (joined)
-                    height = joinedHeight;
-                // Both limits hold inside the margin: what a builder would dig and fill.
-                const f64 cut = std::max(0.0, highest - height);
-                const f64 fill = std::max(0.0, height - lowest);
-                for (const auto& [depth, most, work] : { std::tuple{ cut, m_Query.Rules.MaxCut, "cut" }, std::tuple{ fill, m_Query.Rules.MaxFill, "fill" } })
-                {
-                    if (depth <= most + kLevelTolerance)
-                        continue;
-                    if (joined && joined->Record == m_Query.Record)
-                        return CloseStations();
-                    if (joined)
-                        return Verdict::Refuse(std::format("Level with the {} beside it, the {} needs a {:.1f} m {}, and {:.1f} m is the most. Build "
-                                                           "farther away from it.",
-                                                           KindName(joined->Kind), site.Name, depth, work, most));
-                    return Verdict::Refuse(std::format("The ground is too steep to level: the {} needs a {:.1f} m {}, and {:.1f} m is the most. Choose a flatter place.",
-                                                       site.Name, depth, work, most));
+                        return HeldRefusal(*it->second, site);
                 }
 
-                GroundPad pad = PadOf(level);
-                pad.Level = static_cast<f32>(height);
-                pad.Cut = cut;
-                pad.Fill = fill;
-                f64 moved = 0.0;
-                const auto around = [](f64 step)
-                { return static_cast<i32>(std::ceil(kPricedBank / step)); };
-                for (i32 j = -around(dv); j < rows + around(dv); ++j)
+                const auto tryAtHeight = [&](f64 height, const HeldGround* against, const HeldGround*& hitHeld, f64& hitHeight) -> Verdict
                 {
-                    for (i32 i = -around(du); i < columns + around(du); ++i)
+                    hitHeld = nullptr;
+                    const f64 cut = std::max(0.0, highest - height);
+                    const f64 fill = std::max(0.0, height - lowest);
+                    for (const auto& [depth, most, work] : { std::tuple{ cut, m_Query.Rules.MaxCut, "cut" }, std::tuple{ fill, m_Query.Rules.MaxFill, "fill" } })
                     {
-                        const f64 u = (i + 0.5) * du;
-                        const f64 v = (j + 0.5) * dv;
-                        const f64 bank = box->Outside(u, v) * m_Query.Rules.MaxBank;
-                        if (!m_Parcel.Uv(glm::vec2(box->At(u, v))))
+                        if (depth <= most + kLevelTolerance)
                             continue;
-                        const f64 here = ground(u, v);
-                        if (std::isfinite(here))
-                            moved += std::abs(here - std::clamp(here, height - bank, height + bank)) * du * dv;
+                        if (against && against->Record == m_Query.Record)
+                            return CloseStations();
+                        if (against)
+                            return Verdict::Refuse(std::format("Level with the {} beside it, the {} needs a {:.1f} m {}, and {:.1f} m is the most. Build "
+                                                               "farther away from it.",
+                                                               KindName(against->Kind), site.Name, depth, work, most));
+                        return Verdict::Refuse(std::format("The ground is too steep to level: the {} needs a {:.1f} m {}, and {:.1f} m is the most. Choose a flatter place.",
+                                                           site.Name, depth, work, most));
                     }
-                }
 
-                std::map<u32, f32> offsets;
-                for (const u32 sample : level)
-                {
-                    if (!m_Held.contains(sample) && std::abs(Metres(sample) - height) > kLevelTolerance)
+                    GroundPad pad = PadOf(level);
+                    pad.Level = static_cast<f32>(height);
+                    pad.Cut = cut;
+                    pad.Fill = fill;
+                    f64 moved = 0.0;
+                    const auto around = [](f64 step)
+                    { return static_cast<i32>(std::ceil(kPricedBank / step)); };
+                    for (i32 j = -around(dv); j < rows + around(dv); ++j)
                     {
-                        if (auto verdict = Move(sample, height, offsets); !verdict.Accepted)
+                        for (i32 i = -around(du); i < columns + around(du); ++i)
+                        {
+                            const f64 u = (i + 0.5) * du;
+                            const f64 v = (j + 0.5) * dv;
+                            const f64 bank = box->Outside(u, v) * m_Query.Rules.MaxBank;
+                            if (!m_Parcel.Uv(glm::vec2(box->At(u, v))))
+                                continue;
+                            const f64 here = ground(u, v);
+                            if (std::isfinite(here))
+                                moved += std::abs(here - std::clamp(here, height - bank, height + bank)) * du * dv;
+                        }
+                    }
+
+                    std::map<u32, f32> offsets;
+                    for (const u32 sample : level)
+                    {
+                        if (!m_Held.contains(sample) && std::abs(Metres(sample) - height) > kLevelTolerance)
+                        {
+                            if (auto verdict = Move(sample, height, offsets); !verdict.Accepted)
+                                return verdict;
+                        }
+                    }
+                    if (!offsets.empty())
+                    {
+                        pad.Moved = moved;
+                        if (auto verdict = Bank(site, level, height, offsets, hitHeld, hitHeight); !verdict.Accepted)
                             return verdict;
                     }
-                }
-                if (!offsets.empty())
+                    Keep(level, offsets);
+                    m_Result.Pads.Add(pad);
+                    // The record's next site joins this one's level ground or keeps off it.
+                    m_Own.push_back({ m_Query.Record, Kind::Lift, area });
+                    return Verdict::Accept();
+                };
+
+                const HeldGround* adjacentLift = nullptr;
+                f64 adjacentHeight = 0.0;
+                if (!joined && m_Query.Sites.size() > 1)
                 {
-                    pad.Moved = moved;
-                    if (auto verdict = Bank(site, level, height, offsets); !verdict.Accepted)
-                        return verdict;
+                    for (const u32 sample : level)
+                    {
+                        ForEachNeighbour(sample, [&](u32 next)
+                                         {
+                            if (adjacentLift || level.contains(next))
+                                return;
+                            if (const auto it = m_Held.find(next);
+                                it != m_Held.end() && it->second->Kind == Kind::Lift && it->second->Record != m_Query.Record)
+                            {
+                                adjacentLift = it->second;
+                                adjacentHeight = Metres(next);
+                            } });
+                        if (adjacentLift)
+                            break;
+                    }
                 }
-                Keep(level, offsets);
-                m_Result.Pads.Add(pad);
-                // The record's next site joins this one's level ground or keeps off it.
-                m_Own.push_back({ m_Query.Record, Kind::Lift, area });
-                return Verdict::Accept();
+
+                const auto savedMoved = m_Moved;
+                const HeldGround* bankHit = nullptr;
+                f64 bankHitHeight = 0.0;
+                if (adjacentLift)
+                {
+                    if (auto shared = tryAtHeight(adjacentHeight, adjacentLift, bankHit, bankHitHeight); shared.Accepted)
+                        return shared;
+                    m_Moved = savedMoved;
+                    bankHit = nullptr;
+                    bankHitHeight = 0.0;
+                }
+                Verdict verdict = tryAtHeight(joined ? joinedHeight : meanHeight, joined, bankHit, bankHitHeight);
+                // Two side-by-side lift stations whose banks meet can share the neighbour station's level terrace.
+                if (!verdict.Accepted && !joined && m_Query.Sites.size() > 1 && bankHit && bankHit->Kind == Kind::Lift && bankHit->Record != m_Query.Record)
+                {
+                    m_Moved = savedMoved;
+                    const HeldGround* retryHit = nullptr;
+                    f64 retryHitHeight = 0.0;
+                    if (auto shared = tryAtHeight(bankHitHeight, bankHit, retryHit, retryHitHeight); shared.Accepted)
+                        return shared;
+                    m_Moved = savedMoved;
+                }
+                return verdict;
             }
 
             // Grades the ground around the level samples until it meets the mountain:
             // outwards from them, only as far as a bank would be steeper than allowed.
-            Verdict Bank(const PadSite& site, const Samples& level, f64 height, std::map<u32, f32>& offsets)
+            Verdict Bank(const PadSite& site, const Samples& level, f64 height, std::map<u32, f32>& offsets,
+                         const HeldGround*& hitHeld, f64& hitHeight)
             {
                 TArray<glm::dvec2> rim;
                 Samples seen = level;
@@ -1387,7 +1479,11 @@ namespace Kestrel::Construction
                     if (std::abs(here - banked) <= kLevelTolerance)
                         continue;
                     if (const auto held = m_Held.find(sample); held != m_Held.end())
-                        return HeldRefusal(*held->second);
+                    {
+                        hitHeld = held->second;
+                        hitHeight = here;
+                        return HeldRefusal(*held->second, site);
+                    }
                     if (distance > kMaxBankReach)
                         return Verdict::Refuse(std::format("The ground beside the {} is too steep to level. Choose a flatter place.", site.Name));
                     if (auto verdict = Move(sample, banked, offsets); !verdict.Accepted)
@@ -1978,46 +2074,165 @@ namespace Kestrel::Construction
 
     namespace
     {
-        // Whether a present record cleared the point, which lies on the parcel at `uv`.
-        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv)
+        // What the present records have cleared inside a rectangle. A lift's quote asks at thousands of
+        // points on every move of the mouse, so the pistes are traced once for all of them.
+        struct ClearedGround
         {
-            const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
-            const u32 index = parcel.Index(cell.x, cell.y);
-            for (const Record* clear : overlay.Set->Clears)
+            std::vector<const Record*> Samples;
+            std::vector<const Footprint*> Areas;
+            std::vector<std::pair<CorridorMask::Knot, CorridorMask::Knot>> Edges;
+
+            ClearedGround(const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 low, glm::vec2 high, u64 exclude = 0, bool forGood = false)
             {
-                if (Clears(*clear, index))
-                    return true;
-            }
-            if (Arrival::Of(&site))
-            {
-                bool open = false;
-                Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
-                                        {
-                    for (sizet i = 1; !open && i < line.size(); ++i)
-                        open = CorridorMask::DistanceToEdge(point, { line[i - 1], halfWidth }, { line[i], halfWidth }) <= 0.0; });
-                if (open)
-                    return true;
-            }
-            for (const Record& row : site.Records)
-            {
-                if (!row.Present)
-                    continue;
-                for (const Footprint& area : row.Forest.Areas)
+                const auto counts = [&](const Record& row)
+                { return row.Id != exclude && (!forGood || row.EverOpened); };
+                const auto meets = [&](glm::vec2 from, glm::vec2 to)
+                { return glm::all(glm::lessThanEqual(from, high)) && glm::all(glm::greaterThanEqual(to, low)); };
+                const auto edge = [&](const CorridorMask::Knot& from, const CorridorMask::Knot& to)
                 {
-                    if (Shape::Contains(area, point))
-                        return true;
-                }
-                if (!row.Trail.Piste)
-                    continue;
-                const auto knots = TraceTrail(row).Knots;
-                for (i32 i = 1, n = knots.Num(); i < n; ++i)
+                    const f32 reach = std::max(from.HalfWidth, to.HalfWidth) + 0.1f;
+                    if (meets(glm::min(from.Position, to.Position) - reach, glm::max(from.Position, to.Position) + reach))
+                        Edges.emplace_back(from, to);
+                };
+                for (const Record* clear : overlay.Set->Clears)
                 {
-                    if (CorridorMask::DistanceToEdge(point, knots[i - 1], knots[i]) <= 0.0)
-                        return true;
+                    if (counts(*clear))
+                        Samples.push_back(clear);
+                }
+                if (Arrival::Of(&site))
+                {
+                    Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
+                                            {
+                        for (sizet i = 1; i < line.size(); ++i)
+                            edge({ line[i - 1], halfWidth }, { line[i], halfWidth }); });
+                }
+                for (const Record& row : site.Records)
+                {
+                    if (!row.Present || !counts(row))
+                        continue;
+                    for (const Footprint& area : row.Forest.Areas)
+                    {
+                        glm::vec2 from{ 0.0f }, to{ 0.0f };
+                        Shape::Bounds(area, from, to);
+                        if (meets(from, to))
+                            Areas.push_back(&area);
+                    }
+                    if (!row.Trail.Piste)
+                        continue;
+                    const auto knots = TraceTrail(row).Knots;
+                    for (i32 i = 1, n = knots.Num(); i < n; ++i)
+                        edge(knots[i - 1], knots[i]);
                 }
             }
-            return false;
-        }
+
+            // Whether the point, which lies on the parcel at `uv`, is among it.
+            [[nodiscard]] bool Has(const Parcel& parcel, glm::vec2 point, glm::vec2 uv) const
+            {
+                const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
+                const u32 index = parcel.Index(cell.x, cell.y);
+                return std::ranges::any_of(Samples, [&](const Record* clear)
+                                           { return Clears(*clear, index); }) ||
+                       std::ranges::any_of(Areas, [&](const Footprint* area)
+                                           { return Shape::Contains(*area, point); }) ||
+                       std::ranges::any_of(Edges, [&](const auto& edge)
+                                           { return CorridorMask::DistanceToEdge(point, edge.first, edge.second) <= 0.0; });
+            }
+        };
+
+        // Whether the mountain has trees at a place, whoever has cleared it since: the forest mask and
+        // the limits of height and slope of the tree layers. Without either, trees are everywhere.
+        class NaturalForest
+        {
+          public:
+            NaturalForest(Entity entity, const Parcel& parcel, GroundCache& ground)
+                : m_Parcel(parcel), m_Ground(ground), m_Terrain(entity.GetComponent<TerrainComponent>())
+            {
+                if (entity.HasComponent<FoliageComponent>())
+                {
+                    for (const auto& layer : entity.GetComponent<FoliageComponent>().m_Layers)
+                    {
+                        if (!layer.Enabled || !layer.FollowsForest)
+                            continue;
+                        m_HasLimits = true;
+                        m_MaxSlope = std::max(m_MaxSlope, layer.MaxSlopeAngle + layer.SlopeFeather);
+                        constexpr f32 kAnywhere = std::numeric_limits<f32>::infinity();
+                        m_Lowest = std::min(m_Lowest, layer.UseAltitudeBand ? layer.MinAltitude - layer.AltitudeFeather : -kAnywhere);
+                        m_Highest = std::max(m_Highest, layer.UseAltitudeBand ? layer.MaxAltitude + layer.AltitudeFeather : kAnywhere);
+                    }
+                }
+                const auto* data = m_Terrain.m_TerrainData.Raw();
+                if (data && data->GetRecipe() && data->GetRecipe()->Forest && data->GetRecipe()->Forest->IsValid())
+                    m_Mask = &*data->GetRecipe()->Forest;
+                else if (ground.Forest && ground.Forest->IsValid())
+                    m_Mask = &*ground.Forest;
+                // The mountain does not change under a game, but the editor can change its forest.
+                const ForestKey key{ m_Mask ? *m_Mask : ForestMask{}, m_Mask != nullptr, m_HasLimits, m_Lowest, m_Highest, m_MaxSlope };
+                if (!ground.TreesKey || !(*ground.TreesKey == key) || ground.Trees.size() > kMostRemembered)
+                {
+                    ground.Trees.clear();
+                    ground.TreesKey = key;
+                }
+            }
+
+            // Read at the nearest whole metre and remembered: a line that is being drawn sweeps over the
+            // same ground frame after frame, and the mask is dear to read.
+            [[nodiscard]] bool At(glm::vec2 point)
+            {
+                const auto x = static_cast<i32>(std::lround(point.x)), z = static_cast<i32>(std::lround(point.y));
+                const u64 key = static_cast<u64>(static_cast<u32>(x)) << 32u | static_cast<u32>(z);
+                const auto [it, unknown] = m_Ground.Trees.try_emplace(key, false);
+                if (unknown)
+                    it->second = Read(glm::vec2(x, z));
+                return it->second;
+            }
+
+          private:
+            static constexpr sizet kMostRemembered = 1u << 18;
+
+            [[nodiscard]] f32 Height(u32 x, u32 z) const
+            {
+                return m_Ground.Heights[static_cast<i32>(z * m_Ground.Resolution + x)];
+            }
+
+            [[nodiscard]] bool Read(glm::vec2 point) const
+            {
+                const glm::vec2 uv = m_Parcel.LocalUv(point);
+                if (m_Mask)
+                {
+                    ForestGround ground;
+                    ground.Heights = { m_Ground.Heights.GetData(), static_cast<sizet>(m_Ground.Heights.Num()) };
+                    ground.Resolution = m_Ground.Resolution;
+                    ground.Size = { m_Terrain.m_WorldSizeX, m_Terrain.m_WorldSizeZ, m_Terrain.m_HeightScale };
+                    if (m_Mask->Weight(uv * glm::vec2(m_Terrain.m_WorldSizeX, m_Terrain.m_WorldSizeZ), ground) <= 0.0f)
+                        return false;
+                }
+                if (!m_HasLimits)
+                    return true;
+                const f32 height = m_Parcel.WorldHeightOf([&](u32 x, u32 z)
+                                                          { return Height(x, z); }, point);
+                if (!std::isfinite(height) || height < m_Lowest || height > m_Highest)
+                    return false;
+                const u32 last = m_Ground.Resolution - 1;
+                const glm::vec2 cell = glm::round(glm::clamp(uv, 0.0f, 1.0f) * static_cast<f32>(last));
+                const auto x = static_cast<u32>(cell.x), z = static_cast<u32>(cell.y);
+                const u32 left = x > 0 ? x - 1 : x, right = std::min(x + 1, last);
+                const u32 up = z > 0 ? z - 1 : z, down = std::min(z + 1, last);
+                const f32 width = static_cast<f32>(right - left) * m_Terrain.m_WorldSizeX / static_cast<f32>(last);
+                const f32 depth = static_cast<f32>(down - up) * m_Terrain.m_WorldSizeZ / static_cast<f32>(last);
+                const glm::vec2 rise(Height(right, z) - Height(left, z), Height(x, down) - Height(x, up));
+                const glm::vec2 slope = rise * m_Terrain.m_HeightScale / glm::max(glm::vec2(width, depth), 1.0e-4f);
+                return glm::degrees(std::atan(glm::length(slope))) <= m_MaxSlope;
+            }
+
+            const Parcel& m_Parcel;
+            GroundCache& m_Ground;
+            const TerrainComponent& m_Terrain;
+            const ForestMask* m_Mask = nullptr;
+            bool m_HasLimits = false;
+            f32 m_Lowest = std::numeric_limits<f32>::max();
+            f32 m_Highest = std::numeric_limits<f32>::lowest();
+            f32 m_MaxSlope = 0.0f;
+        };
     } // namespace
 
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
@@ -2026,7 +2241,7 @@ namespace Kestrel::Construction
         (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
                          {
             if (const auto uv = parcel.Uv(point))
-                cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv);
+                cleared = ClearedGround(MakeOverlay(site, ground, {}), site, point, point).Has(parcel, point, *uv);
             return Verdict::Accept(); });
         return cleared;
     }
@@ -2076,6 +2291,58 @@ namespace Kestrel::Construction
                 const glm::vec3 foot(parcel.Frame.Model * glm::vec4(glm::vec3(plant.m_Row.PositionScale), 1.0f));
                 if (height >= kTreeMetres && glm::distance(glm::vec2(foot.x, foot.z), centre) <= reach)
                     trees.Add({ foot, height, kCrown * height });
+            }
+            return Verdict::Accept(); });
+    }
+
+    GameCommandVerdict MeasureLiftClearing(const Scene& scene, const KestrelConstructionComponent& site, u64 exclude,
+                                           std::span<const Footprint> areas, f64& clearedArea, TerrainRead read)
+    {
+        clearedArea = 0.0;
+        if (areas.empty())
+            return Verdict::Accept();
+        return WithParcel(scene, site, read, [&](const Parcel& parcel, GroundCache& ground)
+                          {
+            const auto entity = FindTerrain(scene, site);
+            if (!entity)
+                return Verdict::Accept();
+            glm::vec2 low(std::numeric_limits<f32>::max()), high(std::numeric_limits<f32>::lowest());
+            for (const Footprint& area : areas)
+            {
+                glm::vec2 from{ 0.0f }, to{ 0.0f };
+                Shape::Bounds(area, from, to);
+                low = glm::min(low, from);
+                high = glm::max(high, to);
+            }
+            // What can still be undone for a full refund makes nothing cheaper: undone, it would leave the
+            // ground this lift keeps cleared paid for by nobody.
+            const ClearedGround cleared(MakeOverlay(site, ground, { exclude, nullptr }), site, low, high, exclude, true);
+            NaturalForest forest(*entity, parcel, ground);
+            for (sizet index = 0; index < areas.size(); ++index)
+            {
+                const auto box = BoxOf(areas[index], 0.0);
+                if (!box)
+                    continue;
+                constexpr f64 kSampleStep = 2.0;
+                const auto columns = static_cast<i32>(std::max(2.0, std::ceil(box->U / kSampleStep)));
+                const auto rows = static_cast<i32>(std::max(2.0, std::ceil(box->V / kSampleStep)));
+                const f64 du = box->U / columns;
+                const f64 dv = box->V / rows;
+                i32 trees = 0;
+                for (i32 j = 0; j < rows; ++j)
+                {
+                    for (i32 i = 0; i < columns; ++i)
+                    {
+                        const glm::vec2 point(box->At((i + 0.5) * du, (j + 0.5) * dv));
+                        const auto uv = parcel.Uv(point);
+                        // Ground two of the areas share is paid for once.
+                        if (uv && !std::ranges::any_of(areas.first(index), [&](const Footprint& earlier)
+                                                       { return Shape::Contains(earlier, point); }) &&
+                            forest.At(point) && !cleared.Has(parcel, point, *uv))
+                            ++trees;
+                    }
+                }
+                clearedArea += trees * du * dv;
             }
             return Verdict::Accept(); });
     }

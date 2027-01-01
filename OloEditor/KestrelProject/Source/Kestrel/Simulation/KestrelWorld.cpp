@@ -355,15 +355,15 @@ namespace Kestrel::World
 
         // What a food stop at this spot would have (#2318): hours of sun on its terrace today, its view
         // from 0 to 100, and how often guests came past. False where the ground is not known.
-        bool ReadFoodSpot(f32 x, f32 floor, f32 z, u32* sunHours, u32* view, u64* passes)
+        bool ReadFoodSpot(f32 x, f32 floor, f32 z, f32 heading, u32* sunHours, u32* view, u64* passes)
         {
             *sunHours = 0;
             *view = 0;
             *passes = 0;
             const auto* scene = ScriptEngine::GetSceneContext();
-            if (!scene || !std::isfinite(x) || !std::isfinite(floor) || !std::isfinite(z))
+            if (!scene || !std::isfinite(x) || !std::isfinite(floor) || !std::isfinite(z) || !std::isfinite(heading))
                 return false;
-            const auto spot = Guests::LookAtSpot(*scene, x, z, floor);
+            const auto spot = Guests::LookAtSpot(*scene, x, z, heading, floor);
             if (!spot)
                 return false;
             *sunHours = spot->SunHours();

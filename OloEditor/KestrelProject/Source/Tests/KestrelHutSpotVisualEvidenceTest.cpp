@@ -122,7 +122,7 @@ namespace Kestrel::Tests
                 const auto [hut, quote] = hutAt(at);
                 if (!quote.Verdict.Accepted || quote.Pads.IsEmpty())
                     continue;
-                const auto spot = Guests::LookAtSpot(*scene, at.x, at.y, quote.Pads[0].Level);
+                const auto spot = Guests::LookAtSpot(*scene, at.x, at.y, 0.0f, quote.Pads[0].Level);
                 if (!spot)
                     continue;
                 const i32 worth = static_cast<i32>(spot->SunHours() * 100 + spot->View);

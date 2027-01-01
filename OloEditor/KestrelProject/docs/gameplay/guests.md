@@ -294,6 +294,7 @@ Before the player pays for a hut or restaurant, the tool's line shows beside the
 - **How often guests come by**: how often somebody reached a stop within 80 m, off a lift, off a run or from the valley, today or yesterday,
   whichever was more (`Guests::PassesNear`). One guest counts each time.
 
+The places on the terrace whose sun is looked for turn with the building (`Record::TargetHeight`).
 What the preview shows is what the building gets: open food stops ask the same function once a day and after every change on the mountain.
 On a terrace in the shade nobody sits. In the sun there a break lasts 3 minutes longer and the mood gains 12, a view of 100 adds 2 minutes
 and 10, a smaller one its share (`Guests::Tuning`, first values for the owner's playtest). Inside only the view cheers up, and nobody stays

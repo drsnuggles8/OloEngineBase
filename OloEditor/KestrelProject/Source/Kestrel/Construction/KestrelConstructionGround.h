@@ -245,6 +245,13 @@ namespace Kestrel::Construction
     void ReadStandingTrees(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 centre, f32 reach,
                            OloEngine::TArray<StandingTree>& trees);
 
+    // Measures the area (in square metres) of natural, not-yet-cleared forest inside
+    // `areas` (ignoring `exclude`). Open snow, valley openings, above-treeline ground, and
+    // ground cleared by another record that has been open count as 0.
+    [[nodiscard]] OloEngine::GameCommandVerdict MeasureLiftClearing(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                    u64 exclude, std::span<const Footprint> areas, f64& clearedArea,
+                                                                    TerrainRead read = TerrainRead::VerifySource);
+
     // Give the terrain the ground that present named trails, clearings and lift
     // stations have cleared, so its trees and the distant forest leave it (#1855).
     // A clearing's trees follow its drawn footprint, not the samples it is priced by.
