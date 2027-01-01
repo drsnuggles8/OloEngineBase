@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using System.Runtime.InteropServices;
+using Kestrel.UI;
 using OloEngine;
 
 namespace Kestrel
@@ -26,23 +27,48 @@ namespace Kestrel
             return tools.Buildings.Any(building => building.Id == id);
         }
 
+        // What a winter brings is told on its day, once, and after an advance once for each winter that has something.
+        private static void News(ResearchNode[] all)
+        {
+            var news = new ResearchNews();
+            Require(news.Update(all, new ResortDate(1950, 11, 1, 480)).Count == 0, "a new or a loaded game tells nothing about the day it begins on");
+            Require(news.Update(all, new ResortDate(1953, 11, 1, 0)).Count == 0, "no message where nothing is new");
+            Require(news.Update(all, new ResortDate(1954, 10, 31, 1439)).Count == 0, "the day before");
+            var day = news.Update(all, new ResortDate(1954, 11, 1, 0));
+            Require(day.Count == 1 && day[0].Text == "New for winter 1954/55: Single chairlifts" && day[0].When.Day == 1 && day[0].When.Month == 11, "the day itself");
+            Require(news.Update(all, new ResortDate(1954, 11, 1, 600)).Count == 0 && news.Update(all, new ResortDate(1954, 11, 2, 0)).Count == 0, "told once");
+
+            var loaded = new ResearchNews();
+            loaded.Update(all, new ResortDate(1954, 10, 31, 1080));
+            var advance = loaded.Update(all, new ResortDate(1960, 3, 1, 480));
+            Require(advance.Count == 2 && advance[0].Text.EndsWith(": Single chairlifts") && advance[1].Text == "New for winter 1957/58: Double chairlifts", "an advance over six winters: one message for each of the two with something new");
+            Require(loaded.Update(all, new ResortDate(1954, 10, 31, 0)).Count == 0 && loaded.Update(all, new ResortDate(1954, 11, 1, 0)).Count == 1, "an earlier game: its own day comes again");
+            Require(loaded.Update(new ResearchNode[0], new ResortDate(1957, 11, 1, 0)).Count == 0 && loaded.Update(all, new ResortDate(1957, 11, 1, 1)).Count == 1, "a look before the technologies are published loses nothing");
+            var message = new ResortNotification(1, NotificationKind.Good, advance[1].Text, advance[1].When, -1, topic: MessageTopic.Research);
+            Require(message.Opens && !message.HasPlace && message.Head == advance[1].Text, "the message is one line and a click opens the research page: " + message.Head);
+        }
+
         /// <summary>No game module needed: the panel's words.</summary>
         public static void Text()
         {
             Require(Marshal.SizeOf<ResearchCommands.ResearchPayload>() == 16, "native research payload size");
-            var waiting = new ResearchNode("kestrel.tech.x", 1, "Double chairlifts", 1958, 2_500_000, ResearchStatus.NeedsYear, 0,
+            var waiting = new ResearchNode("kestrel.tech.x", 1, "Double chairlifts", new ResortDate(1957, 11, 1, 0), 2_500_000, ResearchStatus.NeedsYear, 0,
                                            new[] { "Single chairlifts" }, null, new[] { "Double chairlift" });
-            Require(ResearchText.Status(waiting) == "from 1958", ResearchText.Status(waiting));
-            Require(ResearchText.Detail(waiting, 1957) == "You can then build: Double chairlift. It can be researched from 1958, now it is 1957.", ResearchText.Detail(waiting, 1957));
-            Require(ResearchText.Requirement(waiting) == "Double chairlifts (available from 1958)", ResearchText.Requirement(waiting));
-            var blocked = new ResearchNode("kestrel.tech.y", 2, "Single chairlifts", 1955, 1_500_000, ResearchStatus.NeedsPrerequisite, 0,
+            Require(ResearchText.Status(waiting) == "from 1 Nov 1957", ResearchText.Status(waiting));
+            Require(ResearchText.Detail(waiting) == "You can then build: Double chairlift. It can be researched from 1 November 1957.", ResearchText.Detail(waiting));
+            Require(ResearchText.Requirement(waiting) == "Double chairlifts (available from 1 Nov 1957)", ResearchText.Requirement(waiting));
+            var blocked = new ResearchNode("kestrel.tech.y", 2, "Single chairlifts", new ResortDate(1954, 11, 1, 0), 1_500_000, ResearchStatus.NeedsPrerequisite, 0,
                                            new[] { "T-bar lifts" }, "T-bar lifts", null);
-            Require(ResearchText.Status(blocked) == "needs T-bar lifts" && ResearchText.Detail(blocked, 1956) == "First research T-bar lifts.", ResearchText.Detail(blocked, 1956));
-            var known = new ResearchNode("kestrel.tech.z", 3, "Rope tows", 1950, 0, ResearchStatus.Unlocked, 0, null, null, null, null, "Lifts", "A rope that pulls guests up.");
-            Require(ResearchText.Status(known) == "known" && ResearchText.Detail(known, 1950) == "A rope that pulls guests up.\nEvery resort knows it.", ResearchText.Detail(known, 1950));
-            var open = new ResearchNode("kestrel.tech.w", 4, "T-bar lifts", 1950, 500_000, ResearchStatus.Available, 0, null, null, null);
+            Require(ResearchText.Status(blocked) == "needs T-bar lifts" && ResearchText.Detail(blocked) == "First research T-bar lifts.", ResearchText.Detail(blocked));
+            var known = new ResearchNode("kestrel.tech.z", 3, "Rope tows", new ResortDate(1950, 11, 1, 0), 0, ResearchStatus.Unlocked, 0, null, null, null, null, "Lifts", "A rope that pulls guests up.");
+            Require(ResearchText.Status(known) == "known" && ResearchText.Detail(known) == "A rope that pulls guests up.\nEvery resort knows it.", ResearchText.Detail(known));
+            var open = new ResearchNode("kestrel.tech.w", 4, "T-bar lifts", new ResortDate(1950, 11, 1, 0), 500_000, ResearchStatus.Available, 0, null, null, null);
             Require(ResearchText.Status(open) == "5,000" && ResearchText.Action(open) == "Research for 5,000", ResearchText.Action(open));
             Require(ResearchText.Left(open, 1_864_000) == "13,640 left after that" && ResearchText.Left(open, 200_000) == "3,000 too little", ResearchText.Left(open, 200_000));
+            // When the next ones come.
+            var all = new[] { known, open, blocked, waiting };
+            Require(ResearchText.Next(all) == "Next, from 1 November 1957: Double chairlifts." && ResearchText.Next(new[] { known, blocked }) == null, ResearchText.Next(all));
+            News(all);
             Require(ResearchText.Wrap("aaa bbb ccc", 7) == "aaa bbb\nccc", "wrap breaks at a space");
             // The page starts with something the player can do, and nothing on it covers its neighbour.
             Require(ResearchPanel.FirstChoice(new[] { known, waiting, open }) == open && ResearchPanel.FirstChoice(new[] { known, waiting }) == known && ResearchPanel.FirstChoice(new ResearchNode[0]) == null,
@@ -78,7 +104,7 @@ namespace Kestrel
             string tBar = availability.LockedReason("kestrel.lift.t_bar");
             Require(tBar == "Needs research: T-bar lifts (research costs 5,000)", tBar ?? "null");
             string chair = availability.LockedReason("kestrel.lift.single_chair");
-            Require(chair == "Needs research: Single chairlifts (available from 1955)", chair ?? "null");
+            Require(chair == "Needs research: Single chairlifts (available from 1 Nov 1954)", chair ?? "null");
             Require(!OffersInBuildTools("kestrel.building.ski_school"), "a locked building is not in the build tools");
             Require(OffersInBuildTools("kestrel.building.hut"), "an ungated building is in the build tools");
 
@@ -119,7 +145,7 @@ namespace Kestrel
             Require(t != null && t.Status == ResearchStatus.Unlocked && ResearchText.Status(t) == "known",
                     "the T-bar shows as known");
             ResearchNode chair = view.Find("kestrel.tech.chairlift");
-            Require(chair != null && chair.Status == ResearchStatus.NeedsYear, "chairlifts still wait for 1955");
+            Require(chair != null && chair.Status == ResearchStatus.NeedsYear, "chairlifts still wait for November 1954");
         }
     }
 }

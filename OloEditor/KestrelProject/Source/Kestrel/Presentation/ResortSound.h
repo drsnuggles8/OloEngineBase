@@ -88,11 +88,16 @@ namespace Kestrel::ResortSound
         // Guests standing at each junction, counted a few times a second.
         std::unordered_map<u64, u32> Waiting;
         f32 SinceCount = 1.0e9f;
+        // How much of the world is heard: 0 while an advance goes over days and for a moment after it, 1 as it is.
+        f32 Opened = 1.0f;
+        f32 SinceAdvance = 1.0e9f; // real seconds
+        std::optional<u64> HeardAt; // the clock at the last call: a short advance is over within one picture
         // The ground under the listener, kept while it is beyond the map's edge.
         std::optional<f32> Ground;
     };
-    // Advances the memory by real seconds; `running` is false while the world stands still.
-    void Remember(const OloEngine::Scene& scene, Memory& memory, const OloEngine::Audio::AmbientListener& listener, f32 realSeconds, bool running);
+    // Advances the memory by real seconds; `running` is false while the world stands still, and `advancing`
+    // true while the clock goes over hours or days at once.
+    void Remember(const OloEngine::Scene& scene, Memory& memory, const OloEngine::Audio::AmbientListener& listener, f32 realSeconds, bool running, bool advancing = false);
 
     struct Mix
     {
@@ -106,7 +111,7 @@ namespace Kestrel::ResortSound
     };
 
     // The resort as heard by `listener` (absolute world metres). Reads only.
-    // While `running` is false nothing that moves is heard, only the weather.
+    // While `running` is false nothing is heard: the snow stands in the air, and so does its sound.
     [[nodiscard]] Mix Listen(const OloEngine::Scene& scene, const SoundMap& map, const Memory& memory,
                              const OloEngine::Audio::AmbientListener& listener, bool running);
 

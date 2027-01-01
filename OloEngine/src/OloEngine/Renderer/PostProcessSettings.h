@@ -1836,8 +1836,8 @@ namespace OloEngine
         // through the world as it is, also up the picture below the point straight under the camera.
         bool FallsDownTheScreen = false;
         // Metres a second snow and sleet fall; 0: as gravity and drag have it, about 6. Real flakes fall at
-        // 1 to 2. What falls farther in a frame than its neighbour is away seems to go any way, also up.
-        // As many fall through the picture as without it: they stay longer, so fewer are let go.
+        // about 1. What falls farther in a frame than its neighbour is away seems to go any way, also up.
+        // As many are in the air as without it, in a lower layer around the camera.
         f32 SnowFallSpeed = 0.0f;
         // Draws each particle as the way it came since the last frame, as a film does, so that the next
         // picture begins where this one ends: at a low frame rate the eye can follow it.

@@ -386,6 +386,8 @@ namespace Kestrel.UI
         public ulong SubjectBuilding { get; }
         /// <summary>Whether a click on it goes somewhere.</summary>
         public bool HasPlace => SubjectLiftId >= 0 || SubjectBuilding != 0;
+        /// <summary>A click opens something: its place, or for new technology the research page.</summary>
+        public bool Opens => HasPlace || Topic == MessageTopic.Research;
         /// <summary>It leaves by itself: the list of problems keeps saying it.</summary>
         public bool Passes { get; set; }
         /// <summary>The other placed things that began with it: one row, and each click goes to the next of them.</summary>

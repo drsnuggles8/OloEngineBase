@@ -307,6 +307,7 @@ namespace Kestrel::Tests
         {
             glm::vec2 Tail{};
             glm::vec2 Head{};
+            sizet Slot = 0; // its place in the buffer, to tell afterwards what a wrong pair was
         };
 
         std::vector<Shape> ShapesOf(const SnowfallReading& reading, const f32 streakSeconds)
@@ -314,8 +315,9 @@ namespace Kestrel::Tests
             constexpr f32 kSmallest = 1.5f; // pixels across; smaller ones nobody follows
             constexpr f32 kHalf = 0.5f * static_cast<f32>(kCaptureHeight);
             std::vector<Shape> shapes;
-            for (const auto& flake : reading.Flakes)
+            for (sizet slot = 0; slot < reading.Flakes.size(); ++slot)
             {
+                const auto& flake = reading.Flakes[slot];
                 const auto head = reading.OnScreen(flake);
                 if (!head || flake.InitialVelocitySize.w * kHalf / (head->z * reading.View.TanHalfFov) < kSmallest)
                     continue;
@@ -323,7 +325,7 @@ namespace Kestrel::Tests
                 const glm::vec3 way = glm::vec3(flake.VelocityMaxLifetime) * streakSeconds;
                 const glm::vec2 course = glm::vec2(glm::dot(way, reading.View.Right), glm::dot(way, reading.View.Up)) * (kHalf / (head->z * reading.View.TanHalfFov));
                 const glm::vec2 at = glm::vec2(*head) * kHalf;
-                shapes.push_back({ at - course, at });
+                shapes.push_back({ at - course, at, slot });
             }
             return shapes;
         }
@@ -334,6 +336,9 @@ namespace Kestrel::Tests
         {
             u32 Seen = 0;
             u32 Rising = 0;
+            u32 Itself = 0; // of the rising: the same flake, carried up
+            u32 Gone = 0;   // the flake is not in the next picture: a neighbour stands in for it
+            u32 SeenByMiddle = 0;
             u32 RisingByMiddle = 0; // the harder question: whatever is nearest, streak or not
 
             void Count(const std::vector<Shape>& before, const std::vector<Shape>& now)
@@ -341,31 +346,38 @@ namespace Kestrel::Tests
                 constexpr f32 kUp = 1.0f; // pixels
                 const auto middle = [](const Shape& shape)
                 { return 0.5f * (shape.Tail + shape.Head); };
-                for (const auto& was : before)
+                // One goes to one: a flake that melts or leaves the picture does not become a neighbour that
+                // already has one of its own, it is gone.
+                const auto count = [&](const auto& end, const auto& begin, u32& rising)
                 {
-                    const Shape* next = nullptr;
-                    const Shape* beside = nullptr;
-                    f32 nearest = 1e9f;
-                    f32 nearestMiddle = 1e9f;
-                    for (const auto& is : now)
+                    const auto nearest = [](const glm::vec2 from, const std::vector<Shape>& among, const auto& place)
                     {
-                        if (const f32 away = glm::distance(was.Head, is.Tail); away < nearest)
-                        {
-                            nearest = away;
-                            next = &is;
-                        }
-                        if (const f32 away = glm::distance(middle(was), middle(is)); away < nearestMiddle)
-                        {
-                            nearestMiddle = away;
-                            beside = &is;
-                        }
+                        sizet best = 0;
+                        for (sizet i = 1; i < among.size(); ++i)
+                            best = glm::distance(from, place(among[i])) < glm::distance(from, place(among[best])) ? i : best;
+                        return best;
+                    };
+                    u32 seen = 0;
+                    for (sizet i = 0; i < before.size() && !now.empty(); ++i)
+                    {
+                        const sizet next = nearest(end(before[i]), now, begin);
+                        if (nearest(begin(now[next]), before, end) != i)
+                            continue;
+                        ++seen;
+                        if (middle(now[next]).y - middle(before[i]).y <= kUp)
+                            continue;
+                        ++rising;
+                        if (&rising != &Rising)
+                            continue;
+                        Itself += now[next].Slot == before[i].Slot ? 1u : 0u;
+                        Gone += std::ranges::find(now, before[i].Slot, &Shape::Slot) == now.end() ? 1u : 0u;
                     }
-                    if (!next)
-                        continue;
-                    ++Seen;
-                    Rising += middle(*next).y - middle(was).y > kUp ? 1u : 0u;
-                    RisingByMiddle += middle(*beside).y - middle(was).y > kUp ? 1u : 0u;
-                }
+                    return seen;
+                };
+                Seen += count([](const Shape& shape)
+                              { return shape.Head; }, [](const Shape& shape)
+                              { return shape.Tail; }, Rising);
+                SeenByMiddle += count(middle, middle, RisingByMiddle);
             }
         };
 
@@ -422,6 +434,8 @@ namespace Kestrel::Tests
                 { &kSnowfall, 30 },
                 { &kSnowfall, 18 },
                 { &kStorm, 60 },
+                { &kSnowfall, 240 },
+                { &kStorm, 240 },
                 { &kStorm, 30 },
                 { &kStorm, 18 },
                 { &kSleet, 30 },
@@ -509,8 +523,8 @@ namespace Kestrel::Tests
                     at.SetRotationEuler(rig.GetPose().Rotation);
                     scene->GetPrecipitationSettings().SnowFallSpeed = mended ? authored.SnowFallSpeed : 0.0f;
                     scene->GetPrecipitationSettings().MotionStreaks = mended;
-                    for (u32 i = 0; i < 18 * 20; ++i) // as long as a flake lives
-                        frame(0.05f);
+                    for (u32 i = 0; i < 18 * 10; ++i) // as long as a flake lives
+                        frame(0.1f);
                     if (shot.At == When::AfterAnAdvance)
                     {
                         const u64 tomorrow = (Clock::Now(*scene) / kSecondsPerDay + 1) * kSecondsPerDay + 11 * 3600;
@@ -520,6 +534,7 @@ namespace Kestrel::Tests
                             frame(step);
                         ASSERT_GE(Clock::Now(*scene), tomorrow);
                         ASSERT_NO_FATAL_FAILURE(blow(*shot.Weather));
+                        ASSERT_NO_FATAL_FAILURE(choose(Clock::kWatchSpeed)); // an advance ends in a pause
                     }
                     if (shot.At == When::Paused)
                         ASSERT_NO_FATAL_FAILURE(choose(0));
@@ -553,15 +568,19 @@ namespace Kestrel::Tests
                     }
                     (void)CaptureUIComposite(directory / (name + ".png"));
                     const auto air = PrecipitationSystem::GetStatistics();
-                    const auto percent = [&](u32 of)
-                    { return 100.0 * of / std::max(followed.Seen, 1u); };
-                    std::cout << std::format("[Snowfall] {} {} type {} strength {:.2f}: {} shapes in the picture; {:.2f} % seem to rise ({:.2f} % by their middles); {} near, {} far, {:.2f} ms\n", *mode, name,
-                                             static_cast<u32>(falling.Type), falling.Intensity, shapes / 10, percent(followed.Rising), percent(followed.RisingByMiddle), air.NearFieldAlive, air.FarFieldAlive, air.GPUTimeMs);
+                    const auto percent = [](u32 of, u32 seen)
+                    { return 100.0 * of / std::max(seen, 1u); };
+                    std::cout << std::format("[Snowfall] {} {} type {} strength {:.2f}: {} shapes in the picture; {:.2f} % of {} seem to rise, {} of them carried up, {} gone ({:.2f} % by their middles); {} near, {} far, {:.2f} ms\n", *mode, name,
+                                             static_cast<u32>(falling.Type), falling.Intensity, shapes / 10, percent(followed.Rising, followed.Seen), followed.Seen, followed.Itself, followed.Gone, percent(followed.RisingByMiddle, followed.SeenByMiddle), air.NearFieldAlive, air.FarFieldAlive, air.GPUTimeMs);
                     EXPECT_GT(followed.Seen, 50u) << name;
-                    if (mended)
-                        EXPECT_EQ(followed.Rising, 0u) << name;
+                    // At 240 a second a flake moves far less than its neighbour is away, so what rises there is the
+                    // count's own error. It is none in some 6,000 flakes of a storm, and none is the limit.
+                    if (mended || shot.PicturesASecond == 240)
+                        EXPECT_LE(followed.Rising, mended ? 0u : 5u) << name;
                     else if (falling.Type == PrecipitationType::Snow && shot.At != When::Paused)
                         snowRisingBefore += followed.Rising;
+                    if (!mended && shot.Weather == &kStorm && shot.PicturesASecond < 240 && shot.At != When::Paused)
+                        EXPECT_GT(followed.Rising, 15u) << "control: " << name;
                 }
             }
             EXPECT_GT(snowRisingBefore, 1000u) << "control: at 6 m/s and without streaks the snow seems to rise";

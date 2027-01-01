@@ -5,12 +5,13 @@
 # generated clips are at -23 dB RMS, so level a recording to that and the gains keep their meaning.
 #
 # GainDb is the bed's level when it is full. Attack and Release are seconds to 63 % of a change.
+# Rain stays below a lift at work: at -8 it was 10 dB over everything else on an autumn day, and sounded like a tap left on.
 # LiftMotor is the quickest: it is how a lift's start or stop is heard within a tenth of a second.
 Beds:
   - {Name: Wind, Clip: Audio/Beds/Wind.wav, GainDb: -4, AttackSeconds: 0.8, ReleaseSeconds: 1.2, Priority: 0.45}
   - {Name: Gusts, Clip: Audio/Beds/Gusts.wav, GainDb: -6, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.35}
   - {Name: Snowfall, Clip: Audio/Beds/Snowfall.wav, GainDb: -20, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.3}
-  - {Name: Rain, Clip: Audio/Beds/Rain.wav, GainDb: -8, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.35}
+  - {Name: Rain, Clip: Audio/Beds/Rain.wav, GainDb: -15, AttackSeconds: 1.0, ReleaseSeconds: 1.5, Priority: 0.35}
   - {Name: Crowd, Clip: Audio/Beds/Crowd.wav, GainDb: -5, AttackSeconds: 0.5, ReleaseSeconds: 0.8, Priority: 0.45}
   - {Name: Skis, Clip: Audio/Beds/Skis.wav, GainDb: -9, AttackSeconds: 0.4, ReleaseSeconds: 0.7, Priority: 0.4}
   - {Name: LiftMotor, Clip: Audio/Beds/LiftMotor.wav, GainDb: -5, AttackSeconds: 0.05, ReleaseSeconds: 0.05, Priority: 0.45}

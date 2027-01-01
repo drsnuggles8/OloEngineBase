@@ -73,7 +73,7 @@ tilt, and particles go along with a camera that pans, zooms or tilts
 the side still sweeps them across.
 
 `PrecipitationSettings::SnowFallSpeed` sets how fast snow and sleet fall (0 = gravity and drag, about 6 m/s),
-with the same number of flakes in each cubic metre. `MotionStreaks` draws each particle as the way it came in
+with the same number of flakes in the air. `MotionStreaks` draws each particle as the way it came in
 the last frame. Without them, at 30 frames a second a flake jumps farther than its neighbours are away, and
 the eye sees snow that rises although every flake falls.
 

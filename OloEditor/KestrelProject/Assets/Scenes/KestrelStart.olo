@@ -10141,6 +10141,14 @@ Entities:
         - 228800000000294
         - 228800000000295
         - 228800000000297
+        - 270101000000000
+        - 270101000000001
+        - 270101000000002
+        - 270101000000004
+        - 270101000000010
+        - 270101000000011
+        - 270101000000012
+        - 270101000000014
         - 228800000000299
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -20438,6 +20446,210 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 270101000000000
+    TagComponent:
+      Tag: Ticket Price 0 Name
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000001
+    TagComponent:
+      Tag: Ticket Price 0 Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000002
+    TagComponent:
+      Tag: Ticket Price 0 Fewer
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000003
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000003
+    TagComponent:
+      Tag: Ticket Price 0 Fewer Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 270101000000004
+    TagComponent:
+      Tag: Ticket Price 0 More
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000005
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000005
+    TagComponent:
+      Tag: Ticket Price 0 More Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 270101000000010
+    TagComponent:
+      Tag: Ticket Price 1 Name
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000011
+    TagComponent:
+      Tag: Ticket Price 1 Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000012
+    TagComponent:
+      Tag: Ticket Price 1 Fewer
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000013
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000013
+    TagComponent:
+      Tag: Ticket Price 1 Fewer Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000012
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 270101000000014
+    TagComponent:
+      Tag: Ticket Price 1 More
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000015
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000015
+    TagComponent:
+      Tag: Ticket Price 1 More Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000014
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 228800000000301
     TagComponent:
       Tag: HUD Trend

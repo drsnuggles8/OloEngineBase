@@ -126,7 +126,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 | `Name` | string | presentation |
 | `Branch` | string | optional, presentation; its row on the Research page |
 | `About` | string | optional, presentation; what it brings, a sentence or two for the player |
-| `Year` | integer 1900–2100 | first calendar year it can be researched (the slice's year gate) |
+| `Year` | integer 1900–2100 | the winter it comes with: it can be researched from 1 November of the year before ([research](../gameplay/research.md#the-tree-is-content)) |
 | `ResearchCost` | integer ≥ 0 | whole currency units; 0 makes the node known once its year and prerequisites have come |
 | `Prerequisites` | list of `TechNode` IDs | optional; must not form a cycle |
 
