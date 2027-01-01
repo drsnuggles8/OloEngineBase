@@ -33,6 +33,8 @@ namespace OloEngine
         inline constexpr f32 kReachPerHeight = 1.25f;
         // Smaller than this (half diagonal over distance) a box fades out, and is gone at half of it.
         inline constexpr f32 kSmallestSize = 0.0075f;
+        // Half extents under this are no box: squared in the shader, a tiny one is 0.
+        inline constexpr f32 kThinnest = 1e-3f;
 
         // One box as the shader has it, `view` space.
         struct Packed
@@ -106,9 +108,10 @@ namespace OloEngine
             return 1.0f - t * t * (3.0f - 2.0f * t);
         }
 
-        // The boxes worth drawing from `eye`, at most `limit`, each fading out before it is left out.
-        // `viewRelative` is the view of positions minus `renderOrigin`.
+        // The boxes worth drawing from `eye`, at most `limit`, each fading out before it is left out. One
+        // whose shade is out of the picture takes no place from one in it. `viewRelative` is the view of
+        // positions minus `renderOrigin`; an orthographic `projection` leaves nothing out.
         void Pack(std::span<const AmbientOccluder> boxes, const glm::vec3& eye, const glm::mat4& viewRelative,
-                  const glm::vec3& renderOrigin, u32 limit, std::vector<Packed>& out);
+                  const glm::mat4& projection, const glm::vec3& renderOrigin, u32 limit, std::vector<Packed>& out);
     } // namespace AmbientOccluders
 } // namespace OloEngine

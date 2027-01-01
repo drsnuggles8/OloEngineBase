@@ -99,6 +99,7 @@ Under closed clouds only this light reaches the ground, so only what hides the s
 `Renderer3D::GetOvercast` says how closed the sky is, 0 below a cover of 0.2 and 1 from 0.8
 (`TimeOfDaySystem::Apply` sets it every frame). Everything below is multiplied by it: a sunny day is
 drawn as if none of it existed. `Renderer3D::SetClosedSkyShade(0)` switches it off for a comparison.
+A scene has to ask for it, in code: `Scene::SetClosedSkyShade(true)`, as KESTREL does. Without that `GetOvercast` is 0.
 
 | What | Where |
 |---|---|

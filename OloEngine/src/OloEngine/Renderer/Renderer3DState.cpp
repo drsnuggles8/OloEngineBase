@@ -174,7 +174,8 @@ namespace OloEngine
     {
         auto& kept = s_Data.Frame.AmbientOccluders;
         kept.Reset();
-        kept.Append(boxes.data(), static_cast<i32>(boxes.size()));
+        if (s_Data.Scene.Overcast > 0.0f)
+            kept.Append(boxes.data(), static_cast<i32>(boxes.size()));
     }
 
     void Renderer3D::SetAuxCasterSink(TArray<DDGIMeshCaster>* sink)

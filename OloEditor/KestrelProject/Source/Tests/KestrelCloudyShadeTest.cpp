@@ -276,11 +276,22 @@ namespace Kestrel::Tests
             if (!wanted.empty())
                 return;
 
+            // A clear day pays nothing for the boxes: their pass is not in the frame.
+            const auto drawsBoxes = []
+            {
+                const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                return std::ranges::any_of(timings.Passes, [](const auto& pass)
+                                           { return pass.Name == "SphereProxyAOPass"; });
+            };
+            EXPECT_TRUE(drawsBoxes());
+
             setWeather(40.0f, 1.0f);
             photograph("Snowfall", shots[0], 90);
             setWeather(0.0f, 0.10f);
             photograph("Clear", shots[0], 90);
             photograph("Clear", shots[3], 60);
+            EXPECT_FALSE(drawsBoxes());
+            EXPECT_TRUE(scene->GetAmbientOccluders().IsEmpty());
 
             // The snow round the tower's foot, beside the station and in the open, in the near view.
             struct Lost

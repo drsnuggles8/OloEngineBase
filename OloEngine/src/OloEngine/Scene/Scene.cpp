@@ -4973,6 +4973,8 @@ namespace OloEngine
         //    subtrees. Every descendant's WORLD position therefore also moves by
         //    exactly `shift` (a root's world == its local; a child's world =
         //    parentWorld * childLocal, and parentWorld gained `shift`).
+        for (auto& box : m_AmbientOccluders)
+            box.Center += shift;
         auto transformView = m_Registry.view<TransformComponent>();
         for (auto entity : transformView)
         {

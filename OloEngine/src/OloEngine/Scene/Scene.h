@@ -915,6 +915,17 @@ namespace OloEngine
             return m_AmbientOccluders;
         }
 
+        // Whether snow, and what stands on it, is shaded as under a closed sky when the weather's clouds
+        // close it (#2359). Off: a scene looks as it did. A game switches it on in its code; not saved.
+        void SetClosedSkyShade(bool on)
+        {
+            m_ClosedSkyShade = on;
+        }
+        [[nodiscard]] bool HasClosedSkyShade() const
+        {
+            return m_ClosedSkyShade;
+        }
+
         // Viewport grid settings (editor only)
         void SetGridVisible(bool visible)
         {
@@ -2037,6 +2048,7 @@ namespace OloEngine
         // does not read the first view's "now" as its "previous".
         f32 m_FramePrevAnimationTime = -1.0f;
         TArray<AmbientOccluder> m_AmbientOccluders;        // see SetAmbientOccluders
+        bool m_ClosedSkyShade = false;                     // see SetClosedSkyShade
         TArray<SceneViewRequest> m_AdditionalViewRequests; // see RequestAdditionalView
         std::optional<glm::mat4> m_ShadowFitProjection;    // the drawing additional view's, see SceneViewRequest
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops

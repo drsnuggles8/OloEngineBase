@@ -134,7 +134,7 @@ TEST(AmbientOccluder, TheLargestInThePictureAreKeptAndNobodyPops)
     f32 before = -1.0f;
     for (f32 eye = 0.0f; eye < 6.0f; eye += 0.05f)
     {
-        AmbientOccluders::Pack(boxes, glm::vec3(eye, 0.0f, 0.0f), glm::mat4(1.0f), glm::vec3(0.0f), AmbientOccluders::kMaxBoxes, packed);
+        AmbientOccluders::Pack(boxes, glm::vec3(eye, 0.0f, 0.0f), glm::mat4(1.0f), glm::mat4(1.0f), glm::vec3(0.0f), AmbientOccluders::kMaxBoxes, packed);
         ASSERT_LE(packed.size(), static_cast<sizet>(AmbientOccluders::kMaxBoxes));
         EXPECT_NEAR(densityAt(300.0f), 1.0f, 1e-3f) << "a house goes before people";
         for (const auto& box : packed)
@@ -146,11 +146,48 @@ TEST(AmbientOccluder, TheLargestInThePictureAreKeptAndNobodyPops)
     }
 }
 
+// A crowd behind the camera is near, and large by its distance, but takes no house's place.
+TEST(AmbientOccluder, NobodyOutOfThePictureTakesAPlaceInIt)
+{
+    std::vector<AmbientOccluder> boxes;
+    for (i32 i = 0; i < 300; ++i)
+        boxes.push_back({ { static_cast<f32>(i % 20) - 10.0f, 0.0f, 12.0f + static_cast<f32>(i / 20) * 0.1f }, { 0.27f, 0.86f, 0.24f } });
+    for (i32 i = 0; i < 300; ++i)
+        boxes.push_back({ { 30.0f, 0.0f, -3.0f - static_cast<f32>(i) * 0.02f }, { 0.27f, 0.86f, 0.24f } });
+    boxes.push_back({ { 0.0f, 0.0f, -150.0f }, { 5.0f, 4.0f, 5.0f } });
+    boxes.push_back({ { 0.0f, 0.0f, 4.0f }, { 5.0f, 4.0f, 5.0f } }); // behind, but its shade reaches into the picture
+
+    const glm::mat4 projection = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, 0.1f, 1000.0f);
+    // The second as Vulkan has it, with its Y turned over.
+    for (const f32 y : { 1.0f, -1.0f })
+    {
+        glm::mat4 drawn = projection;
+        drawn[1][1] *= y;
+        std::vector<AmbientOccluders::Packed> packed;
+        AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), drawn, glm::vec3(0.0f), AmbientOccluders::kMaxBoxes, packed);
+        ASSERT_EQ(packed.size(), 2u);
+        EXPECT_EQ(packed[0].CenterDensity, glm::vec4(0.0f, 0.0f, -150.0f, 1.0f));
+        EXPECT_EQ(packed[1].CenterDensity, glm::vec4(0.0f, 0.0f, 4.0f, 1.0f));
+    }
+}
+
+// The shader squares the height: one this thin came out as 0 / 0 and blackened its tiles.
+TEST(AmbientOccluder, AThinOrEndlessBoxIsNone)
+{
+    std::vector<AmbientOccluders::Packed> packed;
+    for (const glm::vec3& half : { glm::vec3(2.0f, 1e-22f, 2.0f), glm::vec3(1e-22f, 2.0f, 2.0f), glm::vec3(2.0f, 2.0f, 1e-22f), glm::vec3(1e30f) })
+    {
+        const std::vector<AmbientOccluder> boxes{ { { 0.0f, 0.0f, -5.0f }, half } };
+        AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), glm::mat4(1.0f), glm::vec3(0.0f), 8, packed);
+        EXPECT_TRUE(packed.empty()) << half.x << " " << half.y << " " << half.z;
+    }
+}
+
 TEST(AmbientOccluder, TheBoxTurnsWithItsAxis)
 {
     const std::vector<AmbientOccluder> boxes{ { { 5.0f, 1.0f, 2.0f }, { 3.0f, 2.0f, 1.0f }, { 0.0f, 2.0f }, 0.5f } };
     std::vector<AmbientOccluders::Packed> packed;
-    AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f), 8, packed);
+    AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f), 8, packed);
     ASSERT_EQ(packed.size(), 1u);
     EXPECT_NEAR(glm::distance(packed[0].CenterDensity, glm::vec4(4.0f, 1.0f, 2.0f, 0.5f)), 0.0f, 1e-5f);
     EXPECT_NEAR(glm::distance(packed[0].AxisXHeight, glm::vec4(0.0f, 0.0f, 2.0f, 3.0f)), 0.0f, 1e-5f);

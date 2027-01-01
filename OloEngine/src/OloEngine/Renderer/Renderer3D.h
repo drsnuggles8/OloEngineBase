@@ -2066,7 +2066,8 @@ namespace OloEngine
         {
             s_Data.Scene.FogLowSun = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
         }
-        // How closed the sky is, 0 to 1, and towards its brightest part (#2359); 0 without a clock.
+        // How closed the sky is, 0 to 1, and towards its brightest part (#2359); 0 without a clock, and
+        // in a scene that did not ask for the shade of such a sky (Scene::SetClosedSkyShade).
         static void SetOvercast(f32 closed, const glm::vec3& towardsLight)
         {
             s_Data.Scene.Overcast = std::isfinite(closed) ? std::clamp(closed, 0.0f, 1.0f) * s_Data.Scene.ClosedSkyShade : 0.0f;
@@ -2083,8 +2084,8 @@ namespace OloEngine
         {
             s_Data.Scene.ClosedSkyShade = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 1.0f;
         }
-        // What stands on the ground this frame (Scene::SetAmbientOccluders), copied. Call between
-        // BeginScene, which forgets the last frame's, and EndScene.
+        // What stands on the ground this frame (Scene::SetAmbientOccluders), copied if the sky is closed.
+        // Call after SetOvercast, between BeginScene, which forgets the last frame's, and EndScene.
         static void SubmitAmbientOccluders(std::span<const AmbientOccluder> boxes);
         // How much of FogSettings::AirShare the weather leaves; see RendererSceneState::FogAirLeft.
         static void SetFogAirLeft(f32 share)

@@ -6,13 +6,23 @@
 namespace OloEngine::AmbientOccluders
 {
     void Pack(std::span<const AmbientOccluder> boxes, const glm::vec3& eye, const glm::mat4& viewRelative,
-              const glm::vec3& renderOrigin, u32 limit, std::vector<Packed>& out)
+              const glm::mat4& projection, const glm::vec3& renderOrigin, u32 limit, std::vector<Packed>& out)
     {
         OLO_PROFILE_FUNCTION();
 
         out.clear();
         const auto finite = [](const glm::vec3& v)
         { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+
+        // Whether anything within `reach` of a place in view space can be in the picture.
+        const bool perspective = std::abs(projection[2][3]) > 0.5f;
+        const glm::vec2 slope(std::abs(projection[0][0]), std::abs(projection[1][1]));
+        const auto inPicture = [&](const glm::vec3& at, f32 reach)
+        {
+            const f32 ahead = -at.z;
+            return !perspective || (ahead > -reach && std::abs(at.x) * slope.x - ahead < reach * std::sqrt(1.0f + slope.x * slope.x) &&
+                                    std::abs(at.y) * slope.y - ahead < reach * std::sqrt(1.0f + slope.y * slope.y));
+        };
 
         // By how large each is in the picture.
         std::vector<std::pair<f32, u32>> sizes;
@@ -23,11 +33,13 @@ namespace OloEngine::AmbientOccluders
             if (!finite(box.Center) || !finite(box.HalfExtents) || !std::isfinite(box.Density) || !std::isfinite(box.AxisX.x) ||
                 !std::isfinite(box.AxisX.y))
                 continue;
-            if (box.Density <= 0.0f || std::min({ box.HalfExtents.x, box.HalfExtents.y, box.HalfExtents.z }) <= 0.0f ||
+            if (box.Density <= 0.0f || std::min({ box.HalfExtents.x, box.HalfExtents.y, box.HalfExtents.z }) < kThinnest ||
                 glm::dot(box.AxisX, box.AxisX) < 1e-6f)
                 continue;
-            const f32 size = glm::length(box.HalfExtents) / std::max(glm::length(box.Center - eye), 1.0f);
-            if (size > 0.5f * kSmallestSize)
+            const f32 radius = glm::length(box.HalfExtents);
+            const f32 size = radius / std::max(glm::length(box.Center - eye), 1.0f);
+            if (size > 0.5f * kSmallestSize && std::isfinite(size) &&
+                inPicture(glm::vec3(viewRelative * glm::vec4(box.Center - renderOrigin, 1.0f)), radius + 2.0f * box.HalfExtents.y * kReachPerHeight))
                 sizes.emplace_back(size, i);
         }
         f32 smallest = 0.5f * kSmallestSize;

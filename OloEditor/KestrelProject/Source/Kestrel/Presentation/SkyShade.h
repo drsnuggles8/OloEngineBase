@@ -32,4 +32,6 @@ namespace Kestrel::SkyShade
     // the crowd in `members`.
     [[nodiscard]] OloEngine::TArray<OloEngine::AmbientOccluder> Collect(const OloEngine::Scene& scene, const LiftVisuals::World& lifts,
                                                                         std::span<const std::span<const OloEngine::InstanceData>> members);
+    // Hands all of it to the scene while the sky is closed; under a clear one the scene has none, and it costs nothing.
+    void Present(OloEngine::Scene& scene, const LiftVisuals::World& lifts, std::span<const std::span<const OloEngine::InstanceData>> members);
 } // namespace Kestrel::SkyShade

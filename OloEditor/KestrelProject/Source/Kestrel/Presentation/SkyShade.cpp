@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 
+#include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/Scene/Scene.h"
 
 namespace Kestrel::SkyShade
@@ -47,7 +48,14 @@ namespace Kestrel::SkyShade
     TArray<AmbientOccluder> Collect(const Scene& scene, const LiftVisuals::World& lifts, std::span<const std::span<const InstanceData>> members)
     {
         TArray<AmbientOccluder> all;
-        if (const auto* site = Construction::Find(scene))
+        const auto* site = Construction::Find(scene);
+        i32 most = site ? site->Records.Num() : 0;
+        for (const auto& [record, line] : lifts.Lines)
+            most += line.Hides.Num();
+        for (const auto& body : members)
+            most += static_cast<i32>(body.size());
+        all.Reserve(most);
+        if (site)
         {
             for (const auto& record : site->Records)
             {
@@ -72,5 +80,13 @@ namespace Kestrel::SkyShade
                 all.Add(Person(member.Transform));
         }
         return all;
+    }
+
+    void Present(Scene& scene, const LiftVisuals::World& lifts, std::span<const std::span<const InstanceData>> members)
+    {
+        if (TimeOfDaySystem::ClosedSky(scene) > 0.0f)
+            scene.SetAmbientOccluders(Collect(scene, lifts, members));
+        else if (!scene.GetAmbientOccluders().IsEmpty())
+            scene.SetAmbientOccluders({});
     }
 } // namespace Kestrel::SkyShade

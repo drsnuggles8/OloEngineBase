@@ -10,6 +10,9 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Presentation/SkyShade.h"
 
+#include "OloEngine/Atmosphere/TimeOfDaySystem.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
@@ -62,6 +65,50 @@ namespace Kestrel::Tests
         // The scene keeps them for the renderer until the next time.
         m_Scene->SetAmbientOccluders(all);
         EXPECT_EQ(m_Scene->GetAmbientOccluders().Num(), 4);
+    }
+
+    TEST_F(KestrelSkyShade, OnlyAClosedSkyOfThisGameIsShaded)
+    {
+        Construction::Record hut;
+        hut.Id = 1;
+        hut.Present = true;
+        hut.Kind = Construction::Kind::Building;
+        hut.Size = { 12.0f, 6.0f, 8.0f };
+        m_Scene->CreateEntity("Site").AddComponent<KestrelConstructionComponent>().Records.Add(hut);
+        Entity sky = m_Scene->CreateEntity("Sky");
+        sky.AddComponent<TimeOfDayComponent>();
+        auto& weather = sky.AddComponent<WeatherStateComponent>();
+        weather.m_BlendedValid = true;
+        weather.m_Blended.SunDimming = 0.9f;
+        const LiftVisuals::World lifts;
+
+        SkyShade::Present(*m_Scene, lifts, {});
+        EXPECT_EQ(TimeOfDaySystem::ClosedSky(*m_Scene), 0.0f) << "another game's clouds change nothing";
+        EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty());
+
+        m_Scene->SetClosedSkyShade(true);
+        SkyShade::Present(*m_Scene, lifts, {});
+        EXPECT_GT(TimeOfDaySystem::ClosedSky(*m_Scene), 0.99f);
+        EXPECT_EQ(m_Scene->GetAmbientOccluders().Num(), 1);
+
+        weather.m_Blended.SunDimming = 0.1f;
+        SkyShade::Present(*m_Scene, lifts, {});
+        EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty()) << "a clear day collects nothing";
+    }
+
+    TEST_F(KestrelSkyShade, TheShadeGoesWithItsWorld)
+    {
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        TArray<AmbientOccluder> boxes;
+        boxes.Add({ { 5'000.0f, 10.0f, -3'000.0f }, glm::vec3(2.0f) });
+        m_Scene->SetAmbientOccluders(boxes);
+
+        m_Scene->RebaseOrigin({ -4'096.0f, 0.0f, 2'048.0f });
+        ASSERT_EQ(m_Scene->GetAmbientOccluders().Num(), 1);
+        EXPECT_NEAR(glm::distance(m_Scene->GetAmbientOccluders()[0].Center, glm::vec3(904.0f, 10.0f, -952.0f)), 0.0f, 1e-3f);
+
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+        EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty()) << "houses of the game before";
     }
 
     TEST_F(KestrelSkyShade, AStationStandsAsItsLineRuns)

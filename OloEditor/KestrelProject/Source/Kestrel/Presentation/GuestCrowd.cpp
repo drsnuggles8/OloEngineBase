@@ -3504,6 +3504,7 @@ namespace Kestrel::GuestCrowd
 
     void Present(Scene& scene, f32 realSeconds, bool loadModels)
     {
+        scene.SetClosedSkyShade(true);
         CrowdState* found = nullptr;
         {
             auto roots = scene.GetAllEntitiesWith<CrowdState>();
@@ -3613,7 +3614,7 @@ namespace Kestrel::GuestCrowd
             // The coaches drive before the first guest is there.
             ValleyVisuals::PlaceCoaches(state.World.Valley, nullptr, state.World.Calendar, displayed, state.Scratch.Coaches);
             drawValley();
-            scene.SetAmbientOccluders(SkyShade::Collect(scene, state.World.Cableways, {}));
+            SkyShade::Present(scene, state.World.Cableways, {});
             return;
         }
 
@@ -3650,7 +3651,7 @@ namespace Kestrel::GuestCrowd
             owners[body]->Instances = std::move(target);
         }
         const auto members = Members(scene);
-        scene.SetAmbientOccluders(SkyShade::Collect(scene, state.World.Cableways, members));
+        SkyShade::Present(scene, state.World.Cableways, members);
     }
 
     u32 LookAheadRuns(const Scene& scene)

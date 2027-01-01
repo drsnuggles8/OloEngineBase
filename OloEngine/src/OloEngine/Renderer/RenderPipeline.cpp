@@ -1318,11 +1318,13 @@ namespace OloEngine
             // pass reads and writes AOBuffer, which only exists when the
             // technique the graph was BUILT for has a producer registered.
             const bool gtaoActive = data.ActiveGraphAOTechnique == AOTechnique::GTAO && data.PostProcess.GTAOEnabled;
-            // The occluders a scene hands over (#2359) need no switch: there are none without a game's.
+            // The occluders a scene hands over (#2359) need no switch: there are none without a game's,
+            // and under a clear sky the pass is not part of the frame for them.
             const std::span<const AmbientOccluder> occluders(data.Frame.AmbientOccluders.GetData(), static_cast<sizet>(data.Frame.AmbientOccluders.Num()));
-            const bool proxyEnabled = (data.PostProcess.SphereProxyAOEnabled || !occluders.empty()) && gtaoActive &&
+            const bool boxes = !occluders.empty() && data.Scene.Overcast > 0.0f;
+            const bool proxyEnabled = (data.PostProcess.SphereProxyAOEnabled || boxes) && gtaoActive &&
                                       proxyPass.IsReadyForExecution();
-            proxyPass.SetOccluders(proxyEnabled ? occluders : std::span<const AmbientOccluder>{}, data.Scene.Overcast);
+            proxyPass.SetOccluders(proxyEnabled && boxes ? occluders : std::span<const AmbientOccluder>{}, data.Scene.Overcast);
 
             if (data.PostProcess.SphereProxyAOEnabled && !gtaoActive)
             {

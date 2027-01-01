@@ -160,7 +160,7 @@ namespace OloEngine
                                                      m_Settings.SphereProxyAOMaxRadius);
         m_Boxes.clear();
         if (m_Closed > 0.0f)
-            AmbientOccluders::Pack(m_Occluders, m_ViewPosition, viewRelative, m_RenderOrigin, AmbientOccluders::kMaxBoxes, m_Boxes);
+            AmbientOccluders::Pack(m_Occluders, m_ViewPosition, viewRelative, m_Projection, m_RenderOrigin, AmbientOccluders::kMaxBoxes, m_Boxes);
         if (m_Proxies.empty() && m_Boxes.empty())
             return;
         for (sizet i = 0; i < m_Boxes.size(); ++i)

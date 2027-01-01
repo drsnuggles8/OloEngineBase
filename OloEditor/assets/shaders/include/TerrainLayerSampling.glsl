@@ -410,18 +410,22 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
     // The same width on the ground in every map, so the shade does not change at a tile's border.
     float mipShift = log2(mapSize / OLO_FOREST_MAP_SIZE);
     float width = max(3.0 + mipShift, 0.0);
-    float nearWidth = max(1.0 + mipShift, 0.0);
     float cellMip = log2(max(cell, 1.0));
     float stand = textureLod(u_TerrainMacroMap, c.P.Top, max(width, cellMip)).a;
-    float nearStand = textureLod(u_TerrainMacroMap, c.P.Top, max(nearWidth, cellMip)).a;
     float shade = smoothstep(0.08, 0.60, stand) * (1.0 - canopy);
     float farther = max(u_TerrainMacroParams.w, smoothstep(250.0, 900.0, viewDistance));
     // Snow in the crowns (`crownSnow` is their load) lights all of it up, the ground between
     // them too: white boughs throw the light on. Dark and blue is the shade under green ones.
     float lit = clamp(1.4 * crownSnow, 0.0, 1.0);
-    // A closed sky lights nothing from the side (#2359): deeper, and close to the single trees.
-    float closedShade = smoothstep(0.06, 0.55, max(stand, 0.85 * nearStand)) * (1.0 - canopy);
-    ao *= 1.0 - mix(0.45 * shade, mix(0.76, 0.66, lit) * closedShade, u_TerrainOvercast.w);
+    float hidden = 0.45 * shade;
+    if (u_TerrainOvercast.w > 0.0)
+    {
+        // A closed sky lights nothing from the side (#2359): deeper, and close to the single trees.
+        float nearStand = textureLod(u_TerrainMacroMap, c.P.Top, max(max(1.0 + mipShift, 0.0), cellMip)).a;
+        float closedShade = smoothstep(0.06, 0.55, max(stand, 0.85 * nearStand)) * (1.0 - canopy);
+        hidden = mix(hidden, mix(0.76, 0.66, lit) * closedShade, u_TerrainOvercast.w);
+    }
+    ao *= 1.0 - hidden;
     albedo *= mix(vec3(1.0), mix(vec3(0.36, 0.42, 0.52), vec3(0.62, 0.65, 0.67), lit), shade * farther);
     // The crowns themselves, as dark as the mean impostor before them (oloImpostorCrownShade).
     vec3 crowns = mix(vec3(0.44, 0.50, 0.55), vec3(0.72, 0.74, 0.74), lit);

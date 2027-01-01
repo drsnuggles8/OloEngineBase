@@ -309,7 +309,7 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     vec4 centerDensity = u_Boxes[3u * index];
     vec4 axisXHeight = u_Boxes[3u * index + 1u];
     vec4 axisZ = u_Boxes[3u * index + 2u];
-    vec3 halfSize = vec3(axisXHeight.w, length(axisXHeight.xyz), axisZ.w);
+    vec3 halfSize = vec3(axisXHeight.w, max(length(axisXHeight.xyz), 1e-4), axisZ.w);
     vec3 axisX = axisXHeight.xyz / halfSize.y;
     mat3 toBox = transpose(mat3(axisX, cross(axisZ.xyz, axisX), axisZ.xyz));
     vec3 p = toBox * (position - centerDensity.xyz);

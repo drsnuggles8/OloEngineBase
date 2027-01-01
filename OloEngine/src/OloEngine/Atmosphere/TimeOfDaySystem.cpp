@@ -134,6 +134,16 @@ namespace OloEngine
         return weather && std::isfinite(weather->m_Blended.SunDimming) ? std::clamp(weather->m_Blended.SunDimming, 0.0f, 1.0f) : 0.0f;
     }
 
+    f32 TimeOfDaySystem::ClosedSky(Scene& scene)
+    {
+        if (!scene.HasClosedSkyShade())
+            return 0.0f;
+        auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+        const bool clock = std::ranges::any_of(view, [&view](entt::entity entity)
+                                               { return view.get<TimeOfDayComponent>(entity).m_Enabled; });
+        return clock ? glm::smoothstep(0.2f, 0.8f, GatherCloudCover(scene)) : 0.0f;
+    }
+
     f32 TimeOfDaySystem::SunStrength(f32 authored, f32 sunElevationRadians)
     {
         return (std::isfinite(authored) ? std::max(authored, 0.0f) : TimeOfDayComponent{}.m_SunIntensityMax) * Ephemeris::EyeAdaptation(sunElevationRadians);
@@ -172,12 +182,11 @@ namespace OloEngine
             Renderer3D::SetFogLowSun(Ephemeris::LowSunShare(state.SunElevationRadians));
 
             // Weather director's global sun dimming (cloud cover), if present.
-            const f32 cover = GatherCloudCover(scene);
-            const f32 dimFactor = 1.0f - cover;
+            const f32 dimFactor = 1.0f - GatherCloudCover(scene);
             // Behind a closed cover the sky is brightest round the sun, high up however low that stands.
             const glm::vec2 towards(state.SunDirection.x, state.SunDirection.z);
             const glm::vec2 way = glm::dot(towards, towards) > 1e-6f ? glm::normalize(towards) * std::min(glm::length(towards), 0.8f) : glm::vec2(0.0f);
-            Renderer3D::SetOvercast(glm::smoothstep(0.2f, 0.8f, cover), glm::vec3(way.x, std::sqrt(1.0f - glm::dot(way, way)), way.y));
+            Renderer3D::SetOvercast(ClosedSky(scene), glm::vec3(way.x, std::sqrt(1.0f - glm::dot(way, way)), way.y));
 
             // Sun vs moon: whichever contributes more light drives the single
             // directional light this frame. Both ramp to ~0 through the
