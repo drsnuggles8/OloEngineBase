@@ -10,6 +10,7 @@
 //     set "OLO_CLOUDY_SHADE_PATH=Forward"    (or ForwardPlus, Deferred)
 //     set "OLO_CLOUDY_SHADE_SHOTS=Near,Far"  (a part of the shots; then only pictures, no assertions)
 //     set "OLO_CLOUDY_SHADE_TIMING=1"        (also the card's time, old, new, new, old)
+//     set "OLO_CLOUDY_SHADE_GUESTS=300"      (that many at the lift, and the time is taken where they queue)
 //     set "OLO_CLOUDY_SHADE_STRIP=1"         (also a slow camera move, for what flickers or crawls)
 //     set "OLO_CLOUDY_SHADE_HOUSES=restaurant:45,hut:0"  (only these buildings beside the lift, each turned
 //                                            by so many degrees, from above and from the side)
@@ -103,8 +104,10 @@ namespace Kestrel::Tests
             u64 record = 0;
             ASSERT_NO_FATAL_FAILURE(OpenLift(*scene, Shaped(*scene, C::Kind::Lift, "kestrel.lift.double_chair", { kLiftBottom, kLiftTop }, 3.5f), record));
             const auto built = LiftTool::FindBuilt(*scene, record);
+            const auto crowd = Env::Get("OLO_CLOUDY_SHADE_GUESTS");
+            const u32 guests = crowd ? static_cast<u32>(std::stoul(*crowd)) : 40u;
             ASSERT_TRUE(built);
-            ASSERT_NO_FATAL_FAILURE(FillLift(*scene, *built, 40, kSkills, 120));
+            ASSERT_NO_FATAL_FAILURE(FillLift(*scene, *built, guests, kSkills, 120));
 
             auto suns = scene->GetAllEntitiesWith<TimeOfDayComponent, ProceduralSkyComponent>();
             ASSERT_NE(suns.begin(), suns.end());
@@ -216,12 +219,14 @@ namespace Kestrel::Tests
             { return taken.at(name)[shaded ? 1 : 0]; };
 
             setWeather(0.0f, 0.95f);
-            Aim(*scene, camera, shots[0].Eye, shots[0].Target);
+            const auto& first = shots[crowd ? 1 : 0];
+            Aim(*scene, camera, first.Eye, first.Target);
             frames(kWarmupFrames);
 
             if (Env::Get("OLO_CLOUDY_SHADE_TIMING"))
             {
                 // GPU time at 1080p: old, new, new, old.
+                std::cout << std::format("[CloudyShade] {} guests, boxes handed over: {}\n", guests, scene->GetAmbientOccluders().Num());
                 std::array<std::vector<f64>, 2> ao;
                 std::array<std::vector<f64>, 2> whole;
                 for (const int shaded : { 0, 1, 1, 0 })
