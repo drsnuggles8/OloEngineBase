@@ -157,9 +157,9 @@ namespace Kestrel.UI
             float left = Math.Max(HudLayout.StripRight, HudLayout.ToolsRight) + KestrelStyle.PanelGap, bottom = HudLayout.CornerBand;
             float width = Math.Max(160, Math.Min(HudLayout.Grow(310, 0.56f), HudLayout.FreeRight - left)), inner = width - 2 * pad;
 
-            // The card keeps clear of the speeds over it. Where the largest text leaves too little room for every row,
+            // The card keeps clear of the speeds and the goals over it. Where the largest text leaves too little room for every row,
             // its own text is smaller.
-            float room = HudLayout.Canvas.Y - bottom - HudLayout.TopAtRight(width) - KestrelStyle.PanelGap, tall = 0;
+            float room = HudLayout.Canvas.Y - bottom - Math.Max(HudLayout.TopAtRight(width), HudLayout.GoalsBottom) - KestrelStyle.PanelGap, tall = 0;
             List<(Entity Part, float X, float Y, float Width, float Height)> places = null;
             for (float share = 1; share > 0.45f && (places == null || tall > room); share -= 0.1f)
             {
@@ -168,7 +168,7 @@ namespace Kestrel.UI
                     if (Math.Abs(type.Key.FontSize - type.Value * share) > 0.001f)
                         type.Key.FontSize = type.Value * share;
                 }
-                places = Lay(facts, rows, refused, inner, pad, gap, column, out tall);
+                places = Lay(facts, rows, refused, inner, pad, gap * share, column, out tall);
             }
             m_Visibility.Place(m_Panel, new Vector2(left, -bottom), new Vector2(width, tall));
             foreach (var (part, x, from, wide, height) in places)
