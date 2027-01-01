@@ -540,7 +540,7 @@ void main()
     // Where on a slope the snow stays: seeded from the heightmap's own normal `layerN`,
     // not the view-distance-dependent relief or open-ground normals, so snow cover stays
     // consistent across camera distances while real steep rock faces still shed snow.
-    OloSnowPlace snowPlace = OloSnowPlace(layerN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy), 0.0);
+    OloSnowPlace snowPlace = OloSnowPlace(layerN, oloTerrainSnowDrift(v_TexCoord, layerCoords.TopDx, layerCoords.TopDy));
     // Past a hundred metres the open ground takes the layers' place (issue #2173),
     // whichever way they were resolved. The forest and the snow lie on top of it.
     oloTerrainApplyOpenGround(worldPosAbs, placeDx, placeDy, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy,

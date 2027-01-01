@@ -12,6 +12,10 @@
 //   OLO_KESTREL_FAR_SNOW_ROCKS_SPOTS=Flat,Steep,Ridge   (optional subset)
 //   OLO_KESTREL_FAR_SNOW_ROCKS_DISTS=150,300,...        (optional subset)
 //   OLO_KESTREL_FAR_SNOW_ROCKS_ZOOM=1                   (12-step slow zoom from 150 m to 4000 m)
+//   OLO_KESTREL_FAR_SNOW_ROCKS_SAVE=<file>              (a saved game; a copy of it is loaded)
+//   OLO_KESTREL_FAR_SNOW_ROCKS_UNTIL=4091400            (the simulated second the save is played on to first)
+//   OLO_KESTREL_FAR_SNOW_ROCKS_VIEWS=name,x,z,yaw,pitch,distance;...
+//                                                       (degrees and metres; default: the save's steepest piste)
 //   Kestrel-Tests --gtest_filter=KestrelFarSnowRocksVisualEvidence.*
 // PNGs: OloEditor/assets/tests/visual/<Prefix>_<Backend>_<Path>_<Spot>_<Dist>m.png
 
@@ -384,8 +388,8 @@ namespace Kestrel::Tests
         }
     }
 
-    // Loads a copy of the owner's playtest save and photographs the steepest built piste
-    // near (35 m) and far (150 m, 300 m) to prove point 9 on the exact playtest world.
+    // Loads a copy of a saved game and photographs it from the given views, by default the
+    // steepest built piste near (35 m) and far (150 m, 300 m).
     TEST(KestrelFarSnowRocksVisualEvidence, OwnerPlaytestSaveNearAndFar)
     {
         const auto mode = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_VISUAL");
@@ -451,6 +455,8 @@ namespace Kestrel::Tests
         ASSERT_NE(running, nullptr);
         running->StepBudgetMicroseconds = 0;
         running->Pacing.Speed = 0;
+        if (const auto until = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_UNTIL"); until && !until->empty())
+            ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, std::stoull(*until)));
 
         // Clear sky so we see the piste clearly at every distance.
         if (auto* weather = Weather::Find(*scene))
@@ -472,8 +478,10 @@ namespace Kestrel::Tests
         {
             if (rec.Kind != Construction::Kind::Trail || rec.Shape.Points.IsEmpty())
                 continue;
+            std::cout << "[OwnerSave] piste #" << rec.Id << ':';
             for (const glm::vec2 xz : rec.Shape.Points)
             {
+                std::cout << " (" << xz.x << ", " << xz.y << ')';
                 const f32 slope = ground.SlopeDegreesAt(xz.x, xz.y).value_or(0.0f);
                 if (slope > bestSlope)
                 {
@@ -482,8 +490,13 @@ namespace Kestrel::Tests
                     bestId = rec.Id;
                 }
             }
+            std::cout << '\n';
         }
-        const glm::vec3 target(bestXZ.x, ground.HeightAt(bestXZ.x, bestXZ.y).value_or(0.0f), bestXZ.y);
+        const auto onGround = [&](glm::vec2 xz)
+        {
+            return glm::vec3(xz.x, ground.HeightAt(xz.x, xz.y).value_or(0.0f), xz.y);
+        };
+        const glm::vec3 target = onGround(bestXZ);
         std::cout << "[OwnerSave] Steepest piste point on trail #" << bestId << " pos=("
                   << target.x << ", " << target.y << ", " << target.z << ") slope=" << bestSlope << " deg\n";
 
@@ -491,15 +504,47 @@ namespace Kestrel::Tests
         settings.Path = RenderingPath::Forward;
         Renderer3D::ApplyRendererSettings();
 
-        const glm::vec3 viewDir = glm::normalize(glm::vec3(0.45f, 0.48f, 0.75f));
+        struct View
+        {
+            std::string Name;
+            glm::vec3 Target;
+            glm::vec3 Direction; // from the target to the eye
+            f32 Distance;
+        };
+        std::vector<View> views;
+        if (const auto wanted = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_VIEWS"); wanted && !wanted->empty())
+        {
+            std::istringstream list(*wanted);
+            for (std::string entry; std::getline(list, entry, ';');)
+            {
+                std::ranges::replace(entry, ',', ' ');
+                std::istringstream fields(entry);
+                std::string name;
+                f32 x = 0.0f;
+                f32 z = 0.0f;
+                f32 yaw = 0.0f;
+                f32 pitch = 0.0f;
+                f32 distance = 0.0f;
+                ASSERT_TRUE(fields >> name >> x >> z >> yaw >> pitch >> distance) << "not a view: " << entry;
+                yaw = glm::radians(yaw);
+                pitch = glm::radians(pitch);
+                views.push_back({ name, onGround({ x, z }), { std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch) }, distance });
+            }
+        }
+        else
+        {
+            for (const f32 distance : { 35.0f, 150.0f, 300.0f })
+                views.push_back({ "Piste", target, glm::normalize(glm::vec3(0.45f, 0.48f, 0.75f)), distance });
+        }
+
         const auto outDir = editorRoot / "assets" / "tests" / "visual";
         bool daylight = false;
-        for (const f32 dist : { 35.0f, 150.0f, 300.0f })
+        for (const View& view : views)
         {
-            glm::vec3 eye = target + viewDir * dist;
+            glm::vec3 eye = view.Target + view.Direction * view.Distance;
             if (const auto gy = ground.HeightAt(eye.x, eye.z))
                 eye.y = std::max(eye.y, *gy + 12.0f);
-            ASSERT_NO_FATAL_FAILURE(Aim(*scene, eye, target));
+            ASSERT_NO_FATAL_FAILURE(Aim(*scene, eye, view.Target));
             scene->SetRenderingEnabled(true);
             const auto frames = [&](u32 count)
             {
@@ -519,7 +564,7 @@ namespace Kestrel::Tests
                 daylight = true;
             }
             frames(60);
-            const std::string filename = std::format("{}_{}_Forward_Piste_{}m.png", prefix, backend, static_cast<i32>(dist));
+            const std::string filename = std::format("{}_{}_Forward_{}_{}m.png", prefix, backend, view.Name, static_cast<i32>(view.Distance));
             const auto pixels = CaptureUIComposite(outDir / filename);
             ASSERT_EQ(pixels.size(), static_cast<sizet>(kCaptureWidth) * kCaptureHeight * 4);
             const f64 centerLuma = MeanLuminance(pixels, kCaptureWidth / 2 - 160, kCaptureHeight / 2 - 90,
