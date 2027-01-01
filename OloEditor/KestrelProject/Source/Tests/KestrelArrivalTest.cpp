@@ -532,6 +532,11 @@ namespace Kestrel::Tests
         auto restored = Scene::Create();
         restored->SetRenderingEnabled(false);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(*scene)));
+        // Asked in the very first frame, before the forest is there, the panel must not keep an answer without trees.
+        (void)Guests::SeatingOf(*restored, huts[0]);
+        EXPECT_TRUE(Guests::Find(*restored)->Routing.ShownSpots.IsEmpty());
+        Clock::Ensure(*restored).Pacing.Speed = 0;
+        restored->OnUpdateRuntime(Timestep{ 0.0f });
         ASSERT_EQ(Clock::Now(*restored), At(12));
         for (const u64 hut : huts)
         {

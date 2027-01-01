@@ -2238,7 +2238,7 @@ namespace Kestrel::Construction
         return cleared;
     }
 
-    void ReadStandingTrees(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 centre, f32 reach, TArray<StandingTree>& trees)
+    bool ReadStandingTrees(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 centre, f32 reach, TArray<StandingTree>& trees)
     {
         // Below this a plant hides neither the sun nor the view.
         constexpr f32 kTreeMetres = 3.0f;
@@ -2247,11 +2247,15 @@ namespace Kestrel::Construction
         trees.Reset();
         const auto entity = FindTerrain(scene, site);
         if (!entity || !entity->HasComponent<FoliageComponent>())
-            return;
+            return true;
         const auto& foliage = entity->GetComponent<FoliageComponent>();
+        if (!foliage.m_Enabled)
+            return true;
         const auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
-        if (!field || !foliage.m_Enabled || field->GetResolution() < 2)
-            return;
+        if (!field)
+            return false;
+        if (field->GetResolution() < 2)
+            return true;
         (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
                          {
             const auto& terrain = *parcel.Terrain;
@@ -2285,6 +2289,7 @@ namespace Kestrel::Construction
                     trees.Add({ foot, height, kCrown * height });
             }
             return Verdict::Accept(); });
+        return true;
     }
 
     GameCommandVerdict MeasureLiftClearing(const Scene& scene, const KestrelConstructionComponent& site, u64 exclude,

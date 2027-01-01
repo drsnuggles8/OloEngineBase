@@ -801,7 +801,8 @@ namespace Kestrel::Guests
         const auto turned = [c, s](glm::vec2 seat)
         { return glm::vec2(seat.x * c + seat.y * s, seat.y * c - seat.x * s); };
         TArray<Construction::StandingTree> trees;
-        Construction::ReadStandingTrees(scene, *site, here, kTrees, trees);
+        if (!Construction::ReadStandingTrees(scene, *site, here, kTrees, trees))
+            return std::nullopt;
 
         const auto geo = GeoReference::Find(scene);
         const auto* clock = Clock::Find(scene);
