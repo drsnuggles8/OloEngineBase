@@ -110,6 +110,9 @@ namespace Kestrel::LiftBoarding
         f32 Tightness = 1.0f;
         bool Cramped = false;
         u32 Head = 0; // of a folded Queue: the point its first lane ends at. 0: it goes straight back
+        // Where on a folded Queue few stand, metres along it: from where to where, round each corner.
+        std::array<glm::vec2, 16> Corners{};
+        u32 CornerCount = 0;
 
         // Metres the rope runs while a rider gets up to its speed, halved.
         [[nodiscard]] f32 TakeReach() const
