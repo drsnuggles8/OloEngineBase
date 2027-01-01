@@ -1,0 +1,17 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+     Actions:
+                - just_a_scalar
+    ÿÿÿ^^^s:
+  - Context: Gameplay
+ 
+    Map:
+      Name: 
+      Actions:
+        - sj
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - jr^^^^^ -ull 42
