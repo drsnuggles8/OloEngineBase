@@ -97,6 +97,7 @@ add_executable(OloEngine-Tests
 		WindSettingsTest.cpp
 		PrecipitationSettingsTest.cpp
 		PrecipitationEmitterTest.cpp
+		PrecipitationViewTest.cpp
 		PrecipitationSystemTest.cpp
 		CoreUtilitiesTest.cpp
 		MathTest.cpp

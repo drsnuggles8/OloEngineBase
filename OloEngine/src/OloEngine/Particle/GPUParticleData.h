@@ -90,6 +90,13 @@ namespace OloEngine
         i32 EnableWrap = 0;
         glm::vec3 WrapMin{ 0.0f };
         glm::vec3 WrapSize{ 1.0f }; // every axis above zero
+
+        // What keeps precipitation falling down the screen (PrecipitationView.h). Zero: nothing.
+        glm::vec3 FallLowerEdge{ 0.0f };
+        glm::vec3 FallUpperEdge{ 0.0f };
+        glm::vec3 CarryFrom{ 0.0f };
+        glm::vec3 CarryTo{ 0.0f };
+        glm::vec4 CarryTurn{ 0.0f }; // a quaternion, xyzw
     };
 
 } // namespace OloEngine
