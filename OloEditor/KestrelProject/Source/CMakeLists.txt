@@ -64,6 +64,7 @@ olo_add_game_module(Kestrel
         Kestrel/Goals/KestrelGoals.h
         Kestrel/Goals/KestrelGoalsComponent.h
         Kestrel/Guests/KestrelGuestRouting.cpp
+        Kestrel/Guests/KestrelEnergy.h
         Kestrel/Guests/KestrelGuests.cpp
         Kestrel/Guests/KestrelGuests.h
         Kestrel/Guests/KestrelGuestsComponent.h
@@ -299,6 +300,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelNovemberStartTest.cpp
         Tests/KestrelContentTest.cpp
         Tests/KestrelEconomyTest.cpp
+        Tests/KestrelEnergyTest.cpp
         Tests/KestrelLedgerTestSupport.h
         Tests/KestrelLedgerRulesTest.cpp
         Tests/KestrelLedgerSeasonTest.cpp
@@ -339,6 +341,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelGuestsScaleTest.cpp
         Tests/KestrelPatrolTest.cpp
         Tests/KestrelStandingAboutTest.cpp
+        Tests/KestrelGuestsWhereTheyStandTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftWindTest.cpp
@@ -347,6 +350,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp
         Tests/KestrelSkiSchoolVisualEvidenceTest.cpp
+        Tests/KestrelStandingVisualEvidenceTest.cpp
         Tests/KestrelLiftToolTest.cpp
         Tests/KestrelLiftsScaleTest.cpp
         Tests/KestrelUiThemeVisualEvidenceTest.cpp
