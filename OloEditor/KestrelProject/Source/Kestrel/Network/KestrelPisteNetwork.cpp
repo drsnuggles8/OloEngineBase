@@ -623,7 +623,11 @@ namespace Kestrel::PisteNetwork
     {
         registry.SetSaveGameSerializer<KestrelPisteNetworkComponent>([](FArchive& archive, KestrelPisteNetworkComponent& network)
                                                                      {
-                                                                         network.State.Serialize(archive);
+                                                                         auto hours = network.Hours;
+                                                                         PisteHours::Serialize(archive, hours);
+                                                                         network.State.Serialize(archive); // ends the block
+                                                                         if (!archive.IsError())
+                                                                             network.Hours = std::move(hours);
                                                                          ++network.Revision; });
         auto add = [&registry]<typename T>(std::string_view name, auto check, auto apply)
         {

@@ -8,6 +8,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
@@ -119,7 +120,7 @@ namespace Kestrel::StateDigest
             "Kestrel.PisteNetwork:Nodes:u64[Id:u64,X:i32,Z:i32,Kind:u8,ConstructionObject:u64],"
             "Corridors:u64[Link,Samples:u64[X:i32,Z:i32,Height:i32,Width:u32]],Lifts:u64[Link],"
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
-            "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
+            "Occupancy:u64[Id:u64,Count:u32],Hours:u64[Record:u64,Opens:u32,Closes:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
             "Kestrel.Reputation:Present:u8,Runs:u64,BareRuns:u64,IcyRuns:u64,CrudRuns:u64,SoftRuns:u64,TooHardRuns:u64,CrowdedRuns:u64,"
             "Waits:u64,LongWaitSeconds:u64,MemoryGuests:u64,MemoryRuns:u64,MemoryCauses:u64[16],GuestsRated:u64,"
@@ -427,6 +428,7 @@ namespace Kestrel::StateDigest
             const PisteNetwork::Network emptyNetwork;
             const auto* network = PisteNetwork::Find(scene);
             (network ? *network : emptyNetwork).Digest(hasher);
+            PisteHours::Digest(scene, hasher);
         }
 
         struct SectionWriter

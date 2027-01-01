@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            static_assert(StateDigest::kVersion == 35, "a new digest version: bring this definition up to it, then this line");
+            static_assert(StateDigest::kVersion == 37, "a new digest version: bring this definition up to it, then this line");
             hasher.WriteU32(35); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169); 29: the guests' coaches (#2209); 31: guests' breaks and word of mouth (#2293); 32: seats in restaurants and huts (#2318); 33: a lift's speed in wind and when its riders got on (#1864); 34: a guest's strength (#2358); 35: a hut's extension, each kitchen's meals and the stops guests came to (#2318)
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
@@ -178,7 +178,7 @@ namespace Kestrel::Tests
             hasher.BeginSection("Kestrel.Patrol");
             hasher.WriteU8(0);
             hasher.BeginSection("Kestrel.PisteNetwork");
-            for (int emptyRecordSet = 0; emptyRecordSet < 5; ++emptyRecordSet)
+            for (int emptyRecordSet = 0; emptyRecordSet < 6; ++emptyRecordSet)
                 hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Probe");
             hasher.WriteU64(probes.size());

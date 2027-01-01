@@ -73,6 +73,7 @@ namespace OloEngine
         Kestrel::Lifts::Register(registry);
         Kestrel::LiftTool::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);
+        Kestrel::PisteHours::Register(registry);
         Kestrel::Patrol::Register(registry);
         Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);

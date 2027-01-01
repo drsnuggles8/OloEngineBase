@@ -54,7 +54,8 @@ namespace Kestrel
     //     another branch's.
     // 26: guests 6 (a guest's strength, #2358).
     // 27: construction 10 and guests 7 (a hut's extension, its own meals, who came past a stop, #2318).
-    inline constexpr u32 kSaveVersion = 27;
+    // 29: piste network 3 (the pistes' opening hours, #2294). 28 is another branch's.
+    inline constexpr u32 kSaveVersion = 29;
 
     // The oldest version this build still reads. Older saves lack construction 10, and the content they were made
     // with had no price for a hut's extension, so they would be refused for their content too.

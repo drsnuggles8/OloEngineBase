@@ -467,7 +467,7 @@ namespace Kestrel::Tests
         ASSERT_NE(info, nullptr);
         ASSERT_TRUE(info->SerializeSaveGame);
         constexpr i64 kModulePayloadLimit = SaveGameSerializer::kMaxModuleComponentPayloadBytes;
-        constexpr i64 kEmptySaveBytes = 6 * sizeof(u32);
+        constexpr i64 kEmptySaveBytes = 8 * sizeof(u32); // two of them the opening hours' (#2294)
         KestrelPisteNetworkComponent empty;
 
         OffsetArchive exact(kModulePayloadLimit - kEmptySaveBytes);

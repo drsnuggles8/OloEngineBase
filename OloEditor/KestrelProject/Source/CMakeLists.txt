@@ -63,6 +63,8 @@ olo_add_game_module(Kestrel
         Kestrel/Goals/KestrelGoals.cpp
         Kestrel/Goals/KestrelGoals.h
         Kestrel/Goals/KestrelGoalsComponent.h
+        Kestrel/Guests/KestrelGuestHours.cpp
+        Kestrel/Guests/KestrelGuestHours.h
         Kestrel/Guests/KestrelGuestRouting.cpp
         Kestrel/Guests/KestrelEnergy.h
         Kestrel/Guests/KestrelGuests.cpp
@@ -87,6 +89,8 @@ olo_add_game_module(Kestrel
         Kestrel/Names/KestrelNames.h
         Kestrel/Names/KestrelNamesComponent.h
         Kestrel/Network/KestrelPisteGeometry.cpp
+        Kestrel/Network/KestrelPisteHours.cpp
+        Kestrel/Network/KestrelPisteHours.h
         Kestrel/Network/KestrelPisteNetwork.cpp
         Kestrel/Network/KestrelPisteNetwork.h
         Kestrel/Network/KestrelPisteNetworkComponent.h
