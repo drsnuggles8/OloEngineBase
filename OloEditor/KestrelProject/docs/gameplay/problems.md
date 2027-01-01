@@ -74,6 +74,8 @@ except what costs today's rating.
   to get to it and from it to a station they walk to from the coach stop, over any lifts and pistes. No way home, a closed
   one, or a closed way there is said at each of them. A piste is also asked whether that round works now: when it needs a lift
   that stands still, or crosses a piste that waits for its sweep, the piste says so, unless another round serves it.
+  In season an open lift from which guests get to no open hut or restaurant, over any lifts and pistes, says so and
+  names a built one that stands closed there.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
   skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
   snow is said at the piste only. A piste without snow that nobody can reach says both. A lift whose way down lacks snow says so at the lift; the piste has the row.

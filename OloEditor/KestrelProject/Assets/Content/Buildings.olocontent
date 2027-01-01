@@ -62,13 +62,9 @@ Definitions:
     Cost: 250
     SeatsInside: 30
     SeatsTerrace: 40
-    ExtendedSeatsInside: 60
-    ExtensionCost: 350
     Color: [0.35, 0.26, 0.15, 1]
     Mesh: "5786083821206243762" # Assets/Models/Buildings/Hut/Hut.gltf
     SnowMesh: "16637502088310606552" # Assets/Models/Buildings/Hut/HutSnow.gltf
-    ExtendedMesh: "2175218255679073941" # Assets/Models/Buildings/Hut/HutStone.gltf
-    ExtendedSnowMesh: "10534500312522930817" # Assets/Models/Buildings/Hut/HutStoneSnow.gltf
 
   - Type: Building
     Id: kestrel.building.first_aid_hut

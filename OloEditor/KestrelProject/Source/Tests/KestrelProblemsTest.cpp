@@ -299,7 +299,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(Problems::Of(C::Lifecycle::Yellow, kind, false, true)->Level, Level::Note) << "tested and forgotten";
         }
         EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Building, false, false)->Helps.ToView(), "Open it.");
-        EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Lift, false, false)->Helps.ToView(), "Test it, then open it.");
+        EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Lift, false, false)->Helps.ToView(), "Test it: it opens when the test is done.");
         EXPECT_EQ(Problems::Of(SkiSchool::Status::NotOpen, false)->Helps.ToView(), "Open it.");
         EXPECT_FALSE(Problems::OfClosures(0));
         for (u32 closures = 1; closures <= C::kClosureMask; ++closures)
@@ -461,9 +461,7 @@ namespace Kestrel::Tests
 
         ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
         ExpectSaid(scene, mountain.Lift, Cause::TestRun, Level::Expected, testing);
-        RunUntil(scene, At(0, 5));
-        ExpectSaid(scene, mountain.Lift, Cause::TestRun, Level::Note, testing);
-        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+        RunUntil(scene, At(0, 5)); // it has opened by itself
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
         ExpectSaid(scene, mountain.Lift, Cause::OutOfHours, Level::Expected, L::Describe(L::StopCause::AfterHours));
 

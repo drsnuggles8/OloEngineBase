@@ -816,13 +816,8 @@ namespace Kestrel::Tests
         auto hut = Request(128.0f + 11.0f);
         hut.Points[0].y = 110.0f;
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kPlace, hut));
-        const u64 id = site.Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ id }));
         ASSERT_NO_FATAL_FAILURE(BuildNetwork(*m_Scene, TenLayouts()[2]));
         Signs::Layout signs;
-        ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
-        EXPECT_FALSE(Texts(signs).contains("Hut")) << "it has not opened yet";
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ id }));
         ASSERT_TRUE(Signs::BuildLayout(*m_Scene, signs));
         ExpectSoundPlaces(*m_Scene, signs, "beside a hut");
         const auto* post = PostAt(signs, 2);

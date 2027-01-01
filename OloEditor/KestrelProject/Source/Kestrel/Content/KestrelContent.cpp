@@ -44,9 +44,6 @@ namespace Kestrel::Content
             // How many guests a restaurant or hut seats at once (#2318). The terrace counts in good weather only.
             schema.Fields.Add(F::Integer("SeatsInside").Range(i64{ 0 }, i64{ 10'000 }).Optional(ContentValue::MakeInteger(0)));
             schema.Fields.Add(F::Integer("SeatsTerrace").Range(i64{ 0 }, i64{ 10'000 }).Optional(ContentValue::MakeInteger(0)));
-            // Extending a hut on the same spot (#2318 pt 5): expanded indoor seats, cost in whole units, and upgraded models.
-            schema.Fields.Add(F::Integer("ExtendedSeatsInside").Range(i64{ 0 }, i64{ 10'000 }).Optional(ContentValue::MakeInteger(0)));
-            schema.Fields.Add(F::Integer("ExtensionCost").Range(i64{ 0 }, i64{ 10'000'000 }).Optional(ContentValue::MakeInteger(0)));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
             // Whether the build menu lists it. False for one that has no effect in the game yet; the commands still take it.
             schema.Fields.Add(F::Bool("Offered").Presentation().Optional(ContentValue::MakeBool(true)));
@@ -58,8 +55,6 @@ namespace Kestrel::Content
             // The same building with snow on its roof, drawn while snow lies where it stands
             // (#2165). "0" (the default): it looks the same all year.
             schema.Fields.Add(F::String("SnowMesh").Presentation().Optional(ContentValue::MakeString("0")));
-            schema.Fields.Add(F::String("ExtendedMesh").Presentation().Optional(ContentValue::MakeString("0")));
-            schema.Fields.Add(F::String("ExtendedSnowMesh").Presentation().Optional(ContentValue::MakeString("0")));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }

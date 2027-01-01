@@ -153,21 +153,19 @@ namespace Kestrel::Tests
             scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
         EXPECT_EQ(StepOf(*scene), Step::FeedGuests);
 
-        // A hut opens by itself when built and counts once guests get to it: the piste needs its snow.
+        // A hut opens by itself when it is built, and counts at once: guests walk to it from the bottom station.
+        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*scene));
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, FirstDescent::Restaurant(*scene, "kestrel.building.hut"))); // what is left after the office pays for (#2293)
         const u64 kitchen = site->Records.Last().Id;
         EXPECT_EQ(C::QueryAvailability(*scene, kitchen)->Status, C::Lifecycle::Green) << "a building opens by itself when built";
-        EXPECT_EQ(StepOf(*scene), Step::FeedGuests) << "no snow on the piste yet";
-        // Closed for the weather before snow arrives, so that the goal is not reached before the check.
+        EXPECT_TRUE(Goals::HasFoodInReach(*scene));
+        EXPECT_EQ(StepOf(*scene), Step::Done);
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kSetClosures, C::ClosuresCommand{ kitchen, C::Weather }));
-        ASSERT_NO_FATAL_FAILURE(CoverWithSnow(*scene));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, (Clock::Now(*scene) / 3'600 + 2) * 3'600));
         EXPECT_FALSE(Goals::HasFoodInReach(*scene)) << "open, and closed for the weather: nobody eats there";
-        EXPECT_EQ(StepOf(*scene), Step::FeedGuests);
         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kSetClosures, C::ClosuresCommand{ kitchen, 0 }));
         scene->OnUpdateRuntime(Timestep{ 0.0f });
         EXPECT_TRUE(Goals::HasFoodInReach(*scene));
-        EXPECT_EQ(StepOf(*scene), Step::Done);
         EXPECT_FALSE(Submit(*scene, Goals::kFoldCommand, Goals::FoldCommand{ 0, 0 }).Accepted) << "there is nothing left to show";
     }
 

@@ -2635,11 +2635,11 @@ namespace Kestrel::Tests
         // v25 adds names 1 (#2286); 24 is another branch's.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 10 },
+            { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 3 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGoalsComponent", 1 },
-            { "KestrelGuestsComponent", 6 },
+            { "KestrelGuestsComponent", 5 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 4 },
             { "KestrelNamesComponent", 1 },
@@ -2654,7 +2654,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 26u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 25u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

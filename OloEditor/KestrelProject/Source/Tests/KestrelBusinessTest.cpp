@@ -577,9 +577,9 @@ namespace Kestrel::Tests
         ASSERT_TRUE(lunch.Accepted) << lunch.Reason;
         for (u32 i = 0; i < 5'000 && (i < 2 || Clock::Find(*m_Scene)->Pacing.Advancing); ++i)
             Steps(1);
-        const u64 meals = Guests::SeatingOf(*m_Scene, id)->Meals;
+        const u64 meals = Guests::Find(*m_Scene)->Day.Meals;
         EXPECT_GT(meals, 0u);
-        EXPECT_NE(Text("Lift Summary").find(std::format("Meals today {}", meals)), std::string::npos) << Text("Lift Summary");
+        EXPECT_NE(Text("Lift Summary").find(std::format("Meals in the resort today {}", meals)), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("m from an open stop"), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("of 120 seats taken"), std::string::npos) << Text("Lift Summary");
     }

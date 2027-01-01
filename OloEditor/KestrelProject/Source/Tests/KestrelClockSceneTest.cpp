@@ -295,7 +295,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
         EXPECT_NE(listeners[0].CloseMonth, nullptr);
-        EXPECT_EQ(listeners[1].Name, "Kestrel.Construction");
+        EXPECT_EQ(listeners[1].Name, "Construction");
         EXPECT_EQ(listeners[1].CloseMonth, nullptr);
         EXPECT_TRUE(listeners[1].RngDomains.empty());
         EXPECT_EQ(listeners[2].Name, "Weather");
@@ -316,18 +316,19 @@ namespace Kestrel::Tests
         EXPECT_EQ(listeners[6].Name, "Patrol") << "after the guests, whose crashes it answers in the same tick, and whose midnight reads its day";
         EXPECT_EQ(listeners[6].CloseMonth, nullptr);
         EXPECT_TRUE(listeners[6].RngDomains.empty()) << "the ski patrol draws no random numbers";
-        EXPECT_EQ(listeners[6].Name, "SkiSchool") << "after the guests, whose lessons it posts in the same tick";
-        EXPECT_EQ(listeners[6].CloseMonth, nullptr);
-        EXPECT_TRUE(listeners[6].RngDomains.empty()) << "lessons draw no random numbers";
-        EXPECT_EQ(listeners[7].Name, "Snowpack");
-        ASSERT_EQ(listeners[7].RngDomains.size(), 1u);
-        EXPECT_EQ(listeners[7].RngDomains.front(), RngDomain::Weather) << "the autumn before a new world draws the weather's days (#2169)";
+        EXPECT_EQ(listeners[7].Name, "SkiSchool") << "after the guests, whose lessons it posts in the same tick";
+        EXPECT_EQ(listeners[7].CloseMonth, nullptr);
+        EXPECT_TRUE(listeners[7].RngDomains.empty()) << "lessons draw no random numbers";
+        EXPECT_EQ(listeners[8].Name, "Snowpack");
+        ASSERT_EQ(listeners[8].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[8].RngDomains.front(), RngDomain::Weather) << "the autumn before a new world draws the weather's days (#2169)";
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
         ASSERT_NE(clock, systems.end());
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
                                      std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
+                                     "Kestrel.ConstructionState", // a lift opens when its test ends
                                      std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
                                      std::string(Lifts::kStateChannel), std::string(Economy::kStateChannel),
                                      Simulation::RngChannel(RngDomain::Economy), std::string(Guests::kStateChannel), std::string(Reputation::kStateChannel),

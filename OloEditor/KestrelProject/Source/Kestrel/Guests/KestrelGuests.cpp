@@ -90,12 +90,9 @@ namespace Kestrel::Guests
         // 3: the way in and out and the coaches' runs (#2209).
         // 4: why a guest stands about, and its breaks because of a queue (#2293).
         // 5: who sits on a terrace or found every place full, and which place was (#2318).
-        // 6: each hut's or restaurant's own meals and food income today (#2318).
-        constexpr u32 kSaveVersion = 6;
-        constexpr u32 kMinSaveVersion = 5;
+        constexpr u32 kSaveVersion = 5;
         constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 8 + 4;
-        constexpr u32 kFoodPlaceBytesV5 = 8 + 2 * 4;
-        constexpr u32 kFoodPlaceBytes = 8 + 3 * 4 + 8;
+        constexpr u32 kFoodPlaceBytes = 8 + 2 * 4;
         constexpr u32 kMaxFoodPlaces = 1u << 16;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
         constexpr u32 kCoachRunBytes = 8 + 3 * 4;
@@ -287,43 +284,17 @@ namespace Kestrel::Guests
             TArray<Outdoors> Terraces;
         };
 
-        // The weather on the terrace of `building`, including mountain/forest shadow (#2318 pt 3).
-        // Without weather it is always fine unless terrain/forest shades this hour.
+        // The weather on the terrace of `building`. Without weather it is always fine.
         TerraceState TerraceOf(const Scene& scene, u64 building, u32 hour)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
                 return TerraceState::Open;
             const auto record = std::ranges::find(site->Records, building, &Construction::Record::Id);
-            if (record == site->Records.end())
-                return TerraceState::Open;
-            const auto sample = Weather::AtHour(scene, scene.AbsoluteToRebased(record->Center), hour);
-            TerraceState state = sample ? TerraceIn(sample->Weather.TemperatureC, sample->Weather.WindMetresPerSecond, sample->Weather.PrecipitationMm,
-                                                    sample->Weather.CloudFraction, sample->SolarRadiationFraction)
-                                        : TerraceState::Open;
-            if (state == TerraceState::Open && sample && hour < 24)
-            {
-                const auto* guests = Find(scene);
-                u32 shadedMask = 0;
-                bool foundCached = false;
-                if (guests)
-                {
-                    for (const SeatStop& stop : guests->Routing.SeatStops)
-                    {
-                        if (stop.Building == building)
-                        {
-                            shadedMask = stop.ShadedHours;
-                            foundCached = true;
-                            break;
-                        }
-                    }
-                }
-                if (!foundCached)
-                    shadedMask = EvaluateFoodSpot(scene, record->Center.x, record->Center.z).ShadedHours;
-                if ((shadedMask & (1u << hour)) != 0)
-                    return TerraceState::NoSun;
-            }
-            return state;
+            const auto sample = record != site->Records.end() ? Weather::AtHour(scene, scene.AbsoluteToRebased(record->Center), hour) : std::nullopt;
+            return sample ? TerraceIn(sample->Weather.TemperatureC, sample->Weather.WindMetresPerSecond, sample->Weather.PrecipitationMm,
+                                      sample->Weather.CloudFraction, sample->SolarRadiationFraction)
+                          : TerraceState::Open;
         }
 
         TerraceState TerraceOf(Context& context, u64 building, u64 at)
@@ -1175,17 +1146,6 @@ namespace Kestrel::Guests
             // Service is delivered on entry. A closure during a break
             // cannot charge again or undo a served meal.
             auto& day = guest.Day;
-            u32 sunHours = 6;
-            u32 viewScore = 50;
-            for (const SeatStop& stop : context.Guests.Routing.SeatStops)
-            {
-                if (stop.Building == seat.Building)
-                {
-                    sunHours = stop.SunHours;
-                    viewScore = stop.ViewScore;
-                    break;
-                }
-            }
             if (buy)
             {
                 day.Ate = 1;
@@ -1194,13 +1154,7 @@ namespace Kestrel::Guests
                 ++context.Guests.Day.Meals;
                 context.Guests.Day.FoodRevenue += Tuning::kMealPrice;
                 context.Guests.UnpostedFood += Tuning::kMealPrice;
-                FoodPlace& servedPlace = PlaceIn(context.Guests, seat.Building);
-                ++servedPlace.Meals;
-                servedPlace.FoodRevenue += Tuning::kMealPrice;
-                // Sun and view make guests happier (#2318 pt 3).
-                const i32 sunBonus = seat.Outside ? static_cast<i32>(sunHours * 2) : 0;
-                const i32 viewBonus = viewScore >= 40 ? static_cast<i32>((viewScore - 40) / 4) : 0;
-                AddMood(context.Guests, guest, 60 + sunBonus + viewBonus);
+                AddMood(context.Guests, guest, 60);
             }
             day.Facility = seat.Building;
             day.Outside = seat.Outside ? 1 : 0;
@@ -1211,23 +1165,7 @@ namespace Kestrel::Guests
             day.Cold = 0;
             day.Fatigue /= 2;
             guest.Since = at;
-            // Sun and view let guests stay longer (#2318 pt 3), bounded by lift closing and return margin.
-            u64 stay = Tuning::kBreak;
-            const u64 extra = std::min<u64>(Tuning::kMaxExtraBreak,
-                                            (seat.Outside ? static_cast<u64>(sunHours) * 20 : 0) +
-                                                (viewScore > 50 ? static_cast<u64>(viewScore - 50) * 3 : 0));
-            const u64 close = CloseOf(context.Config, at);
-            if (extra > 0 && at + stay + extra < close)
-            {
-                const RoutingCache& cache = context.Guests.Routing;
-                const u32 node = NodeIndex(cache, guest.Where);
-                const u32 homeNode = NodeIndex(cache, guest.Home);
-                const u32 home = homeNode == kUnreachable && !cache.SharedHome ? kUnreachable : HomeSlot(cache, homeNode);
-                if (node != kUnreachable && home != kUnreachable &&
-                    GetsHome(cache, TierOf(guest.Skill), home, node, at + stay + extra, close, Tuning::kReturnMarginSeconds))
-                    stay += extra;
-            }
-            guest.WakeAt = at + stay;
+            guest.WakeAt = at + Tuning::kBreak;
             SetActivity(context.Guests, guest, Activity::Resting);
             PushWake(context.Guests, guest);
         }
@@ -1735,7 +1673,7 @@ namespace Kestrel::Guests
             guests.Wakes.Reset();
             guests.Occupancy.clear();
             guests.FoodPlaces.RemoveAll([](const FoodPlace& place)
-                                        { return place.Missed == 0 && place.Meals == 0 && place.FoodRevenue == 0; });
+                                        { return place.Missed == 0; });
             for (FoodPlace& place : guests.FoodPlaces)
                 place.Inside = place.Terrace = 0;
             for (const Guest& guest : guests.Present)
@@ -2170,8 +2108,7 @@ namespace Kestrel::Guests
                 return "a guest's search for a seat is out of range";
             const bool stopped = guest.Act == Activity::Resting || guest.Act == Activity::Learning;
             if ((day.Facility != 0) != stopped || (stopped && guest.WakeAt <= guest.Since) ||
-                (guest.Act == Activity::Resting &&
-                 (guest.WakeAt - guest.Since < Tuning::kBreak || guest.WakeAt - guest.Since > Tuning::kBreak + Tuning::kMaxExtraBreak)) ||
+                (guest.Act == Activity::Resting && guest.WakeAt - guest.Since != Tuning::kBreak) ||
                 (guest.Act == Activity::Learning && guest.WakeAt - guest.Since > kSecondsPerDay))
                 return "a guest's rest stop or lesson is inconsistent";
             if (guest.Committed > 1)
@@ -2214,11 +2151,11 @@ namespace Kestrel::Guests
         {
             u32 version = kSaveVersion;
             ar << version;
-            if (ar.IsLoading() && (version < kMinSaveVersion || version > kSaveVersion))
+            if (ar.IsLoading() && version != kSaveVersion)
             {
-                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads formats {}..{}. The load is refused rather than "
+                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads format {}. The load is refused rather than "
                           "misreading the guests on the mountain: load a save made by this build, or start a new game.",
-                          version, kMinSaveVersion, kSaveVersion);
+                          version, kSaveVersion);
                 guests = {};
                 ar.SetError();
                 return;
@@ -2264,14 +2201,12 @@ namespace Kestrel::Guests
             }
             for (CoachRun& run : guests.Coaches)
                 ar << run.At << run.In << run.Out << run.Coaches;
-            const auto hasFoodState = [](const FoodPlace& place)
-            { return place.Missed > 0 || place.Meals > 0 || place.FoodRevenue > 0; };
-            u32 places = static_cast<u32>(std::ranges::count_if(guests.FoodPlaces, hasFoodState));
+            u32 places = static_cast<u32>(std::ranges::count_if(guests.FoodPlaces, [](const FoodPlace& place)
+                                                                { return place.Missed > 0; }));
             ar << places;
-            const u32 placeBytes = version >= 6 ? kFoodPlaceBytes : kFoodPlaceBytesV5;
             if (ar.IsLoading())
             {
-                if (ar.IsError() || places > kMaxFoodPlaces || !CountFitsRemainingBytes(ar, static_cast<u64>(places) * placeBytes))
+                if (ar.IsError() || places > kMaxFoodPlaces || !CountFitsRemainingBytes(ar, static_cast<u64>(places) * kFoodPlaceBytes))
                 {
                     OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} full places); the load is refused.", places);
                     guests = {};
@@ -2283,17 +2218,8 @@ namespace Kestrel::Guests
             }
             for (FoodPlace& place : guests.FoodPlaces)
             {
-                if (ar.IsLoading() || hasFoodState(place))
-                {
+                if (ar.IsLoading() || place.Missed > 0)
                     ar << place.Building << place.Missed << place.AtNoon;
-                    if (version >= 6)
-                        ar << place.Meals << place.FoodRevenue;
-                    else if (ar.IsLoading())
-                    {
-                        place.Meals = 0;
-                        place.FoodRevenue = 0;
-                    }
-                }
             }
             // Departed records are not state: only the guests still out are written.
             u32 count = static_cast<u32>(guests.Present.Num()) - (ar.IsLoading() ? 0 : guests.Departed);
@@ -2358,9 +2284,8 @@ namespace Kestrel::Guests
             for (i32 i = 0; problem.empty() && i < guests.FoodPlaces.Num(); ++i)
             {
                 const FoodPlace& place = guests.FoodPlaces[i];
-                if (place.Building == 0 || (i > 0 && guests.FoodPlaces[i - 1].Building >= place.Building) ||
-                    (place.Missed == 0 && place.Meals == 0 && place.FoodRevenue == 0) || place.Missed > guests.ArrivedToday ||
-                    place.AtNoon > place.Missed || place.Meals > guests.ArrivedToday || place.FoodRevenue < 0)
+                if (place.Building == 0 || (i > 0 && guests.FoodPlaces[i - 1].Building >= place.Building) || place.Missed == 0 || place.Missed > guests.ArrivedToday ||
+                    place.AtNoon > place.Missed)
                     problem = std::format("full place {} is out of range", i);
             }
             for (i32 i = 0; problem.empty() && i < guests.Present.Num(); ++i)
@@ -2695,9 +2620,7 @@ namespace Kestrel::Guests
         if (!definition)
             return std::nullopt;
         Seating seating;
-        const u32 baseInside = static_cast<u32>(definition->GetInteger("SeatsInside").value_or(0));
-        const u32 extInside = static_cast<u32>(definition->GetInteger("ExtendedSeatsInside").value_or(0));
-        seating.Inside = record->Extended && extInside > 0 ? extInside : baseInside;
+        seating.Inside = static_cast<u32>(definition->GetInteger("SeatsInside").value_or(0));
         seating.Terrace = static_cast<u32>(definition->GetInteger("SeatsTerrace").value_or(0));
         seating.Outdoors = TerraceOf(scene, building, static_cast<u32>(Clock::Now(scene) % kSecondsPerDay / 3'600));
         const auto* guests = Find(scene);
@@ -2707,8 +2630,6 @@ namespace Kestrel::Guests
             seating.TerraceTaken = place->Terrace;
             seating.Missed = place->Missed;
             seating.AtNoon = place->AtNoon;
-            seating.Meals = place->Meals;
-            seating.FoodRevenue = place->FoodRevenue;
         }
         return seating;
     }
@@ -3180,18 +3101,15 @@ namespace Kestrel::Guests
             hasher.WriteU32(run.Out);
             hasher.WriteU32(run.Coaches);
         }
-        const auto hasFoodState = [](const FoodPlace& place)
-        { return place.Missed > 0 || place.Meals > 0 || place.FoodRevenue > 0; };
-        hasher.WriteU64(static_cast<u64>(std::ranges::count_if(guests.FoodPlaces, hasFoodState)));
+        hasher.WriteU64(static_cast<u64>(std::ranges::count_if(guests.FoodPlaces, [](const FoodPlace& place)
+                                                               { return place.Missed > 0; })));
         for (const FoodPlace& place : guests.FoodPlaces)
         {
-            if (!hasFoodState(place))
+            if (place.Missed == 0)
                 continue;
             hasher.WriteU64(place.Building);
             hasher.WriteU32(place.Missed);
             hasher.WriteU32(place.AtNoon);
-            hasher.WriteU32(place.Meals);
-            hasher.WriteI64(place.FoodRevenue);
         }
         hasher.WriteU64(static_cast<u64>(guests.Present.Num()) - guests.Departed);
         for (const Guest& guest : guests.Present)

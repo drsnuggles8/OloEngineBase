@@ -304,23 +304,24 @@ namespace Kestrel::Tests
     TEST_F(KestrelNames, WhatTheSiteDoesAgainIsNewerThanAName)
     {
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Lift, "Alpha")));
-        ASSERT_NO_FATAL_FAILURE(Undo(m_Piste));
-        ASSERT_FALSE(Stands(m_Piste));
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
+        ASSERT_FALSE(Stands(m_Kitchen));
         ASSERT_NO_FATAL_FAILURE(Redo());
-        ASSERT_TRUE(Stands(m_Piste));
-        EXPECT_EQ(Names::NextUndo(*m_Scene), 0u) << "the piste came back after the name";
+        ASSERT_TRUE(Stands(m_Kitchen));
+        EXPECT_EQ(Names::NextUndo(*m_Scene), 0u) << "the restaurant came back after the name";
         ASSERT_NO_FATAL_FAILURE(Undo());
-        EXPECT_FALSE(Stands(m_Piste));
+        EXPECT_FALSE(Stands(m_Kitchen));
         EXPECT_EQ(Names::NextUndo(*m_Scene), m_Lift);
 
-        // What leaves the site's history in between does not change the order: the piste came back
-        // after the kitchen's name, and the kitchen is gone from the list once demolished.
+        // What leaves the site's history in between does not change the order: the restaurant came back
+        // after the piste's name, and the lift is gone from the list once it opens.
         ASSERT_NO_FATAL_FAILURE(Redo());
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Kitchen, "Beta")));
-        ASSERT_NO_FATAL_FAILURE(Undo(m_Piste));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Names::kRenameCommand, Rename(m_Piste, "Beta")));
+        ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));
         ASSERT_NO_FATAL_FAILURE(Redo());
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ m_Kitchen }));
-        ASSERT_TRUE(Stands(m_Piste));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ m_Piste }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ m_Piste }));
+        ASSERT_TRUE(Stands(m_Kitchen));
         EXPECT_EQ(Names::NextUndo(*m_Scene), 0u);
         ASSERT_NO_FATAL_FAILURE(Undo());
         EXPECT_FALSE(Stands(m_Kitchen));

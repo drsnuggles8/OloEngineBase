@@ -869,12 +869,12 @@ namespace Kestrel::Problems
             case Construction::Lifecycle::Red:
                 // One the player opened before and closed is as they left it.
                 return Make(Cause::NotOpen, everOpened ? Level::Expected : Level::Note, Construction::Describe(status),
-                            tested                              ? "Test it, then open it."
+                            tested                              ? "Test it: it opens when the test is done."
                             : kind == Construction::Kind::Trail ? "Open it: a piste needs no test."
                                                                 : "Open it.");
             case Construction::Lifecycle::Yellow:
                 return Make(Cause::TestRun, testDone ? Level::Note : Level::Expected, Construction::Describe(status),
-                            testDone ? "The test is done: open it." : "Open it when the test is done.");
+                            testDone ? "The test is done: open it." : "It opens by itself when the test is done.");
             case Construction::Lifecycle::Green:
                 return std::nullopt;
         }
@@ -904,9 +904,9 @@ namespace Kestrel::Problems
                 return Make(Cause::NotOpen, Level::Expected, why, "Build it first.");
             // The record's own lifecycle and closures say more: Of(Lifecycle), OfClosures.
             case Lifts::StopCause::UnderConstruction:
-                return Make(Cause::NotOpen, Level::Expected, why, "Test it, then open it.");
+                return Make(Cause::NotOpen, Level::Expected, why, "Test it: it opens when the test is done.");
             case Lifts::StopCause::TestRun:
-                return Make(Cause::TestRun, Level::Expected, why, "Open it when the test is done.");
+                return Make(Cause::TestRun, Level::Expected, why, "It opens by itself when the test is done.");
             case Lifts::StopCause::TemporaryClosure:
                 return MakePassing(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
             case Lifts::StopCause::NoOperators:

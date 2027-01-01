@@ -150,13 +150,13 @@ The [trail tool](piste-network.md#building-a-named-trail) stages its network edi
 | command | payload | what it does |
 |---|---|---|
 | `Kestrel.BuildTrail` | `TrailCommand` (392 bytes) | places or replaces a red trail, publishes its named piste and reserves the join dependencies in one transaction |
-| `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (a grade's; a lift's tower raise), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds a red record |
+| `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (a grade's; a lift's tower raise), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds the record: a building open, everything else red |
 | `Kestrel.BuildLift` | a lift-kind `PlacementCommand` | the [lift tool](lift-tool.md#the-command)'s: places the lift-kind record as `Kestrel.PlaceConstruction` does, adds its stations and segment to the piste network and registers the operated lift, all or nothing |
 | `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset. Refused for a named trail or for a lift-kind record a registered lift runs on, or that a lift segment of the piste network follows |
-| `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening only: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
+| `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening, or for a building within 15 minutes (`kUndoSeconds`) of being built: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
 | `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone record, re-quoted and revalidated as a new placement (its deltas quoted again) |
 | `Kestrel.TestConstruction` | `ObjectCommand` | lifts only: red to yellow; posts the test expense and starts the test timer (refused for buildings, pistes and other kinds) |
-| `Kestrel.OpenConstruction` | `ObjectCommand` | lifts: yellow to green once the test run is complete; buildings and other kinds: red to green immediately; places the asset in service, which starts depreciation |
+| `Kestrel.OpenConstruction` | `ObjectCommand` | lifts: yellow to green once the test run is complete; buildings and other kinds: red to green immediately; nothing changes for an open one; places the asset in service, which starts depreciation |
 | `Kestrel.CloseConstruction` | `ObjectCommand` | back to red; never resets the ever-opened flag |
 | `Kestrel.SetConstructionClosures` | `ClosuresCommand`: a mask of daily, weather and safety closures | temporary closures; the lifecycle stays as it is |
 | `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it |
@@ -172,13 +172,18 @@ target height.
 - **First opening is the refund boundary.** The sticky `EverOpened` flag is set by the first opening and
   never cleared ([D-7](construction.md#d-7)). Before it, undo is the correction path; after it, only a paid
   replacement or a demolition changes the record, and closing or retesting never restores the refund.
-- **Only lifts are tested** (owner decision of 2026-12-25 ([#2287](https://github.com/drsnuggles8/OloEngineBase/issues/2287)) and 2026-12-30; pistes since [owner CP1 playtest, #2068](https://github.com/drsnuggles8/OloEngineBase/issues/2068)). Buildings, pistes and other kinds open directly after placement with no test cost; first opening remains the refund boundary. For lifts, **a test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused, and test expenses stay posted when a lift is undone ([D-7](construction.md#d-7)). While the game is paused, a lift's panel says that its test waits for the clock and offers a button that starts it.
+- **Only lifts are tested** (owner decision of 2026-12-25 ([#2287](https://github.com/drsnuggles8/OloEngineBase/issues/2287)) and 2026-12-30; pistes since [owner CP1 playtest, #2068](https://github.com/drsnuggles8/OloEngineBase/issues/2068)). Pistes and other kinds open when the player opens them, with no test cost. For lifts, **a test run is paid** and takes `TestDurationSeconds` of simulated time; opening before it ends is refused, and test expenses stay posted when a lift is undone ([D-7](construction.md#d-7)). While the game is paused, a lift's panel says that its test waits for the clock and offers a button that starts it.
+- **A building opens by itself when it is built, a lift when its test ends** (owner's playtest of 31 December 2026: a hut that
+  was never opened let 150 guests a day go hungry). Close keeps guests out. A building can still be undone for its full price
+  during the first 15 simulated minutes, if the player has not closed it; then its asset goes into service
+  (`Construction::ClockListener`). Loading a save changes no state: what was closed stays closed, and a lift whose test
+  had ended before still waits for **Open**.
 - `BuiltAt` records the simulated second the record was last placed, redone or replaced; it is 0 while the
   record is undone.
 
 ## Undo is dependency-safe
 
-A step is **undoable** when it has never opened and no present record relies on it. `Kestrel.UndoConstruction`
+A step is **undoable** when it has never opened (a building: when it was built less than 15 minutes ago) and no present record relies on it. `Kestrel.UndoConstruction`
 with no target undoes the newest undoable step, passing over opened steps and steps something relies on; with
 nothing undoable it is refused with the reason. A named step is undone or refused on its own. The history view
 publishes the undo stack's depth and the undoable count, and the build mode shows the undoable count.

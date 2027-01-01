@@ -219,8 +219,6 @@ namespace Kestrel.UI
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // A ski school's two spare buttons set its price and its instructors (#1859).
             bool school = building && m_BuildMode.Construction.SkiSchool.Has(row.Id);
-            long extSeats = 0, extCost = 0;
-            bool extendable = building && !school && m_BuildMode.Construction.CanExtend(row.Id, out extSeats, out extCost);
             // Construction publishes on lifecycle and network changes. Clock
             // ticks alone change the countdown, but never the return graph.
             ulong liftId = lift ? row.Id : 0;
@@ -246,7 +244,7 @@ namespace Kestrel.UI
                 {
                     "Test" => lift,
                     "Return" => school || (lift && m_Return != 0),
-                    "Edit" => school || pausedTest || extendable,
+                    "Edit" => school || pausedTest,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -265,7 +263,6 @@ namespace Kestrel.UI
                     "Remove" => opened == 0 ? "Undo build" : "Demolish",
                     "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
                     "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
-                    "Edit" when extendable => $"Extend ({extSeats} seats, {KestrelMoney.FormatMoney(extCost * 100)})",
                     "Edit" when pausedTest => "Start the clock",
                     "Return" => m_ReturnLabel,
                     "Close" when closed => "Closed",
@@ -303,11 +300,6 @@ namespace Kestrel.UI
                 if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
                 {
                     m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
-                    break;
-                }
-                if (key == "Edit" && m_BuildMode?.Construction.CanExtend(id, out _, out _) == true)
-                {
-                    m_BuildMode.RouteAction("Extend", id);
                     break;
                 }
                 if (key == "Edit" && m_BuildMode?.Construction.IsLift(id) == true)

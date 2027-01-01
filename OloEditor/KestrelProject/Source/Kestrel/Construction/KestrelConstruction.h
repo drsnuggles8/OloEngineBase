@@ -32,6 +32,8 @@ namespace Kestrel::Clock
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
+    // How long after it was built an open building can still be undone for its full price, in simulated seconds.
+    inline constexpr u64 kUndoSeconds = 15 * 60;
     // The records a save can hold, undone ones included.
     inline constexpr u32 kMaxRecords = 1u << 20;
     inline constexpr std::string_view kPlace = "Kestrel.PlaceConstruction";
@@ -42,13 +44,13 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kClose = "Kestrel.CloseConstruction";
     inline constexpr std::string_view kSetClosures = "Kestrel.SetConstructionClosures";
     inline constexpr std::string_view kModify = "Kestrel.ModifyConstruction";
-    inline constexpr std::string_view kExtend = "Kestrel.ExtendConstruction";
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
     // One row per present record: Id, Kind, DefinitionKey, Center, Size, Paid,
     // Lifecycle, Closures, BuiltAt.
     inline constexpr std::string_view kRecordsView = "Kestrel.ConstructionRecords";
     // One row: Undo (entries on the undo stack), Undoable (those an undo could
-    // still reverse: never opened, nothing present depends on them) and Redo.
+    // still reverse: never opened or, for a building, built less than kUndoSeconds ago,
+    // and nothing present depends on them) and Redo.
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
     // One row: ResortId and OwnerId of kBook, the ledger book the site pays from.
     inline constexpr std::string_view kSiteView = "Kestrel.ConstructionSite";
@@ -212,7 +214,9 @@ namespace Kestrel::Construction
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
-    // Opens lifts automatically once their test run finishes (Finding 13).
+    // Whether taking it away is an undo, for its full price: it never opened, or it is a building of the last kUndoSeconds.
+    [[nodiscard]] bool GivesMoneyBack(const OloEngine::Scene& scene, const Record& record);
+    // Opens a lift when its test ends, and puts a building into service once it can no longer be undone.
     [[nodiscard]] Clock::SceneListener ClockListener();
     void Register(OloEngine::GameModuleRegistry& registry);
 

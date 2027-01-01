@@ -186,7 +186,8 @@ After three outdoor hours a visitor seeks lunch. Someone cold or tired can seek 
 An open restaurant or hut serves every open node within 80 m, so two lifts side by side share the hut between them (`Guests::FindFoodStop`, which the build tool and the building's panel ask too, so the player knows before paying; it also says when no open run or operated lift leads guests to one of them, or back from it to the access node they came in by). One reverse search from all such
 nodes per tier gives each skier the shortest safe downhill route to service. They check closing time
 and the way home, and reconsider at each node. A guest unable to return from the nearest stop searches
-the other branches for a reachable alternative. A closed, testing or demolished building cannot sell.
+the other branches for a reachable alternative, and when no run leads to a free seat it takes a lift
+and skis down to one (`ServiceAny`). A closed, testing or demolished building cannot sell.
 Someone unable to get food leaves after five hungry hours. Cold or exhausted guests without shelter
 also head home.
 
@@ -224,7 +225,8 @@ the forest casts is not known here. In good weather guests sit outside, except t
 full. Whoever sits outside when the weather turns finishes the meal. Whoever only waits for a queue to get shorter leaves a third of
 the seats free.
 
-**Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. The
+**Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. Without one it
+looks for one it reaches by lifts and runs, the queues included. The
 boards show where there is room. A seat can be gone on arrival: then the guest goes on to one more place, and not to a third. When all are
 full it skis on and looks again after 20 minutes, or sits down earlier where it happens to pass a free seat. A hungry one goes home after
 five hungry hours as before. A cold or exhausted one goes home when it has found everything full three times, or when it has not come past such a place again within 40 minutes.

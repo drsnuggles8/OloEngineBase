@@ -191,8 +191,6 @@ namespace Kestrel::Guests
         inline constexpr u32 kHungry = 5 * 3'600;
         inline constexpr u32 kChilled = 6 * 3'600;
         inline constexpr u32 kBreak = 20 * 60;
-        // Sun and view can lengthen a pleasant stop by up to this many seconds (#2318 pt 3).
-        inline constexpr u32 kMaxExtraBreak = 5 * 60;
         inline constexpr u32 kWalkMetres = 80;
         // Every place to sit was full (#2318): a guest skis on for this long before it looks
         // again. A cold or exhausted one goes home when it has looked in vain so many times.
@@ -317,7 +315,7 @@ namespace Kestrel::Guests
     // in the start valley by sled to the coach stop. False when the guest is no longer there.
     bool EvacuateInjured(OloEngine::Scene& scene, u64 id, u64 waited, u64 at);
 
-    // The seats and own meals of a restaurant or hut now (#2318), empty for any other record.
+    // The seats of a restaurant or hut now (#2318), empty for any other record.
     struct Seating
     {
         u32 InsideTaken = 0;
@@ -325,10 +323,8 @@ namespace Kestrel::Guests
         u32 TerraceTaken = 0;
         u32 Terrace = 0;
         TerraceState Outdoors = TerraceState::Open;
-        u32 Missed = 0;      // FoodPlace::Missed
-        u32 AtNoon = 0;      // FoodPlace::AtNoon
-        u32 Meals = 0;       // FoodPlace::Meals
-        i64 FoodRevenue = 0; // FoodPlace::FoodRevenue
+        u32 Missed = 0; // FoodPlace::Missed
+        u32 AtNoon = 0; // FoodPlace::AtNoon
     };
     [[nodiscard]] std::optional<Seating> SeatingOf(const OloEngine::Scene& scene, u64 building);
 
@@ -454,16 +450,6 @@ namespace Kestrel::Guests
     [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z);
     // Where its guests come from, or why none come, one short sentence.
     [[nodiscard]] std::string Describe(FoodStopState state, f32 metres);
-    // What makes a spot good for a hut or restaurant (#2318 point 3): shown in the build preview
-    // and used by the simulation so preview figures agree with what the hut then gets.
-    struct FoodSpotInfo
-    {
-        u32 SunHours = 6;       // expected sunlit operating hours (09:00..16:00) on a clear winter day (0..8)
-        u32 ViewScore = 50;     // horizon/panorama openness score (0..100)
-        u32 PassingGuests = 0;  // estimated guests passing stops within kWalkMetres per day
-        u32 ShadedHours = 0;    // bit h set when terrain or forest blocks the sun at hour h (0..23)
-    };
-    [[nodiscard]] FoodSpotInfo EvaluateFoodSpot(const OloEngine::Scene& scene, f32 x, f32 z);
     // The rows of the home tables, and the row of a guest whose home is `homeNode` (a dense
     // node index), or kUnreachable: its own node's, or the one row the start valley's
     // stations share (RoutingCache::SharedHome).

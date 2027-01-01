@@ -122,7 +122,6 @@ namespace Kestrel
         public static CommandReceipt Test(ulong id) => GameCommands.Submit("Kestrel.TestConstruction", id);
         public static CommandReceipt Open(ulong id) => GameCommands.Submit("Kestrel.OpenConstruction", id);
         public static CommandReceipt Close(ulong id) => GameCommands.Submit("Kestrel.CloseConstruction", id);
-        public static CommandReceipt Extend(ulong id) => GameCommands.Submit("Kestrel.ExtendConstruction", id);
         public static CommandReceipt Demolish(ulong id) => GameCommands.Submit("Kestrel.DemolishConstruction", id);
     }
 
@@ -133,7 +132,7 @@ namespace Kestrel
         private ulong[] m_Ids, m_Definitions, m_BuiltAt;
         private Vector3[] m_Centers, m_Sizes;
         private long[] m_Paid;
-        private uint[] m_Kinds, m_Lifecycle, m_Closures, m_Extended;
+        private uint[] m_Kinds, m_Lifecycle, m_Closures;
         private uint[] m_Undo, m_Undoable, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
@@ -175,7 +174,6 @@ namespace Kestrel
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Lifecycle", ref m_Lifecycle));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Closures", ref m_Closures));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "BuiltAt", ref m_BuiltAt));
-                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Extended", ref m_Extended));
                 RefreshTrailNames();
                 ++Version;
             }
@@ -261,33 +259,6 @@ namespace Kestrel
                 if (m_Ids[i] == id)
                     return m_DefinitionIds.TryGetValue(m_Definitions[i], out string definition) ? definition : null;
             return null;
-        }
-
-        /// <summary>True when <paramref name="id"/> is an unextended building whose content defines an extension (#2318 pt 5).</summary>
-        public bool CanExtend(ulong id, out long extendedSeats, out long extensionCost)
-        {
-            extendedSeats = 0;
-            extensionCost = 0;
-            for (int i = 0; i < m_Count; ++i)
-            {
-                if (m_Ids[i] != id)
-                    continue;
-                if ((ConstructionCommands.Kind)m_Kinds[i] != ConstructionCommands.Kind.Building || (m_Extended != null && m_Extended[i] != 0))
-                    return false;
-                if (!m_DefinitionIds.TryGetValue(m_Definitions[i], out string defId))
-                    return false;
-                try
-                {
-                    extendedSeats = GameContent.GetInteger(defId, "ExtendedSeatsInside");
-                    extensionCost = GameContent.GetInteger(defId, "ExtensionCost");
-                    return extendedSeats > 0 && extensionCost > 0;
-                }
-                catch (InvalidOperationException)
-                {
-                    return false;
-                }
-            }
-            return false;
         }
 
         public bool IsRouteAsset(ulong id) => IsNamedTrail(id) || IsLift(id);

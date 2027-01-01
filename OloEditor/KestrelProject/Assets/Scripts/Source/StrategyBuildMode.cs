@@ -137,9 +137,6 @@ namespace Kestrel
                 case "Close":
                     Track(ConstructionCommands.Close(id), "Construction closed", id);
                     break;
-                case "Extend":
-                    Track(ConstructionCommands.Extend(id), "Hut extended", id);
-                    break;
                 case "Undo":
                     Track(ConstructionCommands.Undo(id), "Construction undone", id);
                     break;
@@ -859,20 +856,7 @@ namespace Kestrel
                               new Vector2(definition.Size.X, definition.Size.Z), 0.0f, outlineColor);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
                            (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
-            bool servesFood = BuildingService.ServesFood(definition.Id);
-            string site = servesFood || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
-            if (servesFood && refusal == null)
-            {
-                int cellX = (int)System.Math.Floor(absoluteHit.X * 0.5f);
-                int cellZ = (int)System.Math.Floor(absoluteHit.Z * 0.5f);
-                if (cellX != m_FoodPreviewCellX || cellZ != m_FoodPreviewCellZ)
-                {
-                    m_FoodPreviewCellX = cellX;
-                    m_FoodPreviewCellZ = cellZ;
-                    InternalCalls.Guests_GetFoodSpotPreview(absoluteHit.X, absoluteHit.Z, out m_FoodPreviewSun, out m_FoodPreviewView, out m_FoodPreviewPassers);
-                }
-                site = $"{site}\n{BuildingService.SpotSummary(m_FoodPreviewSun, m_FoodPreviewView, m_FoodPreviewPassers)}";
-            }
+            string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
 
@@ -925,8 +909,6 @@ namespace Kestrel
         private const int ArrivalFrames = 30;
         private int m_ArrivalAge = ArrivalFrames;
         private bool m_ArrivalServed;
-        private int m_FoodPreviewCellX = int.MinValue, m_FoodPreviewCellZ = int.MinValue;
-        private uint m_FoodPreviewSun, m_FoodPreviewView, m_FoodPreviewPassers;
 
         private bool ALiftStartsWhereGuestsArrive()
         {
