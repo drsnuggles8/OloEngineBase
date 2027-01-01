@@ -27,6 +27,8 @@
 //     still: no cascade may be kept whole with its shadow in it.
 //   * Turned: a moving caster reached over the edge of the visible slice, then
 //     the camera turns to where its far end was drawn.
+//   * GuestsLeave, PlantsLeave: the same turn after a crowd of guests, and
+//     after plants the GPU did not cull, left from all around the camera.
 //
 // THE NEGATIVE CONTROL, OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION, keeps the
 // static layers through the edit: the old tower and the destroyed block stay
@@ -46,8 +48,10 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
+#include "../../TestTempDir.h"
 
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
 #include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
@@ -61,6 +65,9 @@
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
 #include <gtest/gtest.h>
@@ -646,6 +653,185 @@ namespace OloEngine::Tests
         m_SubmitExtraCasters = {};
         m_LastYaw = 0.0f;
         m_Eye = { 0.0f, 18.0f, 20.0f };
+        Time::ClearMockTime();
+    }
+
+    // The same with guests, which the GPU culls one by one: several stand all
+    // around the camera, leave, and the camera turns to where those behind it
+    // stood. All are enlarged and some sheared, so the size of the model does
+    // not say how far a shadow reaches.
+    TEST_F(CachedShadowCascadeEvidenceTest, ATurnedCameraFindsNoShadowOfGuestsThatLeft)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        Entity crowd = GetScene().CreateEntity("Crowd");
+        ASSERT_NO_FATAL_FAILURE(RunInFrame([&]
+                                           {
+            const auto model = Ref<AnimatedModel>::Create("assets/models/CesiumMan/CesiumMan.gltf");
+            ASSERT_TRUE(model->HasSkeleton());
+            ModelImporter::PopulateAnimatedEntity(crowd, model, "assets/models/CesiumMan/CesiumMan.gltf"); }));
+        crowd.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        crowd.AddComponent<CrowdAnimationComponent>();
+        crowd.AddComponent<InstancedMeshComponent>();
+        m_Eye = { 0.0f, 18.0f, -40.0f }; // the middle of the ground
+        m_LastYaw = 2.9f;
+        TArray<InstanceData> guests;
+        for (u32 i = 0; i < 24u; ++i)
+        {
+            const f32 angle = glm::radians(15.0f * static_cast<f32>(i));
+            const f32 distance = 16.0f + 9.0f * static_cast<f32>(i % 4u);
+            InstanceData guest;
+            guest.StableID = i + 1u;
+            guest.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(distance * std::sin(angle), 0.0f, -40.0f + distance * std::cos(angle)));
+            if (i % 6u == 0u)
+                guest.Transform[1] = glm::vec4(0.5f, 1.0f, 0.5f, 0.0f);
+            guest.Transform = glm::scale(guest.Transform, glm::vec3(4.0f));
+            guests.Add(guest);
+        }
+        const auto place = [&](const bool present)
+        {
+            auto& instances = crowd.GetComponent<InstancedMeshComponent>();
+            instances.Instances.Reset();
+            if (present)
+                instances.Instances = guests;
+            instances.InvalidateMergedCache();
+        };
+        m_SubmitExtraCasters = [&](const u32 frame)
+        {
+            if (frame == 0u || frame + 1u == kFrames)
+                place(frame == 0u);
+            if (frame + 1u == kFrames)
+                EXPECT_EQ(Renderer3D::GetCrowdShadowCasterCountLastFrame(), 1u) << "the guests cast from no crowd";
+        };
+        ForEachPath("GuestsLeave", {},
+                    [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats&)
+                    {
+                        EXPECT_EQ(stats.Rebuilt, 0u) << "turning redrew the static layers, so nothing stale could show";
+                        // The turned view holds the guests' shadows while they stand.
+                        const auto submit = m_SubmitExtraCasters;
+                        m_SubmitExtraCasters = [&](const u32 frame)
+                        {
+                            if (frame == 0u)
+                                place(true);
+                        };
+                        std::vector<u8> with;
+                        std::vector<u8> without;
+                        CascadeShadowCache::Stats unused;
+                        RunArm(tag, Arm::Uncached, {}, with, unused);
+                        crowd.GetComponent<InstancedMeshComponent>().CastShadows = false;
+                        RunArm(tag, Arm::Uncached, {}, without, unused);
+                        crowd.GetComponent<InstancedMeshComponent>().CastShadows = true;
+                        m_SubmitExtraCasters = submit;
+                        const sizet seen = Compare(with, without).Differing;
+                        std::printf("[CachedShadowCascade] %s: the guests' shadows change %zu px\n", tag.c_str(), seen);
+                        EXPECT_GT(seen, 500u) << "the turned view does not see the guests' shadows";
+                    });
+        m_SubmitExtraCasters = {};
+        Time::ClearMockTime();
+    }
+
+    // The same with plants the GPU does not cull (the lever, or a cull that
+    // could not run): every one is drawn, wherever the camera looks.
+    TEST_F(CachedShadowCascadeEvidenceTest, ATurnedCameraFindsNoShadowOfPlantsThatWereDrawnWithoutACull)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        constexpr f32 kMeadowSize = 110.0f;
+        Entity meadow = GetScene().CreateEntity("Meadow");
+        meadow.GetComponent<TransformComponent>().Translation = { -0.5f * kMeadowSize, 0.05f, -40.0f - 0.5f * kMeadowSize };
+        auto& terrain = meadow.AddComponent<TerrainComponent>();
+        terrain.m_WorldSizeX = kMeadowSize;
+        terrain.m_WorldSizeZ = kMeadowSize;
+        terrain.m_ProceduralEnabled = false;
+        constexpr int kFlatSize = 33;
+        const fs::path flat = TempDir("CachedShadowMeadow") / "flat.png";
+        const std::vector<u8> zeros(static_cast<sizet>(kFlatSize) * kFlatSize, u8{ 0 });
+        ASSERT_NE(::stbi_write_png(flat.string().c_str(), kFlatSize, kFlatSize, 1, zeros.data(), kFlatSize), 0);
+        terrain.m_HeightmapPath = flat.generic_string();
+        terrain.m_HeightScale = 1.0f;
+        terrain.m_TessellationEnabled = false;
+        terrain.m_Material = Ref<TerrainMaterial>::Create();
+        TerrainLayer turf;
+        turf.Name = "Turf";
+        turf.BaseColor = glm::vec3(0.72f);
+        terrain.m_Material->AddLayer(turf);
+        terrain.m_AutoMaterial = true;
+        TerrainLayerRule everywhere;
+        everywhere.LayerIndex = 0;
+        everywhere.HeightBlend = 0.0f;
+        terrain.m_LayerRules.Add(everywhere);
+        auto& foliage = meadow.AddComponent<FoliageComponent>();
+        FoliageLayer reeds;
+        reeds.Name = "Reeds";
+        reeds.AlbedoPath = "assets/textures/grass.png";
+        reeds.Density = 0.05f;
+        reeds.SplatmapChannel = -1;
+        reeds.MinSlopeAngle = 0.0f;
+        reeds.MaxSlopeAngle = 70.0f;
+        reeds.MinHeight = 3.0f;
+        reeds.MaxHeight = 4.0f;
+        reeds.ViewDistance = 200.0f;
+        reeds.FadeStartDistance = 180.0f;
+        reeds.UseAuthoredMesh = false;
+        reeds.UseImpostor = false;
+        reeds.AlphaCutoff = 0.25f;
+        // Strong enough that the plants are moving casters in every cascade.
+        reeds.WindStrength = 2.0f;
+        reeds.WindSpeed = 1.0f;
+        foliage.m_Layers.Add(reeds);
+        foliage.m_Enabled = true;
+        foliage.m_NeedsRebuild = true;
+
+        const auto planted = [&]()
+        {
+            const auto& component = meadow.GetComponent<FoliageComponent>();
+            return component.m_Renderer && !component.m_NeedsRebuild && !component.m_Renderer->IsRebuilding() &&
+                   component.m_Renderer->GetTotalInstanceCount() > 0u;
+        };
+        for (u32 frame = 0; frame < 240u && !planted(); ++frame)
+            RunEditorFrames(MakeCamera(), 1);
+        ASSERT_TRUE(planted()) << "the meadow published no plants";
+
+        m_Eye = { 0.0f, 18.0f, -40.0f }; // the middle of the ground
+        m_LastYaw = 2.9f;
+        m_SubmitExtraCasters = [&](const u32 frame)
+        {
+            meadow.GetComponent<FoliageComponent>().m_Enabled = frame + 1u < kFrames;
+            if (frame + 1u == kFrames)
+                EXPECT_TRUE(planted()) << "no plant stood before they left";
+        };
+        struct RestoreCulling
+        {
+            const bool Was = FoliageRenderer::IsGPUCullingEnabled();
+            ~RestoreCulling()
+            {
+                FoliageRenderer::SetGPUCullingEnabled(Was);
+            }
+        } const restoreCulling;
+        for (const bool gpuCull : { false, true })
+        {
+            FoliageRenderer::SetGPUCullingEnabled(gpuCull);
+            ForEachPath(gpuCull ? "PlantsLeaveCulled" : "PlantsLeave", {},
+                        [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                            const CascadeShadowCache::Stats& beforeLast)
+                        {
+                            EXPECT_EQ(beforeLast.Rebuilt, 0u) << "the plants were static casters";
+                            EXPECT_EQ(stats.Rebuilt, 0u) << "turning redrew the static layers, so nothing stale could show";
+                            // The turned view holds the plants' shadows while they stand.
+                            const auto submit = m_SubmitExtraCasters;
+                            m_SubmitExtraCasters = [&](const u32)
+                            { meadow.GetComponent<FoliageComponent>().m_Enabled = true; };
+                            std::vector<u8> with;
+                            std::vector<u8> without;
+                            CascadeShadowCache::Stats unused;
+                            RunArm(tag, Arm::Uncached, {}, with, unused);
+                            RunArm(tag, Arm::NoShadows, {}, without, unused);
+                            m_SubmitExtraCasters = submit;
+                            EXPECT_GT(ShadowedPixels(with, without), 500u) << "the turned view does not see the plants' shadows";
+                        });
+        }
+        m_SubmitExtraCasters = {};
         Time::ClearMockTime();
     }
 

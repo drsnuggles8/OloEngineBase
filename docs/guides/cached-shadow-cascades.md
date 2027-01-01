@@ -160,10 +160,6 @@ and caster lists they already change. No separate invalidation call exists.
   their dirty rect so unpausing restores underneath the last active frame's moving casters.
   A layer drawn while such a caster was in the cascade is never reused: none of them is in a
   signature, so a guest who leaves a still picture would leave the shadow behind.
-- Foliage shadow detail: in CSM cascades, `FoliageShadowInvalidation::SelectCascadeShadowDetail`
-  uses a layer's authored coarser middle mesh (1.5 % of plant reach) only when its silhouette
-  error bound is strictly below one shadow-map texel; it never swaps an authored mesh to an
-  impostor card in CSM.
 - Visible-slice culling: for uncached cascades and dynamic halves (`All` / `DynamicOnly`, never
   `StaticOnly` static cache rebuilds), `CascadeLayout::BuildVisibleCascadeCullVP` tightens the
   culling frustum to the light-space XY footprint of the camera's sub-frustum slice. Light-space Z
@@ -171,22 +167,23 @@ and caster lists they already change. No separate invalidation call exists.
   - The slice starts at `kVisibleSliceNear` (0.89) of the previous split: `PBRCommon.glsl` blends
     into the next cascade over the last 10 % of a split, so 0.95 loses shadows in half that band.
   - `ReceiverPadTexels` widens the footprint by the filter's reach and the normal bias.
-  - `DynamicTexelRect` cuts the restore rect to the footprint only for casters culled on the GPU
-    (foliage, crowd), and pads it by twice their reach. A mesh is drawn whole when its box touches
-    the footprint, so its whole box is restored; a cut one leaves depth outside the rect, and the
-    next turn of the camera shows it.
+  - The moving half of a cached cascade is scissored to the rect `DynamicTexelRect` gives, and the
+    next frame restores exactly that rect. So no caster leaves depth outside it, whatever its bounds
+    say and whether or not its GPU cull ran. The rect holds the whole box of every caster the CPU
+    culls (a mesh is drawn whole when its box touches the footprint), and plants and guests only up
+    to the footprint's edge, because nothing in the picture samples beyond it.
   - It is off while culling is frozen, with `OLO_SHADOW_SAVINGS=0`, and while something samples the
     cascades outside the view: a DDGI volume or a planar mirror
     (`Renderer3D::HasOffscreenShadowReceivers`).
-- `OLO_SHADOW_SAVINGS=0` turns off the reuse of still frames, the coarser foliage meshes and the
-  visible slice. It still reads the static layers, so it is no full redraw: that is
-  `OLO_CSM_STATIC_CACHE_REBUILD_EVERY_FRAME=1`. Switching it redraws the static layers.
+- `OLO_SHADOW_SAVINGS=0` turns off the reuse of still frames and the visible slice. It still reads the
+  static layers, so it is no full redraw: that is `OLO_CSM_STATIC_CACHE_REBUILD_EVERY_FRAME=1`.
 - A picture comparison needs a mocked clock (`Time::SetMockTime`): `TimeOfDaySky` paints its next
   picture by real time, so the light of a paused scene changes some frames after a step.
 - Tests: `CascadeShadowCacheTest` (the matrices and the bookkeeping),
   `CachedShadowCascadeEvidenceTest` (cached against rebuild-every-frame, byte for byte, on every
   path and both backends, with the negative control; a moving caster that leaves a still picture;
-  one that reached over the edge of the visible slice before a turn of the camera), and
+  one that reached over the edge of the visible slice, guests, and plants drawn without a GPU cull,
+  each gone before a turn of the camera), and
   `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`.
 
 ## Limits

@@ -30,7 +30,6 @@
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Frustum.h"
 #include "OloEngine/Renderer/Shadow/CascadeLayout.h"
-#include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
 #include "OloEngine/Renderer/Shadow/ShadowPassBrackets.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -348,23 +347,6 @@ namespace Kestrel::Tests
         EXPECT_FALSE(without(&CSC::StillCascadeInputs::NotForced));
     }
 
-    TEST(KestrelFrameTrace, CascadeShadowDetailSelectsCoarserMeshOrImpostorOnlyBelowOneTexelError)
-    {
-        namespace FSI = OloEngine::FoliageShadowInvalidation;
-        // 25 m spruce: middle error = 0.375 m, impostor error = 1.25 m.
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.05f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.30f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.50f, 25.0f, true, true), FSI::CascadeShadowDetail::MiddleOnly);
-        // Without a middle mesh, never drops to impostor in CSM cascades.
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 25.0f, false, true), FSI::CascadeShadowDetail::Full);
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.30f, 25.0f, false, true), FSI::CascadeShadowDetail::Full);
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(1.00f, 9.0f, false, true), FSI::CascadeShadowDetail::Full);
-        // With a middle mesh, switches to middle mesh once error < 1 texel.
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(2.00f, 9.0f, true, false), FSI::CascadeShadowDetail::MiddleOnly);
-        // Zero/invalid texel size always keeps full detail.
-        EXPECT_EQ(FSI::SelectCascadeShadowDetail(0.0f, 25.0f, true, true), FSI::CascadeShadowDetail::Full);
-    }
-
     TEST(KestrelFrameTrace, VisibleCascadeCullRejectsBehindCameraAndKeepsOffscreenShadowCaster)
     {
         const glm::vec3 eye(0.0f, 50.0f, 0.0f);
@@ -558,9 +540,10 @@ namespace Kestrel::Tests
         {
             Ref<Scene>& Target;
             bool RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
+            Levers::Tristate SavingsWas = Levers::ShadowSavings();
             ~StopOnExit()
             {
-                FoliageShadowInvalidation::SetShadowSavingsOverride(-1);
+                Levers::SetShadowSavings(SavingsWas);
                 Levers::SetCsmStaticCacheRebuildEveryFrame(RebuildWas);
                 Target->OnRuntimeStop();
             }
@@ -729,22 +712,22 @@ namespace Kestrel::Tests
                 presentAndTick(8, 0);
             }
 
-            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Levers::SetShadowSavings(Levers::Tristate::Off);
             Renderer3D::ResetFrameSequences();
             presentFrozen(2);
             const auto oldImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_Old.png", v.Name), kW, kH);
-            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            Levers::SetShadowSavings(Levers::Tristate::On);
             Renderer3D::ResetFrameSequences();
             presentFrozen(2);
             const auto newImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_New.png", v.Name), kW, kH);
 
             // The noise floor: nothing but the savings may have changed between the two pictures.
-            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Levers::SetShadowSavings(Levers::Tristate::Off);
             Renderer3D::ResetFrameSequences();
             presentFrozen(2);
             EXPECT_EQ(compare(oldImg, CaptureUIComposite({}, kW, kH), {}).MaxDelta, 0u) << v.Name << " changed without a change of the savings";
 
-            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Levers::SetShadowSavings(Levers::Tristate::Off);
             Renderer3D::ResetFrameSequences();
             auto& dirLight = sunEntity.GetComponent<DirectionalLightComponent>();
             dirLight.m_CastShadows = false;
@@ -767,12 +750,12 @@ namespace Kestrel::Tests
         // body twice would compare two different winds and crowds.
         const auto runDynamicPair = [&](const char* label, const std::function<void()>& body)
         {
-            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            Levers::SetShadowSavings(Levers::Tristate::On);
             Renderer3D::ResetFrameSequences();
             body();
             const auto newImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_New.png", label), kW, kH);
 
-            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Levers::SetShadowSavings(Levers::Tristate::Off);
             Levers::SetCsmStaticCacheRebuildEveryFrame(true);
             presentAndTick(1, 0, 0.0f, true);
             const auto oldImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_Old.png", label), kW, kH);
@@ -862,10 +845,11 @@ namespace Kestrel::Tests
         {
             Ref<Scene>& Target;
             bool RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
+            Levers::Tristate SavingsWas = Levers::ShadowSavings();
             ~ResetOnExit()
             {
-                FoliageShadowInvalidation::SetIgnoreEditsForTesting(false);
-                FoliageShadowInvalidation::SetShadowSavingsOverride(-1);
+                Levers::SetFaultCsmStaticCacheNoInvalidation(false);
+                Levers::SetShadowSavings(SavingsWas);
                 Levers::SetCsmStaticCacheRebuildEveryFrame(RebuildWas);
                 Target->OnRuntimeStop();
             }
@@ -1011,7 +995,7 @@ namespace Kestrel::Tests
         auto suns = scene->GetAllEntitiesWith<DirectionalLightComponent>();
         ASSERT_NE(suns.begin(), suns.end());
         Entity sunEntity{ *suns.begin(), scene.get() };
-        FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+        Levers::SetShadowSavings(Levers::Tristate::Off);
         renderFrame(0, 0.0f);
         const auto litBaseline = CaptureUIComposite({}, kW, kH);
         sunEntity.GetComponent<DirectionalLightComponent>().m_CastShadows = false;
@@ -1042,7 +1026,7 @@ namespace Kestrel::Tests
         // VERY FIRST frame after `editAction()` equals a full redraw of the same instant.
         const auto verifyFirstFrame = [&](std::string_view label, bool pausedMode, auto&& editAction)
         {
-            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            Levers::SetShadowSavings(Levers::Tristate::On);
             if (pausedMode)
             {
                 for (u32 i = 0; i < 4; ++i)
@@ -1066,10 +1050,10 @@ namespace Kestrel::Tests
             const auto r = compare(redrawn, newImg);
 
             // The savings off, at the same instant.
-            FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+            Levers::SetShadowSavings(Levers::Tristate::Off);
             renderFrame(0, 0.0f, true);
             const auto fullImg = CaptureUIComposite({}, kW, kH);
-            FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+            Levers::SetShadowSavings(Levers::Tristate::On);
 
             const auto m = compare(fullImg, newImg);
             std::cout << "[ShadowForestEdit] " << label << (pausedMode ? " [paused]" : " [running]")
@@ -1317,7 +1301,7 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(hideOffice()); });
 
         // 5. Preview shown and hidden (PAUSED, #2427). It casts no shadow, so every cascade stays.
-        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        Levers::SetShadowSavings(Levers::Tristate::On);
         for (u32 i = 0; i < 4; ++i)
             renderFrame(0, 0.0f);
         const auto beforePreview = CaptureUIComposite({}, kW, kH);
@@ -1343,7 +1327,7 @@ namespace Kestrel::Tests
 
         // The camera turns and moves on while the resort runs: what the visible slice left out of a
         // cascade must be there when the view reaches it.
-        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        Levers::SetShadowSavings(Levers::Tristate::On);
         for (u32 stop = 0; stop < 4; ++stop)
         {
             for (u32 i = 0; i < 10; ++i)
@@ -1362,7 +1346,7 @@ namespace Kestrel::Tests
         setWeather(0.35f, 8.0f, -6.0f);
         for (u32 i = 0; i < 20; ++i)
             renderFrame(1, 1.0f / 60.0f);
-        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        Levers::SetShadowSavings(Levers::Tristate::On);
         renderFrame(0, 0.0f);
         const auto snowNew = CaptureUIComposite({}, kW, kH);
         const auto snowFull = fullRedraw();
@@ -1375,7 +1359,7 @@ namespace Kestrel::Tests
         //    seconds, freeze at t=60 s and verify savings ON matches full redraw.
         setWeather(0.05f, 0.0f, -8.0f);
         look(focus, 0.25f, 130.0f, 0.42f);
-        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        Levers::SetShadowSavings(Levers::Tristate::On);
         for (u32 i = 0; i < 360; ++i)
             renderFrame(10, 1.0f / 60.0f); // 6 s real * 10 = 60 simulated seconds
         renderFrame(0, 0.0f);
@@ -1392,19 +1376,19 @@ namespace Kestrel::Tests
         look(base + glm::vec2(45.0f, 35.0f), 0.25f, 95.0f, 0.42f);
         ASSERT_NO_FATAL_FAILURE(apply(C::kPlace, placeBuildingCmd("kestrel.building.ticket_office")));
         const u64 negId = C::Find(*scene)->Records.Last().Id;
-        FoliageShadowInvalidation::SetShadowSavingsOverride(1);
+        Levers::SetShadowSavings(Levers::Tristate::On);
         for (u32 i = 0; i < 4; ++i)
             renderFrame(0, 0.0f);
         ASSERT_EQ(Renderer3D::GetCascadeCacheStats().StillReusedMask, 0xfu);
 
-        FoliageShadowInvalidation::SetIgnoreEditsForTesting(true);
+        Levers::SetFaultCsmStaticCacheNoInvalidation(true);
         ASSERT_NO_FATAL_FAILURE(apply(C::kUndo, C::ObjectCommand{ negId }));
         renderFrame(0, 0.0f);
         const u8 staleMask = Renderer3D::GetCascadeCacheStats().StillReusedMask;
         const auto staleImg = CaptureUIComposite({}, kW, kH);
-        FoliageShadowInvalidation::SetIgnoreEditsForTesting(false);
+        Levers::SetFaultCsmStaticCacheNoInvalidation(false);
 
-        FoliageShadowInvalidation::SetShadowSavingsOverride(0);
+        Levers::SetShadowSavings(Levers::Tristate::Off);
         renderFrame(0, 0.0f);
         const auto cleanImg = CaptureUIComposite({}, kW, kH);
         const auto negM = compare(cleanImg, staleImg);

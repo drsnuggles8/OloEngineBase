@@ -685,8 +685,10 @@ namespace OloEngine
         // then holds neither last frame's moving casters, which the restore
         // removed, nor this frame's, so the cascade is invalidated.
         void FinishCachedCascades(u32 lostMask, u32 stillLostMask = 0u);
-        // The texel rect of `cascade` this frame's moving casters can touch;
-        // false when none reaches it. `whole` when one has no bounds.
+        // The texel rect of `view`'s cascade this frame's moving casters are
+        // drawn into, and nowhere else: RecordShadowRegion scissors the moving
+        // half to it, and the next frame restores exactly it. False when none
+        // reaches the cascade.
         [[nodiscard]] bool DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const;
         // Forgets every cached layer (scene switch, reset).
         void DropCascadeCache();
@@ -727,8 +729,8 @@ namespace OloEngine
             glm::mat4 Matrix{ 1.0f }; // the light VP its static layer was drawn with
             u64 LastFrame = 0;        // the last frame it was processed cached
             u64 FoliageSignature = 0; // its static foliage's identity when drawn
-            TexelRect Dirty;          // what the last drawn frame's moving casters touched
-            TexelRect Next;           // what this frame's can touch
+            TexelRect Dirty;          // what the last drawn frame's moving casters were scissored to
+            TexelRect Next;           // what this frame's are scissored to
             bool Valid = false;
             bool DrawsDynamic = false; // this frame: the main region draws into it
             CascadeShadowCache::Action Action = CascadeShadowCache::Action::Rebuild;
@@ -759,7 +761,6 @@ namespace OloEngine
         bool m_AnyDeformingMesh = false;
         u64 m_StillFoliageSignature = 0;
         bool m_StillFoliageAvailable = false;
-        bool m_CsmCacheSavings = true;    // the savings lever, last frame
         TArray64<u64> m_FoliageRevisions; // per foliage caster, this frame
         std::array<CachedCascade, ShadowMap::MAX_CSM_CASCADES> m_CachedCascades{};
         u64 m_CsmCacheFrame = 0;

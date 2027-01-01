@@ -699,7 +699,7 @@ namespace OloEngine
             // Collect the cascades that will render this frame — the region's
             // items, in cascade order — before any of them records.
             const bool cascadesAreSampled = m_ShadowMap->IsDirectionalShadowRequested();
-            const bool savingsEnabled = FoliageShadowInvalidation::ShadowSavingsEnabled();
+            const bool savingsEnabled = Levers::ShadowSavings() != Levers::Tristate::Off;
             const bool cullingFrozen =
                 !Math::BitwiseEqual(Renderer3D::GetCullViewPosition(), CommandDispatch::GetViewPosition());
             // Water mirrors and realtime probes sample the cascades at places
@@ -1114,11 +1114,6 @@ namespace OloEngine
                     // debug tool doing something.
                     FoliageGPUCuller::ViewInputs inputs = caster.renderer->MakeCullInputs(
                         slotView.CullVP, Renderer3D::GetCullViewPosition());
-                    if (type == ShadowPassType::CSM && m_ShadowMap != nullptr &&
-                        FoliageShadowInvalidation::ShadowSavingsEnabled())
-                    {
-                        inputs.CardCutover.CascadeTexelWorldSize = m_ShadowMap->GetCascadeTexelWorldSize(slotView.Index);
-                    }
                     // A batch reuses the four slots, so the view's own index
                     // keys its sizing record, not the slot (#1911); the atlas
                     // region's views after the cascades', so the two regions'
@@ -1241,7 +1236,7 @@ namespace OloEngine
             {
                 std::array<glm::mat4, CrowdShadowCaster::kMaxViews> views{};
                 for (u32 slot = 0; slot < count; ++slot)
-                    views[slot] = m_ActiveViews[first + slot].LightVP;
+                    views[slot] = m_ActiveViews[first + slot].CullVP;
                 if (!CullCrowdViews(std::span<const glm::mat4>(views.data(), count)))
                     m_CrowdCullFailed = true;
             }
@@ -1267,9 +1262,23 @@ namespace OloEngine
                     return;
                 if (clearPerItem && view.Clear)
                     RenderCommand::ClearDepthOnly();
+                // A cached cascade's moving casters write only the texels the
+                // next frame restores, whatever their bounds say and whether
+                // or not the GPU could cull them: what hangs over that rect is
+                // outside the picture, and would stay behind in the layer.
+                const bool scissored = view.Layer == ShadowCacheLayer::DynamicOnly;
+                if (scissored)
+                {
+                    const CachedCascade& cascade = m_CachedCascades[view.Index];
+                    const TexelRect rect = cascade.DrawsDynamic ? cascade.Next : TexelRect{};
+                    RenderCommand::EnableScissorTest();
+                    RenderCommand::SetScissorBox(static_cast<i32>(rect.X), static_cast<i32>(rect.Y), rect.Width, rect.Height);
+                }
                 RenderCascadeOrFace(view.LightVP, type, view.Index, &view.CullFrustum, shaders, m_ItemResources[item],
                                     recordingInstancedDraws ? &m_ItemTallies[item] : nullptr,
                                     virtualCasters ? &m_VirtualItemResources[item] : nullptr, slot, nullptr, view.Layer);
+                if (scissored)
+                    RenderCommand::DisableScissorTest();
             };
             const bool estimate = count >= 2u && minWorkToFork > 0u && RenderCommand::SupportsParallelRecording();
             const u32 work = estimate ? estimateBatchWork(first, count) : 0u;
@@ -1932,19 +1941,13 @@ namespace OloEngine
             {
                 const auto& foliageShader = shaders.Foliage ? shaders.Foliage : caster.depthShader;
                 foliageShader->Bind();
-                FoliageShadowInvalidation::CardCutover foliageCutover = m_FoliageCardCutover;
-                if (type == ShadowPassType::CSM && !familyVsm && m_ShadowMap != nullptr &&
-                    FoliageShadowInvalidation::ShadowSavingsEnabled())
-                {
-                    foliageCutover.CascadeTexelWorldSize = m_ShadowMap->GetCascadeTexelWorldSize(layerOrLight);
-                }
                 // Draws from the slot RecordShadowRegion culled for THIS item.
                 // Read-only — see FoliageRenderer::RenderShadows.
                 caster.renderer->RenderShadows(foliageShader, caster.time, shadowViewIndex, shaders.FoliageImpostor,
                                                familyVsm ? std::function<void()>([familyVsm]()
                                                                                  { familyVsm->BindPhysicalPoolImage(); })
                                                          : std::function<void()>{},
-                                               foliageCutover);
+                                               m_FoliageCardCutover);
             }
         }
         foliageCascadeBracket.reset();
@@ -3551,23 +3554,20 @@ namespace OloEngine
 
     bool ShadowRenderPass::DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const
     {
-        // `box`: casters the CPU culls one by one. Each is drawn whole, so all
-        // of it is restored, also what hangs over the visible slice's edge.
-        // `field`: plants and guests, which the GPU culls one by one: only
-        // those reaching the slice are drawn, so the slice plus the size of
-        // one of them (`overhang`, metres) holds every texel they wrote.
+        // `box`: casters the CPU culls one by one. Each is drawn whole.
+        // `field`: plants and guests, which the GPU culls one by one. They
+        // stand all around the camera, so they are cut to the visible slice:
+        // no receiver in the picture samples beyond it.
+        // The moving half is scissored to the result, so a box too small here
+        // cuts a shadow off and never leaves one behind.
         BoundingBox box = NoBounds;
         BoundingBox field = NoBounds;
         bool any = false;
         bool anyField = false;
         bool whole = false;
         bool wholeField = false;
-        f32 overhang = 0.0f;
-        const auto addField = [&](const BoundingBox& bounds, const f32 reach)
+        const auto addField = [&](const BoundingBox& bounds)
         {
-            // Twice: the cull tests a sphere of this radius, the plant may
-            // stand at its far side.
-            overhang = std::max(overhang, 2.0f * reach);
             if (bounds.Min.x >= std::numeric_limits<f32>::max())
             {
                 wholeField = true;
@@ -3617,8 +3617,17 @@ namespace OloEngine
         }
         for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
         {
-            if (m_FoliageCasters[i].renderer != nullptr && !FoliageStaticIn(static_cast<u32>(i), view.Index))
-                addField(m_FoliageCasters[i].renderer->GetShadowBounds(), m_FoliageCasters[i].renderer->GetShadowPlantReach());
+            const auto* renderer = m_FoliageCasters[i].renderer;
+            if (renderer == nullptr || FoliageStaticIn(static_cast<u32>(i), view.Index))
+                continue;
+            // The layers' boxes hold the plants at rest.
+            BoundingBox bounds = renderer->GetShadowBounds();
+            if (bounds.Min.x < std::numeric_limits<f32>::max())
+            {
+                const glm::vec3 sway(renderer->GetShadowMaximumDisplacement());
+                bounds = { bounds.Min - sway, bounds.Max + sway };
+            }
+            addField(bounds);
         }
         for (const auto& caster : m_GroomCasters)
             add(caster.WorldBounds);
@@ -3627,7 +3636,7 @@ namespace OloEngine
         for (const auto& caster : m_CrowdCasters)
         {
             if (caster.caster && (caster.cascadeMask & cascadeBit) != 0u)
-                addField(caster.WorldBounds, caster.caster->GetGuestReach());
+                addField(caster.WorldBounds);
         }
         if (!any && !anyField)
             return false;
@@ -3680,8 +3689,8 @@ namespace OloEngine
             if (ok && uMax > uMin && vMax > vMin)
             {
                 const auto fSide = static_cast<f32>(side);
-                const f32 texel = m_ShadowMap->GetCascadeTexelWorldSize(view.Index);
-                const f32 pad = 2.0f + (texel > 0.0f ? std::ceil(overhang / texel) : fSide);
+                // The slice already holds the filter's reach (ReceiverPadTexels).
+                constexpr f32 pad = 2.0f;
                 const u32 vx0 = static_cast<u32>(std::clamp(std::floor(uMin * fSide) - pad, 0.0f, fSide));
                 const u32 vy0 = static_cast<u32>(std::clamp(std::floor(vMin * fSide) - pad, 0.0f, fSide));
                 const u32 vx1 = static_cast<u32>(std::clamp(std::ceil(uMax * fSide) + pad, 0.0f, fSide));
@@ -3756,12 +3765,9 @@ namespace OloEngine
         // A hot reload keeps the shader's identity, so nothing above changes:
         // the static layers would keep the old program's depth.
         const bool programsReloaded = StaticLayerProgramsReloaded(shaders);
-        const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation() || FoliageShadowInvalidation::IgnoreEditsForTesting();
+        const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation();
         const bool rebuildAll = Levers::CsmStaticCacheRebuildEveryFrame();
-        // The two arms draw the static layers' plants at other levels.
-        const bool savings = FoliageShadowInvalidation::ShadowSavingsEnabled();
-        const bool savingsSwitched = savings != m_CsmCacheSavings;
-        m_CsmCacheSavings = savings;
+        const bool savings = Levers::ShadowSavings() != Levers::Tristate::Off;
         const i32 refresh = CSC::RefreshCascade(cachedMask, frame, settings.RefreshPeriodFrames);
         const bool holdFar = CSC::HoldsFarCascade(frame, settings.FarCascadeUpdatePeriod);
 
@@ -3800,7 +3806,7 @@ namespace OloEngine
                     .MeshesUnchanged = ignoreEdits || (!m_AnyDeformingMesh && m_AllMeshSignature == stillState.MeshSignature),
                     .NoMovingFamilies = !HasMovingFamiliesInCascade(view),
                     .FoliageUnchanged = ignoreEdits || (m_StillFoliageAvailable && m_StillFoliageSignature == stillState.FoliageSignature),
-                    .NotForced = !rebuildAll && !savingsSwitched && !keepEmptyViews && refresh != static_cast<i32>(view.Index),
+                    .NotForced = !rebuildAll && !keepEmptyViews && refresh != static_cast<i32>(view.Index),
                 });
 
             if (((cachedMask >> view.Index) & 1u) == 0u)
@@ -3834,8 +3840,6 @@ namespace OloEngine
                 reason = "static foliage changed";
             else if (rebuildAll)
                 reason = "rebuild every frame (lever)";
-            else if (savingsSwitched)
-                reason = "shadow savings switched (lever)";
             else if (refresh == static_cast<i32>(view.Index))
                 reason = "periodic refresh";
             // Never held while the groom split runs (keepEmptyViews): the

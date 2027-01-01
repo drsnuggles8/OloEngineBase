@@ -7,7 +7,6 @@
 #include "OloEngine/Renderer/Crowd/CrowdCull.h"
 #include "OloEngine/Renderer/Mesh.h"
 
-#include <algorithm>
 #include <array>
 #include <span>
 
@@ -140,11 +139,6 @@ namespace OloEngine
         [[nodiscard]] u32 PartCount() const
         {
             return static_cast<u32>(m_Parts.Num());
-        }
-        // The size of one posed guest around its place, in metres.
-        [[nodiscard]] f32 GetGuestReach() const
-        {
-            return glm::length(glm::vec3(m_Members.Sphere)) + std::max(m_Members.Sphere.w, 0.0f);
         }
         [[nodiscard]] u32 MemberCount() const
         {

@@ -5099,17 +5099,6 @@ namespace OloEngine
         return bounds;
     }
 
-    f32 FoliageRenderer::GetShadowPlantReach() const
-    {
-        f32 reach = 0.0f;
-        for (const auto& layer : m_Layers)
-        {
-            if (layer.InstanceCount != 0 && layer.CastShadows)
-                reach = std::max(reach, layer.PlantReach);
-        }
-        return reach * FoliageShadowInvalidation::StretchBound(m_TerrainTransform) + GetShadowMaximumDisplacement();
-    }
-
     u64 FoliageRenderer::GetShadowRevision() const
     {
         // FNV-1a over everything that changes what the shadow draw or its cull
@@ -5375,16 +5364,7 @@ namespace OloEngine
             m_PlantParent->Bind();
             RenderCommand::BindStorageBuffer(19u, table.GetHandle());
             EnumerateLayerDraws(layer, draws);
-            const f32 maxPlantHeight =
-                std::max(layer.PlantReach, 0.0f) * FoliageShadowInvalidation::StretchBound(m_TerrainTransform);
-            const bool hasImpostor = layer.UseImpostor && layer.Impostor.IsValid();
-            const FoliageShadowInvalidation::CascadeShadowDetail detail =
-                LayerCastsCards(layer, cardCutover)
-                    ? FoliageShadowInvalidation::CascadeShadowDetail::CardsOnly
-                    : FoliageShadowInvalidation::SelectCascadeShadowDetail(
-                          cardCutover.CascadeTexelWorldSize, maxPlantHeight, !layer.MiddleParts.IsEmpty(), hasImpostor);
-            const bool cardsOnly = detail == FoliageShadowInvalidation::CascadeShadowDetail::CardsOnly;
-            const bool middleOnly = detail == FoliageShadowInvalidation::CascadeShadowDetail::MiddleOnly;
+            const bool cardsOnly = LayerCastsCards(layer, cardCutover);
             const auto& arrays = layer.CulledArrays[shadowSlot];
             u32 partIndex = shadowViewCulled && layerIndex < shadowView.FirstPart.Num() ? shadowView.FirstPart[layerIndex] : 0u;
             for (const auto& draw : draws)
@@ -5392,9 +5372,7 @@ namespace OloEngine
                 const u32 part = partIndex++;
                 if (cardsOnly && draw.IsAuthoredMesh)
                     continue;
-                if (middleOnly && draw.IsAuthoredMesh && draw.Level < FoliageLod::kMiddleLevel)
-                    continue;
-                const bool impostor = !draw.IsAuthoredMesh && hasImpostor;
+                const bool impostor = !draw.IsAuthoredMesh && layer.UseImpostor && layer.Impostor.IsValid();
                 const auto& program = impostor ? (impostorDepthOverride ? impostorDepthOverride : m_ImpostorDepthShader) : depthShader;
                 if (!program || !program->IsReady())
                     continue;
@@ -5409,11 +5387,8 @@ namespace OloEngine
                 foliageUBOData.AlphaCutoff = layer.AlphaCutoff;
                 // A zero band gives every plant no mesh coverage
                 // (foliageMeshCoverageLod), so a cards-only view's card owns
-                // the near plants its mesh would have drawn. In middle-only
-                // mode the middle mesh owns the entire mesh band as kNearLevel
-                // with a zero middle band.
-                const f32 drawLevel = (middleOnly && draw.IsAuthoredMesh) ? FoliageLod::kNearLevel : draw.Level;
-                foliageUBOData.MeshParams = glm::vec4(drawLevel, cardsOnly ? 0.0f : draw.HandoverStart,
+                // the near plants its mesh would have drawn.
+                foliageUBOData.MeshParams = glm::vec4(draw.Level, cardsOnly ? 0.0f : draw.HandoverStart,
                                                       cardsOnly ? 0.0f : draw.HandoverEnd, draw.CardNormalLane);
                 // The MAIN view's position, not this pass's camera — that one is
                 // the light. Without it the shadow pass would pick the mesh where
@@ -5424,8 +5399,7 @@ namespace OloEngine
                 // it (issue #2204).
                 foliageUBOData.MeshViewPos = glm::vec4(renderRelativeViewPos, draw.FadeStart + eyeOffset);
                 foliageUBOData.PrevMeshViewPos.w = draw.ViewDistance + eyeOffset;
-                foliageUBOData.MiddleBand =
-                    middleOnly ? glm::vec4(0.0f) : glm::vec4(draw.MiddleStart, draw.MiddleEnd, 0.0f, 0.0f);
+                foliageUBOData.MiddleBand = glm::vec4(draw.MiddleStart, draw.MiddleEnd, 0.0f, 0.0f);
                 // The #1237 lanes, from the draw the enumeration packed them on.
                 foliageUBOData.LodTransition0 = draw.LodTransition0;
                 foliageUBOData.LodTransition1 = draw.LodTransition1;
@@ -6506,32 +6480,15 @@ namespace OloEngine
             { return FoliageLod::MeshRegionReach(start, end, layer.Lod.TransitionSpread, layer.Lod.Hysteresis); };
             const auto from = [&layer](f32 start, f32 end)
             { return FoliageLod::MeshRegionStart(start, end, layer.Lod.TransitionSpread, layer.Lod.Hysteresis); };
-            const f32 maxPlantHeight =
-                std::max(layer.PlantReach, 0.0f) * FoliageShadowInvalidation::StretchBound(m_TerrainTransform);
-            const FoliageShadowInvalidation::CascadeShadowDetail detail =
-                LayerCastsCards(layer, inputs.CardCutover)
-                    ? FoliageShadowInvalidation::CascadeShadowDetail::CardsOnly
-                    : FoliageShadowInvalidation::SelectCascadeShadowDetail(
-                          inputs.CardCutover.CascadeTexelWorldSize, maxPlantHeight, !layer.MiddleParts.IsEmpty(),
-                          layer.UseImpostor && layer.Impostor.IsValid());
-            if (bands.HandoverEnd > 0.0f && detail != FoliageShadowInvalidation::CascadeShadowDetail::CardsOnly)
+            if (bands.HandoverEnd > 0.0f && !LayerCastsCards(layer, inputs.CardCutover))
             {
                 view.PictureFrom = from(bands.HandoverStart, bands.HandoverEnd);
-                if (detail == FoliageShadowInvalidation::CascadeShadowDetail::MiddleOnly)
+                view.NearTo = reach(bands.HandoverStart, bands.HandoverEnd);
+                if (bands.MiddleEnd > 0.0f)
                 {
-                    view.NearTo = -1.0f;
-                    view.MiddleFrom = 0.0f;
-                    view.MiddleTo = reach(bands.HandoverStart, bands.HandoverEnd);
-                }
-                else
-                {
-                    view.NearTo = reach(bands.HandoverStart, bands.HandoverEnd);
-                    if (bands.MiddleEnd > 0.0f)
-                    {
-                        view.MiddleTo = view.NearTo;
-                        view.MiddleFrom = from(bands.MiddleStart, bands.MiddleEnd);
-                        view.NearTo = reach(bands.MiddleStart, bands.MiddleEnd);
-                    }
+                    view.MiddleTo = view.NearTo;
+                    view.MiddleFrom = from(bands.MiddleStart, bands.MiddleEnd);
+                    view.NearTo = reach(bands.MiddleStart, bands.MiddleEnd);
                 }
                 view.WidenBands(eyeOffset);
             }
