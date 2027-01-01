@@ -65,6 +65,11 @@ namespace OloEngine
                     continue;
                 const i32 u = (axis + 1) % 3;
                 const i32 w = (axis + 2) % 3;
+                // A face with its middle straight behind the receiver, as the roof under snow on it: drawn up
+                // to the horizon it would close round all of the sky.
+                const f32 behind = (position[axis] - (position[axis] > 0.0f ? half[axis] : -half[axis])) / (std::abs(normal[axis]) > 1e-4f ? normal[axis] : 1e-4f);
+                if (behind > 0.0f && std::abs(position[u] - normal[u] * behind) <= half[u] && std::abs(position[w] - normal[w] * behind) <= half[w])
+                    continue;
                 std::array<glm::vec3, 4> corner{};
                 for (i32 i = 0; i < 4; ++i)
                 {

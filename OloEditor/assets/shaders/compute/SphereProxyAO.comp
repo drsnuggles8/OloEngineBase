@@ -269,6 +269,10 @@ float BoxOcclusion(vec3 position, vec3 normal, vec3 halfSize)
             continue;
         int u = (axis + 1) % 3;
         int w = (axis + 2) % 3;
+        // A face straight behind the receiver would close round all of the sky, drawn up to the horizon.
+        float behind = (position[axis] - (position[axis] > 0.0 ? halfSize[axis] : -halfSize[axis])) / (abs(normal[axis]) > 1e-4 ? normal[axis] : 1e-4);
+        if (behind > 0.0 && abs(position[u] - normal[u] * behind) <= halfSize[u] && abs(position[w] - normal[w] * behind) <= halfSize[w])
+            continue;
         vec3 corner[4];
         for (int i = 0; i < 4; ++i)
         {
