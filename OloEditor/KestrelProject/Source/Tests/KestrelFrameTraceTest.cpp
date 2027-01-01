@@ -27,6 +27,7 @@
 
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Precipitation/PrecipitationSystem.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Frustum.h"
@@ -42,10 +43,12 @@
 #include "OloEngine/Utils/PlatformUtils.h"
 
 #include <glm/gtc/matrix_transform.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -543,13 +546,21 @@ namespace Kestrel::Tests
             Ref<Scene>& Target;
             bool RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
             Levers::Tristate SavingsWas = Levers::ShadowSavings();
+            MountainShadeQuality ShadeWas = Renderer3D::GetRendererSettings().MountainShade;
             ~StopOnExit()
             {
+                Renderer3D::GetRendererSettings().MountainShade = ShadeWas;
                 Levers::SetShadowSavings(SavingsWas);
                 Levers::SetCsmStaticCacheRebuildEveryFrame(RebuildWas);
                 Target->OnRuntimeStop();
             }
         } guard{ scene };
+        // Two things reach the picture from worker threads, in whatever frame they are ready: the tiles
+        // of the ground's virtual texture and the mountain's own shade. Either would part two pictures
+        // of one instant, and neither is a shadow map.
+        Renderer3D::GetRendererSettings().MountainShade = MountainShadeQuality::Off;
+        for (const auto entity : scene->GetAllEntitiesWith<TerrainComponent>())
+            scene->GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity).m_VirtualTextureEnabled = false;
 
         auto* clock = Clock::Find(*scene);
         ASSERT_NE(clock, nullptr);
@@ -761,20 +772,8 @@ namespace Kestrel::Tests
                 presentFrozen(2);
                 return CaptureUIComposite(png, kW, kH);
             };
-            // For some sixty frames after a view is set up a pixel still moves by one step of 255 now and
-            // then, with the sun's shadows off as well. So the picture with the savings is taken between two
-            // without them, and the three are taken again until those two are equal: then nothing but the
-            // savings can part the one in the middle from them.
-            std::vector<u8> oldImg;
-            std::vector<u8> newImg;
-            bool steady = false;
-            for (u32 attempt = 0; attempt < 10u && !steady; ++attempt)
-            {
-                oldImg = captureWith(Levers::Tristate::Off, outDir / std::format("ShadowProof_{}_Old.png", v.Name));
-                newImg = captureWith(Levers::Tristate::On, outDir / std::format("ShadowProof_{}_New.png", v.Name));
-                steady = compare(oldImg, captureWith(Levers::Tristate::Off, {}), {}).MaxDelta == 0u;
-            }
-            EXPECT_TRUE(steady) << v.Name << " never stood still, so old and new cannot be compared";
+            const auto oldImg = captureWith(Levers::Tristate::Off, outDir / std::format("ShadowProof_{}_Old.png", v.Name));
+            const auto newImg = captureWith(Levers::Tristate::On, outDir / std::format("ShadowProof_{}_New.png", v.Name));
             ASSERT_EQ(newImg.size(), oldImg.size()) << v.Name;
 
             Levers::SetShadowSavings(Levers::Tristate::Off);
@@ -901,14 +900,22 @@ namespace Kestrel::Tests
             Ref<Scene>& Target;
             bool RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
             Levers::Tristate SavingsWas = Levers::ShadowSavings();
+            MountainShadeQuality ShadeWas = Renderer3D::GetRendererSettings().MountainShade;
             ~ResetOnExit()
             {
+                Renderer3D::GetRendererSettings().MountainShade = ShadeWas;
                 Levers::SetFaultCsmStaticCacheNoInvalidation(false);
                 Levers::SetShadowSavings(SavingsWas);
                 Levers::SetCsmStaticCacheRebuildEveryFrame(RebuildWas);
                 Target->OnRuntimeStop();
             }
         } guard{ scene };
+        // Two things reach the picture from worker threads, in whatever frame they are ready: the tiles
+        // of the ground's virtual texture and the mountain's own shade. Either would part two pictures
+        // of one instant, and neither is a shadow map.
+        Renderer3D::GetRendererSettings().MountainShade = MountainShadeQuality::Off;
+        for (const auto entity : scene->GetAllEntitiesWith<TerrainComponent>())
+            scene->GetAllEntitiesWith<TerrainComponent>().get<TerrainComponent>(entity).m_VirtualTextureEnabled = false;
 
         auto* clock = Clock::Find(*scene);
         ASSERT_NE(clock, nullptr);
@@ -1077,6 +1084,98 @@ namespace Kestrel::Tests
             return CaptureUIComposite(file, kW, kH);
         };
 
+        // The sun's shadow maps themselves, cascade after cascade.
+        const auto readShadowMaps = [&]
+        {
+            const auto maps = Renderer3D::GetShadowMap().GetCSMTextureArray();
+            const u32 w = maps->GetWidth();
+            const u32 h = maps->GetHeight();
+            std::vector<std::vector<f32>> cascades(ShadowMap::MAX_CSM_CASCADES, std::vector<f32>(static_cast<sizet>(w) * h));
+            for (u32 layer = 0; layer < cascades.size(); ++layer)
+            {
+                auto& depth = cascades[layer];
+                EXPECT_TRUE(RenderCommand::ReadTextureSubImage(maps->GetRHIHandle(), 0, 0, 0, static_cast<i32>(layer), w, h, 1,
+                                                               RHI::Format::D32Float, depth.size() * sizeof(f32), depth.data()))
+                    << "cascade " << layer;
+            }
+            return cascades;
+        };
+        // How many texels part two readings, and by how much at most, per cascade.
+        const auto compareMaps = [&](const std::vector<std::vector<f32>>& a, const std::vector<std::vector<f32>>& b, u64& differing)
+        {
+            std::string text;
+            differing = 0;
+            for (sizet layer = 0; layer < a.size(); ++layer)
+            {
+                u64 count = 0;
+                u64 drawn = 0;
+                f32 most = 0.0f;
+                for (sizet i = 0; i < a[layer].size(); ++i)
+                {
+                    const f32 d = std::abs(a[layer][i] - b[layer][i]);
+                    count += d > 0.0f ? 1u : 0u;
+                    drawn += a[layer][i] < 1.0f ? 1u : 0u;
+                    most = std::max(most, d);
+                }
+                differing += count;
+                text += std::format(" [{}] {} of {} drawn, max {:.6f};", layer, count, drawn, most);
+            }
+            return text;
+        };
+        // What the shading reads beside the maps: where each cascade lies and ends, from where the picture
+        // is measured and where the sun stands. The biases, the softness and the reach are settings, which
+        // nothing here changes.
+        const auto readShadowPlaces = [&]
+        {
+            const auto& shadows = Renderer3D::GetShadowMap();
+            std::vector<f32> places;
+            const auto add = [&](const f32* values, int count)
+            { places.insert(places.end(), values, values + count); };
+            for (u32 c = 0; c < ShadowMap::MAX_CSM_CASCADES; ++c)
+            {
+                add(glm::value_ptr(shadows.GetCSMMatrix(c)), 16);
+                places.push_back(shadows.GetCascadeTexelWorldSize(c));
+            }
+            add(glm::value_ptr(shadows.GetCascadePlaneDistances()), 4);
+            const glm::vec3 origin = Renderer3D::GetRenderOrigin();
+            add(glm::value_ptr(origin), 3);
+            add(glm::value_ptr(sunEntity.GetComponent<DirectionalLightComponent>().m_Direction), 3);
+            return places;
+        };
+        // The frame just drawn against a full redraw of its instant: the shadow maps, texel for texel,
+        // and the picture. The clouds are drawn where the frame before left them (RenderPipeline advances
+        // their wind after it packed it), so a frame in which time passed and its repetition differ by a
+        // step of their shadows on the far mountains. After such a frame the picture is that of its
+        // repetition, with the sun's shadows still kept.
+        const auto judge = [&](std::string_view label, bool timePassed)
+        {
+            const auto file = [&](const char* kind)
+            { return outDir / std::format("ShadowEdit_{}_{}.png", label, kind); };
+            auto newImg = CaptureUIComposite(file("New"), kW, kH);
+            const auto newMaps = readShadowMaps();
+            const auto newPlaces = readShadowPlaces();
+            DiffMetrics step;
+            if (timePassed)
+            {
+                renderFrame(0, 0.0f, true);
+                auto repeated = CaptureUIComposite(file("New"), kW, kH);
+                step = compare(newImg, repeated);
+                newImg = std::move(repeated);
+            }
+            const auto redrawn = fullRedraw(file("Redrawn"));
+            const auto picture = compare(redrawn, newImg);
+            u64 texels = 0;
+            const auto maps = compareMaps(newMaps, readShadowMaps(), texels);
+            std::cout << std::format("[ShadowForestEdit] {}: picture vs redrawn max={} diff(>2)={} | its own repetition max={} | shadow maps{}\n", label,
+                                     picture.MaxDelta, picture.DifferingGt2, step.MaxDelta, maps);
+            EXPECT_TRUE(std::ranges::equal(newPlaces, readShadowPlaces(), [](f32 a, f32 b)
+                                           { return std::bit_cast<u32>(a) == std::bit_cast<u32>(b); }))
+                << label << ": the cascades do not lie where those of a full redraw do";
+            EXPECT_EQ(texels, 0u) << label << ": the shadow maps are not those of a full redraw";
+            EXPECT_EQ(picture.MaxDelta, 0u) << label << ": the picture is not that of a full redraw";
+            return newImg;
+        };
+
         // Warm up still-reuse (StillReusedMask == 0xf) before a paused edit, then verify that the
         // VERY FIRST frame after `editAction()` equals a full redraw of the same instant.
         const auto verifyFirstFrame = [&](std::string_view label, bool pausedMode, auto&& editAction)
@@ -1100,9 +1199,7 @@ namespace Kestrel::Tests
             // First frame with savings ON.
             renderFrame(pausedMode ? 0u : 1u, pausedMode ? 0.0f : (1.0f / 60.0f));
             const u8 postMask = Renderer3D::GetCascadeCacheStats().StillReusedMask;
-            const auto newImg = CaptureUIComposite(outDir / std::format("ShadowEdit_{}_New.png", label), kW, kH);
-            const auto redrawn = fullRedraw(outDir / std::format("ShadowEdit_{}_Redrawn.png", label));
-            const auto r = compare(redrawn, newImg);
+            const auto newImg = judge(label, false);
 
             // The savings off, at the same instant.
             Levers::SetShadowSavings(Levers::Tristate::Off);
@@ -1113,9 +1210,7 @@ namespace Kestrel::Tests
             const auto m = compare(fullImg, newImg);
             std::cout << "[ShadowForestEdit] " << label << (pausedMode ? " [paused]" : " [running]")
                       << ": postStillMask=0x" << std::hex << static_cast<u32>(postMask) << std::dec
-                      << " vs redrawn maxDelta=" << r.MaxDelta << " diff(>2)=" << r.DifferingGt2
-                      << " | vs savings off maxDelta=" << m.MaxDelta << " diff(>2)=" << m.DifferingGt2 << "\n";
-            EXPECT_EQ(r.MaxDelta, 0u) << label << ": the first frame is not the full redraw";
+                      << " vs savings off maxDelta=" << m.MaxDelta << " diff(>2)=" << m.DifferingGt2 << "\n";
             EXPECT_EQ(m.MaxDelta, 0u) << label << ": the first frame is not the one with the savings off";
         };
 
@@ -1365,8 +1460,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Kestrel::BuildPreview::ShowBuilding(*scene, previewCmd.Definition, previewBase, 0.0f, true));
         renderFrame(0, 0.0f);
         EXPECT_EQ(Renderer3D::GetCascadeCacheStats().StillReusedMask, 0xfu) << "the preview casts no shadow";
-        const auto previewShown = CaptureUIComposite(outDir / "ShadowEdit_PreviewShown_New.png", kW, kH);
-        const auto shownDiff = compare(previewShown, fullRedraw());
+        const auto previewShown = judge("PreviewShown", false);
         for (u32 i = 0; i < 4; ++i)
             renderFrame(0, 0.0f);
         Kestrel::BuildPreview::HideBuilding(*scene);
@@ -1374,10 +1468,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(Renderer3D::GetCascadeCacheStats().StillReusedMask, 0xfu) << "the preview cast no shadow";
         const auto hiddenDiff = compare(beforePreview, CaptureUIComposite(outDir / "ShadowEdit_PreviewHidden_New.png", kW, kH));
         const auto previewSignal = compare(beforePreview, previewShown);
-        std::cout << std::format("[ShadowForestEdit] Preview: signal n={} | shown vs redrawn max={} | hidden vs before max={}\n",
-                                 previewSignal.DifferingGt2, shownDiff.MaxDelta, hiddenDiff.MaxDelta);
+        std::cout << std::format("[ShadowForestEdit] Preview: signal n={} | hidden vs before max={}\n",
+                                 previewSignal.DifferingGt2, hiddenDiff.MaxDelta);
         EXPECT_GT(previewSignal.DifferingGt2, 100u) << "the preview is not in the picture";
-        EXPECT_EQ(shownDiff.MaxDelta, 0u);
         EXPECT_EQ(hiddenDiff.MaxDelta, 0u) << "the preview left something behind";
 
         // The camera turns and moves on while the resort runs: what the visible slice left out of a
@@ -1425,13 +1518,24 @@ namespace Kestrel::Tests
         EXPECT_GT(treesSnowed, treesBare) << "no snow fell on the trees";
         Levers::SetShadowSavings(Levers::Tristate::On);
         renderFrame(1, 1.0f / 60.0f);
-        const auto snowNew = CaptureUIComposite({}, kW, kH);
-        const auto snowFull = fullRedraw();
-        const auto snowM = compare(snowFull, snowNew);
-        std::cout << "[ShadowForestEdit] SnowOnTrees: maxDelta=" << snowM.MaxDelta
-                  << " meanDelta=" << snowM.MeanDelta << "\n";
-        EXPECT_EQ(snowM.MaxDelta, 0u);
+        judge("SnowHour", true);
+        // The picture's own weather turns over some seconds: then the flakes are in the air. Next the same
+        // without a flake, and last with the snowfall over and the snow still in the trees.
+        for (u32 i = 0; i < 400; ++i)
+            renderFrame(1, 0.05f);
+        ASSERT_TRUE(scene->GetPrecipitationSettings().Enabled) << "it does not snow";
+        const auto air = PrecipitationSystem::GetStatistics();
+        EXPECT_GT(air.NearFieldAlive + air.FarFieldAlive, 0u) << "no flake is in the air";
+        judge("SnowFalling", true);
+        for (u32 i = 0; i < 20; ++i)
+            renderFrame(1, 1.0f / 60.0f);
+        PrecipitationSystem::Reset();
+        judge("SnowNoFlakes", true);
         setWeather(0.05f, 0.0f, -8.0f);
+        for (u32 i = 0; i < 400; ++i)
+            renderFrame(1, 0.05f);
+        EXPECT_GT(snowInTheTrees(), treesBare);
+        judge("SnowOnTrees", true);
 
         // 7. NEGATIVE CONTROL: prove the test FAILS when edit invalidation is removed.
         //    Place a building in sunlight, warm still-reuse to 0xf, disable invalidation,
