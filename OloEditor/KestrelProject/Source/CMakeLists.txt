@@ -315,6 +315,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelDigestCostTest.cpp
         Tests/KestrelFixtureTest.cpp
         Tests/KestrelReplayTest.cpp
+        Tests/KestrelPisteHoursTest.cpp
         Tests/KestrelPisteNetworkTest.cpp
         Tests/KestrelCalendarTest.cpp
         Tests/KestrelClockTest.cpp

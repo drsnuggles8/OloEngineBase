@@ -20,6 +20,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestFlow.h"
@@ -666,6 +667,36 @@ namespace Kestrel::Tests
         ExpectSaid(scene, mountain.Run, Cause::SweepPending, Level::Note, P::Describe(P::SweepState::Pending, true));
         patrol.AutomaticCrew = false;
         ExpectSaid(scene, mountain.Run, Cause::Unswept, Level::Warning, P::Describe(P::SweepState::Pending, false));
+    }
+
+    // When it opens or that it is over for today, and what is odd about the hours the player gave it (#2294).
+    TEST_F(KestrelProblems, APisteSaysWhenItOpensAndWhenItsHoursAreOdd)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        auto& records = scene.TryGetEntityWithUUID(UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().Records;
+        std::ranges::find(records, mountain.Run, &C::Record::Id)->Trail.Piste = mountain.Run;
+        Open(scene, mountain);
+        RunUntil(scene, At(8));
+        ExpectSaid(scene, mountain.Run, Cause::OutsideHours, Level::Expected, "Opens at 08:30.");
+        RunUntil(scene, At(13));
+        EXPECT_EQ(FindCause(Problems::About(scene, mountain.Run), Cause::OutsideHours), nullptr) << "it follows the lifts";
+
+        const auto set = [&](u32 opens, u32 closes)
+        { ApplyNow(scene, PisteHours::kSetCommand, PisteHours::SetCommand{ mountain.Run, opens, closes }); };
+        ASSERT_NO_FATAL_FAILURE(set(PisteHours::kFollowsLifts, 12 * 60));
+        ExpectSaid(scene, mountain.Run, Cause::OutsideHours, Level::Expected, "Closed for today.");
+        ASSERT_NO_FATAL_FAILURE(set(14 * 60, PisteHours::kFollowsLifts));
+        ExpectSaid(scene, mountain.Run, Cause::OutsideHours, Level::Expected, "Opens at 14:00.");
+        ASSERT_NO_FATAL_FAILURE(set(8 * 60, 20 * 60));
+        ExpectSaid(scene, mountain.Run, Cause::HoursTooLong, Level::Note, "The lifts run only from 08:30 to 16:30.");
+        ASSERT_NO_FATAL_FAILURE(set(9 * 60, 15 * 60));
+        EXPECT_TRUE(Problems::About(scene, mountain.Run).IsEmpty()) << "shorter hours are the player's choice";
+
+        EXPECT_FALSE(Problems::OfHours(""));
+        EXPECT_FALSE(Problems::OfLongHours(""));
+        ExpectNamed(Problems::OfLongHours("The lifts run only from 08:30 to 16:30. It is dark until 07:00. It gets dark at 16:50."), "the longest hint");
     }
 
     // A hurt skier nobody has reached is the worst thing in the list, at its piste.

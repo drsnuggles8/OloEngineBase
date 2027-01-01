@@ -929,7 +929,8 @@ namespace Kestrel::Problems
 
     std::optional<Problem> OfLongHours(std::string_view hint)
     {
-        return hint.empty() ? std::nullopt : std::optional(Make(Cause::HoursTooLong, Level::Note, hint, "Drag the grips of its opening hours closer together."));
+        // One sentence fits a line of the list; the panel has them all.
+        return hint.empty() ? std::nullopt : std::optional(Make(Cause::HoursTooLong, Level::Note, hint.substr(0, hint.find('.') + 1), "Drag the grips of its opening hours closer together."));
     }
 
     std::optional<Problem> OfClosures(u32 closures)

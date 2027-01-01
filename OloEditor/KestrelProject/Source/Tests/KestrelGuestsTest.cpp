@@ -20,6 +20,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
@@ -53,6 +54,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -735,6 +737,179 @@ namespace Kestrel::Tests
         EXPECT_GT(alternative, 0u) << "the open run carries them instead";
         EXPECT_EQ(GuestsOf(*m_Scene).Occupancy.count(301), 0u) << "the skiers already on it finished";
         ExpectConserved(*m_Scene);
+    }
+
+    namespace
+    {
+        // Opening hours for the run on a trail record, as the player sets them for a piste (#2294).
+        void SetHours(Scene& scene, u64 record, u32 opens, u32 closes)
+        {
+            auto& records = scene.TryGetEntityWithUUID(UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().Records;
+            std::ranges::find(records, record, &C::Record::Id)->Trail.Piste = record;
+            Apply(scene, PisteHours::kSetCommand, PisteHours::SetCommand{ record, opens, closes });
+        }
+
+        u64 LeftFor(const Scene& scene, G::Departure why)
+        {
+            return GuestsOf(scene).LeftToday[static_cast<u32>(why)];
+        }
+
+        // When guests started down `run`, each start once. A breather on the way is no new start.
+        void NoteStarts(const Scene& scene, u64 run, std::set<std::pair<u64, u64>>& starts)
+        {
+            for (const G::Guest& guest : GuestsOf(scene).Present)
+            {
+                if (guest.Act == G::Activity::Skiing && guest.Where == run && guest.Day.Standing != G::Halt::AfterBreather)
+                    starts.emplace(guest.Since, guest.Id);
+            }
+        }
+    } // namespace
+
+    // Nobody new starts down a piste after its hours (#2294); who is on it finishes, and the others take the other one.
+    TEST_F(KestrelGuests, NobodyStartsDownAPisteAfterItsHours)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1, trail);
+        mountain.Run(302, 11, 10, 300, 1);
+        SetHours(*m_Scene, trail, 10 * 60, 12 * 60);
+        Arrivals(*m_Scene, 500);
+
+        std::set<std::pair<u64, u64>> starts, others;
+        RunSampled(*m_Scene, At(14), [&]
+                   {
+                       NoteStarts(*m_Scene, 301, starts);
+                       NoteStarts(*m_Scene, 302, others); });
+        ASSERT_GT(starts.size(), 10u);
+        EXPECT_GE(starts.begin()->first, At(10));
+        EXPECT_LT(starts.rbegin()->first, At(12));
+        EXPECT_LT(others.begin()->first, At(10)) << "until then the other piste carries them";
+        EXPECT_GT(others.rbegin()->first, At(13)) << "and again from noon on";
+        EXPECT_EQ(GuestsOf(*m_Scene).Occupancy.count(301), 0u) << "who was on it finished";
+        ExpectConserved(*m_Scene);
+        RunUntil(*m_Scene, At(18));
+        EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
+    }
+
+    // The only way down closes at noon: who is on the lift then still skis down, nobody rides up any more, and everybody
+    // goes home because it is late, not for want of a piste.
+    TEST_F(KestrelGuests, NobodyIsStrandedAboveAPisteThatCloses)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1, trail);
+        SetHours(*m_Scene, trail, PisteHours::kFollowsLifts, 12 * 60);
+        Arrivals(*m_Scene, 500);
+
+        std::set<std::pair<u64, u64>> starts;
+        RunSampled(*m_Scene, At(14), [&]
+                   { NoteStarts(*m_Scene, 301, starts); });
+        ASSERT_FALSE(starts.empty());
+        EXPECT_LT(starts.begin()->first, At(12));
+        EXPECT_TRUE(starts.lower_bound({ At(12), 0 }) != starts.end()) << "who was on the lift at noon";
+        EXPECT_LT(starts.rbegin()->first, At(12, 45)) << "the queue of noon is the last";
+        EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::NoTerrain), 0u);
+        EXPECT_GT(LeftFor(*m_Scene, G::Departure::Closing), 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // Two pistes share the last part. The longer one closes at noon; who comes down the other one still skis it.
+    TEST_F(KestrelGuests, TheSharedPartStaysOpenForTheOtherPiste)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(12, 20'000, 50'000, N::NodeKind::Junction);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 shared = mountain.Object(1), other = mountain.Object(2);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 12, 150, 1, shared);
+        mountain.Run(302, 12, 10, 150, 1, shared);
+        mountain.Run(303, 11, 12, 150, 1, other);
+        SetHours(*m_Scene, shared, PisteHours::kFollowsLifts, 12 * 60);
+        Arrivals(*m_Scene, 500);
+
+        std::set<std::pair<u64, u64>> upper, lower;
+        RunSampled(*m_Scene, At(14), [&]
+                   {
+                       NoteStarts(*m_Scene, 301, upper);
+                       NoteStarts(*m_Scene, 302, lower); });
+        ASSERT_FALSE(upper.empty() || lower.empty());
+        EXPECT_LT(upper.rbegin()->first, At(12));
+        EXPECT_GT(lower.rbegin()->first, At(13));
+        RunUntil(*m_Scene, At(18));
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
+    }
+
+    // The only piste opens an hour after the lifts: guests wait for it, and do not go home for want of one. It is
+    // open longer than the lifts in the evening, which leaves nobody behind either.
+    TEST_F(KestrelGuests, GuestsWaitForAPisteThatOpensSoon)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1, trail);
+        SetHours(*m_Scene, trail, 9 * 60 + 30, 18 * 60);
+        Arrivals(*m_Scene, 500);
+
+        RunUntil(*m_Scene, At(9, 15));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_GT(std::ranges::count_if(guests.Present, [](const G::Guest& guest)
+                                        { return guest.Day.Standing == G::Halt::Opening; }),
+                  0);
+        EXPECT_EQ(guests.Occupancy.count(301), 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::NoTerrain), 0u);
+        RunUntil(*m_Scene, At(10));
+        EXPECT_GT(guests.RunsToday, 0u);
+        EXPECT_EQ(std::ranges::count_if(guests.Present, [](const G::Guest& guest)
+                                        { return guest.Day.Standing == G::Halt::Opening; }),
+                  0);
+        RunUntil(*m_Scene, At(19));
+        EXPECT_EQ(G::CensusOf(guests).Present, 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // The latest moment to go home over a piste that closes before the lifts is a second before it does.
+    TEST_F(KestrelGuests, TheWayHomeTableKnowsWhenAPisteCloses)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(11, 20'000, 90'000);
+        const u64 trail = mountain.Object(1);
+        mountain.Run(301, 11, kHome, 300, 1, trail);
+        SetHours(*m_Scene, trail, PisteHours::kFollowsLifts, 12 * 60);
+        RunUntil(*m_Scene, At(10));
+        G::RoutingCache cache;
+        G::RefreshRouting(*m_Scene, cache, Clock::Now(*m_Scene));
+        const u32 home = G::HomeSlot(cache, G::NodeIndex(cache, kHome)), top = G::NodeIndex(cache, 11);
+        const u64 close = At(16, 30);
+        EXPECT_EQ(G::HomeSlackOf(cache, 1, home, top), static_cast<i64>(close - At(12)) + 1);
+        EXPECT_TRUE(G::GetsHome(cache, 1, home, top, At(12) - 1, close));
+        EXPECT_FALSE(G::GetsHome(cache, 1, home, top, At(12), close));
+        EXPECT_EQ(cache.HoursUntil, At(12));
     }
 
     // A piste that closes while people are on it, on the way to their breather or in the middle of it: they ski down, and

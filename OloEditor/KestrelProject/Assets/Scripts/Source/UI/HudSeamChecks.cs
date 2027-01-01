@@ -234,6 +234,7 @@ namespace Kestrel.UI
             ThePanelAndThePointerSayTheListsSentence();
             OnlyANewProblemIsNews();
             ARunWithoutSnowSaysWhatItNeedsAndWhenItUsuallyOpens();
+            TheGripsOfAPistesHoursStayInOrder();
             ThemeChecks.Run();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -273,6 +274,17 @@ namespace Kestrel.UI
             Expect(PisteStatus.Of(row, new[] { early, way }, 0, null).Sign == PisteSign.Waits, "nor when something smaller stands before it in the list");
             Expect(PisteStatus.Of(row, new[] { way, stuck }, 0, null).Sign == PisteSign.Trouble, "but a hurt skier comes first");
 
+            // Its hours (#2294), in the module's words.
+            ResortProblem Hours(string why) => new ResortProblem(ProblemLevel.Expected, "Larch Meadow is closed at this hour", why, "", -1, 7, 0, ProblemList.OutsideHours, new[] { 7UL });
+            PisteStatus later = PisteStatus.Of(row, new[] { Hours("Opens at 08:30."), held }, 0, null);
+            Expect(later.Sign == PisteSign.Closed && later.Head == "Opens at 08:30" && later.Why == "Nobody is skiing here now", $"it says when it opens: '{later.Head}', '{later.Why}'");
+            PisteStatus over = PisteStatus.Of(row, new[] { Hours("Closed for today.") }, 2, null);
+            Expect(over.Head == "Closed for today" && over.Why == "2 guests are still on the way down", $"or that it is over, and who is still on it: '{over.Head}', '{over.Why}'");
+            Expect(PisteStatus.Of(row, new[] { Hours("Closed for today."), stuck }, 1, null).Sign == PisteSign.Trouble, "a hurt skier comes before its hours too");
+            var shutWay = new ResortProblem(ProblemLevel.Expected, "Larch Meadow cannot be reached at this hour", "A piste on the way is closed at this hour.", "", -1, 7, 0, ProblemList.WayOutsideHours, new[] { 7UL });
+            PisteStatus cutOff = PisteStatus.Of(row, new[] { shutWay }, 0, null);
+            Expect(cutOff.Sign == PisteSign.Waits && cutOff.Head == "Out of reach now" && cutOff.Why == shutWay.Why, $"nobody can get to it at this hour: '{cutOff.Head}'");
+
             row.Lifecycle = BuildingLifecycle.Closed;
             var never = new ResortProblem(ProblemLevel.Note, "Larch Meadow is not open", "It is not open.", "Open it: a piste needs no test.", -1, 7, 0, ProblemList.NotOpen, new[] { 7UL });
             var again = new ResortProblem(ProblemLevel.Expected, "Larch Meadow is not open", "It is not open.", "Open it: a piste needs no test.", -1, 7, 0, ProblemList.NotOpen, new[] { 7UL });
@@ -291,6 +303,24 @@ namespace Kestrel.UI
             Expect(shape.Drop == "82 m" && shape.Width == "12 to 24 m" && shape.Rated == "Measured as blue: the steepest part is 23 %.", $"its facts: {shape.Drop}, {shape.Width}, {shape.Rated}");
             shape.Narrowest = 23.8f;
             ExpectEqual("24 m", shape.Width, "one width is one number");
+        }
+
+        // The bar of a piste's opening hours (#2294): what its grips may do and what stands under it.
+        private static void TheGripsOfAPistesHoursStayInOrder()
+        {
+            var day = new PisteHours { Opens = 510, Closes = 990, OpensWithLifts = true, ClosesWithLifts = true, LiftsOpen = 510, LiftsClose = 990, LightFrom = 420, LightUntil = 1010, Hint = "" };
+            ExpectEqual("It follows the lifts, which run 08:30 to 16:30. It gets dark at 16:50.", day.Note, "one nobody has set");
+            Expect(day.ScaleFrom == 480 && day.ScaleUntil == 1080, $"8 to 18: {day.ScaleFrom}, {day.ScaleUntil}");
+            PisteHours early = day.Moved(true, 967);
+            Expect(early.Closes == 960 && !early.ClosesWithLifts && early.OpensWithLifts && early.Opens == 510, $"in steps of a quarter of an hour: {early.Closes}");
+            ExpectEqual("Lifts run 08:30 to 16:30. It gets dark at 16:50.", early.Note, "one with hours of its own");
+            Expect(early.Moved(true, 988).ClosesWithLifts, "back at the lifts' hour it follows them again");
+            Expect(day.Moved(false, 2_000).Opens == 975 && day.Moved(true, -50).Closes == 525, "the grips do not pass each other");
+            Expect(day.Moved(false, -50).Opens == 0 && day.Moved(true, 2_000).Closes == 1_440, "nor leave the day");
+            PisteHours night = day.Moved(true, 1_205);
+            Expect(night.Closes == 1_200 && night.ScaleUntil == 1_200, $"the bar grows with it: {night.ScaleUntil}");
+            day.LightUntil = day.LightFrom = 0;
+            ExpectEqual("It follows the lifts, which run 08:30 to 16:30.", day.Note, "without a sun to go by");
         }
 
         // The lift panel's test bar reads the site's test duration, not the first countdown it saw:
