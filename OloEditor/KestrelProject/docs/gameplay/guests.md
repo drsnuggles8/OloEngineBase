@@ -416,6 +416,11 @@ lift, seven of ten on the shoulder (`Walk`), the others under the arm or in the 
 before they join the queue. In the evening it is the same backwards; whoever lives in the village carries them home.
 At the stop everybody has a place of their own, about 2.8 m from the next, so that skis on the shoulder do not cross; in a
 crowd of more than about 150 they stand closer.
+
+At the ticket office they queue at its two windows (`ValleyVisuals::GiveTurns`): forward in the line, up to the window, and
+aside to wait for the others. Everybody has the simulation's minute, so those who come in the same second share it, 8 to 12
+seconds each; of a full coach about half buy, for themselves and a friend who stands beside. Only at the watch speed: at the
+others the minute is over within a second or two. The queue stands before the front of the model, which looks along +Z.
 This is the picture only: the simulation knows the ways and their times.
 
 A sled runs straight down to the station. The road is level across: on a hillside it lies on a bank of snow as high as

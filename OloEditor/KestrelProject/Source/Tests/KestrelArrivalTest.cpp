@@ -26,6 +26,7 @@
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Core/Environment.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -34,6 +35,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <chrono>
 #include <array>
 #include <cmath>
 #include <cstring>
@@ -1785,75 +1788,146 @@ namespace Kestrel::Tests
         ASSERT_TRUE(door.has_value());
         const u64 place = A::Pack(*door);
 
+        // Everybody walks there from the coach stop, pays for the simulation's minute and goes on to the lift: three who
+        // come one after the other, and then a coachload in the same second.
+        struct Buyer
+        {
+            G::Guest Comes, Pays, Goes;
+        };
+        std::vector<Buyer> buyers;
+        const u64 there = *A::WalkSeconds(*valley, A::Places::kStop, *door), on = *A::WalkSeconds(*valley, *door, station);
+        constexpr u64 kFirst = 100'000;
+        for (u32 i = 0; i < 32; ++i)
+        {
+            const u64 arrives = kFirst + (i < 3 ? 7 * i : 24);
+            Buyer buyer;
+            G::Guest& comes = buyer.Comes;
+            comes.Id = Lifts::kGuestRiderBit | (101 + i);
+            comes.Act = G::Activity::Walking;
+            comes.About = G::Errand::Office;
+            comes.Where = A::Pack(A::Places::kStop);
+            comes.Destination = place;
+            comes.Since = arrives - there;
+            comes.WakeAt = arrives;
+            buyer.Pays = comes;
+            buyer.Pays.Act = G::Activity::Waiting;
+            buyer.Pays.About = G::Errand::Paying;
+            buyer.Pays.Where = place;
+            buyer.Pays.Destination = 0;
+            buyer.Pays.Since = arrives;
+            buyer.Pays.WakeAt = arrives + A::Tuning::kPaySeconds;
+            buyer.Goes = comes;
+            buyer.Goes.About = G::Errand::Station;
+            buyer.Goes.Where = place;
+            buyer.Goes.Destination = A::Pack(station);
+            buyer.Goes.Since = buyer.Pays.WakeAt;
+            buyer.Goes.WakeAt = buyer.Pays.WakeAt + on;
+            buyers.push_back(buyer);
+        }
+
         ValleyVisuals::World vw;
         ValleyVisuals::Refresh(scene, vw);
-
-        // Two guests in Errand::Paying at the same ticket office, staggered by 10 s.
-        KestrelGuestsComponent guests;
-        G::Guest g1{};
-        g1.Id = Lifts::kGuestRiderBit | 101;
-        g1.Act = G::Activity::Waiting;
-        g1.About = G::Errand::Paying;
-        g1.Where = place;
-        g1.Since = 1000;
-        g1.WakeAt = 1060;
-
-        G::Guest g2 = g1;
-        g2.Id = Lifts::kGuestRiderBit | 102;
-        g2.Since = 1010;
-        g2.WakeAt = 1070;
-
-        guests.Present.Add(g1);
-        guests.Present.Add(g2);
-        ValleyVisuals::LayWays(scene, vw, guests);
-        ValleyVisuals::GiveSpots(vw, &guests);
-
+        ValleyVisuals::Build(scene, vw);
         ValleyVisuals::Seen seen{};
         seen.AtOnce = true;
+        const glm::vec3 middle = site->Records.Last().Center;
 
-        bool g1Walked = false, g1Stopped = false, g1Left = false;
-        glm::vec3 g1Start{ 0.0f }, g1AtWindow{ 0.0f }, g1End{ 0.0f };
-        bool g1HadStart = false, g1HadWindow = false;
-        f32 minSeparation = 100.0f;
-
-        for (i32 s = 0; s < 60; ++s)
+        constexpr f64 kStep = 0.1;
+        std::vector<std::optional<glm::vec3>> before(buyers.size());
+        std::vector<i32> atWindow(buyers.size());
+        f32 farthest = 0.0f, closest = 100.0f;
+        i32 mostAtOnce = 0, inWall = 0;
+        for (f64 now = static_cast<f64>(kFirst) - 20.0; now < static_cast<f64>(kFirst) + 180.0; now += kStep)
         {
-            const f64 now = 1000.0 + static_cast<f64>(s);
-            const auto f1 = ValleyVisuals::Person(vw, g1, now, seen);
-            ASSERT_TRUE(f1.has_value());
-            if (!g1HadStart)
+            KestrelGuestsComponent guests;
+            for (const Buyer& buyer : buyers)
+                guests.Present.Add(now < static_cast<f64>(buyer.Pays.Since) ? buyer.Comes : now < static_cast<f64>(buyer.Goes.Since) ? buyer.Pays
+                                                                                                                                     : buyer.Goes);
+            ValleyVisuals::LayWays(scene, vw, guests);
+            ValleyVisuals::GiveSpots(vw, &guests, {}, now);
+            std::vector<glm::vec3> stand;
+            i32 served = 0;
+            for (sizet i = 0; i < buyers.size(); ++i)
             {
-                g1Start = f1->At.Position;
-                g1HadStart = true;
+                const G::Guest& guest = guests.Present[static_cast<i32>(i)];
+                const auto figure = ValleyVisuals::Person(vw, guest, now, seen);
+                if (!figure)
+                {
+                    before[i].reset();
+                    continue;
+                }
+                const glm::vec3 at = figure->At.Position, local = at - middle;
+                if (before[i])
+                    farthest = std::max(farthest, glm::distance(glm::vec2(before[i]->x, before[i]->z), glm::vec2(at.x, at.z)));
+                before[i] = at;
+                // The model's walls, and its steps left alone.
+                inWall += std::abs(local.x) < 4.0f && local.z > -3.05f && local.z < 2.6f ? 1 : 0;
+                // Between its rails (0 and 1.48 m from the middle), not through them.
+                if (local.z > 2.6f && local.z < 3.9f && std::abs(local.x) < 1.8f)
+                    EXPECT_LT(std::abs(std::abs(local.x) - 0.7f), 0.3f) << "through a rail at " << now;
+                if (guest.About != G::Errand::Paying)
+                    continue;
+                if (figure->Pose == ValleyVisuals::Look::Carry)
+                    stand.push_back(at);
+                if (local.z < 3.3f && figure->Pose == ValleyVisuals::Look::Carry)
+                {
+                    ++atWindow[i];
+                    ++served;
+                    EXPECT_LT(std::cos(figure->At.Yaw), -0.99f) << "it looks at the window";
+                }
             }
-            if (f1->Pose == ValleyVisuals::Look::Walk)
-            {
-                if (!g1Stopped)
-                    g1Walked = true;
-                else
-                    g1Left = true;
-            }
-            if (f1->Pose == ValleyVisuals::Look::Carry && s >= 15 && s <= 45)
-            {
-                g1Stopped = true;
-                g1AtWindow = f1->At.Position;
-                g1HadWindow = true;
-            }
-            g1End = f1->At.Position;
-
-            if (now >= 1010.0)
-            {
-                const auto f2 = ValleyVisuals::Person(vw, g2, now, seen);
-                ASSERT_TRUE(f2.has_value());
-                minSeparation = std::min(minSeparation, glm::distance(glm::vec2(f1->At.Position.x, f1->At.Position.z),
-                                                                      glm::vec2(f2->At.Position.x, f2->At.Position.z)));
-            }
+            mostAtOnce = std::max(mostAtOnce, served);
+            for (sizet a = 0; a < stand.size(); ++a)
+                for (sizet b = a + 1; b < stand.size(); ++b)
+                    closest = std::min(closest, glm::distance(glm::vec2(stand[a].x, stand[a].z), glm::vec2(stand[b].x, stand[b].z)));
         }
-        EXPECT_TRUE(g1Walked) << "guest must step up to the window";
-        EXPECT_TRUE(g1Stopped && g1HadWindow) << "guest must stop at the window to buy";
-        EXPECT_TRUE(g1Left) << "guest must step away after buying";
-        EXPECT_GT(glm::distance(glm::vec2(g1Start.x, g1Start.z), glm::vec2(g1AtWindow.x, g1AtWindow.z)), 0.5f) << "guest moves to window";
-        EXPECT_GT(glm::distance(glm::vec2(g1AtWindow.x, g1AtWindow.z), glm::vec2(g1End.x, g1End.z)), 0.5f) << "guest moves on after buying";
-        EXPECT_GT(minSeparation, 0.45f) << "guests queue one after the other without overlapping";
+        // 0.1 s apart: a hurried walk, and nobody jumps between walking, paying and walking on.
+        EXPECT_LT(farthest, 0.45f);
+        EXPECT_GT(closest, 0.6f) << "nobody stands in somebody else";
+        EXPECT_EQ(inWall, 0);
+        EXPECT_EQ(mostAtOnce, 2) << "one at each of the two windows";
+        for (sizet i = 0; i < 3; ++i)
+            EXPECT_GT(atWindow[i], 50) << "who comes alone buys its own ticket, " << i;
+        const auto bought = std::ranges::count_if(atWindow, [](i32 steps)
+                                                  { return steps > 40; });
+        // Of the 29 of the coach about half, each for a friend too.
+        EXPECT_GE(bought, 3 + 10);
+        EXPECT_LE(bought, 3 + 16);
+        EXPECT_EQ(bought + std::ranges::count(atWindow, 0), static_cast<std::ptrdiff_t>(buyers.size()));
+
+        // What the queue costs a frame among 5,000 guests: nobody at the office, and ten coachloads there at once.
+        // As GuestCrowdCost: only on request, and no assertion on a time.
+        if (!OloEngine::Env::Get("OLO_KESTREL_GUEST_CROWD_COST"))
+            return;
+        for (const i32 atOffice : { 0, 290 })
+        {
+            KestrelGuestsComponent guests;
+            for (i32 i = 0; i < 5'000; ++i)
+            {
+                G::Guest guest = buyers.back().Pays;
+                guest.Id = Lifts::kGuestRiderBit | static_cast<u64>(10'000 + i);
+                guest.Since = kFirst + static_cast<u64>(i % 10) * 5;
+                guest.WakeAt = guest.Since + A::Tuning::kPaySeconds;
+                if (i >= atOffice)
+                {
+                    guest.Act = G::Activity::Skiing;
+                    guest.About = G::Errand::None;
+                }
+                guests.Present.Add(guest);
+            }
+            std::vector<f64> samples;
+            for (i32 i = 0; i < 400; ++i)
+            {
+                const f64 now = static_cast<f64>(kFirst) + 50.0 + 0.01 * i;
+                const auto begins = std::chrono::steady_clock::now();
+                ValleyVisuals::LayWays(scene, vw, guests);
+                ValleyVisuals::GiveSpots(vw, &guests, {}, now);
+                for (i32 who = 0; who < atOffice; ++who)
+                    (void)ValleyVisuals::Person(vw, guests.Present[who], now, seen);
+                samples.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begins).count());
+            }
+            std::ranges::sort(samples);
+            std::printf("5000 guests, %d at the ticket office: median %.4f ms, p95 %.4f ms, most %.4f ms\n", atOffice, samples[200], samples[380], samples.back());
+        }
     }
 } // namespace Kestrel::Tests
