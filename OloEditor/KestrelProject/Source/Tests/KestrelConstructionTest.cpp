@@ -404,6 +404,8 @@ namespace Kestrel::Tests
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request(30));
         Apply(*m_Scene, C::kPlace, Request(60));
+        // Closed and opened once: then it stays, however new it is. Opening what is open would change nothing.
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ 2 });
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
         ExpectRefusal(*m_Scene, C::kUndo, 2, "has been open");
 

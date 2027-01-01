@@ -240,6 +240,8 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ m_Kitchen }));
         ASSERT_NO_FATAL_FAILURE(Redo());
         EXPECT_EQ(Names::NextUndo(*m_Scene, m_Kitchen), 0u) << "building it again is the newer step";
+        // Closed and opened once: then it stays, however new it is. Opening what is open would change nothing.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ m_Kitchen }));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ m_Kitchen }));
         EXPECT_EQ(Names::NextUndo(*m_Scene, m_Kitchen), m_Kitchen);
         ASSERT_NO_FATAL_FAILURE(Undo(m_Kitchen));

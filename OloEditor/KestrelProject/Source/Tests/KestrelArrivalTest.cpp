@@ -519,7 +519,9 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, hut));
                 scene->OnUpdateRuntime(Timestep{ 0.0f });
                 const Construction::Record& placed = site.Records.Last();
-                if (fine(*scene, placed))
+                // The pad lifts or lowers the eyes a little: what counts is the hut as it stands.
+                const auto stands = Guests::LookAtSpot(*scene, placed.Center.x, placed.Center.z, placed.TargetHeight);
+                if (stands && stands->ShadedHours == spot->ShadedHours && fine(*scene, placed))
                     wanted = placed.Id;
                 else
                     ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kUndo, Construction::ObjectCommand{ placed.Id }));
@@ -531,6 +533,15 @@ namespace Kestrel::Tests
         restored->SetRenderingEnabled(false);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(*scene)));
         ASSERT_EQ(Clock::Now(*restored), At(12));
+        for (const u64 hut : huts)
+        {
+            const auto& record = *std::ranges::find(site.Records, hut, &Construction::Record::Id);
+            const auto before = Guests::LookAtSpot(*scene, record.Center.x, record.Center.z, record.TargetHeight);
+            const auto after = Guests::LookAtSpot(*restored, record.Center.x, record.Center.z, record.TargetHeight);
+            ASSERT_TRUE(before && after) << hut;
+            EXPECT_EQ(after->ShadedHours, before->ShadedHours) << hut;
+            EXPECT_EQ(after->View, before->View) << hut;
+        }
         EXPECT_EQ(Guests::SeatingOf(*restored, huts[0])->Outdoors, Guests::TerraceState::NoSun);
         EXPECT_EQ(Guests::SeatingOf(*restored, huts[1])->Outdoors, Guests::TerraceState::Open);
         EXPECT_EQ(Guests::Find(*restored)->Routing.ShownSpots.Num(), 2) << "looked at once, not with every frame";
