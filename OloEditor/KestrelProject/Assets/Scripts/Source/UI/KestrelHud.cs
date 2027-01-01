@@ -95,6 +95,8 @@ namespace Kestrel.UI
         private PistePanel m_Piste; // #2288
         private CrewRow m_LiftCrew;
         private readonly CrewRow[] m_PassRows = new CrewRow[FinancePanel.PassKinds]; // the ticket office's prices
+        private readonly ResearchView m_ResearchNodes = new ResearchView();
+        private readonly ResearchNews m_ResearchNews = new ResearchNews();
         private int m_PriceStamp;
         private string m_HoverGuests;
         private float m_HoverAge;
@@ -1049,6 +1051,11 @@ namespace Kestrel.UI
             {
                 m_EventsAt = m_View.Revision;
                 m_Events.Update(m_View, m_Problems.Problems);
+                // What this winter brings, on the day it can be researched.
+                m_ResearchNodes.Refresh();
+                if (m_View.ClockAvailable)
+                    foreach ((ResortDate when, string news) in m_ResearchNews.Update(m_ResearchNodes.Nodes, m_View.Date))
+                        m_Events.Add(when, NotificationKind.Good, news, topic: MessageTopic.Research);
             }
             // A new price shows at once, also while the clock is paused.
             if (m_SelectedBuilding != 0 && m_PriceStamp != m_Finance.PriceStamp && IsTicketOffice(m_SelectedBuilding))
@@ -1466,6 +1473,11 @@ namespace Kestrel.UI
                 {
                     (int lift, ulong building) = notification.Visit(out last);
                     ShowPlace(lift, building);
+                }
+                else if (notification.Opens)
+                {
+                    m_Research.Open();
+                    CloseAllBut(m_Research);
                 }
                 break;
             }

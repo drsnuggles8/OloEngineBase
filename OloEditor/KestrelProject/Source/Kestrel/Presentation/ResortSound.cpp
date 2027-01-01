@@ -269,7 +269,7 @@ namespace Kestrel::ResortSound
             const auto content = Content::ForScene(scene);
             const auto known = [&](std::string_view node)
             {
-                return content && Research::StatusOf(*content, Research::Find(scene), node, Research::CurrentYear(scene)) == Research::NodeStatus::Unlocked;
+                return content && Research::StatusOf(*content, Research::Find(scene), node, Research::TechYear(scene)) == Research::NodeStatus::Unlocked;
             };
             // Crews on foot make no sound that carries.
             f32 strength = 0.0f;
