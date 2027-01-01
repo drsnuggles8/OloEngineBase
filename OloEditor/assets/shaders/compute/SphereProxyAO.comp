@@ -34,6 +34,9 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 // the tone curve is flat up there. And however many stand together, some light comes in.
 #define OLO_SPA_BOX_DEPTH   3.2
 #define OLO_SPA_BOX_FLOOR   0.35
+// What of the rest still counts under that floor: the foot of a wall is the darkest, not as dark as
+// the ground three metres before it.
+#define OLO_SPA_BOX_BELOW   0.35
 #define OLO_SPA_PI          3.14159265358979
 // Mirrors SphereProxyAO::kSelfOcclusionFadeWidth.
 #define OLO_SPA_SELF_FADE   0.15
@@ -314,22 +317,29 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     mat3 toBox = transpose(mat3(axisX, cross(axisZ.xyz, axisX), axisZ.xyz));
     vec3 p = toBox * (position - centerDensity.xyz);
     vec3 n = toBox * normal;
-    // The shade lies on the ground, uphill too. Coats, boughs, walls and eaves have their own.
-    float lies = smoothstep(0.35, 0.75, n.y) * (1.0 - smoothstep(0.38, 0.55, 0.5 + 0.5 * p.y / halfSize.y));
 
     vec3 outside = max(abs(p) - halfSize, vec3(0.0));
+    bool within = outside.x + outside.z <= 0.0;
+    // The shade lies on the ground, uphill too. Coats, boughs, walls and eaves have their own. Within a
+    // house's plot the snow is banked up against the wall, and steep: that is ground as well. It reaches as high
+    // at a low hut as at a tall house, so its end is in metres, from the box's foot a metre and a half down.
+    float over = p.y + halfSize.y;
+    float tall = 2.0 * halfSize.y;
+    float top = within ? (tall > 4.0 ? max(0.2 * tall, 2.4) : 0.2 * tall) : 0.38 * tall;
+    float end = within ? max(0.32 * tall, top + 0.12 * tall) : 0.55 * tall;
+    float lies = (within ? smoothstep(0.1, 0.4, n.y) : smoothstep(0.35, 0.75, n.y)) * (1.0 - smoothstep(top, end, over));
+    // By how the ground lies and not by the grain of its snow: the depth below would make stains of that.
+    n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.7));
+
     // AmbientOccluders::Reach.
     float t = clamp((length(outside) / (2.0 * halfSize.y * OLO_SPA_REACH) - 0.3) / 0.7, 0.0, 1.0);
     float shade = lies * centerDensity.w * (1.0 - t * t * (3.0 - 2.0 * t));
     if (shade <= 0.0)
         return 0.0;
-    if (outside.x + outside.z <= 0.0)
+    if (within)
     {
         // Between the feet of a mast or under a porch the ground looks up into it, and is about as
-        // dark as at its edge, without a step there. The floors higher up are not ground.
-        shade *= 1.0 - smoothstep(0.2, 0.32, 0.5 + 0.5 * p.y / halfSize.y);
-        if (shade <= 0.0)
-            return 0.0;
+        // dark as at its edge, without a step there. What is in the open on a house's plot is its terrace.
         vec2 inside = halfSize.xz - abs(p.xz);
         vec3 edge = p;
         if (inside.x < inside.y)
@@ -338,7 +348,7 @@ float BoxShade(uint index, vec3 position, vec3 normal)
             edge.z = (p.z < 0.0 ? -1.0 : 1.0) * (halfSize.z + 0.02);
         vec3 under = vec3(0.5 * p.x, min(p.y, -halfSize.y - 0.3), 0.5 * p.z);
         float deep = smoothstep(0.0, 0.8 * min(halfSize.x, halfSize.z), min(inside.x, inside.y));
-        return shade * mix(BoxOcclusion(edge, n, halfSize), 0.55 * BoxOcclusion(under, n, halfSize), deep);
+        return shade * mix(BoxOcclusion(edge, n, halfSize), mix(0.55, 0.25, smoothstep(0.86, 0.95, centerDensity.w)) * BoxOcclusion(under, n, halfSize), deep);
     }
     return shade * BoxOcclusion(p, n, halfSize);
 }
@@ -510,7 +520,8 @@ void main()
             for (uint left = s_TileBoxMask[w]; left != 0u; left &= left - 1u)
                 openSky *= 1.0 - BoxShade(32u * w + uint(findLSB(left)), viewPos, normal);
         }
-        openSky = max(pow(openSky, OLO_SPA_BOX_DEPTH), OLO_SPA_BOX_FLOOR);
+        openSky = pow(openSky, OLO_SPA_BOX_DEPTH);
+        openSky = max(openSky, mix(OLO_SPA_BOX_FLOOR, openSky, OLO_SPA_BOX_BELOW));
         openSky = mix(1.0, openSky, clamp(u_BoxParams.y, 0.0, 1.0));
     }
 

@@ -107,6 +107,8 @@ A scene has to ask for it, in code: `Scene::SetClosedSkyShade(true)`, as KESTREL
 | Trees, and everything nobody handed over | `GTAO.comp`'s wide steps, 9 m (`GTAOWideRadius`, quality tiers High and Ultra; Medium uses SSAO, which has none, and 6 m if GTAO is chosen there), again on what lies flat only, and the forest's own shade on its ground (`oloTerrainApplyStandShade`) |
 | The shape of a snow slope | `oloTerrainOvercastShape`: a closed sky is brightest round the sun behind it, which the baked irradiance leaves out. Level snow keeps its light. Most of the shade goes by how 20 m of a slope turn away from the 160 m round them, so a slope shows its rolls and hollows whichever way it faces |
 | Snow does not wash the shade out | the light that bounces back into it is that of dark trees and walls, not of snow (`oloBounceAlbedoOnSnow`, for the ground and for snow lying on a mesh), and a little blue |
+| Snow that is part of a model, as the bank along a wall | takes the same rules as the ground where it is white, lies flat and sees little of the sky (`oloClosedSkyOnSnow`), so snow on a roof keeps its light. A model does not know the ridges round the valley: `oloMaterialAOOnSnow` adds their share |
+| The sun's faint shadow ends inside a house's shade | `oloSunShadowOnSnow`: what comes through the clouds of the sun comes from the whole sky, and the house has already taken its part of that. With both, the shadow's edge would be a hard one between two shades. In the open the faint shadow stays |
 
 GTAO and the boxes both see the foot of a wall, so the darker of the two holds; they are not multiplied.
 The ridges round the valley are another matter: they hide another part of the sky, so on snow their share

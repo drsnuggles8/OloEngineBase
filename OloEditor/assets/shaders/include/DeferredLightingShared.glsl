@@ -549,6 +549,10 @@ vec3 ComputeDeferredLitSplit(
     //
     // The demonstrating case is unaffected: transmission is a SUN effect, and
     // the sun is a directional light, which is exactly what stays on this loop.
+
+    // Snow under a closed sky (#2359), also where it is modelled onto a house. Leaves have their own AO.
+    float closedOnSnow = isFoliage ? snowWeight * u_AtmoParams0.w
+                                   : oloClosedSkyOnSnow(snowWeight, albedo, metallic, N.y, screenAO, u_AtmoParams0.w);
     int loopCount = (restirActive || fplusActive) ? min(u_DirectionalLightCount, MAX_LIGHTS)
                                                   : min(u_LightCount, MAX_LIGHTS);
     for (int i = 0; i < loopCount; ++i)
@@ -610,7 +614,7 @@ vec3 ComputeDeferredLitSplit(
             // light its march was aimed at (Scene packs directional lights first,
             // and the direction RenderPipeline uploads is that slot's).
             if (i == 0)
-                lightVisibility *= sunContactVisibility;
+                lightVisibility *= oloSunShadowOnSnow(sunContactVisibility, screenAO, closedOnSnow);
         }
         // The ray-traced branch is tested BEFORE u_DirectionalShadowEnabled,
         // not inside it. That flag belongs to the CSM: only the FIRST
@@ -621,7 +625,7 @@ vec3 ComputeDeferredLitSplit(
         float rayTracedDirectional;
         if (lightType == DIRECTIONAL_LIGHT && oloRayTracedShadowFactor(i, rayTracedDirectional))
         {
-            lightVisibility *= rayTracedDirectional;
+            lightVisibility *= i == 0 ? oloSunShadowOnSnow(rayTracedDirectional, screenAO, closedOnSnow) : rayTracedDirectional;
         }
         // ...and it is tested against the light's INDEX as well: the cascades
         // are the first directional light's alone, so a second one is
@@ -655,7 +659,7 @@ vec3 ComputeDeferredLitSplit(
                     u_ShadowMapResolution,
                     u_SoftShadowMode);
             }
-            lightVisibility *= shadow;
+            lightVisibility *= oloSunShadowOnSnow(shadow, screenAO, closedOnSnow);
         }
         else if (lightType == SPOT_LIGHT)
         {
@@ -915,8 +919,8 @@ vec3 ComputeDeferredLitSplit(
     ambient.Specular *= 1.0 - 0.5 * matte;
     ambientWeight.Specular *= 1.0 - 0.5 * matte;
     bool restirGIDiffuseOnly = restirGIActive && !restirPTActive;
-    float ambientVisibility = oloAmbientVisibilityOnSnow(ao, screenAO, snowWeight * u_AtmoParams0.w);
-    vec3 bounceAlbedo = oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), snowWeight * u_AtmoParams0.w);
+    float ambientVisibility = oloAmbientVisibilityOnSnow(oloMaterialAOOnSnow(ao, snowWeight, u_AtmoParams0.w, closedOnSnow), screenAO, closedOnSnow);
+    vec3 bounceAlbedo = oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow);
     OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ambientVisibility, bounceAlbedo,
                                                               restirGIDiffuseOnly ? restirIndirect : vec3(0.0));
     vec3 unsplitIndirect = restirPTActive ? restirIndirect : vec3(0.0);

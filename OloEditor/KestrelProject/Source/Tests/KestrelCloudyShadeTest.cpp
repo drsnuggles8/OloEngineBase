@@ -11,6 +11,8 @@
 //     set "OLO_CLOUDY_SHADE_SHOTS=Near,Far"  (a part of the shots; then only pictures, no assertions)
 //     set "OLO_CLOUDY_SHADE_TIMING=1"        (also the card's time, old, new, new, old)
 //     set "OLO_CLOUDY_SHADE_STRIP=1"         (also a slow camera move, for what flickers or crawls)
+//     set "OLO_CLOUDY_SHADE_HOUSES=restaurant:45,hut:0"  (only these buildings beside the lift, each turned
+//                                            by so many degrees, from above and from the side)
 //     Kestrel-Tests.exe --gtest_filter=KestrelCloudyShade.*
 //
 // PNGs: OloEditor/assets/tests/visual/cloudy_shade/<Backend>_<Path>_<Weather>_<Shot>_<old|new>.png
@@ -39,6 +41,7 @@
 #include <format>
 #include <iostream>
 #include <map>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -248,6 +251,84 @@ namespace Kestrel::Tests
                     std::cout << std::format("[CloudyShade] {} {} {} GPU ms: occlusion passes med={:.3f} p95={:.3f} | frame med={:.2f} p95={:.2f} p99={:.2f} (n={})\n",
                                              backend, pathName, shaded ? "new" : "old", a.Median, a.P95, w.Median, w.P95, w.P99, ao[static_cast<sizet>(shaded)].size());
                 }
+            }
+
+            if (const auto houses = Env::Get("OLO_CLOUDY_SHADE_HOUSES"))
+            {
+                std::istringstream list(*houses);
+                for (std::string house; std::getline(list, house, ',');)
+                {
+                    const auto colon = house.find(':');
+                    ASSERT_NE(colon, std::string::npos) << house;
+                    const auto name = house.substr(0, colon) + house.substr(colon + 1);
+                    // The restaurant's level ground takes every other building: what one costs and needs is not
+                    // the question here, so another one then stands in its place.
+                    C::PlacementCommand place;
+                    C::PlacementQuote quote;
+                    for (i32 i = 0; i < 24 && (i == 0 || !quote.Verdict.Accepted); ++i)
+                    {
+                        const glm::vec3 spot = valley + (24.0f + 6.0f * static_cast<f32>(i % 6)) * aside - 14.0f * static_cast<f32>(i / 6) * up;
+                        place = C::BuildingAt(ContentRef::FromId("kestrel.building.restaurant"), 0, spot.x, spot.z, glm::radians(std::stof(house.substr(colon + 1))));
+                        quote = C::QuotePlacement(*scene, place);
+                    }
+                    ASSERT_TRUE(quote.Verdict.Accepted) << house << ": " << quote.Verdict.Reason;
+                    place.QuotedCost = quote.Cost;
+                    place.Uses = quote.Required;
+                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, place));
+                    auto sites = scene->GetAllEntitiesWith<KestrelConstructionComponent>();
+                    auto& site = sites.get<KestrelConstructionComponent>(*sites.begin());
+                    auto& placed = site.Records.Last();
+                    const auto kind = "kestrel.building." + house.substr(0, colon);
+                    const auto* definition = GameModuleHost::GetActiveContent()->Database->Find(kind);
+                    ASSERT_NE(definition, nullptr) << kind;
+                    const glm::vec3 size(definition->GetVec3("Size").value());
+                    placed.Center.y += 0.5f * (size.y - placed.Size.y);
+                    placed.Size = size;
+                    placed.Definition = FString(kind);
+                    ++site.Revision;
+                    C::DrawBuildings(*scene);
+
+                    const glm::vec3 floor = placed.Center - glm::vec3(0.0f, 0.5f * size.y, 0.0f);
+                    const Shot views[]{ { name + "_Above", floor + glm::vec3(0.0f, 42.0f, 0.0f) + 0.1f * up, floor },
+                                        { name + "_Side", floor + 26.0f * aside - 22.0f * up + glm::vec3(0.0f, 12.0f, 0.0f), floor + glm::vec3(0.0f, 2.0f, 0.0f) } };
+                    for (const auto& view : views)
+                    {
+                        photograph("Cloudy", view, 60);
+                        // Where the house's own axes lie in the picture, to measure at the wall and beside it.
+                        const auto seen = camera.GetComponent<CameraComponent>().Camera.GetProjection() * glm::inverse(camera.GetComponent<TransformComponent>().GetTransform());
+                        const auto pixel = [&](glm::vec3 local)
+                        {
+                            const glm::vec3 world = floor + glm::mat3(glm::rotate(glm::mat4(1.0f), placed.TargetHeight, { 0.0f, 1.0f, 0.0f })) * local;
+                            const glm::vec4 clip = seen * glm::vec4(scene->AbsoluteToRebased(world), 1.0f);
+                            return glm::ivec2((0.5f + 0.5f * clip.x / clip.w) * kCaptureWidth, (0.5f - 0.5f * clip.y / clip.w) * kCaptureHeight);
+                        };
+                        for (const char side : { 'f', 'r', 'b', 'l' })
+                        {
+                            std::string line;
+                            std::array<std::array<f64, 2>, 2> snow{}; // the bank at the wall and the ground beside it, without and with the shade
+                            for (const f32 out : { -2.0f, -1.5f, -1.0f, -0.5f, -0.2f, 0.5f, 1.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f, 12.0f })
+                            {
+                                const f32 x = 0.5f * size.x + out;
+                                const f32 z = 0.5f * size.z + out;
+                                const f32 along = side == 'f' || side == 'b' ? 0.2f * size.x : 0.2f * size.z;
+                                const glm::ivec2 at = pixel(side == 'f' ? glm::vec3(along, 0.2f, z) : side == 'b' ? glm::vec3(-along, 0.2f, -z)
+                                                                                                  : side == 'r'   ? glm::vec3(x, 0.2f, -along)
+                                                                                                                  : glm::vec3(-x, 0.2f, along));
+                                line += std::format(" {} {} {}", out, at.x, at.y);
+                                if ((out != -0.5f && out != 1.0f) || at.x < 2 || at.y < 2 || at.x + 3 > static_cast<i32>(kCaptureWidth) || at.y + 3 > static_cast<i32>(kCaptureHeight))
+                                    continue;
+                                for (const bool shaded : { false, true })
+                                    snow[out > 0.0f][shaded] = MeanLuminance(pixels("Cloudy_" + view.Name, shaded), static_cast<u32>(at.x - 2), static_cast<u32>(at.y - 2), static_cast<u32>(at.x + 3), static_cast<u32>(at.y + 3));
+                            }
+                            // From above the eaves hide the bank. What is no snow is darker than that without the shade too.
+                            if (view.Name.ends_with("_Side") && snow[0][0] > 195.0 && snow[1][0] > 195.0)
+                                EXPECT_LE(snow[0][1] - snow[1][1], 25.0) << view.Name << ' ' << side << ": a bright rim along the wall";
+                            std::cout << std::format("[CloudyShade] at {} {} {}:{}\n", pathName, view.Name, side, line);
+                        }
+                    }
+                    ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kUndo, C::ObjectCommand{ placed.Id }));
+                }
+                return;
             }
 
             for (const auto& shot : shots)

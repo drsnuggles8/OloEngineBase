@@ -524,6 +524,32 @@ vec3 oloBounceAlbedoOnSnow(vec3 diffuseAlbedo, float closed)
     return mix(diffuseAlbedo, min(diffuseAlbedo, vec3(0.18, 0.22, 0.30)), closed);
 }
 
+// How far the three rules for snow under a closed sky hold at a pixel. The ground's snow cover (`snowWeight`) has
+// them everywhere. Snow that is part of a model, as a bank along a wall, has no such cover: it is white, lies
+// flat (`up`, the normal's Y) and sees little of the sky. The last keeps the snow on a roof out of it.
+float oloClosedSkyOnSnow(float snowWeight, vec3 albedo, float metallic, float up, float screenAO, float closed)
+{
+    float white = smoothstep(0.35, 0.5, min(albedo.r, min(albedo.g, albedo.b))) * (1.0 - metallic);
+    float lies = smoothstep(0.2, 0.5, up);
+    float hidden = 1.0 - smoothstep(0.5, 0.75, screenAO);
+    return closed * max(snowWeight, white * lies * hidden);
+}
+
+// The material AO of such snow. The ground's has the ridges round the valley in it, about a fifth of the sky. A
+// model cannot know them, and its snow bank would stay a bright rim beside the ground's shade.
+float oloMaterialAOOnSnow(float materialAO, float snowWeight, float closed, float closedOnSnow)
+{
+    return materialAO * (1.0 - 0.2 * clamp(closedOnSnow - closed * snowWeight, 0.0, 1.0));
+}
+
+// The sun's shadow on such snow. What a closed sky lets through of the sun comes from the whole sky: where a
+// house hides that, its shadow has already been counted, and with both the shadow's faint edge would be a
+// hard one between two shades. Out in the open, and under a clear sky, the shadow stays as it is.
+float oloSunShadowOnSnow(float shadow, float screenAO, float closed)
+{
+    return mix(shadow, 1.0, 0.85 * closed * (1.0 - smoothstep(0.5, 0.95, screenAO)));
+}
+
 // The share of the DIFFUSE ambient light that still arrives at that visibility
 // (#2215). What hides the sky is not black: it is lit and throws light back, and
 // near a crease it has about the surface's own colour. The cubic is the fit of

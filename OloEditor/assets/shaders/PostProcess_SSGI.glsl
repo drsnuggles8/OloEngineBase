@@ -323,11 +323,18 @@ void main()
         lightmapSample, worldPos, Nworld, Vworld, u_IrradianceMap,
         u_LadderParams.x > 0.5, u_LadderParams.y > 0.5, u_LadderParams.z);
     float closedOnSnow = 0.0;
+    float snowWeight = 0.0;
     if (u_AtmoParams0.w > 0.0 && u_TemporalParams.y > 0.5) // y: RT3 is there
-        closedOnSnow = clamp(texelFetch(u_GBufferVelocity, centerTexel, 0).a, 0.0, 1.0) * u_AtmoParams0.w;
+    {
+        // As DeferredLightingShared has it.
+        snowWeight = clamp(texelFetch(u_GBufferVelocity, centerTexel, 0).a, 0.0, 1.0);
+        closedOnSnow = oloGBufferFlagsMaterialKind(gbFlags) == OLO_MATERIAL_KIND_FOLIAGE
+                           ? snowWeight * u_AtmoParams0.w
+                           : oloClosedSkyOnSnow(snowWeight, albedo, metallic, Nworld.y, screenAO, u_AtmoParams0.w);
+    }
     vec3 ladderDiffuse =
         oloAmbientDiffuseFromRung(rung, albedo, metallic, roughness, Nworld, Vworld) *
-        oloBouncedVisibility(oloAmbientVisibilityOnSnow(gN.w, screenAO, closedOnSnow),
+        oloBouncedVisibility(oloAmbientVisibilityOnSnow(oloMaterialAOOnSnow(gN.w, snowWeight, u_AtmoParams0.w, closedOnSnow), screenAO, closedOnSnow),
                              oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow));
     // The weight a resolved ray's radiance is reflected with: the SAME weight the
     // rung applies to its own irradiance — the (1 - F)(1 - metallic) body-lobe
