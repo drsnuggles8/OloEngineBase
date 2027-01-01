@@ -63,7 +63,9 @@ SnowSettings:
 # Nor do flakes climb the picture (#2308), at any tilt and however the camera moves; the wind carries them at 1.5 m/s at most (#2281).
 # Snowflakes fall at about 1 m/s, rimed ones a third faster (Locatelli and Hobbs 1974). At the 6 m/s they had and 30 pictures a second one jumped past
 # its neighbours, and the eye took others for it: a tenth of the snow seemed to rise.
-PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5, FallsDownTheScreen: true, SnowFallSpeed: 1.2, MotionStreaks: true }
+# A storm (#2308): flakes up to 1.8 times as large, blurred snow falling in the middle distance, and banks of haze up to 3.5 times as thick as
+# the snowfall's own that cross the valley, so the mountain comes and goes. A few flakes have none of it, a steady snowfall a quarter or less.
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5, FallsDownTheScreen: true, SnowFallSpeed: 1.2, MotionStreaks: true, StormFlakeSize: 1.8, StormVeil: 1.0, StormHaze: 2.5 }
 Entities:
   - Entity: 173000000000001
     TagComponent:
