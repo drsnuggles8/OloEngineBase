@@ -31,6 +31,8 @@ namespace Kestrel::Construction
         // A second record whose deltas are left out: another record's foundation
         // on the changed ground.
         u64 Without = 0;
+        // Not zero: every record after this one is left out, as the ground was when it was built.
+        u64 Until = 0;
     };
 
     // The ground under a footprint. Ground is the parcel's authored height field

@@ -157,11 +157,11 @@ namespace Kestrel::PisteNetwork
         }
         component.State = std::move(network);
         ++component.Revision;
+        // The patrol first: only the runs it has checked are open to guests.
         for (const auto& [before, after] : split)
-        {
-            Guests::FollowPiste(scene, before, after);
             Patrol::FollowPiste(scene, before, after);
-        }
+        for (const auto& [before, after] : split)
+            Guests::FollowPiste(scene, before, after);
     }
 
     void CommitFits(Scene& scene, const TArray<PisteFit>& fits)

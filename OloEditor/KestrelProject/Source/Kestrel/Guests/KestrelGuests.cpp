@@ -3648,7 +3648,7 @@ namespace Kestrel::Guests
         const CalendarConfig config{}; // no need asks for it
         Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests),
                          guests->ScratchUtilities, guests->ScratchOptions };
-        bool moved = false;
+        bool moved = false, routed = false;
         for (Guest& guest : guests->Present)
         {
             // One that lies there keeps its segment: nobody splits that one (TrailDraft).
@@ -3657,6 +3657,9 @@ namespace Kestrel::Guests
             const auto was = std::ranges::find(before, guest.Where, &PisteNetwork::Stretch::Segment);
             if (was == before.end() || was->To <= was->From)
                 continue;
+            // The parts there are now, and after a load any at all.
+            if (!std::exchange(routed, true))
+                RefreshRouting(scene, guests->Routing, now);
             // What of the run it does from Since to WakeAt: all of it, or a part of it before or after a breather.
             const f64 breather = was->From + (was->To - was->From) * BreatherPermille(guest) / 1'000.0;
             const Halt halt = guest.Day.Standing;
@@ -3701,6 +3704,9 @@ namespace Kestrel::Guests
                 guest.Day.Injured = kInjuredAtRunEnd;
             moved = true;
         }
+        // The command that builds is not committed yet: the next tick reads its records.
+        if (routed)
+            guests->Routing.Valid = false;
         if (!moved)
             return;
         Rebuild(*guests);
