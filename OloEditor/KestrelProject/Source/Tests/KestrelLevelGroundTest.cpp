@@ -701,6 +701,59 @@ namespace Kestrel::Tests
         EXPECT_EQ(Cash(*m_Scene), cashBefore);
     }
 
+    // The real mountain's posts are 10 m apart and its slopes bend: a second tow at the least distance fits
+    // beside most tows all the same, without moving along the slope.
+    TEST_F(KestrelLevelGround, ASecondTowFitsBesideMostTowsOnTheRealMountain)
+    {
+        ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+        m_Scene->PinGameContent();
+        m_Scene->PrepareNewGameWorld({});
+        auto& clock = Clock::Ensure(*m_Scene);
+        clock.Pacing.Speed = 0;
+        clock.State.Now = 0;
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto* site = C::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        const auto today = Calendar::DateOf(clock.State.Now, Clock::ConfigOf(clock));
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*m_Scene), C::kBook, { today.Year, today.Month }, 5'000'000),
+                  Ledger::PostingError::None);
+
+        constexpr std::string_view kTow = "kestrel.lift.rope_tow";
+        const auto geometry = LiftLine::GeometryOf(Definition(kTow));
+        ASSERT_TRUE(geometry.has_value());
+        const f32 half = static_cast<f32>(geometry->CorridorHalfWidth);
+        const f32 spacing = static_cast<f32>(std::max({ 2.0 * LiftLine::SweptHalfWidth(*geometry, half) + LiftLine::kSideBySideMargin,
+                                                        geometry->BottomStation.Left + geometry->BottomStation.Right,
+                                                        geometry->TopStation.Left + geometry->TopStation.Right })) +
+                            0.05f;
+        const auto accepted = [&](glm::vec2 bottom, glm::vec2 top)
+        {
+            const std::array line{ bottom, top };
+            return C::QuotePlacement(*m_Scene, C::ShapeAt(C::Kind::Lift, ContentRef::FromId(kTow), 0, line, half)).Verdict.Accepted;
+        };
+        i32 asked = 0, fitting = 0;
+        for (i32 place = 0; place < 9 * 8; ++place)
+        {
+            const f32 angle = static_cast<f32>(place % 8) * std::numbers::pi_v<f32> / 4.0f;
+            const glm::vec2 along(std::sin(angle), std::cos(angle)), across(-along.y, along.x);
+            const glm::vec2 bottom = glm::vec2(322.0f, -1816.0f) + glm::vec2(static_cast<f32>(place / 8 % 3 - 1) * 53.0f, static_cast<f32>(place / 24 - 1) * 61.0f);
+            const glm::vec2 top = bottom + along * 140.0f;
+            if (!accepted(bottom, top))
+                continue;
+            Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, kTow, bottom, top));
+            for (const f32 side : { -spacing, spacing })
+            {
+                ++asked;
+                fitting += accepted(bottom + across * side, top + across * side) ? 1 : 0;
+            }
+            Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site->Records.Last().Id });
+        }
+        EXPECT_GE(asked, 20);
+        EXPECT_GT(2 * fitting, asked) << fitting << " of " << asked;
+    }
+
     // A command may ask what a record's ground moves before anything else has read the
     // height field: the first one after a load does.
     TEST_F(KestrelLevelGround, TheFirstQuestionAfterALoadFindsTheSameMovedGround)
@@ -871,26 +924,41 @@ namespace Kestrel::Tests
     // From an older save, or from the lift beside it: that fault does not open its line to everything.
     TEST_F(KestrelLevelGround, ALiftWithAFaultOfItsOwnStillKeepsItsGround)
     {
-        auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kCoarse);
-        Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, "kestrel.lift.t_bar", { 100, 40 }, { 100, 200 }));
-        // Where a hut would bank up the track between two towers: what moves a tower is refused either way.
-        const auto refusal = [&](f32 z)
+        // Where a building would bank up the track between two towers: what moves a tower is refused either way.
+        constexpr std::string_view kTrack = "under another lift: the";
+        sizet found = 0;
+        for (const std::string_view building : { "kestrel.building.hut", "kestrel.building.restaurant" })
         {
-            auto hut = C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, 109.0f, z);
-            return C::QuotePlacement(*m_Scene, hut).Verdict.Reason;
-        };
-        std::vector<f32> places;
-        for (f32 z = 60.0f; z <= 180.0f; z += 3.0f)
-        {
-            const auto reason = refusal(z);
-            if (reason.find("under another lift") != std::string::npos && reason.find("a support of") == std::string::npos)
-                places.push_back(z);
+            for (const f32 slope : { 0.2f, 0.3f })
+            {
+                for (const u32 resolution : { kCoarse, kFine })
+                {
+                    SCOPED_TRACE(std::format("{} on {} res={}", building, slope, resolution));
+                    auto scene = Scene::Create();
+                    scene->SetRenderingEnabled(false);
+                    scene->PinGameContent();
+                    auto& site = StartSlope(*scene, Slope(0.0f, slope), resolution);
+                    Apply(*scene, LiftTool::kBuildCommand, Lift(*scene, "kestrel.lift.rope_tow", { 100, 40 }, { 100, 180 }));
+                    const auto refusal = [&](glm::vec2 at)
+                    { return C::QuotePlacement(*scene, C::BuildingAt(ContentRef::FromId(building), 0, at.x, at.y)).Verdict.Reason; };
+                    std::vector<glm::vec2> places;
+                    for (f32 x = 104.0f; x <= 122.0f; x += 1.5f)
+                    {
+                        for (f32 z = 52.0f; z <= 168.0f; z += 4.0f)
+                        {
+                            if (refusal({ x, z }).find(kTrack) != std::string::npos)
+                                places.push_back({ x, z });
+                        }
+                    }
+                    found += places.size();
+                    for (auto& support : site.Records[0].Supports)
+                        support.Height += 20.0f; // higher than any rope tow's rope hangs
+                    for (const glm::vec2 at : places)
+                        EXPECT_NE(refusal(at).find("under another lift"), std::string::npos) << at.x << ", " << at.y << ": " << refusal(at);
+                }
+            }
         }
-        ASSERT_FALSE(places.empty());
-        for (auto& support : site.Records[0].Supports)
-            support.Height -= 20.0f; // its rope lies in the snow
-        for (const f32 z : places)
-            EXPECT_NE(refusal(z).find("under another lift"), std::string::npos) << z << ": " << refusal(z);
+        EXPECT_GT(found, 0u);
     }
 
     TEST_F(KestrelLevelGround, AnUndoneNeighbourLeavesWithTheGroundItStoodOn)

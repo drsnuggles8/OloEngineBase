@@ -48,6 +48,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <map>
 #include <numbers>
 #include <set>
 #include <string>
@@ -554,11 +555,13 @@ namespace Kestrel::Tests
             glm::vec2 b2 = b1 + right1 * towSpacing;
             glm::vec2 t2 = t1 + right1 * towSpacing;
             bool builtSideTow = false;
-            for (const f32 candSpacing : { towSpacing, 10.0f, 12.0f })
+            // As a player would: beside a tow, moved along the slope until it fits.
+            std::map<std::string, i32> refused;
+            for (const f32 candSpacing : { towSpacing, 10.0f, 12.0f, 15.0f })
             {
-                for (const f32 botShift : { 0.0f, 18.0f, 25.0f, -15.0f })
+                for (const f32 botShift : { 0.0f, 8.0f, -8.0f, 16.0f, -16.0f, 24.0f, -24.0f, 32.0f, -32.0f })
                 {
-                    for (const f32 topShift : { 0.0f, -15.0f, -30.0f, 15.0f })
+                    for (const f32 topShift : { 0.0f, 8.0f, -8.0f, 16.0f, -16.0f, 24.0f, -24.0f, 32.0f, -32.0f })
                     {
                         for (const TowSpec& candTow : towSpecs)
                         {
@@ -577,6 +580,8 @@ namespace Kestrel::Tests
                                     std::cout << "[OwnerSaveShot] Side-by-side probe lift #" << candTow.Id
                                               << " side=" << sideSign << " spacing=" << candSpacing << "m accepted=" << q.Verdict.Accepted
                                               << " reason=" << q.Verdict.Reason << "\n";
+                                if (!q.Verdict.Accepted)
+                                    ++refused[q.Verdict.Reason.substr(0, 44)];
                                 if (q.Verdict.Accepted)
                                 {
                                     b1 = cb1;
@@ -608,52 +613,8 @@ namespace Kestrel::Tests
                 if (builtSideTow)
                     break;
             }
-            if (!builtSideTow)
-            {
-                // Existing lifts' pistes/buildings crowd both sides of their stations; build a fresh
-                // pair of parallel rope tows at exact minimum people-safe spacing (8.55 m) in the
-                // open snowfield immediately left of Lift #1 (place of 5.png).
-                const glm::vec2 baseB = towSpecs[0].Bottom;
-                const glm::vec2 baseT = towSpecs[0].Top;
-                const glm::vec2 baseDir = glm::normalize(baseT - baseB);
-                const glm::vec2 baseRight(-baseDir.y, baseDir.x);
-                for (const f32 lat : { -28.0f, -36.0f, -44.0f })
-                {
-                    const glm::vec2 p1b = baseB + baseDir * 22.0f + baseRight * lat;
-                    const glm::vec2 p1t = p1b + baseDir * 110.0f;
-                    const std::array l1{ p1b, p1t };
-                    auto c1 = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, l1, towHalf);
-                    const auto q1 = C::QuotePlacement(*scene, c1);
-                    if (!q1.Verdict.Accepted)
-                        continue;
-                    c1.QuotedCost = q1.Cost;
-                    c1.Uses = q1.Required;
-                    Apply(*scene, LiftTool::kBuildCommand, c1);
-                    const u64 id1 = site->Records.Last().Id;
-                    const glm::vec2 p2b = p1b - baseRight * towSpacing;
-                    const glm::vec2 p2t = p1t - baseRight * towSpacing;
-                    const std::array l2{ p2b, p2t };
-                    auto c2 = C::ShapeAt(C::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, l2, towHalf);
-                    const auto q2 = C::QuotePlacement(*scene, c2);
-                    std::cout << "[OwnerSaveShot] Open-field pair lat=" << lat << " spacing=" << towSpacing
-                              << "m q2.accepted=" << q2.Verdict.Accepted << " reason=" << q2.Verdict.Reason << "\n";
-                    if (q2.Verdict.Accepted)
-                    {
-                        c2.QuotedCost = q2.Cost;
-                        c2.Uses = q2.Required;
-                        Apply(*scene, LiftTool::kBuildCommand, c2);
-                        b1 = p1b;
-                        t1 = p1t;
-                        b2 = p2b;
-                        t2 = p2t;
-                        dir1 = baseDir;
-                        right1 = baseRight;
-                        builtSideTow = true;
-                        break;
-                    }
-                    Apply(*scene, C::kUndo, C::ObjectCommand{ id1 });
-                }
-            }
+            for (const auto& [reason, count] : refused)
+                std::cout << "[OwnerSaveShot] refused " << count << " x " << reason << "\n";
             EXPECT_TRUE(builtSideTow) << "second rope tow beside existing tow must be accepted";
 
             // Warmup & Shot 1: both bottom stations + both parallel lines clearly in frame.
