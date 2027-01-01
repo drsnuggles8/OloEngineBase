@@ -101,7 +101,8 @@ namespace Kestrel::Guests
         u64 Facility = 0; // the building it rests or learns at now, zero otherwise
         u32 Hunger = 0;
         u32 Cold = 0;
-        u32 Fatigue = 0;
+        u32 Fatigue = 0; // the day's energy used up, against Energy::kDayOfStamina times its stamina
+        u16 Spent = 0;   // strength used up, of Energy::kFull: gone and back in minutes (KestrelEnergy.h)
         u16 Complaints = 0;
         u8 Ate = 0;
         u8 Injured = 0; // 0, or one of the three above while on the run

@@ -101,7 +101,7 @@ namespace OloEngine
                 return Incompatibility{ "made by a game this project does not run",
                                         "This save was made by a game this project does not run." };
             }
-            if (module && header.GameModuleSaveVersion != module->GetSaveVersion())
+            if (module && !module->LoadsSaveVersion(header.GameModuleSaveVersion))
             {
                 return Incompatibility{ std::format("{} save version {}; this build loads {}", name, header.GameModuleSaveVersion, module->GetSaveVersion()),
                                         std::format("This save was made by another version of {} (save version {}; this build loads {}).",

@@ -1223,7 +1223,7 @@ namespace OloEngine
                                module->GetModuleName());
                 return SaveGameRestoreResult::IncompatibleModuleVersion;
             }
-            if (savedModule->SaveVersion != module->GetSaveVersion())
+            if (!module->LoadsSaveVersion(savedModule->SaveVersion))
             {
                 OLO_CORE_ERROR("[SaveGameSerializer] This save is {} save version {}; this build loads only version {}. Saves are "
                                "not migrated. The scene is unchanged.",
@@ -1470,7 +1470,15 @@ namespace OloEngine
             if (restoredContent)
                 staging->GetGameState().Content = restoredContent;
             const GameStateDigest restoredDigest = GameModuleHost::GetActive()->GetStateDigest()(*staging);
-            if (!(restoredDigest == *savedModule->Digest))
+            // A save of an older version that this module still reads (GameModuleRegistry::SetSaveVersion) can carry
+            // the digest of an older recipe, which no world reproduces today.
+            const bool olderRecipe = savedModule->SaveVersion != GameModuleHost::GetActive()->GetSaveVersion() &&
+                                     (restoredDigest.Version != savedModule->Digest->Version || restoredDigest.SchemaFingerprint != savedModule->Digest->SchemaFingerprint);
+            if (olderRecipe)
+                OLO_CORE_WARN("[SaveGameSerializer] This save is of the older save version {}. Its state digest {} was made by another recipe "
+                              "than today's, so the restored world is not compared with it.",
+                              savedModule->SaveVersion, savedModule->Digest->ToString());
+            else if (!(restoredDigest == *savedModule->Digest))
             {
                 OLO_CORE_ERROR("[SaveGameSerializer] The restored world does not reproduce the save's state digest (saved {}, "
                                "restored {}). The save is refused and the scene is unchanged.",

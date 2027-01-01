@@ -7,6 +7,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Lifts/KestrelLiftWind.h"
@@ -90,7 +91,9 @@ namespace Kestrel::Guests
         // 3: the way in and out and the coaches' runs (#2209).
         // 4: why a guest stands about, and its breaks because of a queue (#2293).
         // 5: who sits on a terrace or found every place full, and which place was (#2318).
-        constexpr u32 kSaveVersion = 5;
+        constexpr u32 kSaveVersion = 6;
+        // The oldest that is still read (KestrelModule.h). 5 knows no strength: its guests are rested.
+        constexpr u32 kOldestSaveVersion = 5;
         constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 8 + 4;
         constexpr u32 kFoodPlaceBytes = 8 + 2 * 4;
         constexpr u32 kMaxFoodPlaces = 1u << 16;
@@ -339,25 +342,56 @@ namespace Kestrel::Guests
             return std::nullopt;
         }
 
+        // How long a breather beside the run lasts (#2358): longer the more tired it is, per mille of its strength, and the worse it skis.
+        u64 BreatherSeconds(const Guest& guest, u32 tired)
+        {
+            return 25u + BreatherPermille(guest) % 55u + (tired + 1'000u - std::min<u32>(guest.Skill, 1'000u)) * 45u / 2'000u;
+        }
+
+        // What `seconds` of what the guest does take from its energy, or give back (KestrelEnergy.h). A ride is not in it: see
+        // TakeHandoffs.
+        void SpendEnergy(const Context& context, Guest& guest, u32 seconds)
+        {
+            auto& day = guest.Day;
+            const bool stands = day.Standing == Halt::Looking || day.Standing == Halt::Queue || day.Standing == Halt::Breather;
+            if (guest.Act == Activity::Skiing && !stands)
+            {
+                const auto& segments = context.Guests.Routing.Segments;
+                const auto run = std::ranges::lower_bound(segments, guest.Where, {}, &RoutingSegment::Id);
+                const u32 rank = run != segments.end() && run->Id == guest.Where && run->AssessedRank ? std::min<u32>(run->AssessedRank, 3) : Tuning::kUnratedRank;
+                day.Fatigue += seconds * Energy::kDaySkiing;
+                day.Spent = static_cast<u16>(Energy::Load(day.Spent, Energy::RunLevel(guest.Skill, Tuning::kRankChallenge[rank]), seconds));
+                return;
+            }
+            day.Fatigue += stands ? 0u : seconds * Energy::kDayStanding;
+            day.Spent = static_cast<u16>(Energy::Rest(day.Spent, Energy::Floor(day.Fatigue, guest.StaminaSeconds), seconds, stands ? Energy::kStandHalf : Energy::kMoveHalf));
+        }
+
+        // The ride it got off from: held on to, or sat in.
+        void RideLift(const Lifts::Lift& lift, Guest& guest, u32 seconds)
+        {
+            const auto* effort = Energy::EffortOf(lift.Type.ToView());
+            if (!effort)
+            {
+                static std::once_flag said;
+                std::call_once(said, [&]
+                               { OLO_ERROR("[Kestrel.Guests] Nobody knows what a ride on a lift of type {} takes from a guest: it takes nothing. Give it a row in Energy::kLifts", lift.Type.ToView()); });
+                return;
+            }
+            auto& day = guest.Day;
+            day.Fatigue += effort->RestHalfSeconds ? 0u : seconds * Energy::kDayHolding;
+            day.Spent = static_cast<u16>(Energy::Ride(*effort, day.Spent, Energy::Floor(day.Fatigue, guest.StaminaSeconds), guest.Skill, lift.LengthMetres, lift.RiseMetres, seconds));
+        }
+
         // Accrue the interval exactly once, including waits. A sheltered
         // break advances the wake clock without accruing outdoor exposure.
-        void AccrueNeeds(Context& context, Guest& guest, u64 at)
+        // `active`: how much of the interval SpendEnergy is asked for, all of it unless part was a ride.
+        void AccrueNeeds(Context& context, Guest& guest, u64 at, u32 active = std::numeric_limits<u32>::max())
         {
             auto& day = guest.Day;
             const auto seconds = static_cast<u32>(std::min<u64>(at - std::min(at, guest.Since), kSecondsPerDay));
             day.Hunger += seconds;
-            const bool breather = day.Standing == Halt::Breather;
-            const bool rests = day.Standing == Halt::Looking || day.Standing == Halt::Queue || breather || guest.Act == Activity::WithLift;
-            if (breather)
-            {
-                const u32 recover = seconds * 2u;
-                day.Fatigue = day.Fatigue > recover ? day.Fatigue - recover : 0u;
-            }
-            else
-            {
-                day.Fatigue += seconds * (guest.Act == Activity::Skiing ? 5u : rests ? 0u
-                                                                                     : 1u);
-            }
+            SpendEnergy(context, guest, std::min(seconds, active));
             const u32 before = day.Cold;
             for (u64 from = at - seconds; from < at;)
             {
@@ -814,20 +848,20 @@ namespace Kestrel::Guests
             // runs; strong skiers rarely, and nobody stops on a very short run or on the way to a hut.
             if (guest.Day.Injured == 0 && guest.Leaving == Departure::None && guest.Day.SentOn == 0 && segment.Travel >= 20)
             {
-                const u32 fatigueShare = static_cast<u32>(std::min<u64>(
-                    1'000ull, static_cast<u64>(guest.Day.Fatigue) * 1'000ull / std::max<u64>(6ull * guest.StaminaSeconds, 1ull)));
+                // As much of its strength as will be gone at the place where it would stop.
+                const u32 place = BreatherPermille(guest);
+                const u32 tired = Energy::Load(guest.Day.Spent, Energy::RunLevel(guest.Skill, Tuning::kRankChallenge[std::clamp<u32>(segment.AssessedRank, 1, 3)]), runSeconds * place / 1'000u) / (Energy::kFull / 1'000);
                 const u32 weakness = 1'000u - std::min<u32>(guest.Skill, 1'000u);
                 const u32 weakCurve = weakness * weakness / 1'000u; // experts stop rarely; beginners/intermediates stop clearly more often
                 const u32 lengthFactor = std::min<u32>(1'000u, (segment.Travel - 15u) * 1'000u / 60u);
                 const u32 steepPercent = segment.AssessedRank >= 3 ? 130u : segment.AssessedRank == 2 ? 100u
                                                                                                       : 75u;
-                const u32 rawChance = (20u + fatigueShare * 260u / 1'000u + weakCurve * 340u / 1'000u) * lengthFactor / 1'000u * steepPercent / 100u;
-                const u32 chance = std::min<u32>(450u, guest.Skill >= 650u && fatigueShare < 500u ? rawChance / 3u : rawChance);
+                const u32 rawChance = (20u + tired * 260u / 1'000u + weakCurve * 340u / 1'000u) * lengthFactor / 1'000u * steepPercent / 100u;
+                const u32 chance = std::min<u32>(450u, guest.Skill >= 650u && tired < 500u ? rawChance / 3u : rawChance);
                 auto breatherRng = KestrelRng::FromSeed(context.Rng.State ^ guest.Id, at ^ segment.Id ^ 0xB4EA7E4ull);
                 if (breatherRng.UniformU32(1'000u) < chance)
                 {
-                    const u32 place = BreatherPermille(guest);
-                    const u64 pause = 25u + (place % 55u) + (fatigueShare + weakness) * 45u / 2'000u;
+                    const u64 pause = BreatherSeconds(guest, tired);
                     const u64 close = CloseOf(context.Config, at);
                     if (at + runSeconds + pause + Tuning::kReturnMarginSeconds < close)
                     {
@@ -948,25 +982,29 @@ namespace Kestrel::Guests
             return true;
         }
 
-        // Just off a lift: most guests (~70%) ski off at once; a smaller share stops beside the start
-        // of the run (#2358, #2293), preserving the overall break budget so #2293 queue targets hold.
+        void Serve(Context& context, Guest& guest, Seat seat, u64 at, bool buy);
+
+        // Just off a lift: most ski off at once. How many stop, and for how long, goes by the strength they have left
+        // (#2358): nearly nobody is out of breath from a chair, most are from a long steep T-bar.
         bool LookRound(Context& context, Guest& guest, u64 at, u32 node, u32 home)
         {
-            const u32 mean = MeanLookSeconds(guest);
-            const u32 fatigueShare = static_cast<u32>(std::min<u64>(
-                1'000ull, static_cast<u64>(guest.Day.Fatigue) * 1'000ull / std::max<u64>(6ull * guest.StaminaSeconds, 1ull)));
-            // Most ski off at once (~65%); a smaller share stops beside the start of the run (#2358, #2293).
-            const u32 stopPermille = 260u + (mean - std::min(mean, Tuning::kLookMin)) * 120u / std::max(Tuning::kLookMax - Tuning::kLookMin, 1u) +
-                                     fatigueShare * 80u / 1'000u;
-            if (context.Rng.UniformU32(1'000u) >= stopPermille)
+            if (context.Rng.UniformU32(1'000u) >= Energy::StopPermille(guest.Day.Spent))
                 return false;
-            const u32 minPause = std::max(Tuning::kLookLeast, mean * 3u / 5u);
-            const u32 maxPause = std::min(2u * Tuning::kLookMax, mean * 8u / 5u);
-            const u32 seconds = minPause + context.Rng.UniformU32(maxPause - minPause + 1u);
+            const u32 seconds = Energy::StopSeconds(guest.Day.Spent, 50 + context.Rng.UniformU32(101));
+            const bool inside = context.Rng.UniformU32(100) < Energy::kStopInside;
+            const u64 done = at + Tuning::kBreak, close = CloseOf(context.Config, at);
+            if (inside && done < close && GetsHome(context.Guests.Routing, TierOf(guest.Skill), home, node, done, close, Tuning::kReturnMarginSeconds))
+            {
+                // Where a hut stands there and has a seat to spare. Shelter only: nobody is sold a meal for being tired.
+                if (const auto seat = FreeSeat(context, node, at, false, true))
+                {
+                    guest.Day.Standing = Halt::Looking;
+                    Serve(context, guest, *seat, at, false);
+                    return true;
+                }
+            }
             return StandAbout(context, guest, at, node, home, Halt::Looking, seconds);
         }
-
-        void Serve(Context& context, Guest& guest, Seat seat, u64 at, bool buy);
 
         // The queue at `lift` is longer than the guest waits, and no other lift will do: a break,
         // inside where a restaurant or hut by the station has a seat, and in the end home (#2293).
@@ -1214,7 +1252,9 @@ namespace Kestrel::Guests
             day.FullLooks = 0;
             day.SentOn = 0;
             day.Cold = 0;
-            day.Fatigue /= 2;
+            // Without a meal a break brings less of the day back (an estimate): sitting alone does not fill anybody up.
+            day.Fatigue = buy ? day.Fatigue / 2 : day.Fatigue * 3 / 4;
+            day.Spent = static_cast<u16>(Energy::Rest(day.Spent, Energy::Floor(day.Fatigue, guest.StaminaSeconds), Tuning::kBreak, Energy::kInsideHalf));
             guest.Since = at;
             guest.WakeAt = at + Tuning::kBreak;
             SetActivity(context.Guests, guest, Activity::Resting);
@@ -1539,10 +1579,7 @@ namespace Kestrel::Guests
                     guest.SkiedSeconds += static_cast<u32>(std::min<u64>(guest.WakeAt - guest.Since, std::numeric_limits<u32>::max() - guest.SkiedSeconds));
                     if (stillOpen)
                     {
-                        const u32 fatigueShare = static_cast<u32>(std::min<u64>(
-                            1'000ull, static_cast<u64>(guest.Day.Fatigue) * 1'000ull / std::max<u64>(6ull * guest.StaminaSeconds, 1ull)));
-                        const u32 weakness = 1'000u - std::min<u32>(guest.Skill, 1'000u);
-                        const u64 pause = 25u + (BreatherPermille(guest) % 55u) + (fatigueShare + weakness) * 45u / 2'000u;
+                        const u64 pause = BreatherSeconds(guest, guest.Day.Spent / (Energy::kFull / 1'000));
                         guest.Day.Standing = Halt::Breather;
                         guest.Since = at;
                         guest.WakeAt = at + pause;
@@ -1606,24 +1643,10 @@ namespace Kestrel::Guests
                     continue;
                 const PisteNetwork::Segment* line = SegmentOf(context, handoff.Lift);
                 const u64 joined = guest->Since;
-                AccrueNeeds(context, *guest, handoff.At);
-                // Seated aerial lifts (chairlifts) actively let guests rest during the ride;
-                // surface lifts (drag lifts / rope tows) add no fatigue (AccrueNeeds).
-                if (handoff.Kind == Lifts::HandoffKind::Delivered)
-                {
-                    if (const Lifts::Lift* record = LiftRecord(context, handoff.Lift))
-                    {
-                        const auto content = Content::ForScene(context.World);
-                        const ContentDefinition* def = content ? content->Find(record->Type.ToView()) : nullptr;
-                        const auto machine = def ? Lifts::MachineOf(*def) : std::nullopt;
-                        if (machine && machine->Aerial)
-                        {
-                            const u32 rideSec = static_cast<u32>(std::min<u64>(handoff.At - std::min(handoff.At, handoff.Boarded), kSecondsPerDay));
-                            const u32 recover = rideSec * 2u;
-                            guest->Day.Fatigue = guest->Day.Fatigue > recover ? guest->Day.Fatigue - recover : 0u;
-                        }
-                    }
-                }
+                const u64 boarded = handoff.Kind == Lifts::HandoffKind::Delivered ? std::clamp(handoff.Boarded, std::min(joined, handoff.At), handoff.At) : handoff.At;
+                AccrueNeeds(context, *guest, handoff.At, static_cast<u32>(std::min<u64>(boarded - std::min(boarded, joined), kSecondsPerDay)));
+                if (const Lifts::Lift* record = boarded < handoff.At ? LiftRecord(context, handoff.Lift) : nullptr)
+                    RideLift(*record, *guest, static_cast<u32>(std::min<u64>(handoff.At - boarded, kSecondsPerDay)));
                 SetActivity(context.Guests, *guest, Activity::Deciding);
                 guest->Since = handoff.At;
                 guest->WakeAt = handoff.At;
@@ -2139,7 +2162,7 @@ namespace Kestrel::Guests
 
         // ── Save ────────────────────────────────────────────────────────────
 
-        void SerializeGuest(FArchive& ar, Guest& guest)
+        void SerializeGuest(FArchive& ar, Guest& guest, u32 version)
         {
             u8 act = static_cast<u8>(guest.Act);
             u8 leaving = static_cast<u8>(guest.Leaving);
@@ -2151,6 +2174,8 @@ namespace Kestrel::Guests
             ar << about << guest.FromVillage << guest.HoldsPass << guest.Spot;
             auto& day = guest.Day;
             ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured;
+            if (version >= 6)
+                ar << day.Spent;
             u8 standing = static_cast<u8>(day.Standing);
             ar << standing << day.QueueBreaks << day.SeekSeatAt << day.Outside << day.FullLooks << day.SentOn << day.MissedToday;
             if (ar.IsLoading())
@@ -2187,7 +2212,7 @@ namespace Kestrel::Guests
             if (guest.Home == 0 || guest.Where == 0 || guest.Skill > 1'000 || guest.Mood > 1'000 || guest.Budget < 0 || guest.StaminaSeconds == 0)
                 return "a guest's characteristics are out of range";
             const auto& day = guest.Day;
-            if (day.Hunger > kSecondsPerDay || day.Cold > 4 * kSecondsPerDay || day.Fatigue > 5 * kSecondsPerDay ||
+            if (day.Hunger > kSecondsPerDay || day.Cold > 4 * kSecondsPerDay || day.Fatigue > 5 * kSecondsPerDay || day.Spent > Energy::kFull ||
                 day.Complaints >= (1u << kReasons) || day.Ate > 1 || day.Injured > kDown || (day.Injured && guest.Act != Activity::Skiing))
                 return "a guest's needs, reasons or injury are out of range";
             if (static_cast<u8>(day.Standing) >= static_cast<u8>(Halt::Count) || day.QueueBreaks > Tuning::kQueueBreaks)
@@ -2240,11 +2265,11 @@ namespace Kestrel::Guests
         {
             u32 version = kSaveVersion;
             ar << version;
-            if (ar.IsLoading() && version != kSaveVersion)
+            if (ar.IsLoading() && (version < kOldestSaveVersion || version > kSaveVersion))
             {
-                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads format {}. The load is refused rather than "
+                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads formats {} to {}. The load is refused rather than "
                           "misreading the guests on the mountain: load a save made by this build, or start a new game.",
-                          version, kSaveVersion);
+                          version, kOldestSaveVersion, kSaveVersion);
                 guests = {};
                 ar.SetError();
                 return;
@@ -2326,7 +2351,7 @@ namespace Kestrel::Guests
                 guests.Present.SetNum(static_cast<i32>(count));
                 for (Guest& guest : guests.Present)
                 {
-                    SerializeGuest(ar, guest);
+                    SerializeGuest(ar, guest, version);
                     if (ar.IsError())
                         break;
                 }
@@ -2336,7 +2361,7 @@ namespace Kestrel::Guests
                 for (Guest& guest : guests.Present)
                 {
                     if (guest.Act != Activity::Departed)
-                        SerializeGuest(ar, guest);
+                        SerializeGuest(ar, guest, version);
                 }
             }
             if (!ar.IsLoading())
@@ -2522,6 +2547,7 @@ namespace Kestrel::Guests
             hasher.WriteU32(day.Hunger);
             hasher.WriteU32(day.Cold);
             hasher.WriteU32(day.Fatigue);
+            hasher.WriteU16(day.Spent);
             hasher.WriteU16(day.Complaints);
             hasher.WriteU8(day.Ate);
             hasher.WriteU8(day.Injured);
@@ -2560,16 +2586,6 @@ namespace Kestrel::Guests
         return -std::abs(challenge - wanted) / static_cast<i32>(Tuning::kFitStep);
     }
 
-    u32 MeanLookSeconds(const Guest& guest)
-    {
-        // Two halves of the span: what stamina it lacks, and what patience it has.
-        constexpr u64 kSpan = Tuning::kLookMax - Tuning::kLookMin;
-        const u64 weak = Tuning::kStaminaMax - std::clamp(guest.StaminaSeconds, Tuning::kStaminaMin, Tuning::kStaminaMax);
-        const u64 calm = Tuning::kPatienceMax - std::clamp<u32>(guest.Patience, Tuning::kPatienceMin, Tuning::kPatienceMax);
-        return static_cast<u32>(Tuning::kLookMin + kSpan * weak / (2 * (Tuning::kStaminaMax - Tuning::kStaminaMin)) +
-                                kSpan * calm / (2 * (Tuning::kPatienceMax - Tuning::kPatienceMin)));
-    }
-
     u32 QueueLimitSeconds(const Guest& guest)
     {
         // Patience counts the points a queue costs: the most is the least patient.
@@ -2586,7 +2602,7 @@ namespace Kestrel::Guests
         if (seats == 0)
             return 0;
         const u64 ridersPerHour = static_cast<u64>(Lifts::MachineCapacityPerHour(machine)) * 10'000 / seats;
-        const u64 round = Tuning::kShortQueueSeconds + Lifts::RideSeconds(machine, lengthMetres) + (Tuning::kLookMin + Tuning::kLookMax) / 2 +
+        const u64 round = Tuning::kShortQueueSeconds + Lifts::RideSeconds(machine, lengthMetres) + Tuning::kMeanStopSeconds +
                           lengthMetres / Tuning::kLineMetresPerSecond;
         return static_cast<u32>(std::min<u64>(ridersPerHour * round / 3'600, std::numeric_limits<u32>::max()));
     }

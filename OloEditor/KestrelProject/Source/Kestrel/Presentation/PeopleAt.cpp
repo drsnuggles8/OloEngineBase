@@ -2,6 +2,8 @@
 
 #include "Kestrel/Presentation/PeopleAt.h"
 
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
@@ -120,6 +122,46 @@ namespace Kestrel::PeopleAt
             return "On the way";
         }
 
+        // From so much used up on, its legs are tired, and it shows (Guests::Energy).
+        constexpr u32 kTired = 3 * Guests::Energy::kFull / 10;
+
+        // Why it stops at the top of a lift: tired from the ride, if that alone wears a fresh guest out, or from the day, or not at all.
+        [[nodiscard]] std::string_view Stops(const Scene& scene, const Guests::Guest& guest)
+        {
+            constexpr u32 kWears = 15 * Guests::Energy::kFull / 100;
+            constexpr u32 kLong = 4 * 60; // seconds
+            constexpr u32 kSteep = 300;   // per mille
+            const auto* lifts = Lifts::Find(scene);
+            const auto* lift = lifts ? Lifts::FindLift(*lifts, guest.Recent[0]) : nullptr;
+            const auto* effort = lift ? Guests::Energy::EffortOf(lift->Type.ToView()) : nullptr;
+            const auto content = Content::ForScene(scene);
+            const auto* type = effort && content ? content->Find(lift->Type.ToView()) : nullptr;
+            const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
+            if (machine && effort->RestHalfSeconds == 0)
+            {
+                const u32 ride = Lifts::RideSeconds(*machine, lift->LengthMetres);
+                if (Guests::Energy::Ride(*effort, 0, 0, guest.Skill, lift->LengthMetres, lift->RiseMetres, ride) >= kWears)
+                {
+                    const bool rope = lift->Type.ToView() == "kestrel.lift.rope_tow";
+                    if (ride >= kLong)
+                        return rope ? "Rests, tired from the long rope tow" : "Rests, tired from the long T-bar";
+                    if (static_cast<u64>(lift->RiseMetres) * 1'000 >= static_cast<u64>(kSteep) * lift->LengthMetres)
+                        return rope ? "Rests, tired from the steep rope tow" : "Rests, tired from the steep T-bar";
+                    return rope ? "Rests, tired from the rope tow" : "Rests, tired from the T-bar";
+                }
+            }
+            return guest.Day.Spent >= kTired ? "Rests tired legs" : "Looks at the view";
+        }
+
+        // Sat in a chair, somebody tired gets their strength back.
+        [[nodiscard]] bool RestsOnTheWayUp(const Scene& scene, const Guests::Guest& guest)
+        {
+            const auto* lifts = Lifts::Find(scene);
+            const auto* lift = lifts ? Lifts::FindLift(*lifts, guest.Where) : nullptr;
+            const auto* effort = lift ? Guests::Energy::EffortOf(lift->Type.ToView()) : nullptr;
+            return effort && effort->RestHalfSeconds != 0 && guest.Day.Spent >= kTired;
+        }
+
         [[nodiscard]] std::string_view Doing(const Scene& scene, const Guests::Guest& guest)
         {
             if (guest.Act == Guests::Activity::Brought)
@@ -129,7 +171,9 @@ namespace Kestrel::PeopleAt
             switch (guest.Act)
             {
                 case Guests::Activity::WithLift:
-                    return Rides(scene, guest) ? "Rides the lift" : "Waits for the lift";
+                    if (!Rides(scene, guest))
+                        return "Waits for the lift";
+                    return RestsOnTheWayUp(scene, guest) ? "Rides the lift and rests" : "Rides the lift";
                 case Guests::Activity::Learning:
                     return "In a ski lesson";
                 case Guests::Activity::Resting:
@@ -156,7 +200,7 @@ namespace Kestrel::PeopleAt
             switch (guest.Day.Standing)
             {
                 case Guests::Halt::Looking:
-                    return "Catches their breath and looks around";
+                    return Stops(scene, guest);
                 case Guests::Halt::Queue:
                     return "Waits for the queue to get shorter";
                 default:

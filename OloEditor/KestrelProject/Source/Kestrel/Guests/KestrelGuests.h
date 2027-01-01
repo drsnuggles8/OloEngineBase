@@ -132,12 +132,6 @@ namespace Kestrel::Guests
         // Diversion: at its target's bottom station a guest chooses again only when
         // the queue it sees is this much longer than the wait the lift posts.
         inline constexpr u32 kSurpriseSeconds = 5 * 60;
-        // A stop at the top after a ride: its mean lies between these, by how little stamina and how
-        // much patience the guest has, and each is drawn from nothing to twice that. One shorter
-        // than the last is none.
-        inline constexpr u32 kLookMin = 2 * 60;
-        inline constexpr u32 kLookMax = 7 * 60;
-        inline constexpr u32 kLookLeast = 20;
         // The longest queue a guest joins: the most impatient's and the most patient's.
         inline constexpr u32 kQueueLimitMin = 16 * 60;
         inline constexpr u32 kQueueLimitMax = 34 * 60;
@@ -150,6 +144,8 @@ namespace Kestrel::Guests
         inline constexpr i32 kQueueLeaveMood = 200;
         // What GuestsADay calls no long queue, and the metres of lift line a guest skis down a second.
         inline constexpr u32 kShortQueueSeconds = 2 * 60;
+        // And a guest's stops at the top, shared out over all of its rides (KestrelEnergy.h).
+        inline constexpr u32 kMeanStopSeconds = 60;
         inline constexpr u32 kLineMetresPerSecond = 5;
         // A guest plans to be home this long before the lifts close when a lift
         // is on its way home (queues on the way are not foreseen).
@@ -300,8 +296,7 @@ namespace Kestrel::Guests
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
     [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
 
-    // The mean stop of this guest at the top after a ride, and the longest queue it joins, in seconds.
-    [[nodiscard]] u32 MeanLookSeconds(const Guest& guest);
+    // The longest queue this guest joins, in seconds.
     [[nodiscard]] u32 QueueLimitSeconds(const Guest& guest);
     // About how many guests a lift of this machine and length keeps moving in a day without a long
     // queue: the riders it carries of the given beginner, intermediate and expert shares (percent),

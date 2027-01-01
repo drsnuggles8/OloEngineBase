@@ -206,7 +206,10 @@ namespace OloEngine
         // restored, backed up, and reported; there are no migrations (KESTREL
         // decision D-6). Bump it once per change to any block's layout. A module
         // that never sets it saves version 1.
-        void SetSaveVersion(u32 version);
+        // A module whose blocks still read what an older version wrote names the
+        // oldest such version in `oldest`. The state digest of an older save is
+        // compared only if the module's digest has not changed since either.
+        void SetSaveVersion(u32 version, u32 oldest = 0);
 
         // Initialize authoritative inputs after the scene has been loaded and its
         // transforms propagated, before runtime script callbacks.
@@ -340,6 +343,11 @@ namespace OloEngine
             return m_SaveVersion;
         }
 
+        [[nodiscard]] bool LoadsSaveVersion(u32 version) const
+        {
+            return version >= m_OldestSaveVersion && version <= m_SaveVersion;
+        }
+
         [[nodiscard]] const GameFixtureHooks& GetFixtureHooks() const
         {
             return m_FixtureHooks;
@@ -397,6 +405,7 @@ namespace OloEngine
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
         u32 m_SaveVersion = 1;
+        u32 m_OldestSaveVersion = 1;
         bool m_SaveVersionSet = false;
         GameWorldStartFn m_WorldStart = nullptr;
         GameWorldRebaseFn m_WorldRebase = nullptr;

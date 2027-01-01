@@ -569,7 +569,9 @@ namespace Kestrel::Tests
 
         EXPECT_GT(deliveries, 50u) << "control: guests rode lifts";
         EXPECT_LT(stopShare, 40.0) << "most guests should ski off at once instead of stopping at the top";
-        EXPECT_LE(avgLiftFatigue, 1.0) << "lift rides should not exhaust guests";
+        // All of the save's lifts are held on to (KestrelEnergy.h).
+        EXPECT_GT(avgLiftFatigue, 0.0) << "holding on costs something of the day";
+        EXPECT_GT(stopShare, 10.0) << "some do stop";
     }
 
     // #2358 point 2: on a long run, tired/weaker guests take breathers at the edge of the run

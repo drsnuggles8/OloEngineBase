@@ -15,6 +15,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
+#include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -45,6 +46,7 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <iostream>
 #include <map>
 #include <set>
 #include <string>
@@ -1286,6 +1288,64 @@ namespace Kestrel::Tests
         EXPECT_EQ(GuestsOf(*m_Scene).Day.Complaints[static_cast<u32>(G::Reason::Weather)], 1u);
     }
 
+    // #2358: the kind of lift decides who needs a stop at its top. All of them are rested before this, their first, ride.
+    TEST_F(KestrelGuests, ALongSteepTBarTiresAndAChairDoesNot)
+    {
+        struct Top
+        {
+            u32 Came = 0;
+            u32 Stop = 0;
+            u64 Spent = 0;
+        };
+        const auto ride = [](Scene& scene, std::string_view type, u32 length, u32 rise)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 10'000 + static_cast<i32>(length) * 100);
+            mountain.Lift(101, 10, 11, type, length);
+            // The ground here is flat.
+            const_cast<L::Lift*>(L::FindLift(*L::Find(scene), 101))->RiseMetres = rise;
+            mountain.Run(201, kHome, 10, 60, 1);
+            mountain.Run(211, 10, kHome, 60, 1);
+            mountain.Run(221, 11, 10, 300, 1);
+            RunUntil(scene, At(9));
+            for (u32 i = 0; i < 300; ++i)
+                OneVisitor(scene).Where = 10;
+            Top top;
+            std::set<u64> came;
+            RunSampled(scene, At(10, 30), [&]
+                       {
+                           for (const auto& guest : GuestsOf(scene).Present)
+                           {
+                               if (guest.Rides != 1 || !came.insert(guest.Id).second)
+                                   continue;
+                               ++top.Came;
+                               const bool stops = guest.Day.Standing == G::Halt::Looking;
+                               top.Stop += stops ? 1 : 0;
+                               top.Spent += stops ? guest.Day.Spent : 0;
+                           } });
+            std::cout << std::format("[Energy] {} {} m, {} m up: {} of {} stop, {} used up\n", type, length, rise, top.Stop, top.Came, top.Stop ? top.Spent / top.Stop : 0);
+            EXPECT_GE(top.Came, 200u);
+            return top;
+        };
+        const auto fresh = []
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            return scene;
+        };
+        const auto bar = ride(*m_Scene, "kestrel.lift.t_bar", 1'080, 500), chair = ride(*fresh(), "kestrel.lift.double_chair", 1'080, 500), tow = ride(*fresh(), "kestrel.lift.rope_tow", 250, 40);
+        EXPECT_EQ(chair.Spent, 0u);
+        EXPECT_LE(chair.Stop * 100, chair.Came * 20);
+        EXPECT_LE(tow.Stop * 100, tow.Came * 20) << "a short tow";
+        EXPECT_GE(bar.Stop * chair.Came * 10, chair.Stop * bar.Came * 15) << "half again as many at least";
+        ASSERT_GT(bar.Stop, 0u);
+        const u32 six = G::Energy::Ride(*G::Energy::EffortOf("kestrel.lift.t_bar"), 0, 0, 350, 1'080, 500, 360);
+        EXPECT_NEAR(static_cast<f64>(bar.Spent) / bar.Stop, six, 0.05 * six) << "six minutes of it";
+    }
+
     TEST_F(KestrelGuests, TheSameRollsCrashMoreOftenWithMismatchIceAndSpeed)
     {
         const auto count = [](u32 skill, Snow::Quality surface, u32 speed)
@@ -1921,8 +1981,42 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 5u) << "the format version leads the block";
-        for (const u32 other : { 0u, 2u, 4u, 6u })
+        ASSERT_EQ(savedVersion, 6u) << "the format version leads the block";
+        {
+            // Format 5 is the same without a guest's strength: whoever is on the mountain is rested.
+            const auto where = [&](i32 guest)
+            {
+                KestrelGuestsComponent tired = guests;
+                tired.Present[guest].Day.Spent = 0x0101;
+                const auto other = write(tired);
+                EXPECT_EQ(other.size(), bytes.size());
+                return std::ranges::mismatch(bytes, other).in1 - bytes.begin();
+            };
+            auto older = bytes;
+            for (const i32 guest : { 1, 0 })
+                older.erase(older.begin() + where(guest), older.begin() + where(guest) + sizeof(u16));
+            constexpr u32 kFive = 5;
+            std::memcpy(older.data(), &kFive, sizeof(kFive));
+            KestrelGuestsComponent loaded;
+            FMemoryReader reader(older);
+            info->SerializeSaveGame(reader, &loaded);
+            ASSERT_FALSE(reader.IsError());
+            ASSERT_EQ(loaded.Present.Num(), 2);
+            EXPECT_EQ(loaded.Present[0].Day.Spent, 0u);
+            EXPECT_EQ(write(loaded), bytes) << "and everything else is as it was";
+
+            KestrelGuestsComponent most = guests;
+            most.Present[0].Day.Spent = G::Energy::kFull;
+            most.Present[0].Day.Fatigue = 5 * kSecondsPerDay;
+            const auto full = write(most);
+            KestrelGuestsComponent again;
+            FMemoryReader fullReader(full);
+            info->SerializeSaveGame(fullReader, &again);
+            ASSERT_FALSE(fullReader.IsError());
+            EXPECT_EQ(again.Present[0].Day.Spent, G::Energy::kFull);
+            EXPECT_EQ(again.Present[0].Day.Fatigue, 5 * kSecondsPerDay);
+        }
+        for (const u32 other : { 0u, 2u, 4u, 7u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -1949,6 +2043,8 @@ namespace Kestrel::Tests
                 { broken.Present[0].Day.Standing = G::Halt::Count; }, "a reason to stand about that does not exist");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Present[0].Day.QueueBreaks = G::Tuning::kQueueBreaks + 1; }, "more breaks than a guest takes");
+        refused([](KestrelGuestsComponent& broken)
+                { broken.Present[0].Day.Spent = G::Energy::kFull + 1; }, "more strength used up than there is");
         refused([](KestrelGuestsComponent& broken)
                 { broken.Present[0].Day.Outside = 1; }, "a skier on a terrace");
         refused([](KestrelGuestsComponent& broken)

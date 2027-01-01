@@ -173,11 +173,16 @@ namespace OloEngine
         return std::format("{}-v{}:{:016x}", Scheme, Version, Value);
     }
 
-    void GameModuleRegistry::SetSaveVersion(u32 version)
+    void GameModuleRegistry::SetSaveVersion(u32 version, u32 oldest)
     {
         if (version == 0)
         {
             RecordError("a save version must be at least 1");
+            return;
+        }
+        if (oldest > version)
+        {
+            RecordError("the oldest save version still read is newer than the one written");
             return;
         }
         if (m_SaveVersionSet)
@@ -186,6 +191,7 @@ namespace OloEngine
             return;
         }
         m_SaveVersion = version;
+        m_OldestSaveVersion = oldest == 0 ? version : oldest;
         m_SaveVersionSet = true;
     }
 
