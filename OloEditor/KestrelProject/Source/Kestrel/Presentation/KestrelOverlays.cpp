@@ -12,6 +12,7 @@
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Presentation/ScriptText.h"
+#include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -427,10 +428,10 @@ namespace Kestrel::Overlays
         {
             using Pattern = TerrainOverlayPattern;
             auto& legend = out.Legend;
-            legend.Classes.Add({ "Bare", { 0.29f, 0.19f, 0.12f }, Pattern::Dots });
             if (kind == Kind::SnowDepth)
             {
                 legend.Title = "Snow depth";
+                legend.Classes.Add({ "Bare", { 0.29f, 0.19f, 0.12f }, Pattern::Dots });
                 legend.Classes.Add({ "Up to 10 cm", { 0.98f, 0.42f, 0.1f }, Pattern::CrossHatch });
                 legend.Classes.Add({ "Over 10 to 30 cm", { 0.99f, 0.8f, 0.23f }, Pattern::Diagonal });
                 legend.Classes.Add({ "Over 30 to 60 cm", { 0.12f, 0.75f, 0.58f }, Pattern::Vertical });
@@ -441,19 +442,18 @@ namespace Kestrel::Overlays
             }
             else
             {
-                legend.Title = "Snow quality";
-                legend.Classes.Add({ "Powder", { 0.91f, 0.96f, 1.0f }, Pattern::Solid });
-                legend.Classes.Add({ "Packed", { 0.09f, 0.78f, 0.53f }, Pattern::Vertical });
-                legend.Classes.Add({ "Crud", { 0.99f, 0.63f, 0.12f }, Pattern::Diagonal });
-                legend.Classes.Add({ "Ice", { 0.65f, 0.29f, 0.95f }, Pattern::CrossHatch });
-                legend.Classes.Add({ "Slush", { 0.91f, 0.17f, 0.34f }, Pattern::AntiDiagonal });
+                legend.Title = "Snow on the pistes";
+                legend.Classes.Add({ "Good", { 0.09f, 0.78f, 0.53f }, Pattern::Solid });
+                legend.Classes.Add({ "Needs grooming", { 0.99f, 0.72f, 0.12f }, Pattern::Diagonal });
+                legend.Classes.Add({ "Icy", { 0.65f, 0.29f, 0.95f }, Pattern::CrossHatch });
                 legend.Classes.Add({ "Wet", { 0.11f, 0.48f, 0.96f }, Pattern::Horizontal });
-                out.Notes.Add("Rain and thaw wet the surface. Refreezing can leave ice under new snow.");
+                legend.Classes.Add({ "Too thin", { 0.91f, 0.17f, 0.2f }, Pattern::Dots });
+                out.Notes.Add("Point at a piste to see why.");
             }
             out.Notes.Add("Weather updates the snow each game hour.");
         }
 
-        bool SnowField(const Scene& scene, Kind kind, TerrainOverlayField& field, u64& terrain, std::string& reason)
+        bool DepthField(const Scene& scene, TerrainOverlayField& field, u64& terrain, std::string& reason)
         {
             const auto* mountain = Snow::Find(scene);
             const auto geo = GeoReference::Find(scene);
@@ -468,12 +468,132 @@ namespace Kestrel::Overlays
             for (i32 i = 0, size = grid.Size(); i < size; ++i)
             {
                 const auto& cell = grid[i];
-                const auto band = kind == Kind::SnowDepth
-                                      ? static_cast<u8>(std::lower_bound(kDepthUpperMm.begin(), kDepthUpperMm.end(), cell.Snow.DepthMm()) - kDepthUpperMm.begin())
-                                      : static_cast<u8>(Snow::Classify(cell.Snow, mountain->Wear[i]));
+                const auto band = static_cast<u8>(std::lower_bound(kDepthUpperMm.begin(), kDepthUpperMm.end(), cell.Snow.DepthMm()) - kDepthUpperMm.begin());
                 for (i32 z = cell.Z; z < cell.Z + cell.Width; ++z)
                     for (i32 x = cell.X; x < cell.X + cell.Width; ++x)
                         field.Classes[z * Snow::kResolution + x] = band;
+            }
+            return true;
+        }
+
+        // A strip people ride on: a run's corridor, or a surface lift's track.
+        struct Strip
+        {
+            TArray<glm::vec2> Points; // absolute metres
+            TArray<f32> HalfWidths;
+            i32 OpenMm = 0; // NeedAt
+            u64 Object = 0; // construction record
+            const Snow::Operation* Order = nullptr;
+        };
+
+        // A track is drawn this wide: its own 2 m would fall between the map's cells.
+        constexpr f32 kTrackDrawnHalfWidth = 3.0f;
+
+        std::vector<Strip> Strips(const Scene& scene, const Snow::Field& mountain)
+        {
+            std::vector<Strip> strips;
+            const auto* site = Construction::Find(scene);
+            if (!site)
+                return strips;
+            const auto content = Content::ForScene(scene);
+            const auto recordOf = [&](u64 id) -> const Construction::Record*
+            {
+                const auto found = std::ranges::find(site->Records, id, &Construction::Record::Id);
+                return found != site->Records.end() && found->Present ? &*found : nullptr;
+            };
+            const auto orderOf = [&](u64 id) -> const Snow::Operation*
+            {
+                const auto found = std::ranges::find(mountain.Operations, id, &Snow::Operation::Id);
+                return found != mountain.Operations.end() ? &*found : nullptr;
+            };
+            for (const auto& op : mountain.Operations)
+            {
+                const auto* record = op.Kind == Snow::Service::Track ? recordOf(op.Id) : nullptr;
+                if (!record)
+                    continue;
+                auto& strip = strips.emplace_back();
+                strip.Object = op.Id;
+                strip.Order = &op;
+                for (const auto& point : record->Shape.Points)
+                {
+                    strip.Points.Add(point);
+                    strip.HalfWidths.Add(kTrackDrawnHalfWidth);
+                }
+            }
+            if (const auto* network = PisteNetwork::Find(scene))
+            {
+                for (const auto& [key, corridor] : network->GetCorridors())
+                {
+                    auto& strip = strips.emplace_back();
+                    strip.Object = corridor.Edge.ConstructionObject;
+                    strip.Order = orderOf(strip.Object);
+                    const auto* record = recordOf(strip.Object);
+                    if (record && strip.Order && strip.Order->Cover == Snow::RunCover::Thin)
+                        strip.OpenMm = Snow::NeedOf(content.Raw(), record->Trail.Advertised.ToView()).OpenMm;
+                    for (const auto& sample : corridor.Samples)
+                    {
+                        strip.Points.Add({ static_cast<f32>(sample.Position.X) * 0.01f, static_cast<f32>(sample.Position.Z) * 0.01f });
+                        strip.HalfWidths.Add(static_cast<f32>(sample.Width) * 0.005f);
+                    }
+                }
+            }
+            return strips;
+        }
+
+        // The track is trodden firm until new snow buries it; only its depth can fail it then.
+        Need NeedOn(const Strip& strip, const Snow::Surface& surface)
+        {
+            if (!strip.Order || strip.Order->Kind != Snow::Service::Track)
+                return NeedAt(surface.Snow, surface.Wear, strip.OpenMm);
+            if (Snow::PackedMm(surface.Snow) < Snow::kBareRunMm)
+                return Need::Snow;
+            return strip.Order->Result == Snow::Outcome::Packed ? Need::Nothing : Need::Grooming;
+        }
+
+        bool QualityField(const Scene& scene, TerrainOverlayField& field, u64& terrainId, std::string& reason)
+        {
+            const auto* mountain = Snow::Find(scene);
+            ParcelTerrain parcel;
+            if (!mountain || !FindParcelTerrain(scene, parcel, reason))
+            {
+                reason = "Snow requires a mountain with local weather. Start the simulation to see it.";
+                return false;
+            }
+            terrainId = static_cast<u64>(parcel.Terrain.GetUUID());
+            const glm::uvec2 size = FieldSize(parcel, kRunFieldCells);
+            field = TerrainOverlayField::Empty(size.x, size.y);
+            auto placement = PlanPlacement::Create(scene, parcel, field, reason);
+            if (!placement)
+                return false;
+            // The snow changes from cell to cell of its own field, 62.5 m wide, not with a run's points.
+            constexpr f32 kStep = 20.0f;
+            for (const Strip& strip : Strips(scene, *mountain))
+            {
+                for (i32 i = 0; i + 1 < strip.Points.Num(); ++i)
+                {
+                    const glm::vec2 from = strip.Points[i], along = strip.Points[i + 1] - from;
+                    const f32 width = strip.HalfWidths[i], wider = strip.HalfWidths[i + 1] - width;
+                    const auto parts = static_cast<i32>(std::clamp(std::ceil(glm::length(along) / kStep), 1.0f, 1000.0f));
+                    glm::vec2 cell = placement->CellOf(from);
+                    for (i32 part = 0; part < parts; ++part)
+                    {
+                        const f32 begin = static_cast<f32>(part) / static_cast<f32>(parts);
+                        const f32 end = static_cast<f32>(part + 1) / static_cast<f32>(parts);
+                        const glm::vec2 next = placement->CellOf(from + along * end);
+                        const auto surface = Snow::SurfaceAt(scene, from + along * (0.5f * (begin + end)));
+                        if (surface && !placement->Paint(field, cell, next, width + wider * begin, width + wider * end, static_cast<u8>(NeedOn(strip, *surface))))
+                        {
+                            reason = "The pistes cannot be drawn: the parcel terrain's scale is too small to measure their width.";
+                            return false;
+                        }
+                        cell = next;
+                    }
+                }
+            }
+            if (placement->Unplaced())
+            {
+                reason = kOverhang;
+                return false;
             }
             return true;
         }
@@ -624,6 +744,11 @@ namespace Kestrel::Overlays
         MonoString* ScriptDescribeAt(u32 kind, const glm::vec3* absolute)
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
+            if (scene && absolute && static_cast<Kind>(kind) == Kind::SnowQuality)
+            {
+                const std::string snow = DescribeSnowAt(*scene, *absolute);
+                return snow.empty() ? nullptr : ToMono(snow);
+            }
             const GuestFlow::Reading* picture = GuestsPicture(scene, kind);
             if (!picture || !absolute)
                 return nullptr;
@@ -725,8 +850,9 @@ namespace Kestrel::Overlays
             case Kind::RunDifficulty:
                 return RunField(scene, field, terrain, reason);
             case Kind::SnowDepth:
+                return DepthField(scene, field, terrain, reason);
             case Kind::SnowQuality:
-                return SnowField(scene, kind, field, terrain, reason);
+                return QualityField(scene, field, terrain, reason);
             case Kind::Guests:
                 return GuestFlow::BuildOverlay(scene, GuestFlow::Read(scene), field, terrain, reason);
             case Kind::None:
@@ -735,6 +861,87 @@ namespace Kestrel::Overlays
         }
         reason = "No overlay.";
         return false;
+    }
+
+    Need NeedAt(const Snowpack::Column& snow, i32 wear, i32 openMm)
+    {
+        if (Snow::PackedMm(snow) < std::max(openMm, Snow::kBareRunMm))
+            return Need::Snow;
+        switch (Snow::Classify(snow, wear))
+        {
+            case Snow::Quality::Powder:
+            case Snow::Quality::Crud:
+                return Need::Grooming;
+            case Snow::Quality::Ice:
+                return Need::Ice;
+            case Snow::Quality::Slush:
+            case Snow::Quality::Wet:
+                return Need::Wet;
+            case Snow::Quality::Bare:
+                return Need::Snow;
+            case Snow::Quality::Packed:
+                break;
+        }
+        return Need::Nothing;
+    }
+
+    std::string DescribeSnowAt(const Scene& scene, const glm::vec3& absolute)
+    {
+        const auto* mountain = Snow::Find(scene);
+        const auto* site = Construction::Find(scene);
+        const glm::vec2 at{ absolute.x, absolute.z };
+        const auto surface = Snow::SurfaceAt(scene, at);
+        if (!mountain || !site || !surface)
+            return {};
+        // The strip whose middle is nearest in shares of its width, as it is drawn last.
+        const std::vector<Strip> strips = Strips(scene, *mountain);
+        const Strip* over = nullptr;
+        f32 nearest = 1.0f;
+        for (const Strip& strip : strips)
+        {
+            for (i32 i = 0; i + 1 < strip.Points.Num(); ++i)
+            {
+                const glm::vec2 from = strip.Points[i], along = strip.Points[i + 1] - from;
+                const f32 length = glm::dot(along, along);
+                const f32 t = length > 0.0f ? std::clamp(glm::dot(at - from, along) / length, 0.0f, 1.0f) : 0.0f;
+                const f32 share = glm::distance(at, from + along * t) / std::max(0.1f, std::lerp(strip.HalfWidths[i], strip.HalfWidths[i + 1], t));
+                if (share <= nearest)
+                {
+                    nearest = share;
+                    over = &strip;
+                }
+            }
+        }
+        if (!over)
+            return {};
+        const auto record = std::ranges::find(site->Records, over->Object, &Construction::Record::Id);
+        const bool track = over->Order && over->Order->Kind == Snow::Service::Track;
+        const std::string name = record == site->Records.end() ? std::string("Piste") : Names::Of(scene, *record);
+        const i32 packedCm = Snow::PackedMm(surface->Snow) / 10;
+        const auto quality = Snow::Classify(surface->Snow, surface->Wear);
+        std::string why;
+        switch (NeedOn(*over, *surface))
+        {
+            case Need::Nothing:
+                why = track ? "Track trodden firm" : "Good: firm and smooth";
+                break;
+            case Need::Grooming:
+                why = track ? "New snow on the track; it is trodden before the lifts open"
+                            : (quality == Snow::Quality::Powder ? "Loose new snow: grooming packs it" : "Bumps from many skiers: grooming smooths them");
+                break;
+            case Need::Ice:
+                why = surface->Snow.Crust > 0 ? "It thawed and froze again: grooming breaks the ice up" : "Skiers scraped it down to ice: grooming breaks it up";
+                break;
+            case Need::Wet:
+                why = quality == Snow::Quality::Slush ? "Soaked: only cold weather helps" : "Thawing: it freezes hard when it gets cold";
+                break;
+            case Need::Snow:
+                why = track ? "Too little snow for a track" : std::format("Too thin: {} cm packed, it needs {}", packedCm, std::max(over->OpenMm, Snow::kBareRunMm) / 10);
+                break;
+            case Need::Count:
+                break;
+        }
+        return std::format("{}: {} cm of snow\n{}", name, surface->Snow.DepthMm() / 10, why);
     }
 
     GradeComparison CompareGrades(std::string_view advertised, i64 advertisedRank, std::string_view assessed, i64 assessedRank)
@@ -753,11 +960,18 @@ namespace Kestrel::Overlays
         if (kind == Kind::SnowDepth || kind == Kind::SnowQuality)
         {
             if (const auto* mountain = Snow::Find(scene))
+            {
                 hash.WriteU64(mountain->Revision);
+                if (kind == Kind::SnowQuality)
+                {
+                    hash.WriteU64(mountain->OperationsRevision);
+                    hash.WriteU64(PisteNetwork::RevisionOf(scene));
+                }
+            }
             if (const auto geo = GeoReference::Find(scene))
             {
                 hash.WriteU64(static_cast<u64>(scene.GetAllEntitiesWith<IDComponent>().get<IDComponent>(geo->Terrain).ID));
-                // Removing the terrain in paused Play invalidates SnowField
+                // Removing the terrain in paused Play invalidates the field
                 // without advancing the snow hour or changing the entity ID.
                 hash.WriteBool(scene.GetAllEntitiesWith<TerrainComponent>().contains(geo->Terrain));
             }

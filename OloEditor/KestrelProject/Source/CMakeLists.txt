@@ -328,6 +328,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelWeatherHistoryTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelRunSnowTest.cpp
+        Tests/KestrelSnowWhereRiddenTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelReputationTest.cpp

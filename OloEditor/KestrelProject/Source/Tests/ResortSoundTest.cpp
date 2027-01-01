@@ -456,20 +456,20 @@ namespace Kestrel::Tests
                       [](const auto& a, const auto& b)
                       { return a.Node.ToView() < b.Node.ToView(); });
         };
-        EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "crews on foot are not heard";
+        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "crews on foot are not heard";
         known("kestrel.tech.roller_packing");
-        const f32 roller = groomer(20 * 3'600);
+        const f32 roller = groomer(4 * 3'600);
         EXPECT_GT(roller, 0.0f);
         EXPECT_EQ(groomer(12 * 3'600), 0.0f) << "not while the lifts run";
-        EXPECT_EQ(groomer(3 * 3'600), 0.0f) << "the eight-hour shift has ended";
+        EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "the crews start eight hours before the lifts";
         // A run longer than the shift, or too steep in places, is still packed in part.
         for (const auto partly : { Snow::Outcome::NoShift, Snow::Outcome::Steep })
         {
             field.Operations[0].Result = partly;
-            EXPECT_FLOAT_EQ(groomer(20 * 3'600), roller) << "worked in part, result " << static_cast<u32>(partly);
+            EXPECT_FLOAT_EQ(groomer(4 * 3'600), roller) << "worked in part, result " << static_cast<u32>(partly);
         }
         field.Operations[0].Units = 0;
-        EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "a run nobody packed";
+        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "a run nobody packed";
     }
 
     // The shipped bed file against the shipped clips: every bed is there, at the

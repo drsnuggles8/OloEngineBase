@@ -261,9 +261,10 @@ namespace Kestrel::ResortSound
             if (Calendar::PhaseAt(static_cast<u64>(now), config) != OperatingPhase::Night)
                 return;
             const u32 second = Calendar::DateOf(static_cast<u64>(now), config).SecondOfDay;
-            const u64 sinceClose = (second + kSecondsPerDay - config.LiftsCloseSecond) % kSecondsPerDay;
+            // The crews finish as the lifts open.
             const u64 shift = std::min<u64>(kShiftSeconds, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond);
-            if (sinceClose >= shift)
+            const u64 sinceStart = (second + kSecondsPerDay + shift - config.LiftsOpenSecond) % kSecondsPerDay;
+            if (sinceStart >= shift)
                 return;
 
             const auto content = Content::ForScene(scene);
@@ -301,7 +302,7 @@ namespace Kestrel::ResortSound
             if (total == 0)
                 return;
 
-            const f64 worked = (static_cast<f64>(sinceClose) + now - std::floor(now)) / static_cast<f64>(shift);
+            const f64 worked = (static_cast<f64>(sinceStart) + now - std::floor(now)) / static_cast<f64>(shift);
             Audio::AmbientField vehicles(listener, kDiesel);
             for (i32 crew = 0; crew < crews; ++crew)
             {

@@ -75,7 +75,7 @@ namespace Kestrel::Tests
         constexpr std::array<OverlayCase, 5> kOverlays{ { { Overlays::Kind::Slope, "Slope", true },
                                                           { Overlays::Kind::RunDifficulty, "Runs", false },
                                                           { Overlays::Kind::SnowDepth, "Depth", true },
-                                                          { Overlays::Kind::SnowQuality, "Quality", true },
+                                                          { Overlays::Kind::SnowQuality, "Quality", false },
                                                           { Overlays::Kind::Guests, "Guests", false } } };
 
         // Whose pixel each one is, rows top-down like ReadUIComposite's.
