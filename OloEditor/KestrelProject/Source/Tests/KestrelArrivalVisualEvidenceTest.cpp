@@ -10,6 +10,7 @@
 // "queue" the full queue at the tow in the morning, 55 s;
 // "evening" the way home in four scenes, about 37 s. With OLO_KESTREL_ARRIVAL=dry it is played without a card and without
 // pictures: who is in view, and that nobody jumps.
+// OLO_KESTREL_ARRIVAL_ONLY=levels: only the coach at the stop from five distances, with and without its simpler levels (#2354).
 
 #include "OloEnginePCH.h"
 
@@ -26,6 +27,7 @@
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -37,6 +39,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <iostream>
@@ -45,6 +48,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -577,6 +581,29 @@ namespace Kestrel::Tests
         }
 
         ASSERT_NO_FATAL_FAILURE(advance(today + (11 * 60 + 17) * 60));
+        // The coach at the stop from near to far, from its closest level and from the level it takes (#2354), and
+        // the first again: what moves by itself.
+        if (Env::Get("OLO_KESTREL_ARRIVAL_ONLY").value_or("") == "levels")
+        {
+            const bool before = Levers::InstancedFullDetail();
+            for (const f32 metres : { 12.0f, 25.0f, 45.0f, 135.0f, 400.0f })
+            {
+                const View view = strategy(std::format("Levels_{:.0f}m", metres), metres < 50.0f ? onGround(Metres(A::Places::kStop) + kDoorsFrom) : stop, metres);
+                std::array<std::vector<u8>, 3> pictures;
+                for (const auto& [arm, name, full] : { std::tuple{ 0, "_Full", true }, std::tuple{ 1, "_Levels", false }, std::tuple{ 2, "_Full2", true } })
+                {
+                    Levers::SetInstancedFullDetail(full);
+                    shoot(view, name);
+                    pictures[static_cast<sizet>(arm)] = ReadUIComposite();
+                }
+                Levers::SetInstancedFullDetail(before);
+                if (::testing::Test::HasFatalFailure())
+                    return;
+                std::cout << "[Arrival] " << view.Name << " levels change " << DifferingPixels(pictures[0], pictures[1]) << " pixels, moving things "
+                          << DifferingPixels(pictures[0], pictures[2]) << "\n";
+            }
+            return;
+        }
         std::vector<View> views;
         views.push_back({ "Opening", FirstDescent::kOverlook, FirstDescent::OverlookTarget() });
         views.push_back(strategy("Stop_Strategy120m", stop, 120.0f));
