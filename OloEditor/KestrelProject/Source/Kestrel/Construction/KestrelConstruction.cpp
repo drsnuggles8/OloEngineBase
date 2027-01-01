@@ -49,6 +49,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -451,11 +452,27 @@ namespace Kestrel::Construction
 
         LiftLine::Layout StoredLine(const Record& record);
 
+        // Whether the ground under a lift's line is too steep for its riders, and whether its rope hangs too low or too
+        // high over it: one fault does not excuse the other.
+        std::pair<bool, bool> FaultsOf(const LiftLine::Layout& line, const LiftLine::Geometry& type, const TerrainProfile::HeightQuery& ground,
+                                       const GroundCellCrossings& cells)
+        {
+            constexpr f64 kAny = std::numeric_limits<f64>::infinity();
+            LiftLine::Geometry slope = type, rope = type;
+            slope.MinClearance = -kAny;
+            slope.MaxClearance = kAny;
+            rope.MaxGradient = kAny;
+            return { LiftLine::CheckGround(line, slope, 0.0, line.Horizontal, ground, cells).has_value(),
+                     LiftLine::CheckGround(line, rope, 0.0, line.Horizontal, ground, cells).has_value() };
+        }
+
         // Whether every record that stands on the `changed` samples takes the ground
         // `change` makes of them, and what it needs committed with it. A building
         // keeps its ground, a lift the ground of its supports and its line's rules;
-        // a named piste follows the ground and is rated again.
-        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around, bool besideLift = false)
+        // a named piste follows the ground and is rated again. `givesBack`: the record is
+        // leaving, and its ground with it.
+        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around, bool besideLift = false,
+                                bool givesBack = false)
         {
             // The command has verified the terrain source by the time it asks this.
             constexpr TerrainRead read = TerrainRead::Preview;
@@ -489,6 +506,7 @@ namespace Kestrel::Construction
                     continue;
 
                 std::optional<std::string> broken;
+                bool tooSteep = false, hangsWrong = false;
                 // Supports that no longer stand on the ground they were built on, and that ground.
                 std::vector<std::pair<f64, f32>> shifted;
                 // Every metre, when the line's rules fail.
@@ -532,11 +550,17 @@ namespace Kestrel::Construction
                     checkType.MinClearance -= settle;
                     checkType.MaxClearance += settle;
                     broken = LiftLine::CheckGround(line, checkType, 0.0, line.Horizontal, profile, cells);
+                    if (broken)
+                        std::tie(tooSteep, hangsWrong) = FaultsOf(line, checkType, profile, cells);
                     for (f64 at = 0.0; broken && at < line.Horizontal + 1.0; at += 1.0)
                         underLine.Add(height(glm::vec2(line.PointAt(std::min(at, line.Horizontal)))).value_or(std::numeric_limits<f32>::max()));
                 };
                 if (auto verdict = WithGroundHeights(scene, site, read, visit, change); !verdict.Accepted)
                     return verdict;
+                // The lift stood there before what leaves now: with its towers where they were built, it has the ground it
+                // was built on again, and the fault in it is none of the removal's.
+                if (givesBack && shifted.empty() && record.Kind == Kind::Lift && record.Id < change.Record)
+                    broken.reset();
                 if ((broken || !shifted.empty()) && record.Kind == Kind::Lift)
                 {
                     // A new build is not to blame for a fault the lift had before it (from an older save, or
@@ -545,7 +569,7 @@ namespace Kestrel::Construction
                     if (const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt)
                     {
                         const LiftLine::Layout line = StoredLine(record);
-                        std::optional<std::string> beforeBroken;
+                        bool wasTooSteep = false, hungWrong = false;
                         bool risen = false, supportMoved = !shifted.empty();
                         const auto checkBefore = [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling&)
                         {
@@ -554,7 +578,7 @@ namespace Kestrel::Construction
                                 const auto value = height(glm::vec2(point));
                                 return value ? std::optional<f64>(*value) : std::nullopt;
                             };
-                            beforeBroken = LiftLine::CheckGround(line, *type, 0.0, line.Horizontal, profile, cells);
+                            std::tie(wasTooSteep, hungWrong) = FaultsOf(line, *type, profile, cells);
                             supportMoved = std::ranges::any_of(shifted, [&](const auto& support)
                                                                {
                                 const auto here = height(glm::vec2(line.PointAt(support.first)));
@@ -565,7 +589,7 @@ namespace Kestrel::Construction
                                 risen |= !here || std::abs(*here - underLine[i]) > settle + 0.01;
                             }
                         };
-                        if (WithGroundHeights(scene, site, read, checkBefore, GroundChange{}).Accepted && beforeBroken && !risen)
+                        if (WithGroundHeights(scene, site, read, checkBefore, GroundChange{}).Accepted && !risen && (!tooSteep || wasTooSteep) && (!hangsWrong || hungWrong))
                             broken.reset();
                         if (supportMoved)
                             broken = std::format("a support of the {} stands on it", type->Name.ToView());
@@ -1129,7 +1153,8 @@ namespace Kestrel::Construction
             TArray<u32> moved;
             if (auto verdict = MovedSamples(scene, site, record.Terrain, moved, read); !verdict.Accepted)
                 return verdict;
-            return CheckNeighbours(scene, site, { record.Id }, moved, around);
+            // As much as its build was allowed to settle: a third lift beside both has settled some of it.
+            return CheckNeighbours(scene, site, { record.Id }, moved, around, record.Kind == Kind::Lift, true);
         }
 
         Verdict CheckRemoval(const Scene& scene, const Site& site, const Record& record, bool checkTrail = true)

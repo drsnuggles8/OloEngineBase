@@ -29,7 +29,7 @@ namespace Kestrel
         private const float RotateHoldDelay = 0.30f;
         private const float RotateRepeatSeconds = 0.15f;
         private float m_BuildingHeading;
-        private float m_RotateHoldTime;
+        private readonly HoldRepeat m_Turning = new HoldRepeat(RotateHoldDelay, RotateRepeatSeconds);
 
         // The buildings, from the content definitions, and the rules that keep what
         // the build mode charges on the content the fingerprint names. Checked about
@@ -650,6 +650,7 @@ namespace Kestrel
             m_RightPressOverWorld = false;
             m_RightDragged = false;
             m_PreviousControls = -1;
+            m_Turning.Release();
             m_TrailSign.Hide();
             m_Trail.LetGo();
             Vector2 viewport = Input.GetWindowSize();
@@ -700,18 +701,12 @@ namespace Kestrel
             m_PreviousControls = controls;
             if (!active && !m_NameInputAtStart)
                 pressed &= EscapeBit;
-            if (active && !m_NameInputAtStart && m_Catalog.Selected >= 0 && (controls & RotateBit) != 0 && (pressed & RotateBit) == 0)
+            bool turns = active && !m_NameInputAtStart && m_Catalog.Selected >= 0 && !m_Lifts.IsActive;
+            if (m_Turning.Step((pressed & RotateBit) != 0, turns && (controls & RotateBit) != 0, dt))
             {
-                m_RotateHoldTime += dt;
-                if (m_RotateHoldTime >= RotateRepeatSeconds)
-                {
-                    m_RotateHoldTime -= RotateRepeatSeconds;
-                    bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
-                    TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
-                }
+                bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
+                TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
             }
-            else if ((controls & RotateBit) == 0)
-                m_RotateHoldTime = 0;
             if (m_NameInputAtStart || pressed == 0)
                 return;
 
@@ -742,15 +737,6 @@ namespace Kestrel
                     m_Lifts.RaiseClearance(1);
                 if ((pressed & LowerBit) != 0)
                     m_Lifts.RaiseClearance(-1);
-            }
-            else if (m_Catalog.Selected >= 0)
-            {
-                bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
-                if ((pressed & RotateBit) != 0)
-                {
-                    TurnBuilding(shift ? BuildingStepRadians : -BuildingStepRadians);
-                    m_RotateHoldTime = -RotateHoldDelay;
-                }
             }
             if ((pressed & EscapeBit) != 0)
             {

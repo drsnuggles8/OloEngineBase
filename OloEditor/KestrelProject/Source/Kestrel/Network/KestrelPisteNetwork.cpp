@@ -15,6 +15,7 @@
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
@@ -125,6 +126,11 @@ namespace Kestrel::PisteNetwork
         }
     } // namespace
 
+    bool SameStretch(const Stretch& a, const Stretch& b)
+    {
+        return a.Segment == b.Segment && a.End == b.End && std::abs(a.From - b.From) < kSameShare && std::abs(a.To - b.To) < kSameShare;
+    }
+
     const Stretch& StretchAt(const TArray<Stretch>& parts, f64 share)
     {
         i32 i = 0;
@@ -141,9 +147,13 @@ namespace Kestrel::PisteNetwork
         for (const auto& [key, piste] : network.GetPistes())
         {
             const auto before = component.State.GetPistes().find(key);
-            if (before != component.State.GetPistes().end() && before->second.Segments != piste.Segments && !piste.Segments.IsEmpty() &&
-                !before->second.Segments.IsEmpty() && before->second.Segments[0] == piste.Segments[0])
-                split.emplace_back(StretchesOf(component.State, before->second), StretchesOf(network, piste));
+            if (before == component.State.GetPistes().end() || piste.Segments.IsEmpty() || before->second.Segments.IsEmpty() ||
+                before->second.Segments[0] != piste.Segments[0])
+                continue;
+            // A branch that is changed can take its old IDs again and join the piste somewhere else.
+            auto was = StretchesOf(component.State, before->second), is = StretchesOf(network, piste);
+            if (!std::ranges::equal(was, is, SameStretch))
+                split.emplace_back(std::move(was), std::move(is));
         }
         component.State = std::move(network);
         ++component.Revision;
@@ -223,7 +233,7 @@ namespace Kestrel::PisteNetwork
 
     std::string_view Network::Check(const Node& node) const
     {
-        if (node.Key == 0 || node.Kind > NodeKind::Access)
+        if (node.Key == 0 || node.Kind > NodeKind::Inserted)
             return "A junction, lift station or access node needs a nonzero ID.";
         if (const auto current = m_Nodes.find(node.Key); current != m_Nodes.end() &&
                                                          (current->second.Position != node.Position || current->second.Kind != node.Kind))
@@ -531,7 +541,7 @@ namespace Kestrel::PisteNetwork
         const auto dangling = [&](Id node, bool incoming)
         {
             const auto it = node ? network.GetNodes().find(node) : network.GetNodes().end();
-            if (it == network.GetNodes().end() || it->second.Kind != NodeKind::Junction)
+            if (it == network.GetNodes().end() || (it->second.Kind != NodeKind::Junction && it->second.Kind != NodeKind::Inserted))
                 return false;
             const auto& links = network.GetGraph().Nodes.at(node);
             if (std::ranges::any_of(incoming ? links.Incoming : links.Outgoing, [removing](Id id)

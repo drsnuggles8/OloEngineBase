@@ -2072,6 +2072,11 @@ namespace OloEngine
             i32 EnableWrap;            // 92
             glm::vec3 WrapSize;        // 96
             f32 WindDriftLimit;        // 108 — m/s the wind carries a particle at most; 0: no limit
+            glm::vec4 FallLowerEdge;   // 112 — PrecipitationView's edges; zero: falls as it likes
+            glm::vec4 FallUpperEdge;   // 128
+            glm::vec4 CarryFrom;       // 144 — PrecipitationCarry; all zero: stays in the world
+            glm::vec4 CarryTo;         // 160
+            glm::vec4 CarryTurn;       // 176 — a quaternion, xyzw
 
             static constexpr u32 GetSize()
             {
@@ -2081,8 +2086,8 @@ namespace OloEngine
 
         static_assert(sizeof(GPUParticleParamsUBO) % 16 == 0,
                       "GPUParticleParamsUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(GPUParticleParamsUBO) == 112,
-                      "GPUParticleParamsUBO std140 size drifted from GLSL expectation (112 B)");
+        static_assert(sizeof(GPUParticleParamsUBO) == 192,
+                      "GPUParticleParamsUBO std140 size drifted from GLSL expectation (192 B)");
 
         // @brief Wind volume generation parameters, uploaded at
         // UBO_WIND_GENERATE (62). GLSL twin: the WindGenerateParams block in

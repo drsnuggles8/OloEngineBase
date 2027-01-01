@@ -331,7 +331,7 @@ namespace Kestrel::PisteNetwork
 
         const auto dangling = [&](Id node, const std::set<Id>& adjacent)
         {
-            return m_Nodes.at(node).Kind == NodeKind::Junction &&
+            return (m_Nodes.at(node).Kind == NodeKind::Junction || m_Nodes.at(node).Kind == NodeKind::Inserted) &&
                    std::ranges::none_of(adjacent, [&](Id id)
                                         { return id != edge.Key; });
         };

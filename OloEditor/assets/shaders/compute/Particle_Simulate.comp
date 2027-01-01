@@ -68,6 +68,11 @@ layout(std140, binding = 61) uniform ParticleSimParams
     int   u_EnableWrap;            // 92
     vec3  u_WrapSize;              // 96
     float u_WindDriftLimit;        // 108
+    vec4  u_FallLowerEdge;         // 112
+    vec4  u_FallUpperEdge;         // 128
+    vec4  u_CarryFrom;             // 144
+    vec4  u_CarryTo;               // 160
+    vec4  u_CarryTurn;             // 176 (a quaternion, xyzw)
 };
 
 // --- The shared wind (WindUBO, the gust formula and the turbulence volume) ---
@@ -88,6 +93,17 @@ vec3 noiseForce(vec3 pos, float freq, float time)
 {
     vec3 p = pos * freq + vec3(time * 0.7);
     return hash3(p);
+}
+
+// C++ twin: KeepFallingOnScreen (PrecipitationView.h). An edge of zero asks for nothing.
+vec3 keepFallingOnScreen(vec3 vel, vec3 edge)
+{
+    vec2 level = edge.xz;
+    float rises = dot(vel, edge);
+    float length2 = dot(level, level);
+    if (rises > 0.0 && length2 > 1e-4)
+        vel.xz -= level * (rises / length2);
+    return vel;
 }
 
 // ============================================================================
@@ -158,17 +174,28 @@ void main()
         vel += noise * u_NoiseStrength * u_DeltaTime;
     }
 
+    vel = keepFallingOnScreen(vel, u_FallLowerEdge.xyz);
+    vel = keepFallingOnScreen(vel, u_FallUpperEdge.xyz);
+
+    // Along with the camera (PrecipitationCarry); all zero leaves the position as it is. The previous
+    // position stays where it was: the previous camera saw the particle there.
+    vec3 fromCamera = pos - u_CarryFrom.xyz;
+    pos = u_CarryTo.xyz + fromCamera +
+          2.0 * cross(u_CarryTurn.xyz, cross(u_CarryTurn.xyz, fromCamera) + u_CarryTurn.w * fromCamera);
+
     // Integrate position
     pos += vel * u_DeltaTime;
 
     // Leaving the volume on one side is coming in on the other. Whole periods only, so a particle
     // inside does not move by a rounding error; the previous position goes along, or the particle
-    // would streak across the volume for one frame.
+    // would streak across the volume for one frame. It is where the camera had not turned yet, so
+    // the shift is turned back for it.
     if (u_EnableWrap != 0)
     {
         vec3 shift = u_WrapSize * floor((pos - u_WrapMin) / u_WrapSize);
         pos -= shift;
-        prevData[idx].Position.xyz -= shift;
+        prevData[idx].Position.xyz -= shift +
+                                      2.0 * cross(u_CarryTurn.xyz, cross(u_CarryTurn.xyz, shift) - u_CarryTurn.w * shift);
     }
 
     // Ground collision

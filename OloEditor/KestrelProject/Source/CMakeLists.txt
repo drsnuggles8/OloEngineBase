@@ -363,6 +363,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelCloudFadeVisualEvidenceTest.cpp
         Tests/KestrelDaySkyVisualEvidenceTest.cpp
         Tests/KestrelPauseVisualEvidenceTest.cpp
+        Tests/KestrelSnowfallVisualEvidenceTest.cpp
         Tests/KestrelEnvironmentInGameTest.cpp
         Tests/KestrelClearPictureVisualEvidenceTest.cpp
         Tests/KestrelForestEditTest.cpp

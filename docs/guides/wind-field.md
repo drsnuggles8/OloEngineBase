@@ -66,6 +66,12 @@ timers open, so a volume it made is not in the list.
 (`wind * limit / (limit + |wind|)`, 0 = no cap), so snow can drift gently on a day whose gusts bend
 the trees. It applies to the whole wind, gust and turbulence included.
 
+`PrecipitationSettings::FallsDownTheScreen` is for a camera that looks down and moves fast. Each
+particle's drift towards or away from the camera is held so that it goes down the picture at every
+tilt, and particles go along with a camera that pans, zooms or tilts
+([PrecipitationView.h](../../OloEngine/src/OloEngine/Precipitation/PrecipitationView.h)). Turning to
+the side still sweeps them across.
+
 ## Where the trees stop
 
 A plant stops evaluating the wind where its largest sway covers less than half a pixel. The distance

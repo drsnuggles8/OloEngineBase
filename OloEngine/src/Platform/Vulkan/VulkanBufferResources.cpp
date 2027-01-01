@@ -776,10 +776,12 @@ namespace OloEngine
             // unrelated arena bytes instead of the buffer's own tail. The shadow
             // is never shrunk, so bytes beyond this write still hold the last
             // write that covered them, which is exactly what the persistent
-            // buffer holds too.
+            // buffer holds too. A write that replaces the content leaves no
+            // tail: kept at its highest, the mark made each of a UI's hundreds
+            // of small batches push the bytes of the largest one ever drawn.
             m_Shadow.resize(m_Size);
             std::memcpy(m_Shadow.data(), data.data, data.size);
-            m_ShadowSize = std::max(m_ShadowSize, data.size);
+            m_ShadowSize = data.replacesContent ? data.size : std::max(m_ShadowSize, data.size);
             ++m_DataVersion;
         }
 

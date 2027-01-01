@@ -83,6 +83,9 @@ namespace OloEngine
     {
         const void* data;
         u32 size;
+        // No later draw reads past this write, so the older content behind it is given up. A backend
+        // that copies the buffer for each draw then copies these bytes alone.
+        bool replacesContent = false;
     };
 
     struct UniformData

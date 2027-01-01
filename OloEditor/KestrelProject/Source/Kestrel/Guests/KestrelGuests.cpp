@@ -1744,16 +1744,47 @@ namespace Kestrel::Guests
                 return onward && onward->Kind == PisteNetwork::SegmentKind::Ski && onward->ConstructionObject == segment->ConstructionObject; });
         }
 
-        // Seconds from where it takes a breather to the end of its run, at the pace it came down to there.
-        u64 AfterBreather(Context& context, const Guest& guest)
+        // Seconds down the whole of the segment it is on, without a stop.
+        u64 WholeRun(Context& context, const Guest& guest)
         {
             const auto* segment = SegmentOf(context, guest.Where);
             const auto open = std::ranges::find(context.Guests.Routing.Segments, guest.Where, &RoutingSegment::Id);
             const u64 slower = open != context.Guests.Routing.Segments.end()
                                    ? Tuning::kSurfaceTravel[static_cast<sizet>(SkiSurface(context, *open, guest.Id, false))]
                                    : 1'000;
-            const u64 whole = segment ? SpeedTravel(guest, segment->TravelSeconds) * slower / 1'000 : 30;
-            return std::max<u64>(1, whole * (1'000 - BreatherPermille(guest)) / 1'000);
+            return segment ? SpeedTravel(guest, segment->TravelSeconds) * slower / 1'000 : 30;
+        }
+
+        // Seconds from where it takes a breather to the end of its run, at the pace it came down to there.
+        u64 AfterBreather(Context& context, const Guest& guest)
+        {
+            return std::max<u64>(1, WholeRun(context, guest) * (1'000 - BreatherPermille(guest)) / 1'000);
+        }
+
+        // What AccrueNeeds counted from `since` to guest.Since while it skied, taken back: that part is in its run again.
+        void TakeBackNeeds(Context& context, Guest& guest, u64 since)
+        {
+            Guest again = guest;
+            again.Since = since;
+            again.Day.Complaints |= ReasonBit(Reason::Weather); // it only measures
+            AccrueNeeds(context, again, guest.Since);
+            auto& day = guest.Day;
+            const auto less = [](u32& value, u32 more)
+            { value -= std::min(value, more - value); };
+            less(day.Hunger, again.Day.Hunger);
+            less(day.Fatigue, again.Day.Fatigue);
+            less(day.Cold, again.Day.Cold);
+            // The load of a run is a curve (Energy::Load): the most it can have been before, to be where it is now.
+            const auto seconds = static_cast<u32>(std::min<u64>(guest.Since - since, kSecondsPerDay));
+            u32 low = 0, high = day.Spent;
+            while (low < high)
+            {
+                const u32 middle = (low + high + 1) / 2;
+                again.Day.Spent = static_cast<u16>(middle);
+                SpendEnergy(context, again, seconds);
+                (again.Day.Spent <= day.Spent ? low : high) = again.Day.Spent <= day.Spent ? middle : middle - 1;
+            }
+            day.Spent = static_cast<u16>(low);
         }
 
         // A run's end (or mid-run breather transition): the guest is on the segment and acts.
@@ -3614,6 +3645,9 @@ namespace Kestrel::Guests
         if (!guests || after.IsEmpty())
             return;
         const u64 now = Clock::Now(scene);
+        const CalendarConfig config{}; // no need asks for it
+        Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests),
+                         guests->ScratchUtilities, guests->ScratchOptions };
         bool moved = false;
         for (Guest& guest : guests->Present)
         {
@@ -3623,22 +3657,44 @@ namespace Kestrel::Guests
             const auto was = std::ranges::find(before, guest.Where, &PisteNetwork::Stretch::Segment);
             if (was == before.end() || was->To <= was->From)
                 continue;
+            // What of the run it does from Since to WakeAt: all of it, or a part of it before or after a breather.
+            const f64 breather = was->From + (was->To - was->From) * BreatherPermille(guest) / 1'000.0;
+            const Halt halt = guest.Day.Standing;
+            const f64 from = halt == Halt::Breather || halt == Halt::AfterBreather ? breather : was->From;
+            const f64 to = halt == Halt::Breather || halt == Halt::OffLift ? breather : was->To;
             f64 seconds = static_cast<f64>(guest.WakeAt - guest.Since);
             if (guest.Day.Injured == kFallsAtWake)
                 seconds = seconds * 1'000.0 / FallPermille(guest);
             const f64 gone = now > guest.Since ? static_cast<f64>(now - guest.Since) : 0.0;
-            const f64 pace = (was->To - was->From) / std::max(seconds, 1.0);
-            const auto& is = PisteNetwork::StretchAt(after, std::min(was->From + pace * gone, was->To));
-            if (is.Segment == was->Segment && is.End == was->End)
+            f64 pace = (to - from) / std::max(seconds, 1.0);
+            const auto& is = PisteNetwork::StretchAt(after, std::min(from + pace * gone, to));
+            if (PisteNetwork::SameStretch(is, *was))
                 continue; // the junction is on another part of the piste
+            // The place of its breather was a share of the old segment: it skis on from where it is, to the end of this one.
+            if (halt == Halt::Breather)
+            {
+                AccrueNeeds(context, guest, now);
+                guest.Since = now;
+                Guest onward = guest;
+                onward.Where = is.Segment;
+                pace = (is.To - is.From) / static_cast<f64>(std::max<u64>(WholeRun(context, onward), 1));
+            }
             const auto at = [&](f64 share)
-            { return std::llround((share - was->From) / pace); };
+            { return std::llround((share - from) / pace); };
             const i64 later = std::max<i64>(at(is.From), -static_cast<i64>(guest.Since));
             guest.WakeAt = std::max<u64>(guest.Since + static_cast<u64>(std::max<i64>(at(is.To), 0)), now + 1);
-            guest.Since += static_cast<u64>(later);
+            // Its needs are counted from Since when the run ends: what it skied of a first part is counted now, and what was
+            // counted of a part that is in its run again is taken back.
+            const u64 since = guest.Since + static_cast<u64>(later);
+            guest.Day.Standing = Halt::None;
+            guest.Where = is.Segment;
+            if (later > 0)
+                AccrueNeeds(context, guest, since);
+            else if (later < 0)
+                TakeBackNeeds(context, guest, since);
+            guest.Since = since;
             // What it has skied of the first segment is not in the time of the second.
             guest.SkiedSeconds = static_cast<u32>(std::max<i64>(static_cast<i64>(guest.SkiedSeconds) + later, 0));
-            guest.Where = is.Segment;
             guest.Destination = is.End;
             // The place of its fall was a share of the old segment: it is hurt at the end of this one.
             if (guest.Day.Injured == kFallsAtWake)

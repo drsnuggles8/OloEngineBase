@@ -92,6 +92,11 @@ layout(std140, binding = 61) uniform ParticleSimParams
     int   u_EnableWrap;            // 92
     vec3  u_WrapSize;              // 96
     float u_WindDriftLimit;        // 108
+    vec4  u_FallLowerEdge;         // 112
+    vec4  u_FallUpperEdge;         // 128
+    vec4  u_CarryFrom;             // 144
+    vec4  u_CarryTo;               // 160
+    vec4  u_CarryTurn;             // 176 (a quaternion, xyzw)
 };
 
 void main()

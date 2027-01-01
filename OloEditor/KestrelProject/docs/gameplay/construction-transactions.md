@@ -78,7 +78,7 @@ those along its line. The clearing is a part of the lift's price, and only real 
   line (`BottomClearLeftMetres` and so on), because the queue and the way out make it uneven. It covers the station's level
   ground and margin. A line of guests longer than about 7 m reaches past it.
 - **The price** is the `UnitCost` of the `Clear` work the `Pad` definition names, per square metre where trees grow
-  (`MeasureLiftClearing`: the mountain's forest mask and the tree layers' height and slope limits, asked every 2 m). There is
+  (`MeasureLiftClearing`: the mountain's forest mask, and a tree layer that grows at that height and slope, asked every 2 m; grass does not count). There is
   no `BaseCost`. Open snow is free, and so is ground that a piste or another lift has cleared **once that one has been open**.
   Before that it can be undone for a full refund, and the lift would keep the ground cleared for nothing. The preview, the
   price paid and the refund of an undo are the same number.
@@ -137,10 +137,12 @@ too. With heading 0 its door is on the side of the coach stop, as before.
 
 ### Beside another lift
 
-Two lifts may stand as close as their queues and crews allow, and the refusal names that distance in metres. The
+Two lifts may stand as close as their queues and crews allow. The refusal names that distance in metres, or for lines that
+are not parallel how much farther aside the new one has to go, and that is enough for both ends. The
 level ground of the new stations may settle the ground under the other line by 15 cm, which a tower's footing hides, but
 not under its stations. A fault the other lift already had is not blamed on the new build as long as the ground under that
-line stays as it was.
+line stays as it was. A rope that hung wrong does not excuse a track that gets too steep. Taking a lift back may settle as
+much under its neighbours, and an older one is never in its way for a fault on the ground it was built on.
 
 ### What may share ground
 

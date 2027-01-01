@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Precipitation/PrecipitationView.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include <glm/glm.hpp>
@@ -69,7 +70,7 @@ namespace OloEngine
          * and updates the precipitation UBO for screen-space effects.
          *
          * @param settings   Scene-level precipitation configuration.
-         * @param cameraPos  Camera world position.
+         * @param view       The camera it is seen with.
          * @param windDir    Current wind direction (normalized).
          * @param windSpeed  Current wind speed (m/s).
          * @param dt         Frame delta time.
@@ -78,7 +79,7 @@ namespace OloEngine
          *                   begins, ends or changes its kind meanwhile does so at once.
          */
         static void Update(const PrecipitationSettings& settings,
-                           const glm::vec3& cameraPos,
+                           const PrecipitationView& view,
                            const glm::vec3& windDir,
                            f32 windSpeed,
                            Timestep dt,
@@ -121,13 +122,17 @@ namespace OloEngine
         /// @return Performance and state statistics.
         [[nodiscard]] static PrecipitationStats GetStatistics();
 
+        /// @return The particles of one layer, for a reading of where they are; null before Init.
+        [[nodiscard]] static const GPUParticleSystem* GetNearField();
+        [[nodiscard]] static const GPUParticleSystem* GetFarField();
+
         /// @return The precipitation UBO (binding 18). Used by passes that
         /// need to rebind before sampling (other passes may have displaced
         /// the binding point between this system's update and the draw).
         [[nodiscard]] static Ref<UniformBuffer> GetPrecipitationUBO();
 
       private:
-        static void Stand(const PrecipitationSettings& settings, const glm::vec3& cameraPos, const glm::vec3& windDir, f32 windSpeed);
+        static void Stand(const PrecipitationSettings& settings, const PrecipitationView& view, const glm::vec3& windDir, f32 windSpeed, f32 deltaTime);
 
         struct PrecipitationData
         {
@@ -145,7 +150,8 @@ namespace OloEngine
             // The kind that is in the air.
             PrecipitationType m_FallingType = PrecipitationType::Snow;
             u32 m_LastBaseEmissionRate = 4000;
-            glm::vec3 m_LastCameraPos = glm::vec3(0.0f);
+            PrecipitationView m_LastView;
+            bool m_HasLastView = false; // not before the first update
             f32 m_AccumulatedTime = 0.0f;
 
             // Frame budget tracking
