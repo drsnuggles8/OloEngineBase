@@ -1307,6 +1307,135 @@ namespace Kestrel::Tests
         }
     }
 
+    // The last of three lifts took away what the second had put under the first. Without the second, only what the last one did is left.
+    TEST_F(KestrelLevelGround, ALiftBetweenTwoCanBeTakenBackUnlessTheLastOneThenSpoilsTheFirst)
+    {
+        constexpr std::string_view id = "kestrel.lift.rope_tow";
+        constexpr u32 kColumn = 15; // the posts at x = 120, eight metres apart
+        for (const f32 metres : { 0.1f, 3.0f })
+        {
+            SCOPED_TRACE(metres);
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            auto& site = StartSlope(*scene, Slope(0.0f, 0.15f), kCoarse);
+            for (const f32 x : { 120.0f, 150.0f, 90.0f })
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, LiftTool::kBuildCommand, Lift(*scene, id, { x, 40 }, { x, 180 })));
+            const u64 second = site.Records[1].Id;
+            // A hand's breadth beside a tower of the first, three metres where it has none.
+            const auto toSupport = [&](u32 post)
+            {
+                f64 nearest = 1.0e3;
+                for (const auto& support : site.Records[0].Supports)
+                    nearest = std::min(nearest, std::abs(40.0 + support.Distance - 8.0 * post));
+                return nearest;
+            };
+            u32 row = 9;
+            for (u32 post = 9; post < 19; ++post)
+            {
+                if (metres < 1.0f ? toSupport(post) < toSupport(row) : toSupport(post) > toSupport(row))
+                    row = post;
+            }
+            ASSERT_TRUE(metres < 1.0f ? toSupport(row) < 7.0 : toSupport(row) > 8.0) << toSupport(row);
+            const f32 offset = metres / kHeightScale;
+            site.Records[1].Terrain.Add({ kColumn, row, 1, 1, { -offset } });
+            site.Records[2].Terrain.Add({ kColumn, row, 1, 1, { offset } });
+            site.EffectStamp = C::NextEffectStamp();
+            const auto receipt = Submit(*scene, C::kUndo, C::ObjectCommand{ second });
+            EXPECT_EQ(receipt.Accepted, metres < 1.0f) << receipt.Reason;
+            if (metres > 1.0f)
+                EXPECT_NE(receipt.Reason.find("under another lift"), std::string::npos) << receipt.Reason;
+        }
+    }
+
+    // The distance or the move a refusal names is enough, for stations beside the other end and for lines at a small angle.
+    TEST_F(KestrelLevelGround, WhatIsAskedOfAStaggeredOrASplayedLineIsEnough)
+    {
+        for (const std::string_view id : { "kestrel.lift.rope_tow", "kestrel.lift.t_bar", "kestrel.lift.single_chair", "kestrel.lift.double_chair" })
+        {
+            const auto type = LiftLine::GeometryOf(Definition(id));
+            ASSERT_TRUE(type.has_value());
+            const auto lineAt = [](glm::dvec2 bottom, f64 degrees)
+            {
+                LiftLine::Layout line;
+                line.Bottom = bottom;
+                line.Horizontal = 200.0;
+                line.Top = bottom + 200.0 * glm::dvec2(std::sin(glm::radians(degrees)), std::cos(glm::radians(degrees)));
+                return line;
+            };
+            const auto old = lineAt({ 0.0, 0.0 }, 0.0);
+            i32 named = 0;
+            const auto check = [&](const LiftLine::Layout& line)
+            {
+                return LiftLine::CheckCrossing({ &line, &*type, type->CorridorHalfWidth }, { &old, &*type, type->CorridorHalfWidth }, "the other", [](glm::dvec2) -> std::optional<f64>
+                                               { return 0.0; }, {});
+            };
+            for (const f64 side : { -1.0, 1.0 })
+            {
+                for (const f64 along : { 0.0, 200.0, -200.0, 12.0, 193.0 })
+                {
+                    for (const f64 degrees : { 0.0, 15.0, -15.0, 180.0, 170.0 })
+                    {
+                        SCOPED_TRACE(std::format("{} side {} along {} turned {}", id, side, along, degrees));
+                        const auto text = check(lineAt({ side * 5.0, along }, degrees));
+                        if (!text || text->find("queues and crews") == std::string::npos)
+                            continue;
+                        constexpr std::string_view kSays = "at least ";
+                        const auto says = text->find(kSays);
+                        // To the side it is on where they meet, which for a splayed line can be the other one.
+                        const auto clearAt = [&](f64 metres)
+                        { return !check(lineAt({ side * 5.0 + metres, along }, degrees)) || !check(lineAt({ side * 5.0 - metres, along }, degrees)); };
+                        if (says == std::string::npos)
+                            continue; // across it far up the line, where no small move helps
+                        ++named;
+                        const f64 metres = std::stod(text->substr(says + kSays.size()));
+                        if (text->find("farther aside") != std::string::npos)
+                            EXPECT_TRUE(clearAt(metres)) << *text;
+                        else
+                            EXPECT_FALSE(check(lineAt({ side * metres, along }, degrees)).has_value()) << *text;
+                    }
+                }
+            }
+            EXPECT_GT(named, 10) << id;
+        }
+    }
+
+    // Grass follows the forest and grows at every height, and two kinds of tree leave a gap between them.
+    TEST_F(KestrelLevelGround, OnlyGroundWhereATreeCanGrowIsPaidFor)
+    {
+        StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine); // 11 degrees, from 30 m up to 81 m
+        auto& layers = m_Scene->GetEntityByUUID(UUID(kTerrainId)).AddComponent<FoliageComponent>().m_Layers;
+        const auto tree = [&](f32 lowest, f32 highest, f32 steepest)
+        {
+            FoliageLayer layer;
+            layer.Name = "Tree";
+            layer.UseAltitudeBand = true;
+            layer.MinAltitude = lowest;
+            layer.MaxAltitude = highest;
+            layer.AltitudeFeather = 10.0f;
+            layer.MaxSlopeAngle = steepest;
+            layers.Add(layer);
+        };
+        const auto area = [&](f32 from, f32 to)
+        {
+            const auto quote = C::QuotePlacement(*m_Scene, Lift(*m_Scene, "kestrel.lift.t_bar", { 101, from }, { 101, to }));
+            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            return quote.ClearedArea;
+        };
+        FoliageLayer grass;
+        grass.CoverRadius = 26.0f;
+        layers.Add(grass);
+        tree(0.0f, 52.0f, 45.0f);
+        EXPECT_DOUBLE_EQ(area(130, 230), 0.0) << "above the trees, whatever the grass does";
+        EXPECT_GT(area(43, 143), 100.0);
+        tree(90.0f, 200.0f, 45.0f);
+        EXPECT_DOUBLE_EQ(area(130, 230), 0.0) << "between the heights of two kinds";
+        tree(0.0f, 200.0f, 5.0f);
+        EXPECT_DOUBLE_EQ(area(130, 230), 0.0) << "too steep for the kind that grows at this height";
+        tree(50.0f, 200.0f, 45.0f);
+        EXPECT_GT(area(130, 230), 100.0);
+    }
+
     TEST_F(KestrelLevelGround, ARotatedBuildingLevelsGroundRotatesVisualAndSurvivesSaveAndUndo)
     {
         const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.12f), kFine);
