@@ -25,7 +25,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -477,6 +479,40 @@ namespace Kestrel::Tests
             stbi_image_free(pixels);
             mean *= glm::dvec3(ground.BaseColor) / static_cast<f64>(width * height);
             EXPECT_LT(std::max({ mean.r, mean.g, mean.b }), 0.5) << ground.Name.ToStdString();
+        }
+    }
+
+    // Far snow cover must agree with the near view: neither TerrainOpenGround's view-distance
+    // blend (40-120 m) nor TerrainRelief's view-distance normal (60-320 m / 300-2500 m) may
+    // change the snow's footing normal or stand height, or rocks and dirt punch out of snow
+    // far away and disappear when zooming in.
+    TEST(KestrelWinterLook, SnowCoverDoesNotDependOnViewDistanceOpenGroundOrRelief)
+    {
+        const auto readShader = [](const char* relative) -> std::string
+        {
+            const auto path = ProjectDirectory().parent_path() / "assets/shaders" / relative;
+            std::ifstream file(path);
+            EXPECT_TRUE(file) << path;
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            return buffer.str();
+        };
+
+        const std::string openGround = readShader("include/TerrainOpenGround.glsl");
+        EXPECT_EQ(openGround.find("footing ="), std::string::npos)
+            << "TerrainOpenGround is gated by viewDistance (40-120 m) and must not alter snow footing";
+        EXPECT_EQ(openGround.find("stand ="), std::string::npos)
+            << "TerrainOpenGround is gated by viewDistance (40-120 m) and must not alter snow stand height";
+
+        for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+        {
+            const std::string source = readShader(program);
+            EXPECT_NE(source.find("OloSnowPlace snowPlace = OloSnowPlace(layerN,"), std::string::npos)
+                << program << " must seed snowPlace.Footing from the distance-invariant heightmap normal layerN";
+            EXPECT_EQ(source.find("OloSnowPlace snowPlace = OloSnowPlace(geometricN,"), std::string::npos)
+                << program << " must not seed snowPlace.Footing from view-distance-dependent geometricN (surveyedNormal)";
+            EXPECT_EQ(source.find("snowPlace.Footing, snowPlace.Stand"), std::string::npos)
+                << program << " must not let oloTerrainApplyOpenGround overwrite snowPlace.Footing or Stand";
         }
     }
 } // namespace Kestrel::Tests

@@ -277,8 +277,7 @@ def turf_colour(dry):
 
 @nb.njit
 def open_ground(x, y, z, sx, sz, foot, cell, grown, rock, scree, fields, slopes, spare, colour):
-    """Colour of open ground, the slope its own small shapes add, the share of the sky they leave each other, and how
-    far they stand out of the ground, in metres.
+    """Colour of open ground, the slope its own small shapes add, and the share of the sky they leave each other.
     `grown` is dry, heath, stone, track; on rock and debris the last is the streaks down the fall line."""
     wide, fine, bumps, tufts, extra, other = spare[0], spare[2], spare[3], spare[4], spare[5], spare[1]
     fx, fz = (0.8 * x - 0.6 * z) / TILE * 4.3, (0.6 * x + 0.8 * z) / TILE * 4.3
@@ -331,7 +330,6 @@ def open_ground(x, y, z, sx, sz, foot, cell, grown, rock, scree, fields, slopes,
     ground = ground + (STONE * (0.62 + 0.45 * fine[3]) - ground) * stone
     ax, az = ax + (1.3 * bumps[2] - ax) * stone, az + (1.3 * bumps[3] - az) * stone
     seen_sky = 1.0 - stone * (1.0 - 1.0 / (1.0 + 1.1 * (bumps[2] ** 2 + bumps[3] ** 2)))
-    stand = 0.05 + 0.12 * mat + 0.35 * bush + 0.30 * stone
     if rock + scree > 0.01:
         # Faces and debris: the stones once more, three times larger, so a face is made of blocks.
         fetch_tile(*fields, x / TILE * 0.31, z / TILE * 0.31, foot * 0.31 / TILE, extra, other)
@@ -370,10 +368,8 @@ def open_ground(x, y, z, sx, sz, foot, cell, grown, rock, scree, fields, slopes,
         az += 0.7 * broad * face * (0.96 * far_slope[2] + 0.28 * far_slope[3])
         seen_sky = seen_sky + (gaps - seen_sky) * heap
         seen_sky = seen_sky + (ledges - seen_sky) * face
-        stand = stand + (0.10 + 0.22 * stones + 0.9 * big - stand) * heap
-        stand = stand + (0.12 - stand) * face
     colour[:] = ground
-    return ax, az, seen_sky, stand
+    return ax, az, seen_sky
 
 
 # ---- The sun and the sky: ProceduralSky.cpp, AtmosphereSky.glsl, Ephemeris.cpp ------------------------
@@ -536,14 +532,13 @@ def tree_on_the_way(woods, x, y, z, gx, gz, dx, dy, dz, start, first, hit):
 
 
 @nb.njit
-def snow_cover(depth, drift, up, stand, swell, wide, tuft):
+def snow_cover(depth, drift, up, swell, wide, tuft):
     """How much of a place snow hides. SnowSurface.glsl (#2165): its coverage and its shedding by slope, with what this
-    issue adds: the drift, the finest slope there is (`up`), and what stands out of the ground, in metres."""
+    issue adds: the drift. `up` is the height map's own slope, the same from near and far."""
     # A full gully holds five times what fell, a scoured rib a fifth.
     lies = depth * 2.0 ** (4.6 * (drift - 0.5))
     rough = 0.5 + 0.9 * swell + 1.3 * wide + 0.5 * tuft
-    half = 0.06 + 0.8 * stand
-    middle = half * (0.15 + 1.70 * min(max(rough, 0.0), 1.0))
+    middle = 0.06 * (0.15 + 1.70 * min(max(rough, 0.0), 1.0))
     held = step(0.88, 1.12, lies / middle)
     return held * step(0.50, 0.66, up + 0.10 * swell + 0.08 * wide)
 
@@ -707,6 +702,7 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
             else:
                 fetch(*f_maps, p[0] / 70000 + 0.5, p[2] / 70000 + 0.5, 1.4 * pixel * t / 70000, s, spare)
             share = step(60.0, 320.0, t) if look else 0.0
+            ground_x, ground_z = s[0], s[1]  # the height map's own slope, before the one below is smoothed for the light
             raw[0], raw[1] = s[0] + s[2], s[1] + s[3]  # the survey's own slope, for the snow
             if look and inside and t < 2500.0:
                 # Close by only the broad shape of the slope is lit (TerrainRelief.glsl): bumps ten metres wide that the
@@ -732,7 +728,7 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
             if look:
                 facing = abs(d[0] * -sx + d[1] - d[2] * sz) / math.sqrt(1 + sx * sx + sz * sz)
                 foot = pixel * t / math.sqrt(max(facing, 0.06))
-                extra_x, extra_z, seen_sky, stand = open_ground(p[0], p[1], p[2], sx, sz, foot, 4.9 if inside else 39.0, s[7:11], rock, scree, fields, slopes, work, colour)
+                extra_x, extra_z, seen_sky = open_ground(p[0], p[1], p[2], sx, sz, foot, 4.9 if inside else 39.0, s[7:11], rock, scree, fields, slopes, work, colour)
                 # Close by the ground layers of #2166 take over: here its meadow, two metres a tile.
                 far_enough = step(40.0, 120.0, t)
                 if far_enough < 1:
@@ -766,9 +762,9 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
             if snow > 0 and look:
                 # Metres of snow: more with height, uneven over a hundred metres (the simulation's cells).
                 fell = snow * (0.10 + 0.95 * step(800.0, 2100.0, altitude + 90 * (noise(p[0] / 180, p[2] / 180) - 0.5)))
-                flat = 1 / math.sqrt(1 + (raw[0] + extra_x * far_enough) ** 2 + (raw[1] + extra_z * far_enough) ** 2)
+                flat = 1 / math.sqrt(1 + ground_x ** 2 + ground_z ** 2)
                 swell, wide = 0.6 * (work[0, 3] - 0.5), 0.5 * (noise(p[0] / 75, p[2] / 75) - 0.5) + 0.5 * (work[6, 3] - 0.5)
-                cover = snow_cover(fell, s[11], flat, stand * far_enough, swell, wide, work[2, 3] - 0.5)
+                cover = snow_cover(fell, s[11], flat, swell, wide, work[2, 3] - 0.5)
                 soft = 0.16 * (1 - step(1.5, 8.0, foot))
                 sx = sx + (0.65 * raw[0] + 0.35 * s[0] + 0.35 * s[2] * share + soft * work[3, 0] - sx) * cover
                 sz = sz + (0.65 * raw[1] + 0.35 * s[1] + 0.35 * s[3] * share + soft * work[3, 1] - sz) * cover
