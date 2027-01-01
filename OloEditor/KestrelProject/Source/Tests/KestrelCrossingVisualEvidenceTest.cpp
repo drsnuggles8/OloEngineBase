@@ -183,7 +183,7 @@ namespace Kestrel::Tests
             const glm::vec2 way = glm::vec2(static_cast<f32>(comes.X - leaves.X), static_cast<f32>(comes.Z - leaves.Z)) * 0.01f;
             std::cout << std::format("[Crossing] {}: guest {} {:.0f} m in {} s\n", name, chosen->Id, glm::length(way), chosen->WakeAt - chosen->Since);
             std::optional<glm::vec3> last;
-            f32 fastest = 0.0f;
+            f32 fastest = 0.0f, covered = 0.0f;
             u32 missing = 0;
             sizet shot = 0;
             constexpr std::array kShares{ 0.08, 0.35, 0.6, 0.95 };
@@ -209,6 +209,7 @@ namespace Kestrel::Tests
                     if (speed > 2.0f)
                         std::cout << std::format("[Crossing] {:.1f} s after setting off: {:.1f} m/s\n", now - static_cast<f64>(chosen->Since), speed);
                     fastest = std::max(fastest, speed);
+                    covered += 0.1f * speed;
                 }
                 last = at;
                 if (!dry && shot < kShares.size() && now - static_cast<f64>(chosen->Since) >= kShares[shot] * (until - static_cast<f64>(chosen->Since)))
@@ -226,7 +227,7 @@ namespace Kestrel::Tests
                     ++shot;
                 }
             }
-            std::cout << std::format("[Crossing] {}: at most {:.1f} m/s, not drawn for {} pictures\n", name, fastest, missing);
+            std::cout << std::format("[Crossing] {}: {:.0f} m as drawn, at most {:.1f} m/s, not drawn for {} pictures\n", name, covered, fastest, missing);
             clock.State.Now = from; // the simulation goes on from where it was
             clock.Pacing.OwedMicroseconds = 0;
             EXPECT_EQ(missing, 0u) << name;

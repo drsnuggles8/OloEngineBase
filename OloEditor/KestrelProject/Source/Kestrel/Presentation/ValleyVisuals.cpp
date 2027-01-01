@@ -2427,6 +2427,22 @@ namespace Kestrel::ValleyVisuals
                 return std::nullopt;
         }
 
+        // Across, it leaves one lift and comes to another. So near, the skis stay on, and it goes straight over from its
+        // place at the one to its place at the other.
+        const bool across = guest.About == Errand::Across;
+        const auto& leaves = across ? seen.Leaves : seen.Station;
+        if (across && leaves && seen.Station &&
+            glm::distance(Metres(Arrival::Unpack(guest.Where)), Metres(Arrival::Unpack(guest.Destination))) <= static_cast<f32>(Guests::Tuning::kShuffleMetres))
+        {
+            const f32 share = static_cast<f32>(std::clamp((now - setsOff) / std::max(until - setsOff, 0.01), 0.0, 1.0));
+            const glm::vec3 over = seen.Station->Position - leaves->Position;
+            const f32 length = glm::length(glm::vec2(over.x, over.z));
+            Figure figure{ { glm::mix(leaves->Position, seen.Station->Position, share), length > 0.1f ? YawOf(over) : seen.Station->Yaw }, Look::Shuffle };
+            figure.Walked = share * length;
+            figure.Left = length - figure.Walked;
+            figure.At.Yaw = MixAngle(seen.Station->Yaw, MixAngle(leaves->Yaw, figure.At.Yaw, Ease(figure.Walked / 1.2f)), Ease(figure.Left / 1.2f));
+            return figure;
+        }
         const auto way = world.Ways.find({ guest.Where, guest.Destination });
         if (way == world.Ways.end() || way->second.Points.Num() < 2)
             return std::nullopt;
@@ -2434,11 +2450,6 @@ namespace Kestrel::ValleyVisuals
         const bool brought = guest.Act == Activity::Brought;
         // By a lift the way ends where everybody can go straight to their own place: that stretch comes on top. Not on
         // the sled, whose way leads past the station to the coach stop.
-        // Across, it leaves one lift and comes to another.
-        const bool across = guest.About == Errand::Across;
-        const auto& leaves = across ? seen.Leaves : seen.Station;
-        // So near, the skis stay on.
-        const bool steps = across && glm::distance(Metres(Arrival::Unpack(guest.Where)), Metres(Arrival::Unpack(guest.Destination))) <= static_cast<f32>(Guests::Tuning::kShuffleMetres);
         const auto besides = [&](u64 place, const glm::vec3& end)
         {
             const auto& own = place == guest.Where ? leaves : seen.Station;
@@ -2447,7 +2458,7 @@ namespace Kestrel::ValleyVisuals
         const f32 before = besides(guest.Where, track.Points[0]), after = besides(guest.Destination, track.Points.Last());
         const f32 length = before + track.Length() + after;
         // At the lift the skis are put on before the way is over, and taken off before it begins.
-        const f64 dresses = steps || brought || late || !seen.Station || !leaves ? 0.0 : std::min(kPutsOnSkis, (across ? 0.25 : 0.4) * (until - begin));
+        const f64 dresses = brought || late || !seen.Station || !leaves ? 0.0 : std::min(kPutsOnSkis, (across ? 0.25 : 0.4) * (until - begin));
         const bool putsOn = (across || guest.About == Errand::Station) && dresses > 0.0, takesOff = (across || guest.About == Errand::Home) && dresses > 0.0;
         if (putsOn && now >= until - dresses)
             return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
@@ -2534,10 +2545,10 @@ namespace Kestrel::ValleyVisuals
             figure.At.Yaw = MixAngle(from->Yaw, figure.At.Yaw, Ease(distance / 1.2f));
         if (to)
             figure.At.Yaw = MixAngle(to->Yaw, figure.At.Yaw, Ease((length - distance) / 1.2f));
-        figure.Pose = steps ? Look::Shuffle : now > sets && now < arrives ? Look::Walk : Look::Carry;
+        figure.Pose = now > sets && now < arrives ? Look::Walk : Look::Carry;
         figure.Walked = distance;
         figure.Left = length - distance;
-        if (figure.Pose == Look::Walk || figure.Pose == Look::Shuffle)
+        if (figure.Pose == Look::Walk)
         {
             // Upright on the steps of a house.
             const f32 slope = std::min(fromHouse ? Ease((distance - kBehindDoor - 1.6f) / 1.5f) : 1.0f, toHouse ? Ease((length - distance - kBehindDoor - 1.6f) / 1.5f) : 1.0f);

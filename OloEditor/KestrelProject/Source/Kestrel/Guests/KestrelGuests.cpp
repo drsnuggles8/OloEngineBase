@@ -691,7 +691,7 @@ namespace Kestrel::Guests
             const auto* from = PlaceOf(context.Network, nodes[static_cast<i32>(walk.From)]);
             const auto* to = PlaceOf(context.Network, nodes[static_cast<i32>(walk.To)]);
             guest.Spot = Arrival::Pack(*to);
-            StartWay(context, guest, Activity::Walking, Arrival::Pack(*from), guest.Spot, at, at + SpeedTravel(guest, walk.WalkSeconds), Errand::Across);
+            StartWay(context, guest, Activity::Walking, Arrival::Pack(*from), guest.Spot, at, at + walk.WalkSeconds, Errand::Across);
         }
 
         // It is there, and goes on as from any other place.

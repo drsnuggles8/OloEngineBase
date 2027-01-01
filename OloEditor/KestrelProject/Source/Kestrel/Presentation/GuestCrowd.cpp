@@ -2387,7 +2387,12 @@ namespace Kestrel::GuestCrowd
             out.Ground = figure->Up;
             out.Upright = figure->Pose == ValleyVisuals::Look::Lie ? 0.0f : 1.0f;
             if (guest.About == Guests::Errand::Opening || (across && (figure->Pose == ValleyVisuals::Look::PutOnSkis || figure->Pose == ValleyVisuals::Look::Shuffle)))
-                OnSnow(SnowBy(world, across ? nodeAt(2.0 * now < static_cast<f64>(guest.Since + guest.WakeAt) ? guest.Where : guest.Destination) : guest.Home).Normal(out.Position), out);
+            {
+                const SnowField snow = SnowBy(world, across ? nodeAt(2.0 * now < static_cast<f64>(guest.Since + guest.WakeAt) ? guest.Where : guest.Destination) : guest.Home);
+                if (figure->Pose == ValleyVisuals::Look::Shuffle)
+                    out.Position.y = snow.Height(out.Position); // straight over from place to place, the ground is not
+                OnSnow(snow.Normal(out.Position), out);
+            }
             return true;
         }
 

@@ -2682,37 +2682,51 @@ namespace Kestrel::Tests
     // A lift is worth what it leads to: from its top a piste goes on to another lift with the slopes the guest wants.
     TEST_F(KestrelGuests, ALiftIsWorthTheSlopesBehindTheNextOne)
     {
-        StartWorld(*m_Scene);
-        Mountain mountain(*m_Scene);
-        mountain.Node(10, 20'000, 10'000);
-        mountain.Node(11, 20'000, 90'000);
-        mountain.Node(20, 60'000, 10'000);
-        mountain.Node(21, 60'000, 90'000);
-        mountain.Node(30, 20'000, 120'000);
-        mountain.Node(31, 20'000, 190'000);
-        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
-        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
-        mountain.Lift(103, 30, 31, "kestrel.lift.double_chair");
-        for (const N::Id bottom : { N::Id{ 10 }, N::Id{ 20 } })
+        // How many experts take lift 101 first, of two that both serve a blue run. `connected`: from its top a piste
+        // leads on to a lift with a black one.
+        const auto take = [](Scene& scene, bool connected)
         {
-            mountain.Run(200 + bottom, kHome, bottom, 60, 1);
-            mountain.Run(250 + bottom, bottom, kHome, 60, 1);
-            mountain.Run(300 + bottom, bottom + 1, bottom, 300, 1); // both serve a blue run
-        }
-        mountain.Run(401, 11, 30, 120, 1); // the connection
-        mountain.Run(402, 31, 30, 300, 3);
-        mountain.Run(403, 30, 10, 240, 1);
-        Arrivals(*m_Scene, 200, 0, 0); // experts
-        std::set<u64> first, second;
-        RunSampled(*m_Scene, At(11), [&]
-                   {
-            for (const auto& guest : GuestsOf(*m_Scene).Present)
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Node(20, 60'000, 10'000);
+            mountain.Node(21, 60'000, 90'000);
+            mountain.Node(30, 20'000, 120'000);
+            mountain.Node(31, 20'000, 190'000);
+            mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+            mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+            mountain.Lift(103, 30, 31, "kestrel.lift.double_chair");
+            for (const N::Id bottom : { N::Id{ 10 }, N::Id{ 20 } })
             {
-                if (guest.Rides == 0 && guest.Act == G::Activity::WithLift)
-                    (guest.Where == 101 ? first : second).insert(guest.Id);
-            } });
-        // Both are blue at the top. The time it takes to get there counts against the black run beyond, so it is not all of them.
-        EXPECT_GT(2 * first.size(), 3 * second.size()) << first.size() << " take the lift that leads to the black run first, " << second.size() << " the one that leads nowhere";
+                mountain.Run(200 + bottom, kHome, bottom, 60, 1);
+                mountain.Run(250 + bottom, bottom, kHome, 60, 1);
+                mountain.Run(300 + bottom, bottom + 1, bottom, 300, 1);
+            }
+            if (connected)
+                mountain.Run(401, 11, 30, 120, 1);
+            mountain.Run(402, 31, 30, 300, 3);
+            mountain.Run(403, 30, 10, 240, 1);
+            Arrivals(scene, 200, 0, 0);
+            std::set<u64> first, second;
+            RunSampled(scene, At(11), [&]
+                       {
+                for (const auto& guest : GuestsOf(scene).Present)
+                {
+                    if (guest.Rides == 0 && guest.Act == G::Activity::WithLift)
+                        (guest.Where == 101 ? first : second).insert(guest.Id);
+                } });
+            return std::pair{ first.size(), second.size() };
+        };
+        const auto [first, second] = take(*m_Scene, true);
+        auto apart = Scene::Create();
+        apart->SetRenderingEnabled(false);
+        apart->PinGameContent();
+        const auto [firstApart, secondApart] = take(*apart, false);
+        RecordProperty("first_lift", std::format("{} and {}, without the connection {} and {}", first, second, firstApart, secondApart));
+        // The time it takes to get to the black run counts against it, so it is not all of them.
+        EXPECT_GT(first * (firstApart + secondApart) * 10, firstApart * (first + second) * 12)
+            << first << " and " << second << " take each lift first, " << firstApart << " and " << secondApart << " without the connection";
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 103)->BoardedToday, 200u);
         const auto& routing = GuestsOf(*m_Scene).Routing;
         const auto lift = std::ranges::find(routing.Lifts, 101u, &G::RoutingLift::Id);
@@ -2749,6 +2763,7 @@ namespace Kestrel::Tests
             favourite += L::WaitEstimateSeconds(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 101));
             other += L::WaitEstimateSeconds(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 102));
             ++minutes; });
+        RecordProperty("average_waits", std::format("{} s and {} s", favourite / minutes, other / minutes));
         EXPECT_GT(favourite, 3 * 60 * minutes) << "there is a crowd";
         EXPECT_LT(favourite, other + 8 * 60 * minutes) << favourite / minutes << " s at the favourite, " << other / minutes << " s at the lift beside it";
         ExpectConserved(*m_Scene);
