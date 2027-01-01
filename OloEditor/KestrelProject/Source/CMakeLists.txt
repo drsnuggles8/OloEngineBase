@@ -363,6 +363,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelForestEditTest.cpp
         Tests/KestrelForestEditVisualEvidenceTest.cpp
         Tests/KestrelOverlayTreesVisualEvidenceTest.cpp
+        Tests/KestrelFarSnowRocksVisualEvidenceTest.cpp
         Tests/KestrelVisualCapture.h
 )
 
