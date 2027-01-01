@@ -2541,7 +2541,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(failure.Backup.parent_path(), versionPath.parent_path() / "Incompatible");
                 EXPECT_EQ(FileBytes(failure.Backup), FileBytes(versionPath)) << "the backup is not the refused file";
                 EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
-                EXPECT_NE(failure.Message.find(std::format("loads {} to {}", kOldestSaveVersion, kSaveVersion)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find(kOldestSaveVersion == kSaveVersion ? std::format("loads {})", kSaveVersion) : std::format("loads {} to {}", kOldestSaveVersion, kSaveVersion)), std::string::npos) << failure.Message;
                 EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
             }
             EXPECT_EQ(std::distance(std::filesystem::directory_iterator(versionPath.parent_path() / "Incompatible"), std::filesystem::directory_iterator{}), 1)
@@ -2656,7 +2656,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 26u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 27u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

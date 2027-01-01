@@ -17,6 +17,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/KestrelModule.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -81,6 +82,14 @@ namespace Kestrel::Tests
             const auto source = RepositoryRoot() / "build-cached/review/night/evidence/Saves/save_resort-1_1.olosave";
             if (!std::filesystem::exists(source))
                 return nullptr;
+            SaveGameHeader header;
+            if (!SaveGameFile::ReadHeader(source, header))
+                throw std::runtime_error("the owner's save is there but its header cannot be read");
+            if (header.GameModuleSaveVersion < kOldestSaveVersion || header.GameModuleSaveVersion > kSaveVersion)
+            {
+                std::cout << "The owner's save has version " << header.GameModuleSaveVersion << ", which this build refuses: not played.\n";
+                return nullptr;
+            }
             const auto copyDir = FreshTempDir("owner-save-copy");
             const auto copyPath = copyDir / "save_resort-1_1.olosave";
             std::filesystem::copy_file(source, copyPath, std::filesystem::copy_options::overwrite_existing);
@@ -584,7 +593,7 @@ namespace Kestrel::Tests
     {
         const auto scene = LoadOwnerSaveCopy();
         if (!scene)
-            GTEST_SKIP() << "owner playtest save not present";
+            GTEST_SKIP() << "no playtest save that this build reads";
         CheckNobodyStandsOnARoadOrAPiste(scene);
     }
 
@@ -812,7 +821,7 @@ namespace Kestrel::Tests
     {
         const auto scene = LoadOwnerSaveCopy();
         if (!scene)
-            GTEST_SKIP() << "owner playtest save not present";
+            GTEST_SKIP() << "no playtest save that this build reads";
         CheckTopOfLiftBreaks(scene);
     }
 
@@ -908,7 +917,7 @@ namespace Kestrel::Tests
     {
         const auto scene = LoadOwnerSaveCopy();
         if (!scene)
-            GTEST_SKIP() << "owner playtest save not present";
+            GTEST_SKIP() << "no playtest save that this build reads";
         CheckMidRunBreathers(scene);
     }
 } // namespace Kestrel::Tests
