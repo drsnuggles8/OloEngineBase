@@ -188,12 +188,14 @@ void main()
 
     // Leaving the volume on one side is coming in on the other. Whole periods only, so a particle
     // inside does not move by a rounding error; the previous position goes along, or the particle
-    // would streak across the volume for one frame.
+    // would streak across the volume for one frame. It is where the camera had not turned yet, so
+    // the shift is turned back for it.
     if (u_EnableWrap != 0)
     {
         vec3 shift = u_WrapSize * floor((pos - u_WrapMin) / u_WrapSize);
         pos -= shift;
-        prevData[idx].Position.xyz -= shift;
+        prevData[idx].Position.xyz -= shift +
+                                      2.0 * cross(u_CarryTurn.xyz, cross(u_CarryTurn.xyz, shift) - u_CarryTurn.w * shift);
     }
 
     // Ground collision

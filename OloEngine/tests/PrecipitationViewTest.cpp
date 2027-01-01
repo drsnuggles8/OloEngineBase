@@ -10,6 +10,8 @@
 #include <gtest/gtest.h>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <limits>
+
 using namespace OloEngine;
 
 namespace
@@ -17,11 +19,11 @@ namespace
     constexpr f32 kFov = glm::radians(45.0f);
     constexpr f32 kFrame = 1.0f / 30.0f;
 
-    PrecipitationView Look(const glm::vec3& at, f32 tiltDegrees, f32 yawDegrees = 0.0f)
+    PrecipitationView Look(const glm::vec3& at, f32 tiltDegrees, f32 yawDegrees = 0.0f, f32 fov = kFov)
     {
         const glm::mat4 camera = glm::translate(glm::mat4(1.0f), at) *
                                  glm::mat4_cast(glm::quat(glm::vec3(glm::radians(-tiltDegrees), glm::radians(yawDegrees), 0.0f)));
-        return PrecipitationView::FromMatrices(at, glm::inverse(camera), glm::perspective(kFov, 16.0f / 9.0f, 0.1f, 1000.0f));
+        return PrecipitationView::FromMatrices(at, glm::inverse(camera), glm::perspective(fov, 16.0f / 9.0f, 0.1f, 1000.0f));
     }
 
     // Half heights from the middle of the picture, y up.
@@ -122,6 +124,63 @@ TEST(PrecipitationView, NoMovementOfTheCameraSendsAFlakeUpTheScreen)
         }
         EXPECT_GT(HighestRise(before, Look(eye, tilt + 3.0f), falling, nullptr), 0.05f) << "control";
     }
+}
+
+TEST(PrecipitationView, NoDirectionOfTheCameraSendsAFlakeUpThroughAnyLens)
+{
+    const glm::vec3 eye(100.0f, 700.0f, -50.0f);
+    for (const f32 fov : { 45.0f, 74.0f, 100.0f }) // picture mode goes to 100
+    {
+        for (const f32 tilt : { 0.0f, 26.0f, 62.0f, 85.0f })
+        {
+            const auto before = Look(eye, tilt, 0.0f, glm::radians(fov));
+            const glm::vec3 falling = KeepFallingOnScreen({ 0.0f, -6.0f, 0.0f }, before.LowerEdge(), before.UpperEdge());
+            u32 kept = 0;
+            for (f32 round = 0.0f; round < 360.0f; round += 7.5f)
+            {
+                for (const f32 aside : { 0.0f, 0.5f, -2.0f })
+                {
+                    for (const f32 metres : { 0.01f, 0.05f, 4.0f }) // 0.1 m a frame may pass
+                    {
+                        SCOPED_TRACE(::testing::Message() << "lens " << fov << ", tilt " << tilt << ", way " << round << " degrees from up to forward, aside " << aside << ", " << metres << " m");
+                        const f32 up = std::cos(glm::radians(round));
+                        const f32 forward = std::sin(glm::radians(round));
+                        const glm::vec3 way = metres * glm::normalize(up * before.Up + forward * before.Forward + aside * before.Right);
+                        const auto now = Look(eye + way, tilt, 0.0f, glm::radians(fov));
+                        const auto carry = CarryWithCamera(before, now, kFrame);
+                        EXPECT_LE(HighestRise(before, now, glm::vec3(0.0f), &carry), 1e-4f) << "hanging in a pause";
+                        EXPECT_LT(HighestRise(before, now, falling, &carry), 0.0f);
+
+                        // What the camera passes by: all of a slow way that lifts nothing, and its part to the side always.
+                        const glm::vec3 passed = now.Position - carry.To;
+                        EXPECT_LE(glm::length(passed), 0.1f + 1e-3f);
+                        if (metres > 0.1f)
+                            continue;
+                        EXPECT_NEAR(glm::dot(passed, now.Right), glm::dot(way, now.Right), 2e-4f);
+                        if (glm::dot(way, now.LowerEdge()) > 0.0f && glm::dot(way, now.UpperEdge()) > 0.0f)
+                        {
+                            ++kept;
+                            EXPECT_NEAR(glm::distance(passed, way), 0.0f, 2e-4f);
+                        }
+                        // And of a way that lifts at one edge only, the part along that edge.
+                        const f32 along = (glm::dot(now.LowerEdge(), now.Forward) * up + std::abs(forward)) / glm::length(now.LowerEdge());
+                        if (aside == 0.0f && up < glm::dot(now.LowerEdge(), now.Forward) * std::abs(forward))
+                            EXPECT_NEAR(glm::length(passed), metres * std::max(along, 0.0f), 2e-4f);
+                    }
+                }
+            }
+            EXPECT_GT(kept, 20u) << "lens " << fov << ": ways that are left alone";
+        }
+    }
+}
+
+TEST(PrecipitationView, AFrameOfNoLengthAtAllTakesTheSnowAlong)
+{
+    const auto before = Look({}, 30.0f);
+    const auto now = Look({ 0.0f, 500.0f, 0.0f }, 30.0f);
+    const glm::vec3 ahead(0.0f, 0.0f, -10.0f);
+    for (const f32 seconds : { 0.0f, -1.0f, std::numeric_limits<f32>::quiet_NaN(), std::numeric_limits<f32>::infinity() })
+        EXPECT_NEAR(CarryWithCamera(before, now, seconds).Apply(ahead).y, 500.0f, 1e-3f) << seconds;
 }
 
 TEST(PrecipitationView, TurningToTheSideSweepsTheSnowAndASlowCameraPassesIt)

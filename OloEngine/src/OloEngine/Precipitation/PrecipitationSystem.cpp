@@ -235,6 +235,7 @@ namespace OloEngine
         s_Data.m_TimerQueryActive = false;
         s_Data.m_CurrentTimerQuery = 0;
         s_Data.m_LastFrameTimeMs = 0.0f;
+        s_Data.m_HasLastView = false;
         s_Data.m_Initialized = true;
 
         // Seed the emitter RNG for deterministic startup behavior
@@ -266,6 +267,7 @@ namespace OloEngine
         s_Data.m_PrecipitationUBO = nullptr;
         s_Data.m_FeedShader = nullptr;
         s_FeedParamsUBO = nullptr;
+        s_Data.m_HasLastView = false;
         s_Data.m_Initialized = false;
 
         OLO_CORE_INFO("PrecipitationSystem shut down");

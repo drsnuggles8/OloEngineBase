@@ -28,6 +28,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/packing.hpp>
 
+#include <algorithm>
+#include <array>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -320,6 +322,41 @@ namespace OloEngine::Tests
                     EXPECT_GT(direction.Rising, direction.Seen / 50) << name << ": control, the world's own snow climbs";
             }
         }
+    }
+
+    // The first snow after a restart comes in round the camera of then, not of the run before.
+    TEST_F(WeatherPauseTest, ARestartForgetsWhereTheCameraWas)
+    {
+        GetScene().GetPrecipitationSettings().FallsDownTheScreen = true;
+        Frames(5);
+        const u32 nearField = PrecipitationSystem::GetNearField()->GetMaxParticles();
+        const u32 farField = PrecipitationSystem::GetFarField()->GetMaxParticles();
+        PrecipitationSystem::Shutdown();
+        PrecipitationSystem::Init(nearField, farField);
+        ASSERT_TRUE(PrecipitationSystem::IsInitialized());
+        auto& camera = m_Camera.GetComponent<TransformComponent>().Translation;
+        camera += glm::vec3(900.0f, 0.0f, 0.0f);
+        Frames(1);
+
+        u32 seen = 0;
+        for (const auto* layer : { PrecipitationSystem::GetNearField(), PrecipitationSystem::GetFarField() })
+        {
+            std::vector<GPUParticle> flakes(layer->GetMaxParticles());
+            layer->GetParticleSSBO()->GetData(flakes.data(), static_cast<u32>(flakes.size() * sizeof(GPUParticle)), 0);
+            // Position, then rotation and size.
+            std::vector<std::array<glm::vec4, 2>> before(flakes.size());
+            layer->GetPrevPositionSSBO()->GetData(before.data(), static_cast<u32>(before.size() * sizeof(before[0])), 0);
+            f32 farthest = 0.0f;
+            for (sizet i = 0; i < flakes.size(); ++i)
+            {
+                if (flakes[i].Misc.z < 0.5f)
+                    continue;
+                ++seen;
+                farthest = std::max(farthest, glm::distance(glm::vec3(before[i][0]), camera));
+            }
+            EXPECT_LT(farthest, 200.0f) << "a flake came in where the camera was before the restart";
+        }
+        EXPECT_GT(seen, 0u) << "control: snow comes in";
     }
 
     TEST_F(WeatherPauseTest, TheSnowCoverAndAWakeStandToo)

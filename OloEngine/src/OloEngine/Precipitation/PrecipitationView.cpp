@@ -65,13 +65,20 @@ namespace OloEngine
     PrecipitationCarry CarryWithCamera(const PrecipitationView& before, const PrecipitationView& now, const f32 seconds)
     {
         // The camera's way past the particles: what does not lead up the screen, and no faster than kPassing.
-        glm::vec3 passing = now.Position - before.Position;
-        for (const glm::vec3& edge : { now.LowerEdge(), now.UpperEdge() })
+        // Both edges allow up >= tangent * |forward|: the nearest such movement is the way itself, its
+        // part along the border on its side, or, where that points away, none but the one to the side.
+        const glm::vec3 way = now.Position - before.Position;
+        const f32 tangent = EdgeTangent(now.TanHalfFov);
+        f32 up = glm::dot(way, now.Up);
+        f32 forward = glm::dot(way, now.Forward);
+        if (up < tangent * std::abs(forward))
         {
-            if (const f32 down = glm::dot(passing, edge); down < 0.0f)
-                passing -= edge * (down / glm::dot(edge, edge));
+            const f32 along = std::max((tangent * up + std::abs(forward)) / (1.0f + tangent * tangent), 0.0f);
+            up = tangent * along;
+            forward = std::copysign(along, forward);
         }
-        const f32 most = kPassing * std::max(seconds, 0.0f);
+        glm::vec3 passing = glm::dot(way, now.Right) * now.Right + up * now.Up + forward * now.Forward;
+        const f32 most = std::isfinite(seconds) ? kPassing * std::max(seconds, 0.0f) : 0.0f;
         if (const f32 length = glm::length(passing); length > most)
             passing *= most / length;
 
