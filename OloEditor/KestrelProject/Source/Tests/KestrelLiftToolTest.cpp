@@ -30,6 +30,8 @@
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/DeferredForwardOverlayRoute.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
+#include "OloEngine/Renderer/MeshImportSettings.h"
+#include "OloEngine/Renderer/MeshOptimization.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
@@ -735,6 +737,40 @@ namespace Kestrel::Tests
             EXPECT_GT(forward + hips.Back, seatBack) << "the hips are on the seat";
             EXPECT_LT(forward - 0.08f, seatFront) << "all of them";
             EXPECT_GT(forward + knees, seatFront) << "and the legs hang over its front";
+        }
+    }
+
+    // Far away they are drawn from simpler levels (#2354). A model whose chain stops early costs its
+    // full triangles at every distance, and nothing in the picture says so.
+    TEST(KestrelLiftModels, EveryLiftAndTheCoachHaveSimplerLevels)
+    {
+        const auto models = ProjectDirectory() / "Assets/Models";
+        for (const char* file : { "Lifts/SingleChair/SingleChairCarrier", "Lifts/SingleChair/SingleChairTower", "Lifts/SingleChair/SingleChairValleyStation",
+                                  "Lifts/SingleChair/SingleChairTopStation", "Lifts/DoubleChair/DoubleChairCarrier", "Lifts/DoubleChair/DoubleChairTower",
+                                  "Lifts/DoubleChair/DoubleChairValleyStation", "Lifts/DoubleChair/DoubleChairTopStation", "Lifts/TBar/TBarCarrier",
+                                  "Lifts/TBar/TBarTower", "Lifts/TBar/TBarValleyStation", "Lifts/TBar/TBarTopStation", "Lifts/RopeTow/RopeTowHandle",
+                                  "Lifts/RopeTow/RopeTowPost", "Lifts/RopeTow/RopeTowDrive", "Lifts/RopeTow/RopeTowReturn", "Vehicles/PostCoach/PostCoachBody",
+                                  "Vehicles/PostCoach/PostCoachLoad", "Props/RescueSled/RescueSled" })
+        {
+            SCOPED_TRACE(file);
+            const auto path = models / (std::string(file) + ".gltf");
+            const auto result = MeshImporterRegistry::Get().Import(path);
+            ASSERT_TRUE(result.Succeeded()) << result.Error;
+            MeshOptimization::AutoLODSettings settings;
+            MeshImportSettings saved;
+            if (MeshImport::LoadForModel(path.string(), saved))
+                saved.ApplyTo(settings);
+            const auto began = std::chrono::steady_clock::now();
+            const auto chain = MeshOptimization::BuildAutoLODChain(*result.Source, settings);
+            const f64 took = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - began).count();
+            const f32 extent = MeshOptimization::MeasureModelExtent(*result.Source);
+            std::cout << std::format("[LiftLevels] {} {:.1f} ms:", file, took);
+            // The distance from which a level is off by less than a pixel, at 1080 lines and 45 degrees.
+            for (const auto& level : chain)
+                std::cout << std::format(" {}@{:.0f}m", level.TriangleCount, level.Error * extent * 1304.0f);
+            std::cout << '\n';
+            ASSERT_GE(chain.Num(), 3);
+            EXPECT_LT(chain.Last().TriangleCount * 4, chain[0].TriangleCount);
         }
     }
 
