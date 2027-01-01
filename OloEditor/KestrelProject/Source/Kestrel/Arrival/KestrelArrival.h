@@ -44,6 +44,11 @@ namespace Kestrel
     struct KestrelConstructionComponent;
 }
 
+namespace Kestrel::Construction
+{
+    struct Record;
+}
+
 namespace Kestrel::Arrival
 {
     using Point = PisteNetwork::Point;
@@ -166,6 +171,8 @@ namespace Kestrel::Arrival
 
     // The open ticket office to pass on the way from `from` to `station`, or nothing when
     // none is worth the detour. The point is in front of its door.
+    // Where guests reach a building: one door, on the side of the coach stop. Whoever comes from the village walks round to it.
+    [[nodiscard]] Point DoorOf(const Construction::Record& record);
     [[nodiscard]] std::optional<Point> OfficeOnTheWay(const OloEngine::Scene& scene, const Valley& valley, Point from, Point station);
     inline constexpr std::string_view kTicketOffice = "kestrel.building.ticket_office";
 

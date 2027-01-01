@@ -1046,6 +1046,13 @@ namespace Kestrel.UI
             }
             LayEdges();
             ShareRoom();
+            // A lift test runs inside a single 60 s simulation tick; update the bar smoothly each frame.
+            if (m_SelectedBuilding != 0 && m_LiftProgress != null && m_View.FindBuilding(m_SelectedBuilding)?.Lifecycle == BuildingLifecycle.TestRun)
+            {
+                float progress = InternalCalls.Construction_GetTestProgress(m_SelectedBuilding);
+                if (Math.Abs(m_LiftProgress.Value - progress) >= 0.002f)
+                    KestrelChrome.Progress(m_LiftProgress, BadgeTone.Caution, progress);
+            }
         }
 
         // One contextual panel at a time.

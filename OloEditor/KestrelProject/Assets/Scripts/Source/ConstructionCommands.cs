@@ -23,6 +23,8 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern uint Construction_GetTestDuration();
         [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern float Construction_GetTestProgress(ulong id);
+        [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern float Ui_GetRenderedFontSize(float authoredFontSize);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern uint Guests_GetToleratedWaitMinutes();

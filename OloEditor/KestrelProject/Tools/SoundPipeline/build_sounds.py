@@ -200,40 +200,48 @@ def lift_motor(c: Clip) -> np.ndarray:
     return out * (0.93 + 0.07 * c.tone(0.75, 0.4)) + 0.7 * grind * (0.85 + 0.15 * c.tone(turning / 2))
 
 
-def lift_sheaves(c: Clip) -> np.ndarray:
-    """The rope over the tower wheels: a rolling rumble, and a grip clacking over each wheel."""
-    roll = c.noise(lambda f: band(70, 700, 2)(f) / f**0.4) * (0.8 + 0.2 * c.tone(6.5))
-    strands = 0.12 * c.tone(148, 0.0, 0.5 * c.tone(1.0)) + 0.08 * c.tone(222, 1.0, 0.7 * c.tone(1.5))
-    clacks = np.zeros(c.n)
-    grips = c.seconds // 4  # one grip every four seconds
-    for grip in range(grips):
-        for wheel in range(6):
-            c.add(clacks, grip * 4.0 + 0.6 + 0.17 * wheel, metal(c, 0.18, (310, 730, 1240, 1910), 0.028), c.rng.uniform(0.6, 1.0))
-    return roll + strands + 0.9 * unit(clacks)
-
-
-def metal(c: Clip, length: float, modes: tuple, decay: float) -> np.ndarray:
-    """A struck piece of iron: a thud and a few ringing modes."""
+def soft_roller(c: Clip, length: float, modes: tuple, decay: float) -> np.ndarray:
+    """A damped roller pass over a rubber-lined sheave: soft attack, low warm modes, no sharp knock."""
     axis = c.seconds_axis(length)
-    hit = 0.5 * c.rng.standard_normal(axis.size) * np.exp(-axis / 0.004)
+    hit = 0.25 * c.rng.standard_normal(axis.size) * np.exp(-axis / 0.012)
     for i, mode in enumerate(modes):
-        hit += np.sin(2 * np.pi * mode * c.rng.uniform(0.98, 1.02) * axis + i) * np.exp(-axis / (decay / (1 + 0.5 * i))) / (1 + 0.6 * i)
-    return hit * np.minimum(axis / 0.0006, 1.0)
+        hit += np.sin(2 * np.pi * mode * c.rng.uniform(0.96, 1.04) * axis + c.rng.uniform(0, 6.28)) * np.exp(-axis / (decay / (1 + 0.4 * i))) / (1 + 0.8 * i)
+    attack = np.minimum(axis / 0.008, 1.0) ** 2
+    return hit * attack
+
+
+def lift_sheaves(c: Clip) -> np.ndarray:
+    """The rope over the tower wheels: a warm rolling rumble with soft, varied grip passes."""
+    roll = c.noise(lambda f: band(65, 620, 2)(f) / f**0.45) * (0.85 + 0.15 * c.tone(5.5))
+    strands = 0.10 * c.tone(148, 0.0, 0.5 * c.tone(1.0)) + 0.06 * c.tone(222, 1.0, 0.7 * c.tone(1.5))
+    clacks = np.zeros(c.n)
+    at = c.rng.uniform(1.2, 2.8)
+    while at < c.seconds - 1.5:
+        wheels = int(c.rng.integers(3, 6))
+        step = c.rng.uniform(0.19, 0.26)
+        for wheel in range(wheels):
+            modes = (c.rng.uniform(145, 185), c.rng.uniform(310, 390), c.rng.uniform(520, 660))
+            c.add(clacks, at + step * wheel + c.rng.uniform(-0.02, 0.02),
+                  soft_roller(c, 0.22, modes, 0.045), c.rng.uniform(0.45, 0.9))
+        at += c.rng.uniform(5.8, 8.2)
+    return roll + strands + 0.22 * unit(c.filtered(clacks, band(90, 1400, 2)))
 
 
 def lift_clatter(c: Clip) -> np.ndarray:
-    """A station: a carrier comes round every six seconds, swings, and its bar and seat rattle."""
+    """A station: bullwheel rumble with soft, varied carrier passes and subtle chair rattle."""
     out = np.zeros(c.n)
-    for carrier in range(c.seconds // 6):
-        at = 6.0 * carrier + 0.8
-        c.add(out, at, metal(c, 0.5, (165, 420, 890, 1520), 0.09), 1.0)  # the grip on the wheel
-        for knock in range(9):
-            late = at + 0.35 + 0.23 * knock + c.rng.uniform(-0.05, 0.05)
-            modes = (c.rng.uniform(450, 620), c.rng.uniform(1100, 1500), c.rng.uniform(2100, 2700))
-            c.add(out, late, metal(c, 0.2, modes, 0.035), 0.5 * 0.8**knock)
-        c.add(out, at + 1.9, metal(c, 0.4, (240, 610, 1330), 0.07), 0.55)  # the bar
-    wheel = c.noise(lambda f: band(60, 420, 2)(f) / f**0.3) * (0.75 + 0.25 * c.tone(0.5))
-    return unit(c.filtered(out, band(120, 4200, 1.5))) + 0.45 * wheel
+    at = c.rng.uniform(1.4, 3.0)
+    while at < c.seconds - 2.2:
+        c.add(out, at, soft_roller(c, 0.45, (140, 320, 640), 0.08), 0.5)  # the grip on the wheel
+        knocks = int(c.rng.integers(4, 7))
+        for knock in range(knocks):
+            late = at + 0.38 + 0.26 * knock + c.rng.uniform(-0.06, 0.06)
+            modes = (c.rng.uniform(280, 420), c.rng.uniform(680, 960), c.rng.uniform(1200, 1650))
+            c.add(out, late, soft_roller(c, 0.22, modes, 0.04), 0.38 * 0.84**knock)
+        c.add(out, at + 1.8 + c.rng.uniform(-0.15, 0.2), soft_roller(c, 0.35, (190, 440, 860), 0.065), 0.35)
+        at += c.rng.uniform(6.8, 9.6)
+    wheel = c.noise(lambda f: band(60, 460, 2)(f) / f**0.35) * (0.85 + 0.15 * c.tone(0.5))
+    return wheel + 0.20 * unit(c.filtered(out, band(110, 2400, 1.5)))
 
 
 def groomer(c: Clip) -> np.ndarray:
@@ -257,8 +265,8 @@ CLIPS = (
     ("Crowd", 20, 16000, 1954, crowd),
     ("Skis", 12, 24000, 1955, skis),
     ("LiftMotor", 8, 16000, 1956, lift_motor),
-    ("LiftSheaves", 12, 16000, 1957, lift_sheaves),
-    ("LiftClatter", 12, 16000, 1958, lift_clatter),
+    ("LiftSheaves", 20, 16000, 1957, lift_sheaves),
+    ("LiftClatter", 20, 16000, 1958, lift_clatter),
     ("Groomer", 12, 16000, 1959, groomer),
 )
 

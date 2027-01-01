@@ -84,7 +84,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(*mode == "vulkan" || *mode == "gl" || *mode == "dry") << *mode;
         const bool vulkan = *mode == "vulkan", dry = *mode == "dry";
         const auto film = Env::Get("OLO_KESTREL_ARRIVAL_FILM").value_or("");
-        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening" || film == "queue") << film;
+        ASSERT_TRUE(film.empty() || film == "morning" || film == "afternoon" || film == "gathering" || film == "evening" || film == "queue" || film == "office") << film;
 
         ASSERT_TRUE(!dry || film == "evening" || film == "queue");
         // A new game as it begins, on 1 November, and the same views once snow lies.
@@ -222,6 +222,116 @@ namespace Kestrel::Tests
         { return View{ std::move(name), focus + distance * glm::vec3(0.0f, std::sin(0.7f), std::cos(0.7f)), focus }; };
 
         const glm::vec3 stop = onGround(Metres(A::Places::kStop));
+        if (film == "office")
+        {
+            // Place and open a ticket office on clear ground between the coach stop and lift station.
+            const auto* net = PisteNetwork::Find(*scene);
+            ASSERT_NE(net, nullptr);
+            A::Point station{};
+            for (const auto& [id, node] : net->GetNodes())
+            {
+                if (node.Kind == PisteNetwork::NodeKind::LiftStation)
+                {
+                    station = node.Position;
+                    break;
+                }
+            }
+            const glm::vec2 stop2 = Metres(A::Places::kStop);
+            const glm::vec2 station2 = Metres(station);
+            bool placed = false;
+            // Away from the road, where their feet follow the snow.
+            ValleyVisuals::World road;
+            ValleyVisuals::Refresh(*scene, road);
+            for (const f32 frac : { 0.75f, 0.85f, 0.65f, 0.90f })
+            {
+                const glm::vec2 base = glm::mix(stop2, station2, frac);
+                for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
+                {
+                    auto cmd = C::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
+                    const auto quote = C::QuotePlacement(*scene, cmd);
+                    if (quote.Verdict.Accepted && ValleyVisuals::OffRoad(road, { base.x + off.x, 0.0f, base.y + off.y + 3.25f }) >= 1.0f)
+                    {
+                        cmd.QuotedCost = quote.Cost;
+                        ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, cmd));
+                        placed = true;
+                        break;
+                    }
+                }
+                if (placed)
+                    break;
+            }
+            ASSERT_TRUE(placed);
+            const auto* site = C::Find(*scene);
+            const u64 officeId = site->Records.Last().Id;
+            const glm::vec3 officeCenter = site->Records.Last().Center;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ officeId }));
+
+            const auto* valley = A::Of(*scene);
+            ASSERT_NE(valley, nullptr);
+            const auto door = A::OfficeOnTheWay(*scene, *valley, A::Places::kStop, station);
+            ASSERT_TRUE(door.has_value());
+            const u64 place = A::Pack(*door);
+
+            // Four who come one after the other, and a coachload in the same second. Each walks up, pays and goes on.
+            const u64 baseNow = Clock::Now(*scene);
+            const u64 there = *A::WalkSeconds(*valley, A::Places::kStop, *door), on = *A::WalkSeconds(*valley, *door, station);
+            const auto people = [&](f64 now)
+            {
+                auto& guests = Guests::Ensure(*scene);
+                guests.Present.Reset();
+                for (u32 i = 0; i < 28; ++i)
+                {
+                    const u64 arrives = baseNow + (i < 4 ? 5 * i : 24);
+                    Guests::Guest g{};
+                    g.Id = Lifts::kGuestRiderBit | (500 + i);
+                    const bool comes = now < static_cast<f64>(arrives), pays = !comes && now < static_cast<f64>(arrives + A::Tuning::kPaySeconds);
+                    g.Act = pays ? Guests::Activity::Waiting : Guests::Activity::Walking;
+                    g.About = comes ? Guests::Errand::Office : pays ? Guests::Errand::Paying
+                                                                    : Guests::Errand::Station;
+                    g.Where = comes ? A::Pack(A::Places::kStop) : place;
+                    g.Destination = comes ? place : pays ? 0
+                                                         : A::Pack(station);
+                    g.Since = comes ? arrives - there : pays ? arrives
+                                                             : arrives + A::Tuning::kPaySeconds;
+                    g.WakeAt = comes ? arrives : pays ? arrives + A::Tuning::kPaySeconds
+                                                      : arrives + A::Tuning::kPaySeconds + on;
+                    guests.Present.Add(g);
+                }
+                ++guests.Revision;
+            };
+
+            // Before its windows, as the player looks at them: a little from the side and from above.
+            const auto before = [&](f32 x, f32 z)
+            { return glm::vec2(officeCenter.x + x, officeCenter.z + z); };
+            const View officeView{ "Office", onGround(before(9.0f, 15.0f)) + glm::vec3(0.0f, 4.5f, 0.0f), onGround(before(0.0f, 4.0f)) + glm::vec3(0.0f, 1.2f, 0.0f) };
+
+            C::DrawBuildings(*scene); // the application does it for the game
+            auto& clk = Clock::Ensure(*scene);
+            std::filesystem::create_directories(directory / "office");
+            // First the walk up, then thirty seconds at the windows, then the way on.
+            constexpr std::array<f64, 16> kSeconds{ -6.0, 2.0, 12.0, 20.0, 26.0, 28.5, 31.0, 33.5, 36.0, 38.5, 41.0, 43.5, 46.0, 60.0, 82.0, 90.0 };
+            f64 shown = kSeconds[0] - 1.0;
+            for (sizet f = 0; f < kSeconds.size(); ++f)
+            {
+                // The seconds between two pictures pass, as they do in the game.
+                for (shown = std::max(shown, kSeconds[f] - 1.0); shown < kSeconds[f] + 0.05; shown += 0.1)
+                {
+                    const f64 now = static_cast<f64>(baseNow) + std::min(shown, kSeconds[f]);
+                    const u64 tick = static_cast<u64>(now) / 60 * 60;
+                    clk.State.Now = tick;
+                    clk.Pacing.OwedMicroseconds = static_cast<u64>((now - static_cast<f64>(tick)) * 1'000'000.0);
+                    clk.Pacing.Speed = 0;
+                    clk.Pacing.LastRunningSpeed = Clock::kWatchSpeed;
+                    people(now);
+                    ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
+                                                         { frame(officeView, 0.1f); }));
+                }
+                const auto file = directory / "office" / std::format("{:02}.png", f);
+                const auto pixels = CaptureUIComposite(file);
+                ASSERT_FALSE(pixels.empty()) << file.string();
+            }
+            return;
+        }
         if (film == "evening" || film == "queue")
         {
             // Skis off at the lift, home to a house of the village, into the coach, and the coaches leave. When and where
