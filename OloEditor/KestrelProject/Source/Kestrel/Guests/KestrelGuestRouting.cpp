@@ -7,8 +7,10 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuestHours.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Lifts/KestrelLiftWind.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Simulation/FirstDescent.h"
@@ -309,10 +311,10 @@ namespace Kestrel::Guests
         // before the lifts' closing (HomeSlack): a minimum over every way home,
         // where a run adds its time at the tier's slowest guest's speed and a lift adds
         // its ride and must be boarded at least a second before closing. A way
-        // with no lift has no deadline (kNoDeadline plus its runs, below 0). Each
+        // with no lift, and no piste that closes earlier, has no deadline (kNoDeadline plus its runs, below 0). Each
         // step only raises the slack, so a Dijkstra over it is exact.
         void SlackDijkstra(const RoutingCache& cache, const TArray<u32>& inStart, const TArray<u32>& inSegments, std::span<const u32> targets, u32 tier,
-                           i64* slack)
+                           u32 liftsClose, i64* slack)
         {
             const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
             std::fill(slack, slack + nodes, kNoWayHome);
@@ -336,8 +338,11 @@ namespace Kestrel::Guests
                         continue;
                     // A run as SpeedTravel charges it (at least a second), at the tier's
                     // slowest factor: never less than any guest of the tier takes.
-                    const i64 next = segment.Ski ? value + std::max<i64>(1, static_cast<i64>(segment.Travel) * SlowestFactor(tier) / 1'000)
-                                                 : std::max<i64>(value + segment.Travel, 1);
+                    i64 next = segment.Ski ? value + std::max<i64>(1, static_cast<i64>(segment.Travel) * SlowestFactor(tier) / 1'000)
+                                           : std::max<i64>(value + segment.Travel, 1);
+                    // A piste that closes before the lifts must be entered a second before it does (#2294).
+                    if (segment.Ski && segment.Closes < liftsClose)
+                        next = std::max<i64>(next, static_cast<i64>(liftsClose) - segment.Closes + 1);
                     if (next < slack[segment.From])
                     {
                         slack[segment.From] = next;
@@ -373,12 +378,13 @@ namespace Kestrel::Guests
             return std::max<u64>(1, length);
         }
 
-        void Build(const Scene& scene, RoutingCache& cache, u64 at, const KestrelPatrolComponent* patrol)
+        void Build(const Scene& scene, RoutingCache& cache, u64 at, const KestrelPatrolComponent* patrol, u32 ahead, u32 liftsClose)
         {
             cache.NodeIds.Reset();
             cache.OutStart.Reset();
             cache.OutSegments.Reset();
             cache.Segments.Reset();
+            cache.AfterHours.Reset();
             cache.Lifts.Reset();
             cache.Homes.Reset();
             cache.SeatStops.Reset();
@@ -465,6 +471,7 @@ namespace Kestrel::Guests
                 parts[id] = { from, length };
             }
 
+            const auto hours = PisteHours::WindowsAt(scene, *network, at, availability, ahead);
             for (const auto& [id, segment] : network->GetGraph().Segments)
             {
                 // A run waits for its opening sweep (#1857).
@@ -512,6 +519,16 @@ namespace Kestrel::Guests
                     routed.SnowWidthMetres = std::max(1, static_cast<i32>(samples[samples.Num() / 2].Width / 100));
                     routed.SnowX = static_cast<f32>(static_cast<i64>(a.X) + b.X) / 200.0f;
                     routed.SnowZ = static_cast<f32>(static_cast<i64>(a.Z) + b.Z) / 200.0f;
+                    if (const auto window = hours.find(id); window != hours.end())
+                    {
+                        routed.Closes = window->second.Closes;
+                        routed.Opens = window->second.Opens;
+                        if (!window->second.Open)
+                        {
+                            cache.AfterHours.Add(routed);
+                            continue;
+                        }
+                    }
                 }
                 cache.Segments.Add(routed);
             }
@@ -582,7 +599,7 @@ namespace Kestrel::Guests
                     ReverseDijkstra(cache, inStart, inSegments, targets, &cache.HomeSki[static_cast<i32>(((tier - 1) * homeCount + home) * nodes)], ski);
                     const i32 row = static_cast<i32>(((tier - 1) * homeCount + home) * nodes);
                     ReverseDijkstra(cache, inStart, inSegments, targets, &cache.HomeAny[row], any);
-                    SlackDijkstra(cache, inStart, inSegments, targets, tier, &cache.HomeSlack[row]);
+                    SlackDijkstra(cache, inStart, inSegments, targets, tier, liftsClose, &cache.HomeSlack[row]);
                 }
             }
 
@@ -970,16 +987,21 @@ namespace Kestrel::Guests
         }
         // Runs that opened or closed for snow since.
         Mix(liftKey, Snow::RunCoverKey(scene));
+        // And those that opened or closed by their hours (#2294).
+        const u32 ahead = sweptByThen ? kWaitForPisteSeconds : 0;
+        Mix(liftKey, PisteHours::KeyAt(scene, at, ahead));
+        cache.HoursUntil = PisteHours::NextChange(scene, at);
         const auto* clock = Clock::Find(scene);
+        const CalendarConfig calendar = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
         cache.WindStep = at / LiftWind::kStepSeconds;
-        cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
+        cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, calendar));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&
             cache.LiftKey == liftKey)
         {
             RefreshSpots(scene, cache, construction, at);
             return;
         }
-        Build(scene, cache, at, patrol);
+        Build(scene, cache, at, patrol, ahead, calendar.LiftsCloseSecond);
         cache.NetworkRevision = network;
         cache.ConstructionRevision = construction;
         cache.Content = fingerprint;

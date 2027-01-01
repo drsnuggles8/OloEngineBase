@@ -68,6 +68,7 @@ namespace Kestrel::Guests
         Queue,         // takes a break until the queue is shorter
         Breather,      // takes a breather at the edge of a run (#2358)
         AfterBreather, // skiing the remainder of the run after a mid-run breather (#2358)
+        Opening,       // waits for a piste to open (#2294)
         Count
     };
 
@@ -265,6 +266,10 @@ namespace Kestrel::Guests
         u64 Piste = 0;
         u32 PartFrom = 0;
         u32 PartTo = kWholePiste;
+        // The piste's own opening hours (PisteHours::Window), seconds of the day: when it closes, of an
+        // open one, and when it opens, of one in AfterHours.
+        u32 Closes = ~0u;
+        u32 Opens = ~0u;
     };
 
     struct RoutingLift
@@ -320,6 +325,10 @@ namespace Kestrel::Guests
         OloEngine::TArray<u32> OutSegments;
         OloEngine::TArray<RoutingSegment> Segments; // open segments only, by Id
         OloEngine::TArray<RoutingLift> Lifts;       // running lifts only, by Id
+        // Runs that only their opening hours close (#2294): nobody new starts down, but whoever has no
+        // other way home does (KestrelGuestHours.h). By Id; no table knows them.
+        OloEngine::TArray<RoutingSegment> AfterHours;
+        u64 HoursUntil = ~0ull; // the instant the next piste opens or closes by its hours
         OloEngine::TArray<u32> Homes;               // access nodes, dense indices ascending
         // In the start valley every station guests walk to is a way home, whichever they came
         // by (#2209): the home tables have one row for all of them. Elsewhere, a row each.

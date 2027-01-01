@@ -3146,7 +3146,7 @@ namespace Kestrel::GuestCrowd
                 f64 from = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
                 // Watched, a run ends and begins within reach of the node (WithinReach). Whoever stops for longer
                 // goes on from there to its own place, and is back when it sets off: else they all stand in a ring.
-                if (world.Watching && (guest.Day.Standing == Guests::Halt::Looking || guest.Day.Standing == Guests::Halt::Queue))
+                if (world.Watching && (guest.Day.Standing == Guests::Halt::Looking || guest.Day.Standing == Guests::Halt::Queue || guest.Day.Standing == Guests::Halt::Opening))
                 {
                     constexpr f64 kAsideSpeed = 1.5; // metres a second
                     const Stand edge = WithinReach(world, guest.Where, guest.Id, *stand);

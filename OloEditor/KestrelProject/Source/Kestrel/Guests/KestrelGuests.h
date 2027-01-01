@@ -437,7 +437,7 @@ namespace Kestrel::Guests
     // Rebuilds `cache` when the network, construction, content or running lifts
     // changed since it was built; `at` is the instant the lifts are read at.
     // `sweptByThen`: asked ahead of the opening, when a run whose opening sweep is still
-    // to come counts as open.
+    // to come counts as open, and so does one that opens within kWaitForPisteSeconds (#2294).
     void RefreshRouting(const OloEngine::Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen = false);
     // The dense index of a node, or kUnreachable.
     [[nodiscard]] u32 NodeIndex(const RoutingCache& cache, u64 node);

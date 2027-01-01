@@ -8,6 +8,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
+#include "Kestrel/Guests/KestrelGuestHours.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Lifts/KestrelLiftWind.h"
@@ -411,7 +412,7 @@ namespace Kestrel::Guests
         void SpendEnergy(const Context& context, Guest& guest, u32 seconds)
         {
             auto& day = guest.Day;
-            const bool stands = day.Standing == Halt::Looking || day.Standing == Halt::Queue || day.Standing == Halt::Breather;
+            const bool stands = day.Standing == Halt::Looking || day.Standing == Halt::Queue || day.Standing == Halt::Breather || day.Standing == Halt::Opening;
             if (guest.Act == Activity::Skiing && !stands)
             {
                 const auto& segments = context.Guests.Routing.Segments;
@@ -1110,6 +1111,17 @@ namespace Kestrel::Guests
             HeadHome(context, guest, at, node, home, homeNode);
         }
 
+        // Nothing it can and wants to ride: it waits for a piste that opens soon (#2294), or leaves.
+        void FindNothing(Context& context, Guest& guest, u64 at, u32 node, u32 home, u32 homeNode)
+        {
+            const RoutingCache& cache = context.Guests.Routing;
+            const u32 tier = TierOf(guest.Skill);
+            if (const auto seconds = SecondsToNextPiste(cache, tier, at); seconds && StandAbout(context, guest, at, node, home, Halt::Opening, *seconds))
+                return;
+            guest.Leaving = at >= CloseOf(context.Config, at) || HasClosedForToday(cache, tier) ? Departure::Closing : Departure::NoTerrain;
+            HeadHome(context, guest, at, node, home, homeNode);
+        }
+
         // The recreational choice at `node`: which lift next, then which run toward it.
         void Recreate(Context& context, Guest& guest, u64 at, u32 node, u32 home, u32 homeNode)
         {
@@ -1220,9 +1232,7 @@ namespace Kestrel::Guests
                     }
                     if (context.Options.IsEmpty())
                     {
-                        // Nothing it can and wants to ride: it leaves.
-                        guest.Leaving = at >= close ? Departure::Closing : Departure::NoTerrain;
-                        HeadHome(context, guest, at, node, home, homeNode);
+                        FindNothing(context, guest, at, node, home, homeNode);
                         return;
                     }
                     const u32 chosen = context.Options[static_cast<i32>(Choose(context.Rng, context.Utilities))];
@@ -1290,8 +1300,7 @@ namespace Kestrel::Guests
                 StartSkiing(context, guest, cache.Segments[static_cast<i32>(context.Options[static_cast<i32>(Choose(context.Rng, context.Utilities))])], at);
                 return;
             }
-            guest.Leaving = at >= close ? Departure::Closing : Departure::NoTerrain;
-            HeadHome(context, guest, at, node, home, homeNode);
+            FindNothing(context, guest, at, node, home, homeNode);
         }
 
         // What sun and view do for a guest who sits down (#2318): a better mood, and how many seconds longer it
@@ -1678,6 +1687,21 @@ namespace Kestrel::Guests
             guest.Committed = 0;
         }
 
+        // Down a piste that closed while it was on it or on the way to it, where no open way leads home (#2294).
+        bool RidesAfterHours(Context& context, Guest& guest, u64 at, u32 node, u32 home, u32 homeNode)
+        {
+            const RoutingCache& cache = context.Guests.Routing;
+            if (cache.SharedHome ? IsHomeNode(cache, node) : node == homeNode)
+                return false;
+            const auto* step = StepAfterHours(cache, TierOf(guest.Skill), home, node, at, CloseOf(context.Config, at));
+            if (!step)
+                return false;
+            if (!step->Ski)
+                return Join(context, guest, step->Id, at);
+            StartSkiing(context, guest, *step, at);
+            return true;
+        }
+
         // The guest at node `guest.Where` acts at `at`.
         void Decide(Context& context, Guest& guest, u64 at)
         {
@@ -1686,7 +1710,7 @@ namespace Kestrel::Guests
             // a decision in another phase than the tables were built in sees the
             // lifts as they are at its own second. So does one in other gusts (#1864).
             if (static_cast<u8>(Calendar::PhaseAt(at, context.Config)) != context.Guests.Routing.Phase ||
-                at / LiftWind::kStepSeconds != context.Guests.Routing.WindStep)
+                at / LiftWind::kStepSeconds != context.Guests.Routing.WindStep || at >= context.Guests.Routing.HoursUntil)
                 RefreshRouting(context.World, context.Guests.Routing, at);
             const RoutingCache& cache = context.Guests.Routing;
             if (const auto* here = context.Valley ? PlaceOf(context.Network, guest.Where) : nullptr)
@@ -1713,6 +1737,8 @@ namespace Kestrel::Guests
                 else if (guest.Leaving == Departure::None && offLift && LookRound(context, guest, at, node, home))
                     return;
             }
+            if (RidesAfterHours(context, guest, at, node, home, homeNode))
+                return;
             if (guest.Leaving != Departure::None)
                 HeadHome(context, guest, at, node, home, homeNode);
             else
@@ -2087,7 +2113,7 @@ namespace Kestrel::Guests
                     guest->Since = at;
                     SetActivity(context.Guests, *guest, Activity::Deciding);
                 }
-                else if (guest->Day.Standing == Halt::Looking || guest->Day.Standing == Halt::Queue)
+                else if (guest->Day.Standing == Halt::Looking || guest->Day.Standing == Halt::Queue || guest->Day.Standing == Halt::Opening)
                 {
                     // Outdoors it gets hungry and cold as before.
                     AccrueNeeds(context, *guest, at);

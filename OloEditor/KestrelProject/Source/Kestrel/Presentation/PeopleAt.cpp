@@ -203,6 +203,8 @@ namespace Kestrel::PeopleAt
                     return Stops(scene, guest);
                 case Guests::Halt::Queue:
                     return "Waits for the queue to get shorter";
+                case Guests::Halt::Opening:
+                    return "Waits for a piste to open";
                 default:
                     return "Decides where to go next";
             }
