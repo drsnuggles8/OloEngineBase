@@ -21,6 +21,7 @@
 #include <format>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -894,6 +895,64 @@ namespace Kestrel::Tests
         Refuses(*m_Scene, loop, "hurt skier");
     }
 
+    TEST_F(KestrelTrails, AGuestWithABreatherOnItsRunKeepsItsPlaceWhenAPisteJoinsIt)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records[0].Id }));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, 1200));
+        const auto middle = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments[1];
+        auto& guests = Guests::Ensure(*m_Scene);
+        guests.Present.Reset();
+        // On the part from x = 90 to 170, a metre a second: on the way to the breather, in it, and ten seconds after it.
+        constexpr u32 kHunger = 1'000, kSpent = 1'000;
+        std::vector<f64> places;
+        for (u64 i = 0; i < 24; ++i)
+        {
+            Guests::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | (100 + i);
+            guest.Act = Guests::Activity::Skiing;
+            guest.Where = middle;
+            guest.Destination = Trails::Find(*m_Scene)->GetCorridors().at(middle).Edge.To;
+            guest.Day.Hunger = kHunger;
+            guest.Day.Fatigue = 5 * kHunger;
+            guest.Day.Spent = kSpent;
+            guest.Day.Standing = std::array{ Guests::Halt::OffLift, Guests::Halt::Breather, Guests::Halt::AfterBreather }[i % 3];
+            const u64 first = 80 * Guests::BreatherPermille(guest) / 1'000;
+            guest.Since = 1190;
+            guest.WakeAt = guest.Since + std::array<u64, 3>{ first, 40, 80 - first }[i % 3];
+            places.push_back(std::array<f64, 3>{ 100.0, 90.0 + static_cast<f64>(first), 100.0 + static_cast<f64>(first) }[i % 3]);
+            guests.Present.Add(guest);
+        }
+        ++guests.Revision;
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop")));
+        ASSERT_EQ(guests.Present.Num(), 24);
+        i32 takenBack = 0;
+        for (i32 i = 0; i < guests.Present.Num(); ++i)
+        {
+            SCOPED_TRACE(i);
+            const auto& guest = guests.Present[i];
+            EXPECT_EQ(guest.Day.Standing, Guests::Halt::None) << "the place of its breather was one of the whole part";
+            EXPECT_EQ(guest.Destination, Trails::Find(*m_Scene)->GetCorridors().at(guest.Where).Edge.To);
+            // To the second, at the pace it goes on at.
+            const auto& samples = Trails::Find(*m_Scene)->GetCorridors().at(guest.Where).Samples;
+            const f64 second = 0.01 * (samples.Last().Position.X - samples[0].Position.X) / static_cast<f64>(guest.WakeAt - guest.Since);
+            EXPECT_NEAR(SkiedTo(*m_Scene, guest, 1200), places[static_cast<sizet>(i)], second + 1.01);
+            // Ten seconds more than it had, in its needs already or still to come.
+            EXPECT_EQ(guest.Day.Hunger + (1200 - guest.Since), kHunger + 10);
+            if (i % 3 == 1)
+                continue;
+            EXPECT_EQ(guest.Day.Fatigue + 5 * (1200 - guest.Since), 5 * (kHunger + 10));
+            if (guest.Since < 1185)
+            {
+                EXPECT_LT(guest.Day.Spent, kSpent) << "it skis that part, and tires on it, again";
+                ++takenBack;
+            }
+        }
+        EXPECT_GT(takenBack, 0);
+    }
+
     TEST_F(KestrelTrails, APartOfACheckedRunIsCheckedAndTheWholeOnlyWhenAllPartsAre)
     {
         auto& site = SetupConstructionSite(*m_Scene);
@@ -1025,9 +1084,9 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records[0].Id }));
         ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, 1200));
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 105.0f, 125.0f, 12500, "Loop")));
         const auto parts = Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments;
-        // At x = 100 of the part from 90 to 110, a metre a second.
+        // At x = 100 of the part from 90 to 105, a metre a second.
         auto& guests = Guests::Ensure(*m_Scene);
         guests.Present.Reset();
         Guests::Guest guest;
@@ -1036,16 +1095,16 @@ namespace Kestrel::Tests
         guest.Where = parts[1];
         guest.Destination = Trails::Find(*m_Scene)->GetCorridors().at(parts[1]).Edge.To;
         guest.Since = 1190;
-        guest.WakeAt = 1210;
+        guest.WakeAt = 1205;
         guests.Present.Add(guest);
         ++guests.Revision;
 
-        const auto moved = Loop(*m_Scene, 130.0f, 145.0f, 14000, "Loop", site.Records.Last().Id);
+        const auto moved = Loop(*m_Scene, 138.0f, 157.0f, 12500, "Loop", site.Records.Last().Id);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, moved));
         ASSERT_EQ(Trails::Find(*m_Scene)->GetPistes().at(site.Records[0].Trail.Piste).Segments, parts) << "the join took its old IDs";
         const auto& now = guests.Present[0];
         EXPECT_EQ(now.Where, parts[1]);
         EXPECT_NEAR(SkiedTo(*m_Scene, now, 1200), 100.0, 1.01);
-        EXPECT_NEAR(static_cast<f64>(now.WakeAt - now.Since), 40.0, 1.01);
+        EXPECT_NEAR(static_cast<f64>(now.WakeAt - now.Since), 48.0, 1.01);
     }
 } // namespace Kestrel::Tests

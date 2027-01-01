@@ -1669,11 +1669,12 @@ namespace Kestrel::Tests
         // A lift that takes riders at nine, with `count` guests waiting at it: every
         // skill in turn, an expert first, so some miss their seats and wait for the next
         // carrier. (Behind a beginner everybody would get the second seat of the same one.)
-        LiftTool::Built OpenWithQueue(Scene& scene, std::string_view type, u32 count, f32 length = 100.0f, bool slope = false, bool hired = false)
+        LiftTool::Built OpenWithQueue(Scene& scene, std::string_view type, u32 count, f32 length = 100.0f, bool slope = false, bool hired = false, f32 behind = 100.0f)
         {
-            auto& site = StartSite(scene, slope, 5'000'000, 256, [](f32 x, f32 z)
+            // `behind`: metres of land behind its station. A queue does not leave it.
+            auto& site = StartSite(scene, slope, 5'000'000, 156.0f + behind, [](f32 x, f32 z)
                                    { return 20.0f + 0.05f * x + 0.15f * z; });
-            const auto built = Build(scene, Line(scene, type, { { 128, 100 }, { 128, 100 + length } }));
+            const auto built = Build(scene, Line(scene, type, { { 128, behind }, { 128, behind + length } }));
             EXPECT_NE(built.Record, 0u);
             Apply(scene, C::kTest, C::ObjectCommand{ built.Record });
             AdvanceTo(scene, site.TestDurationSeconds);
@@ -1893,6 +1894,7 @@ namespace Kestrel::Tests
                 constexpr u32 count = 40;
                 const auto built = OpenWithQueue(*m_Scene, type, count, 60.0f, slope);
                 Watched watch{ *m_Scene, built.Segment, count };
+                (void)watch.At(0.0); // the first picture finds what the queue keeps off, the next one lays it there
                 std::map<u64, GuestCrowd::Proxy> before;
                 std::set<u64> boarded, left;
                 std::set<GuestCrowd::Clip> played;
@@ -2254,13 +2256,14 @@ namespace Kestrel::Tests
     {
         auto& scene = *m_Scene;
         constexpr u32 count = 1'500; // 600 m of them
-        const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", count);
+        constexpr f32 foot = 900.0f; // metres from the edge of the land
+        const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", count, 100.0f, false, false, foot);
         scene.OnViewportResize(1280, 720);
         auto camera = scene.CreateEntityWithUUID(UUID(0x2175), "Station camera");
         auto& lens = camera.AddComponent<CameraComponent>();
         lens.Primary = true;
         lens.Camera.SetPerspective(glm::radians(45.0f), 0.1f, 20'000.0f);
-        const glm::vec3 eye(138.0f, 2.0f, 100.0f);
+        const glm::vec3 eye(138.0f, 2.0f, foot);
         camera.GetComponent<TransformComponent>().Translation = eye;
         Watched watch{ scene, built.Segment, count };
         auto before = watch.At(0.0);
@@ -4215,6 +4218,8 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, ALongQueueStandsOnTheSnowToItsEnd)
     {
         auto& scene = *m_Scene;
+        // Room is made for some 250 people (kQueueRoom). Far more than that, as nobody ever waits, go straight on however
+        // far that is, and here off the land.
         // It falls all the way to the edge of the land, 201 m behind the station: past the
         // 128 m that are read at first, and not on the two-metre grid.
         auto& site = StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)

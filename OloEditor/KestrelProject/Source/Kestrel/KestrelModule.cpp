@@ -111,7 +111,7 @@ namespace OloEngine
         // The digest of everything above that is authoritative state, and the
         // version of the save blocks above; a save carries both (#1755).
         Kestrel::StateDigest::RegisterStateDigest(registry);
-        registry.SetSaveVersion(Kestrel::kSaveVersion);
+        registry.SetSaveVersion(Kestrel::kSaveVersion, Kestrel::kOldestSaveVersion);
         // How a world begins (the one starting-state path) and what trace
         // recording and replay read from it (issue #1849).
         Kestrel::World::Register(registry);

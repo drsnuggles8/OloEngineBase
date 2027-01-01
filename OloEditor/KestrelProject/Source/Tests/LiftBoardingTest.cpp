@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <format>
 #include <fstream>
 #include <map>
 #include <set>
@@ -1240,6 +1241,260 @@ namespace Kestrel::Tests
                 const f32 now = LB::Taking(plan, 0, since, static_cast<f32>(since * plan.RopeSpeed * 1.15) + plan.CarrierForward).Share;
                 EXPECT_LT(now - last, 0.03f) << seats << " over a ridge at " << since;
                 last = now;
+            }
+        }
+    }
+
+    // A queue lies beside a road or a piste, never on it, whatever the lift, and still has a place of its own for
+    // everybody in it; one with too little room says so.
+    TEST(LiftBoarding, AFullQueueStandsBesideRoadsAndPistes)
+    {
+        struct Site
+        {
+            const char* Name;
+            std::vector<LB::KeepOut> Around;
+            bool Cramped;
+        };
+        const std::vector<Site> sites{
+            { "nothing near it", { { { -80.0f, 90.0f }, { 80.0f, 90.0f }, 5.0f, false, false, true } }, false },
+            { "a road right behind it", { { { -80.0f, -18.0f }, { 80.0f, -18.0f }, 5.0f, false, false, true } }, false },
+            { "a road farther back", { { { -80.0f, -46.0f }, { 80.0f, -40.0f }, 5.0f, false, false, true } }, false },
+            // Another run begins at the station: its first metres are free, then it takes up all the ground behind.
+            { "a piste going on from it", { { { 0.0f, -12.0f }, { 4.0f, -140.0f }, 12.0f, true, false, false } }, false },
+            { "a piste going on, a road behind",
+              { { { 0.0f, -12.0f }, { 4.0f, -140.0f }, 12.0f, true, false, false }, { { -80.0f, -70.0f }, { 80.0f, -70.0f }, 5.0f, false, false, true } },
+              false },
+            { "a road behind, pistes at both sides",
+              { { { -90.0f, -26.0f }, { 90.0f, -26.0f }, 5.0f, false, false, true }, { { -13.0f, -60.0f }, { -13.0f, 90.0f }, 5.0f }, { { 18.0f, -60.0f }, { 18.0f, 90.0f }, 5.0f } },
+              true },
+        };
+        for (const auto& [kind, seats] : { std::pair{ LB::Kind::TBar, 2u }, { LB::Kind::RopeTow, 1u }, { LB::Kind::Chair, 1u }, { LB::Kind::Chair, 2u } })
+        {
+            for (const auto& site : sites)
+            {
+                SCOPED_TRACE(std::string(site.Name) + ", lift " + std::to_string(static_cast<u32>(kind)) + " with " + std::to_string(seats));
+                const auto plain = LB::PlanValley(Machine(kind, seats), 1.5f);
+                auto plan = plain;
+                LB::FitQueue(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, site.Around);
+                EXPECT_EQ(plan.Cramped, site.Cramped);
+                EXPECT_EQ(plan.Tightness < 1.0f, site.Cramped);
+                std::vector<glm::vec2> places;
+                u32 onIt = 0;
+                f32 nearest = 1e9f, farthest = 0.0f;
+                for (u32 i = 0; i < 200; ++i)
+                {
+                    const auto at = LB::QueuePlace(plan, i, static_cast<f32>(i), { LB::Unit(i, 21), LB::Unit(i, 22) }).At;
+                    const glm::vec2 here(at.x, at.z);
+                    if (!site.Cramped)
+                        onIt += std::ranges::any_of(site.Around, [&](const LB::KeepOut& one)
+                                                    { return one.Contains(here); });
+                    else
+                        onIt += std::ranges::any_of(site.Around, [&](const LB::KeepOut& one)
+                                                    { return one.Road && one.Contains(here); });
+                    for (const auto& other : places)
+                        nearest = std::min(nearest, glm::distance(here, other));
+                    if (!places.empty())
+                        farthest = std::max(farthest, glm::distance(here, places.back()));
+                    places.push_back(here);
+                }
+                EXPECT_EQ(onIt, 0u);
+                // As close as in a straight queue, or by as much closer as it says; and all in one line.
+                f32 usual = 1e9f;
+                for (u32 i = 0; i < 40; ++i)
+                {
+                    for (u32 j = 0; j < i; ++j)
+                        usual = std::min(usual, glm::distance(LB::QueuePlace(plain, i, static_cast<f32>(i), { LB::Unit(i, 21), LB::Unit(i, 22) }).At,
+                                                              LB::QueuePlace(plain, j, static_cast<f32>(j), { LB::Unit(j, 21), LB::Unit(j, 22) }).At));
+                }
+                EXPECT_GT(nearest, 0.55f * usual * plan.Tightness);
+                EXPECT_LT(farthest, 7.0f);
+            }
+        }
+    }
+
+    // A turning circle is a strip without length: a way through its middle crosses it all the same.
+    TEST(LiftBoarding, AWayThroughACircleCrossesIt)
+    {
+        const LB::KeepOut circle{ { 0.0f, 0.0f }, { 0.0f, 0.0f }, 5.0f };
+        EXPECT_TRUE(circle.Crosses({ -10.0f, 0.0f }, { 10.0f, 0.0f }));
+        EXPECT_TRUE(circle.Crosses({ -10.0f, 4.0f }, { 10.0f, 4.0f }));
+        EXPECT_FALSE(circle.Crosses({ -10.0f, 6.0f }, { 10.0f, 6.0f }));
+        EXPECT_FALSE(circle.Crosses({ -10.0f, 0.0f }, { -6.0f, 0.0f }));
+        EXPECT_TRUE(circle.Crosses({ 1.0f, 1.0f }, { 1.0f, 1.0f })) << "somebody in it";
+        const LB::KeepOut strip{ { 0.0f, -20.0f }, { 0.0f, 20.0f }, 2.0f };
+        EXPECT_TRUE(strip.Crosses({ -10.0f, -3.0f }, { 10.0f, 8.0f }));
+        EXPECT_TRUE(strip.Crosses({ 1.0f, 30.0f }, { 1.0f, 10.0f }));
+        EXPECT_FALSE(strip.Crosses({ 3.0f, -30.0f }, { 3.0f, 30.0f })) << "beside it";
+        EXPECT_FALSE(strip.Crosses({ -10.0f, 23.0f }, { 10.0f, 23.0f }));
+    }
+
+    // Roads on all sides and more people than the lanes between them hold: nobody stands on the road.
+    TEST(LiftBoarding, WhoFindsNoPlaceInABoxedInQueueStandsCloserAndNotOnTheRoad)
+    {
+        const auto road = [](glm::vec2 a, glm::vec2 b)
+        { return LB::KeepOut{ a, b, 5.0f, false, false, true }; };
+        const std::vector<LB::KeepOut> box{ road({ -60.0f, -24.0f }, { 60.0f, -24.0f }), road({ -14.0f, -60.0f }, { -14.0f, 60.0f }), road({ 18.0f, -60.0f }, { 18.0f, 60.0f }) };
+        for (const auto& [kind, seats] : { std::pair{ LB::Kind::TBar, 2u }, { LB::Kind::RopeTow, 1u }, { LB::Kind::Chair, 2u } })
+        {
+            SCOPED_TRACE(static_cast<u32>(kind));
+            auto plan = LB::PlanValley(Machine(kind, seats), 1.5f);
+            LB::FitQueue(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, box);
+            EXPECT_TRUE(plan.Cramped);
+            EXPECT_LT(plan.Queue.Length(), LB::QueueDistance(plan, 400.0f)) << "control: more than it holds";
+            f32 nearest = 1e9f;
+            std::vector<glm::vec2> places;
+            for (u32 i = 0; i < 400; ++i)
+            {
+                const auto at = LB::QueuePlace(plan, i, static_cast<f32>(i), { LB::Unit(i, 21), LB::Unit(i, 22) }).At;
+                const glm::vec2 here(at.x, at.z);
+                EXPECT_TRUE(std::ranges::none_of(box, [&](const LB::KeepOut& one)
+                                                 { return one.Contains(here); }))
+                    << i << " at " << here.x << ", " << here.y;
+                if (LB::QueueDistance(plan, static_cast<f32>(i)) < 1.3f * plan.Queue.Length())
+                {
+                    for (const glm::vec2 other : places)
+                        nearest = std::min(nearest, glm::distance(here, other));
+                    places.push_back(here);
+                }
+            }
+            EXPECT_GT(nearest, 0.03f) << "and nobody quite in another";
+        }
+    }
+
+    // The same where hardly any room is left: nobody of those is on what is built at the station either.
+    TEST(LiftBoarding, WhoFindsNoPlaceInABoxedInQueueKeepsOffTheStation)
+    {
+        const auto road = [](glm::vec2 a, glm::vec2 b)
+        { return LB::KeepOut{ a, b, 5.0f, false, false, true }; };
+        const std::vector<LB::KeepOut> box{ road({ -60.0f, -12.0f }, { 60.0f, -12.0f }), road({ -10.0f, -60.0f }, { -10.0f, 60.0f }), road({ 12.0f, -60.0f }, { 12.0f, 60.0f }) };
+        u32 folded = 0;
+        for (const auto& [kind, seats] : { std::pair{ LB::Kind::TBar, 2u }, { LB::Kind::RopeTow, 1u }, { LB::Kind::Chair, 1u }, { LB::Kind::Chair, 2u } })
+        {
+            SCOPED_TRACE(std::format("{} {}", static_cast<u32>(kind), seats));
+            auto plan = LB::PlanValley(Machine(kind, seats), 1.2f);
+            LB::FitQueue(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, box);
+            if (plan.Head == 0)
+                continue; // the station itself stands on the road
+            ++folded;
+            u32 beyond = 0;
+            for (u32 i = 0; i < 400; ++i)
+            {
+                if (LB::QueueDistance(plan, static_cast<f32>(i)) < plan.Queue.Length() + 1.5f)
+                    continue;
+                ++beyond;
+                const auto at = LB::QueuePlace(plan, i, static_cast<f32>(i), { LB::Unit(i, 21), LB::Unit(i, 22) }).At;
+                for (const glm::vec4& built : { plan.Footprint, plan.Ramp })
+                    EXPECT_FALSE(at.x > built.x && at.x < built.z && at.z > built.y && at.z < built.w) << i << " at " << at.x << ", " << at.z;
+            }
+            EXPECT_GT(beyond, 100u) << "control";
+        }
+        EXPECT_GT(folded, 0u) << "control";
+    }
+
+    // The corners of a folded queue hold few, so it is longer than one that goes straight. The lift beside it keeps off all of it.
+    TEST(LiftBoarding, TheNextLiftKeepsOffAFoldedQueueToItsEnd)
+    {
+        const LB::KeepOut road{ { -150.0f, -18.0f }, { 150.0f, -18.0f }, 5.0f, false, false, true };
+        const glm::vec2 ahead(0.0f, 1.0f);
+        const std::array<glm::vec2, 2> foot{ glm::vec2(0.0f), glm::vec2(10.0f, 20.0f) };
+        std::array<LB::Valley, 2> plans;
+        std::array<std::vector<glm::vec2>, 2> places;
+        for (const sizet i : { 0u, 1u })
+        {
+            plans[i] = LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f);
+            TArray<LB::KeepOut> around;
+            around.Add(road);
+            LB::AddKeepOuts(i == 0 ? LB::PlanValley(Machine(LB::Kind::TBar, 2), 1.5f) : plans[0], foot[1 - i], ahead, i == 1, around);
+            LB::FitQueue(plans[i], foot[i], ahead, { around.GetData(), static_cast<sizet>(around.Num()) });
+            for (u32 who = 0; who < 240; ++who)
+            {
+                const auto at = LB::QueuePlace(plans[i], who, static_cast<f32>(who), { LB::Unit(who, 21), LB::Unit(who, 22) }).At;
+                places[i].push_back(foot[i] + glm::vec2(at.x, at.z));
+            }
+        }
+        EXPECT_GT(plans[0].Queue.Length(), LB::kQueueRoom + 2.0f) << "control";
+        f32 nearest = 1e9f;
+        for (const glm::vec2 one : places[0])
+        {
+            for (const glm::vec2 other : places[1])
+                nearest = std::min(nearest, glm::distance(one, other));
+        }
+        EXPECT_GT(nearest, 0.5f);
+    }
+
+    // Two lifts side by side with a road behind both: neither queue folds through the other one or its station.
+    TEST(LiftBoarding, QueuesOfLiftsSideBySideKeepOffEachOther)
+    {
+        const std::vector<LB::KeepOut> road{ { { -150.0f, -22.0f }, { 150.0f, -22.0f }, 5.0f, false, false, true } };
+        const glm::vec2 ahead(0.0f, 1.0f);
+        for (const auto& [kind, seats] : { std::pair{ LB::Kind::TBar, 2u }, { LB::Kind::RopeTow, 1u }, { LB::Kind::Chair, 2u } })
+        {
+            for (const f32 aside : { -16.0f, 16.0f, 24.0f })
+            {
+                SCOPED_TRACE(std::format("lift {} with {} at {} m", static_cast<u32>(kind), seats, aside));
+                const std::array<glm::vec2, 2> foot{ glm::vec2(0.0f), glm::vec2(aside, 0.0f) };
+                const auto plain = LB::PlanValley(Machine(kind, seats), 1.5f);
+                // How many of the one queue stand in the other's way, and how near two of them come.
+                const auto lay = [&](bool minds)
+                {
+                    std::array<LB::Valley, 2> plans{ plain, plain };
+                    u32 in = 0;
+                    f32 nearest = 1e9f;
+                    std::array<std::vector<glm::vec2>, 2> places;
+                    for (const sizet i : { 0u, 1u })
+                    {
+                        TArray<LB::KeepOut> around;
+                        around.Add(road[0]);
+                        if (minds)
+                            LB::AddKeepOuts(plans[1 - i], foot[1 - i], ahead, i == 1, around);
+                        LB::FitQueue(plans[i], foot[i], ahead, { around.GetData(), static_cast<sizet>(around.Num()) });
+                    }
+                    for (const sizet i : { 0u, 1u })
+                    {
+                        EXPECT_FALSE(minds && plans[i].Cramped) << i;
+                        TArray<LB::KeepOut> other;
+                        LB::AddKeepOuts(plans[1 - i], foot[1 - i], ahead, true, other);
+                        for (u32 who = 0; who < 200; ++who)
+                        {
+                            const auto at = LB::QueuePlace(plans[i], who, static_cast<f32>(who), { LB::Unit(who, 21), LB::Unit(who, 22) }).At;
+                            const glm::vec2 here = foot[i] + glm::vec2(at.x, at.z);
+                            places[i].push_back(here);
+                            in += std::ranges::any_of(other, [&](const LB::KeepOut& one)
+                                                      { return one.Contains(here, -0.3f); });
+                            EXPECT_FALSE(road[0].Contains(here));
+                            if (i == 1)
+                            {
+                                for (const glm::vec2 one : places[0])
+                                    nearest = std::min(nearest, glm::distance(one, here));
+                            }
+                        }
+                    }
+                    return std::pair{ in, nearest };
+                };
+                const auto [in, nearest] = lay(true);
+                EXPECT_EQ(in, 0u);
+                EXPECT_GT(nearest, 0.5f);
+                EXPECT_GT(lay(false).first, 20u) << "control: they would";
+            }
+        }
+    }
+
+    TEST(LiftBoarding, NobodyWaitsOrStopsOnAPisteBesideTheStation)
+    {
+        const auto bar = Machine(LB::Kind::TBar, 2);
+        // Case 3: PlaceBeside and StopBefore also stay off roads and pistes.
+        {
+            const std::array<LB::KeepOut, 1> piste{ { { { 8.0f, -40.0f }, { 8.0f, 40.0f }, 5.0f } } };
+            TArray<LB::Area> areas;
+            const auto plan = LB::PlanValley(bar, 1.5f);
+            LB::AddAreas(plan, { 0.0f, 0.0f }, { 0.0f, 1.0f }, areas);
+            const std::span<const LB::Area> areaSpan(areas.GetData(), static_cast<sizet>(areas.Num()));
+            const glm::vec2 stop = LB::StopBefore(areaSpan, { 0.0f, 0.0f }, { 1.0f, 0.0f }, { 0.5f, 0.0f }, piste);
+            EXPECT_FALSE(piste[0].Contains(stop, 0.0f)) << "StopBefore stayed off the piste";
+            for (u64 guest = 1; guest <= 40; ++guest)
+            {
+                const auto p = LB::PlaceBeside(guest, { 0.0f, 0.0f }, areaSpan, {}, piste);
+                EXPECT_FALSE(piste[0].Contains(p.Offset, 0.0f)) << "guest " << guest << " stood on the piste";
             }
         }
     }

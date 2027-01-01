@@ -98,7 +98,7 @@ namespace Kestrel::StateDigest
             "FoodPlaces:u64[Building:u64,Missed:u32,AtNoon:u32],"
             "Guests:u64[Id:u64,Home:u64,Where:u64,Destination:u64,Target:u64,Since:u64,WakeAt:u64,Recent:u64[2],Budget:i64,SkiedSeconds:u32,"
             "StaminaSeconds:u32,Skill:u16,Challenge:u16,Patience:u16,Variety:u16,Mood:u16,Runs:u16,Rides:u16,Lateral:u8,Act:u8,Leaving:u8,Committed:u8,About:u8,FromVillage:u8,HoldsPass:u8,Spot:u64,"
-            "QueueLift:u64,PoorRun:u64,Facility:u64,Hunger:u32,Cold:u32,Fatigue:u32,Complaints:u16,Ate:u8,Injured:u8,Standing:u8,QueueBreaks:u8,SeekSeatAt:u64,Outside:u8,FullLooks:u8,SentOn:u8,MissedToday:u8];"
+            "QueueLift:u64,PoorRun:u64,Facility:u64,Hunger:u32,Cold:u32,Fatigue:u32,Spent:u16,Complaints:u16,Ate:u8,Injured:u8,Standing:u8,QueueBreaks:u8,SeekSeatAt:u64,Outside:u8,FullLooks:u8,SentOn:u8,MissedToday:u8];"
             "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,NextAssetId:u64,"
             "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"

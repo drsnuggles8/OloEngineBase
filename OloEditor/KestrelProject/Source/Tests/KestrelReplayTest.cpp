@@ -2504,7 +2504,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(different, std::vector<std::string>{}) << "the scene file of the loaded world";
     }
 
-    // A save written under another KESTREL save version is refused before
+    // A save written under a KESTREL save version this build does not read is refused before
     // anything is restored (D-6: no migrations): the world keeps its digest, the
     // file is backed up byte for byte, and the message names both versions and
     // the copy. A second refusal keeps the one copy.
@@ -2523,7 +2523,7 @@ namespace Kestrel::Tests
 
         const auto directory = FreshTempDir("KestrelSaveResume.OtherVersion");
         const auto path = directory / "other.olosave";
-        for (const u32 other : { kSaveVersion - 1, kSaveVersion + 1 })
+        for (const u32 other : { kOldestSaveVersion - 1, kSaveVersion + 1 })
         {
             SCOPED_TRACE(other);
             const auto versionPath = directory / std::to_string(other) / "other.olosave";
@@ -2541,7 +2541,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(failure.Backup.parent_path(), versionPath.parent_path() / "Incompatible");
                 EXPECT_EQ(FileBytes(failure.Backup), FileBytes(versionPath)) << "the backup is not the refused file";
                 EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
-                EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find(std::format("loads {} to {}", kOldestSaveVersion, kSaveVersion)), std::string::npos) << failure.Message;
                 EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
             }
             EXPECT_EQ(std::distance(std::filesystem::directory_iterator(versionPath.parent_path() / "Incompatible"), std::filesystem::directory_iterator{}), 1)
@@ -2633,13 +2633,14 @@ namespace Kestrel::Tests
         // v22 adds the seats in restaurants and huts to guests 5 (#2318).
         // v23 adds a lift's speed in wind and when its riders got on to lifts 4 (#1864).
         // v25 adds names 1 (#2286); 24 is another branch's.
+        // v26 adds a guest's strength to guests 6, which still read 5 (#2358).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 9 },
             { "KestrelEconomyComponent", 3 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGoalsComponent", 1 },
-            { "KestrelGuestsComponent", 5 },
+            { "KestrelGuestsComponent", 6 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 4 },
             { "KestrelNamesComponent", 1 },
@@ -2654,7 +2655,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 25u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 26u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

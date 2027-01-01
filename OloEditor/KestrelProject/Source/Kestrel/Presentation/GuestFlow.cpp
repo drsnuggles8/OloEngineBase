@@ -425,7 +425,16 @@ namespace Kestrel::GuestFlow
                 if (const auto run = runRow.find(guest.Where); run != runRow.end())
                 {
                     ++reading.Runs[static_cast<i32>(run->second)].Skiers;
-                    passing[static_cast<i32>(run->second)] += 3'600'000ull / std::max<u64>(guest.WakeAt - std::min(guest.Since, guest.WakeAt), 1);
+                    if (guest.Day.Standing != Guests::Halt::Breather)
+                    {
+                        const u64 leg = std::max<u64>(guest.WakeAt - std::min(guest.Since, guest.WakeAt), 1);
+                        u64 scale = 1'000ull;
+                        if (guest.Day.Standing == Guests::Halt::OffLift)
+                            scale = Guests::BreatherPermille(guest);
+                        else if (guest.Day.Standing == Guests::Halt::AfterBreather)
+                            scale = 1'000ull - Guests::BreatherPermille(guest);
+                        passing[static_cast<i32>(run->second)] += 3'600ull * scale / leg;
+                    }
                 }
             }
             if (IsOnItsWay(guest))
