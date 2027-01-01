@@ -2339,28 +2339,36 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    namespace
+    {
+        Mountain TwoLiftAreas(Scene& scene)
+        {
+            Mountain mountain(scene);
+            // Lift A: bottom 10 (200 m, 100 m) -> top 11 (200 m, 300 m), run 11 -> 10, kHome <-> 10.
+            // Open hut at node 10 (200 m, 100 m).
+            mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
+            mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
+            (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
+            mountain.Run(209, kHome, 10, 30, 1);
+            mountain.Run(210, 11, 10, 60, 1);
+            mountain.Run(214, 10, kHome, 30, 1);
+            // Lift B (the other side): bottom 20 (600 m, 100 m) -> top 21 (600 m, 300 m),
+            // loop run 21 -> 20, connector 11 -> 20, and return run 21 -> 10.
+            mountain.Node(20, 60'000, 10'000, N::NodeKind::LiftStation);
+            mountain.Node(21, 60'000, 30'000, N::NodeKind::LiftStation);
+            (void)mountain.Lift(302, 20, 21, "kestrel.lift.t_bar", 200);
+            mountain.Run(211, 21, 20, 60, 1);
+            mountain.Run(212, 11, 20, 90, 1);
+            mountain.Run(213, 21, 10, 90, 1);
+            return mountain;
+        }
+    } // namespace
+
     // Finding 6: hungry guests on another lift area must find an open hut they can reach by lift and piste.
     TEST_F(KestrelGuests, HungryGuestsReachAnOpenHutOnAnotherLiftAreaByLiftAndPiste)
     {
         StartWorld(*m_Scene);
-        Mountain mountain(*m_Scene);
-        // Lift A: bottom 10 (200 m, 100 m) -> top 11 (200 m, 300 m), run 11 -> 10, kHome <-> 10.
-        // Open hut at node 10 (200 m, 100 m).
-        mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
-        mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
-        (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
-        mountain.Run(209, kHome, 10, 30, 1);
-        mountain.Run(210, 11, 10, 60, 1);
-        mountain.Run(214, 10, kHome, 30, 1);
-        // Lift B (the other side): bottom 20 (600 m, 100 m) -> top 21 (600 m, 300 m),
-        // loop run 21 -> 20, connector 11 -> 20, and return run 21 -> 10.
-        mountain.Node(20, 60'000, 10'000, N::NodeKind::LiftStation);
-        mountain.Node(21, 60'000, 30'000, N::NodeKind::LiftStation);
-        (void)mountain.Lift(302, 20, 21, "kestrel.lift.t_bar", 200);
-        mountain.Run(211, 21, 20, 60, 1);
-        mountain.Run(212, 11, 20, 90, 1);
-        mountain.Run(213, 21, 10, 90, 1);
-
+        (void)TwoLiftAreas(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
@@ -2378,6 +2386,58 @@ namespace Kestrel::Tests
         EXPECT_EQ(guests.Day.Complaints[static_cast<u32>(G::Reason::Hunger)], 0u);
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Unhappy)], 0u);
         ExpectConserved(*m_Scene);
+    }
+
+    // Many are hungry at once, and nearly all of them take the way all know: nobody searches the network for it, nor for
+    // a seat that no place has.
+    TEST_F(KestrelGuests, ACrowdFindsTheHutBeyondALiftWithoutSearchingTheNetwork)
+    {
+        StartWorld(*m_Scene);
+        (void)TwoLiftAreas(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        HungryVisitors(*m_Scene, 60, 20);
+        RunUntil(*m_Scene, At(9, 1));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guests.Routing.Searches, 0u);
+        for (const auto& guest : guests.Present)
+        {
+            EXPECT_EQ(guest.Act, G::Activity::WithLift);
+            EXPECT_EQ(guest.Where, 302u);
+        }
+
+        auto full = Scene::Create();
+        full->SetRenderingEnabled(false);
+        full->PinGameContent();
+        StartWorld(*full);
+        (void)TwoLiftAreas(*full);
+        ASSERT_EQ(PlaceFood(*full, "kestrel.building.hut", 200.0f, 100.0f), hut);
+        RunUntil(*full, At(9));
+        G::Ensure(*full).FoodPlaces.Add({ hut, 0, 0, 30, 40 }); // nobody gets up
+        HungryVisitors(*full, 60, 20);
+        RunUntil(*full, At(9, 1));
+        EXPECT_EQ(GuestsOf(*full).Routing.Searches, 0u);
+        EXPECT_EQ(G::SeatingOf(*full, hut)->Missed, 60u) << "each still counts as one who found no seat";
+    }
+
+    // A lift whose queue takes nobody more is no way to food: the other one is, though it takes longer.
+    TEST_F(KestrelGuests, AHungryGuestPassesALiftWhoseQueueIsFull)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain = TwoLiftAreas(*m_Scene);
+        mountain.Node(22, 70'000, 40'000, N::NodeKind::LiftStation);
+        (void)mountain.Lift(303, 20, 22, "kestrel.lift.t_bar", 400);
+        mountain.Run(218, 22, 10, 200, 1);
+        PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        HungryVisitors(*m_Scene, 1, 20);
+        auto& operated = L::Ensure(*m_Scene).Operated;
+        L::Lift& nearer = *std::ranges::find(operated, 302u, &L::Lift::Id);
+        nearer.Queue.Init(L::Rider{ 1, At(9), L::Skill::Beginner }, static_cast<i32>(L::kMaxQueue));
+        nearer.Queued[static_cast<u32>(L::Skill::Beginner)] = L::kMaxQueue;
+        RunUntil(*m_Scene, At(9, 1));
+        EXPECT_EQ(GuestsOf(*m_Scene).Present[0].Where, 303u);
+        EXPECT_EQ(nearer.TurnedAwayToday, 0u);
     }
 
     namespace

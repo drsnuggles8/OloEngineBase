@@ -336,6 +336,13 @@ namespace Kestrel::Guests
         OloEngine::TArray<KnownSpot> Spots;
         u64 SpotsRevision = ~0ull;
         u64 SpotsDay = ~0ull;
+        // The same for the panels, of stops `Spots` does not know: closed ones, and all of them after a load until
+        // the clock moves. The simulation never reads it.
+        mutable OloEngine::TArray<KnownSpot> ShownSpots;
+        mutable u64 ShownSpotsRevision = ~0ull;
+        mutable u64 ShownSpotsDay = ~0ull;
+        // How often a guest searched the whole network for a stop, which costs far more than following a known way.
+        u64 Searches = 0;
         OloEngine::TArray<ServiceRoute> Service;
         OloEngine::TArray<ServiceRoute> ServiceAny;
         // The ski schools that can teach and a guest can walk to, and the way to the

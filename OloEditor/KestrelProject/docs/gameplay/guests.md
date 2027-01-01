@@ -273,7 +273,9 @@ full. Whoever sits outside when the weather turns finishes the meal. Whoever onl
 the seats free.
 
 **Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. Without one it
-looks for one it reaches by lifts and runs, the queues included. The
+looks for one it reaches by lifts and runs, the queues included: the shortest way, which is known for every node, unless the guest would
+queue for more than ten minutes on it (`kQueueForFood`) or that place is full. Only then does it search the whole network, and not at all when no
+seat is free anywhere. The
 boards show where there is room. A seat can be gone on arrival: then the guest goes on to one more place, and not to a third. When all are
 full it skis on and looks again after 20 minutes, or sits down earlier where it happens to pass a free seat. A hungry one goes home after
 five hungry hours as before. A cold or exhausted one goes home when it has found everything full three times, or when it has not come past such a place again within 40 minutes.

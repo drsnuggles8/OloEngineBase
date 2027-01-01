@@ -202,6 +202,9 @@ namespace Kestrel::Guests
         inline constexpr u32 kHungry = 5 * 3'600;
         inline constexpr u32 kChilled = 6 * 3'600;
         inline constexpr u32 kBreak = 20 * 60;
+        // A hungry guest takes the known shortest way to food unless it would queue for longer than this on it. Then it
+        // looks for another way.
+        inline constexpr u32 kQueueForFood = 10 * 60;
         // A break in the sun on the terrace, and one with a view (FoodSpot::View of 100): how much longer
         // it takes and how much more it cheers up (#2318). A smaller view counts for its share.
         inline constexpr u32 kSunBreak = 3 * 60;

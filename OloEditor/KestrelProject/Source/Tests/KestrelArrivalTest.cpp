@@ -25,6 +25,8 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -465,6 +467,75 @@ namespace Kestrel::Tests
         }
         EXPECT_GT(built, 20u);
         EXPECT_GT(other, 0u) << "control: trees somewhere shade a turned terrace at another hour than a straight one";
+    }
+
+    // A save from an hour in which the mountain or trees shade a hut: its panel says so before the clock moves.
+    TEST(KestrelArrival, AShadedTerraceIsKnownRightAfterALoad)
+    {
+        ResetWaterSystems();
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld(BareJanuary());
+        Clock::Ensure(*scene).Pacing.Speed = 0;
+        Guests::Ensure(*scene);
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(*scene, At(12)));
+        // A fine day, so that only the ground can take the sun away.
+        auto& weather = *const_cast<KestrelWeatherComponent*>(Weather::Find(std::as_const(*scene)));
+        for (auto* day : { &weather.Today.Station, &weather.Today.Summit })
+        {
+            day->TemperatureC = 4.0f;
+            day->PrecipitationMm = 0.0f;
+            day->WindMetresPerSecond = 1.0f;
+            day->CloudFraction = 0.0f;
+        }
+        const auto& site = *Construction::Find(std::as_const(*scene));
+        const auto fine = [](const Scene& world, const Construction::Record& hut)
+        {
+            const auto hour = Weather::AtHour(world, world.AbsoluteToRebased(hut.Center), 12);
+            return hour && Guests::TerraceIn(hour->Weather.TemperatureC, hour->Weather.WindMetresPerSecond, hour->Weather.PrecipitationMm,
+                                             hour->Weather.CloudFraction, hour->SolarRadiationFraction) == Guests::TerraceState::Open;
+        };
+        // One hut in the shade and one in the sun.
+        std::array<u64, 2> huts{};
+        for (f32 x = 1'900.0f; x <= 4'500.0f; x += 130.0f)
+        {
+            for (f32 z = -4'000.0f; z <= -1'500.0f; z += 190.0f)
+            {
+                auto hut = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, x, z);
+                const auto spot = Guests::LookAtSpot(*scene, x, z, 0.0f);
+                if (!spot)
+                    continue;
+                u64& wanted = huts[(spot->ShadedHours >> 12 & 1u) != 0 ? 0 : 1];
+                if (wanted)
+                    continue;
+                const auto quote = Construction::QuotePlacement(*scene, hut);
+                if (!quote.Verdict.Accepted)
+                    continue;
+                hut.QuotedCost = quote.Cost;
+                hut.Uses = quote.Required;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, hut));
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                const Construction::Record& placed = site.Records.Last();
+                if (fine(*scene, placed))
+                    wanted = placed.Id;
+                else
+                    ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kUndo, Construction::ObjectCommand{ placed.Id }));
+            }
+        }
+        ASSERT_TRUE(huts[0] && huts[1]);
+
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, SaveGameSerializer::CaptureSceneState(*scene)));
+        ASSERT_EQ(Clock::Now(*restored), At(12));
+        EXPECT_EQ(Guests::SeatingOf(*restored, huts[0])->Outdoors, Guests::TerraceState::NoSun);
+        EXPECT_EQ(Guests::SeatingOf(*restored, huts[1])->Outdoors, Guests::TerraceState::Open);
+        EXPECT_EQ(Guests::Find(*restored)->Routing.ShownSpots.Num(), 2) << "looked at once, not with every frame";
+        (void)Guests::SeatingOf(*restored, huts[0]);
+        EXPECT_EQ(Guests::Find(*restored)->Routing.ShownSpots.Num(), 2);
     }
 
     TEST(KestrelArrival, TheRoadIsThereBeforeAnythingIsBuilt)

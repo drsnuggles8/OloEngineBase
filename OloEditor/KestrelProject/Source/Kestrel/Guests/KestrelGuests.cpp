@@ -311,7 +311,7 @@ namespace Kestrel::Guests
 
         // The terrace of `building` now: the weather, and whether mountain or trees hide the sun.
         // Without weather it is always fine.
-        TerraceState TerraceOf(const Scene& scene, u64 building, u32 hour)
+        TerraceState TerraceOf(const Scene& scene, u64 building, u32 hour, const FoodSpot* spot)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
@@ -322,23 +322,48 @@ namespace Kestrel::Guests
                 return TerraceState::Open;
             const auto weather = TerraceIn(sample->Weather.TemperatureC, sample->Weather.WindMetresPerSecond, sample->Weather.PrecipitationMm,
                                            sample->Weather.CloudFraction, sample->SolarRadiationFraction);
-            const auto* guests = Find(scene);
-            const FoodSpot* spot = guests ? SpotOf(guests->Routing, building) : nullptr;
             return weather == TerraceState::Open && spot && (spot->ShadedHours >> hour & 1u) ? TerraceState::NoSun : weather;
+        }
+
+        // What the ground gives `building` today, for the panels: nobody has looked yet after a load, nor at a closed one.
+        const FoodSpot* ShownSpotOf(const Scene& scene, const Construction::Record& record)
+        {
+            const auto* guests = Find(scene);
+            if (!guests)
+                return nullptr;
+            const RoutingCache& cache = guests->Routing;
+            if (const FoodSpot* spot = SpotOf(cache, record.Id))
+                return spot;
+            const u64 day = Clock::Now(scene) / kSecondsPerDay, revision = Construction::Find(scene)->Revision;
+            if (cache.ShownSpotsRevision != revision || cache.ShownSpotsDay != day)
+            {
+                cache.ShownSpots.Reset();
+                cache.ShownSpotsRevision = revision;
+                cache.ShownSpotsDay = day;
+            }
+            if (const auto known = std::ranges::find(cache.ShownSpots, record.Id, &KnownSpot::Building); known != cache.ShownSpots.end())
+                return &known->Spot;
+            const auto spot = LookAtSpot(scene, record.Center.x, record.Center.z, record.TargetHeight);
+            if (!spot)
+                return nullptr;
+            cache.ShownSpots.Add({ record.Id, *spot });
+            return &cache.ShownSpots.Last().Spot;
         }
 
         TerraceState TerraceOf(Context& context, u64 building, u64 at)
         {
             const auto hour = static_cast<u32>(at % kSecondsPerDay / 3'600);
+            const auto look = [&]
+            { return TerraceOf(context.World, building, hour, SpotOf(context.Guests.Routing, building)); };
             for (auto& known : context.Terraces)
             {
                 if (known.Building != building)
                     continue;
                 if (known.Hour != hour)
-                    known = { building, hour, TerraceOf(context.World, building, hour) };
+                    known = { building, hour, look() };
                 return known.State;
             }
-            context.Terraces.Add({ building, hour, TerraceOf(context.World, building, hour) });
+            context.Terraces.Add({ building, hour, look() });
             return context.Terraces.Last().State;
         }
 
@@ -347,6 +372,17 @@ namespace Kestrel::Guests
             u64 Building = 0;
             bool Outside = false;
         };
+
+        // Whether `stop` has a free seat, on its terrace or inside. `idle`: see FreeSeat.
+        bool HasFree(Context& context, const SeatStop& stop, bool outside, u64 at, bool idle)
+        {
+            const FoodPlace* place = FindPlace(context.Guests, stop.Building);
+            const u32 seats = outside ? stop.Terrace : stop.Inside;
+            const u32 taken = !place ? 0u : outside ? place->Terrace
+                                                    : place->Inside;
+            return taken < (idle ? seats * (Tuning::kSeatsKept - 1) / Tuning::kSeatsKept : seats) &&
+                   (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open);
+        }
 
         // A free seat in a place guests at `node` walk to, the first built first. In good weather
         // people sit outside, but for the cold ones; when that is full, wherever there is room.
@@ -357,12 +393,7 @@ namespace Kestrel::Guests
             {
                 for (const SeatStop& stop : context.Guests.Routing.SeatStops)
                 {
-                    if (stop.Node != node)
-                        continue;
-                    const FoodPlace* place = FindPlace(context.Guests, stop.Building);
-                    const u32 seats = outside ? stop.Terrace : stop.Inside, taken = !place ? 0 : outside ? place->Terrace
-                                                                                                         : place->Inside;
-                    if (taken < (idle ? seats * (Tuning::kSeatsKept - 1) / Tuning::kSeatsKept : seats) && (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open))
+                    if (stop.Node == node && HasFree(context, stop, outside, at, idle))
                         return Seat{ stop.Building, outside };
                 }
             }
@@ -1320,6 +1351,68 @@ namespace Kestrel::Guests
             PushWake(context.Guests, guest);
         }
 
+        // When `guest`, at the start of `segment` at `when`, is at its end, and how long of that it queues; nothing when
+        // it cannot take it before `close`. Where it stands now (`first`) it sees the queue, elsewhere it expects the day's.
+        struct Leg
+        {
+            u64 Arrived = 0;
+            u64 Waited = 0;
+        };
+        std::optional<Leg> TakeLeg(const Context& context, const Guest& guest, const RoutingSegment& segment, u64 when, bool first, u64 close)
+        {
+            if (segment.Ski)
+                return Leg{ when + SpeedTravel(guest, segment.Travel), 0 };
+            const Lifts::Lift* lift = LiftRecord(context, segment.Id);
+            if (!lift || (first && lift->QueueLength() >= Lifts::kMaxQueue))
+                return std::nullopt;
+            const u64 wait = first ? Lifts::WaitEstimateSeconds(context.World, *lift) : Lifts::AverageWaitSecondsToday(*lift);
+            if (when + wait >= close)
+                return std::nullopt;
+            return Leg{ when + wait + segment.Travel, wait };
+        }
+
+        // The known shortest way of `routes` from `node` to its stop, checked leg by leg as AlternativeStop checks its own:
+        // nothing when this guest does not get there, and home after `stay` seconds, in time.
+        struct KnownWay
+        {
+            const RoutingSegment* First = nullptr;
+            u32 Stop = 0;
+            u64 Waited = 0;
+        };
+        std::optional<KnownWay> FollowKnownWay(const Context& context, const TArray<ServiceRoute>& routes, u32 stay, const Guest& guest, u32 node, u32 home,
+                                               u64 at, u64 close)
+        {
+            if (routes.IsEmpty())
+                return std::nullopt;
+            const RoutingCache& cache = context.Guests.Routing;
+            const u32 tier = TierOf(guest.Skill), nodes = static_cast<u32>(cache.NodeIds.Num());
+            KnownWay way;
+            u64 when = at;
+            u32 here = node;
+            // Every leg leads nearer to the stop, so there are fewer legs than nodes.
+            for (u32 legs = 0; legs < nodes; ++legs)
+            {
+                const ServiceRoute& route = routes[static_cast<i32>((tier - 1) * nodes + here)];
+                if (route.Building == 0)
+                    return std::nullopt;
+                if (route.Travel == 0)
+                {
+                    way.Stop = here;
+                    return way.First && GetsHome(cache, tier, home, here, when + stay, close, Tuning::kReturnMarginSeconds) ? std::optional(way) : std::nullopt;
+                }
+                const auto& segment = cache.Segments[static_cast<i32>(route.Next)];
+                const auto leg = TakeLeg(context, guest, segment, when, here == node, close);
+                if (!leg || leg->Arrived + stay >= close || !GetsHome(cache, tier, home, segment.To, leg->Arrived, close, Tuning::kReturnMarginSeconds))
+                    return std::nullopt;
+                if (!way.First)
+                    way.First = &segment;
+                way.Waited += leg->Waited;
+                when = leg->Arrived;
+                here = segment.To;
+            }
+            return std::nullopt;
+        }
+
         // The shared shortest route can end beyond this guest's last
         // lift home, or have no seat left. Only then search the other safe branches for a node
         // `serves` admits, to spend `stay` seconds at. With `allowLifts`, guests may also ride
@@ -1329,6 +1422,7 @@ namespace Kestrel::Guests
         const RoutingSegment* AlternativeStop(Context& context, Serves&& serves, u32 stay, const Guest& guest, u32 node, u32 home, u64 at, u64 close,
                                               bool allowLifts = false)
         {
+            ++context.Guests.Routing.Searches;
             const RoutingCache& cache = context.Guests.Routing;
             const u32 tier = TierOf(guest.Skill);
             TArray<u64> best(cache.NodeIds.Num(), close);
@@ -1348,27 +1442,12 @@ namespace Kestrel::Guests
                 {
                     const u32 index = cache.OutSegments[static_cast<i32>(i)];
                     const auto& segment = cache.Segments[static_cast<i32>(index)];
-                    if (segment.Ski)
-                    {
-                        if (segment.Rank > tier)
-                            continue;
-                    }
-                    else if (!allowLifts)
+                    if (segment.Ski ? segment.Rank > tier : !allowLifts)
                         continue;
-                    u64 arrived = when;
-                    if (segment.Ski)
-                        arrived += SpeedTravel(guest, segment.Travel);
-                    else
-                    {
-                        const Lifts::Lift* record = LiftRecord(context, segment.Id);
-                        if (!record)
-                            continue;
-                        const u64 wait = here == node ? Lifts::WaitEstimateSeconds(context.World, *record)
-                                                      : Lifts::AverageWaitSecondsToday(*record);
-                        if (when + wait >= close)
-                            continue;
-                        arrived += wait + segment.Travel;
-                    }
+                    const auto leg = TakeLeg(context, guest, segment, when, here == node, close);
+                    if (!leg)
+                        continue;
+                    const u64 arrived = leg->Arrived;
                     auto& earliest = best[static_cast<i32>(segment.To)];
                     if (arrived >= earliest || arrived + stay >= close ||
                         !GetsHome(cache, tier, home, segment.To, arrived, close, Tuning::kReturnMarginSeconds))
@@ -1458,10 +1537,32 @@ namespace Kestrel::Guests
                     GetsHome(cache, tier, home, next.To, at + SpeedTravel(guest, next.Travel), close, Tuning::kReturnMarginSeconds) && hasSeat(route.Stop))
                     way = &next;
             }
-            if (!way && route.Building != 0)
-                way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, false);
-            if (!way && anyRoute.Building != 0 && anyRoute.Travel != 0)
-                way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, true);
+            const bool room = way || std::ranges::any_of(cache.SeatStops, [&](const SeatStop& stop)
+                                                         { return HasFree(context, stop, false, at, false) || HasFree(context, stop, true, at, false); });
+            if (!room)
+            {
+                // No seat is left on the mountain, so there is no way to look for: only which place it misses.
+                for (const auto* routes : { &cache.Service, &cache.ServiceAny })
+                {
+                    if (full != kUnreachable)
+                        break;
+                    if (const auto known = FollowKnownWay(context, *routes, Tuning::kBreak, guest, node, home, at, close))
+                        full = known->Stop;
+                }
+            }
+            else
+            {
+                if (!way && route.Building != 0)
+                    way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, false);
+                if (!way)
+                {
+                    const auto known = FollowKnownWay(context, cache.ServiceAny, Tuning::kBreak, guest, node, home, at, close);
+                    if (known && known->Waited <= Tuning::kQueueForFood && hasSeat(known->Stop))
+                        way = known->First;
+                }
+                if (!way && anyRoute.Building != 0 && anyRoute.Travel != 0)
+                    way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, true);
+            }
             if (way)
             {
                 if (here)
@@ -2893,7 +2994,7 @@ namespace Kestrel::Guests
         Seating seating;
         seating.Inside = static_cast<u32>(definition->GetInteger(record->Extended ? "ExtendedSeatsInside" : "SeatsInside").value_or(0));
         seating.Terrace = static_cast<u32>(definition->GetInteger("SeatsTerrace").value_or(0));
-        seating.Outdoors = TerraceOf(scene, building, static_cast<u32>(Clock::Now(scene) % kSecondsPerDay / 3'600));
+        seating.Outdoors = TerraceOf(scene, building, static_cast<u32>(Clock::Now(scene) % kSecondsPerDay / 3'600), ShownSpotOf(scene, *record));
         const auto* guests = Find(scene);
         if (const FoodPlace* place = guests ? FindPlace(*guests, building) : nullptr)
         {
