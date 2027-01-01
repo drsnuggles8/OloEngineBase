@@ -68,7 +68,8 @@ namespace Kestrel::Construction
     // Places (Object 0) or replaces (Object set) one record of any kind. The
     // quoted price is checked against the definition named by the stable handle;
     // persistent history stores the stable ID and resolves it afresh on redo.
-    //   Building: one point, the anchor; the definition's Size gives the rectangle.
+    //   Building: one point, the anchor; the definition's Size gives the rectangle,
+    //     which TargetHeight turns about the vertical axis, in radians.
     //   Lift: a corridor of HalfWidth from its bottom station (the first point) to
     //     its top station (the last), with any towers the player pinned on that line
     //     between them; TargetHeight is the metres every tower is raised above

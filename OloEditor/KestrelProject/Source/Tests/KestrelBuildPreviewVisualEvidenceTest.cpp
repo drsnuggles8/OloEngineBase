@@ -12,6 +12,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "KestrelVisualCapture.h"
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -869,6 +870,48 @@ namespace Kestrel::Tests
             }
             const glm::vec3 hut3(hutPos.x, groundAt(hutPos), hutPos.y);
             captureShot("4_hut_45deg_guests.png", hut3 + glm::vec3(15.0f, 11.0f, 17.0f), hut3 + glm::vec3(0.0f, 1.5f, 0.0f), 60);
+
+            // 5. A ticket office turned by 75 degrees, with a coachload that came there twenty seconds ago.
+            const f32 turned = glm::radians(75.0f);
+            const glm::vec2 front(std::sin(turned), std::cos(turned)), across(std::cos(turned), -std::sin(turned));
+            const glm::vec2 stop = glm::vec2(static_cast<f32>(Arrival::Places::kStop.X), static_cast<f32>(Arrival::Places::kStop.Z)) * 0.01f;
+            bool builtOffice = false;
+            for (f32 away = 25.0f; away < 160.0f && !builtOffice; away += 9.0f)
+            {
+                for (i32 direction = 0; direction < 16 && !builtOffice; ++direction)
+                {
+                    const f32 angle = static_cast<f32>(direction) * std::numbers::pi_v<f32> / 8.0f;
+                    const glm::vec2 at = stop + away * glm::vec2(std::sin(angle), std::cos(angle));
+                    auto cmd = C::BuildingAt(ContentRef::FromId(Arrival::kTicketOffice), 0, at.x, at.y, turned);
+                    const auto q = C::QuotePlacement(*scene, cmd);
+                    if (!q.Verdict.Accepted)
+                        continue;
+                    cmd.QuotedCost = q.Cost;
+                    cmd.Uses = q.Required;
+                    Apply(*scene, C::kPlace, cmd);
+                    Apply(*scene, C::kOpen, C::ObjectCommand{ site->Records.Last().Id });
+                    builtOffice = true;
+                }
+            }
+            ASSERT_TRUE(builtOffice) << "no room for a turned ticket office round the coach stop";
+            const auto& office = site->Records.Last();
+            auto& guests = Guests::Ensure(*scene);
+            for (u32 i = 0; i < 14; ++i)
+            {
+                Guests::Guest guest;
+                guest.Id = Lifts::kGuestRiderBit | (900'001 + i);
+                guest.Act = Guests::Activity::Waiting;
+                guest.About = Guests::Errand::Paying;
+                guest.Where = Arrival::Pack(Arrival::DoorOf(office));
+                guest.Since = clock.State.Now - 20;
+                guest.WakeAt = guest.Since + Arrival::Tuning::kPaySeconds;
+                guests.Present.Add(guest);
+            }
+            ++guests.Revision;
+            C::DrawBuildings(*scene);
+            const glm::vec3 office3 = office.Center;
+            const glm::vec2 inFront = 13.0f * front + 9.0f * across, line = 4.0f * front;
+            captureShot("5_ticket_office_75deg_line.png", office3 + glm::vec3(inFront.x, 5.0f, inFront.y), office3 + glm::vec3(line.x, -0.5f, line.y), 60);
 
             BuildPreview::Hide(*scene);
             BuildPreview::ClearCache(*scene);

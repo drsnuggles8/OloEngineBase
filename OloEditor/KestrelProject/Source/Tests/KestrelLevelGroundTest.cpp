@@ -600,11 +600,11 @@ namespace Kestrel::Tests
         project(bad);
     }
 
-    // Already-cleared forest is not charged twice; Record::Paid stores what was
-    // actually paid and undo refunds exactly that.
+    // Ground another record cleared is no cheaper while that one can be undone for a full
+    // refund: it would leave the lift's ground cleared for nothing.
     TEST_F(KestrelLevelGround, ClearingFirstAndUndoingItMakesNoLiftCheaper)
     {
-        (void)StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
+        const auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kFine);
         const auto lift = [&](f32 x)
         { return Lift(*m_Scene, "kestrel.lift.t_bar", { x, 43 }, { x, 203 }); };
         const auto alone = C::QuotePlacement(*m_Scene, lift(101));
@@ -613,22 +613,31 @@ namespace Kestrel::Tests
         const auto cash = Cash(*m_Scene);
 
         // A clearing along the line, beside its corridor and partly over the ground its
-        // stations clear.
+        // stations clear, so nothing makes the lift depend on it.
         const glm::vec2 shared{ 106.4f, 43 };
         const std::array strip{ glm::vec2(105.6f, 20), glm::vec2(116, 20), glm::vec2(116, 215), glm::vec2(105.6f, 215) };
         Apply(*m_Scene, C::kPlace, Quoted(*m_Scene, C::ShapeAt(C::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, strip, 0.0f))); // 1
         ASSERT_TRUE(C::IsForestCleared(*m_Scene, shared));
-        const auto cashAfterClear = Cash(*m_Scene);
         const auto command = lift(101);
-        const auto withExistingClear = C::QuotePlacement(*m_Scene, command);
-        EXPECT_LT(withExistingClear.Clearing, alone.Clearing) << "already-cleared forest is not charged again";
+        EXPECT_EQ(command.Uses.ForestSource, 0u);
+        EXPECT_EQ(C::QuotePlacement(*m_Scene, command).Clearing, alone.Clearing);
         Apply(*m_Scene, LiftTool::kBuildCommand, command); // 2
-        EXPECT_EQ(cashAfterClear - Cash(*m_Scene), withExistingClear.Cost);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
-        EXPECT_EQ(Cash(*m_Scene), cashAfterClear) << "undo refunds exactly what was paid";
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), cash);
         ASSERT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_EQ(cash - Cash(*m_Scene), alone.Cost) << "the lift has paid for all the ground it keeps cleared";
+        EXPECT_TRUE(C::IsForestCleared(*m_Scene, shared));
+
+        // Once it has been open nothing is refunded in full any more, and its trees are not felled twice.
+        const auto asked = [&]
+        {
+            f64 area = -1.0;
+            const auto& areas = site.Records.Last().Forest.Areas;
+            EXPECT_TRUE(C::MeasureLiftClearing(*m_Scene, site, 0, { areas.GetData(), static_cast<sizet>(areas.Num()) }, area, C::TerrainRead::Preview).Accepted);
+            return area;
+        };
+        EXPECT_GT(asked(), 100.0);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
+        EXPECT_NEAR(asked(), 0.0, 1e-6);
     }
 
     TEST_F(KestrelLevelGround, OpenSnowClearingCostsNothingAndForestedLineCostsExtra)
@@ -855,6 +864,17 @@ namespace Kestrel::Tests
             const f32 z = 40.0f + supports[i].Distance;
             EXPECT_NEAR(Height(*m_Scene, { 100, z }), supports[i].Ground, 0.01f) << "support " << i;
         }
+    }
+
+    // From an older save, or from the lift beside it: that fault does not open its line to everything.
+    TEST_F(KestrelLevelGround, ALiftWithAFaultOfItsOwnStillKeepsItsGround)
+    {
+        auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kCoarse);
+        Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, "kestrel.lift.t_bar", { 100, 40 }, { 100, 200 }));
+        for (auto& support : site.Records[0].Supports)
+            support.Height += 20.0f; // higher than any T-bar rides
+        const auto close = C::QuotePlacement(*m_Scene, Building(*m_Scene, "kestrel.building.hut", 109, 123));
+        EXPECT_NE(close.Verdict.Reason.find("under another lift"), std::string::npos) << close.Verdict.Reason;
     }
 
     TEST_F(KestrelLevelGround, AnUndoneNeighbourLeavesWithTheGroundItStoodOn)

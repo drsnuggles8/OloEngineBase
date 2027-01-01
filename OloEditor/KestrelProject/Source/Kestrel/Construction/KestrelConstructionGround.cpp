@@ -2068,8 +2068,10 @@ namespace Kestrel::Construction
             std::vector<const Footprint*> Areas;
             std::vector<std::pair<CorridorMask::Knot, CorridorMask::Knot>> Edges;
 
-            ClearedGround(const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 low, glm::vec2 high, u64 exclude = 0)
+            ClearedGround(const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 low, glm::vec2 high, u64 exclude = 0, bool forGood = false)
             {
+                const auto counts = [&](const Record& row)
+                { return row.Id != exclude && (!forGood || row.EverOpened); };
                 const auto meets = [&](glm::vec2 from, glm::vec2 to)
                 { return glm::all(glm::lessThanEqual(from, high)) && glm::all(glm::greaterThanEqual(to, low)); };
                 const auto edge = [&](const CorridorMask::Knot& from, const CorridorMask::Knot& to)
@@ -2080,7 +2082,7 @@ namespace Kestrel::Construction
                 };
                 for (const Record* clear : overlay.Set->Clears)
                 {
-                    if (clear->Id != exclude)
+                    if (counts(*clear))
                         Samples.push_back(clear);
                 }
                 if (Arrival::Of(&site))
@@ -2092,7 +2094,7 @@ namespace Kestrel::Construction
                 }
                 for (const Record& row : site.Records)
                 {
-                    if (!row.Present || row.Id == exclude)
+                    if (!row.Present || !counts(row))
                         continue;
                     for (const Footprint& area : row.Forest.Areas)
                     {
@@ -2249,7 +2251,9 @@ namespace Kestrel::Construction
                 low = glm::min(low, from);
                 high = glm::max(high, to);
             }
-            const ClearedGround cleared(MakeOverlay(site, ground, { exclude, nullptr }), site, low, high, exclude);
+            // What can still be undone for a full refund makes nothing cheaper: undone, it would leave the
+            // ground this lift keeps cleared paid for by nobody.
+            const ClearedGround cleared(MakeOverlay(site, ground, { exclude, nullptr }), site, low, high, exclude, true);
             NaturalForest forest(*entity, parcel, ground);
             for (sizet index = 0; index < areas.size(); ++index)
             {
