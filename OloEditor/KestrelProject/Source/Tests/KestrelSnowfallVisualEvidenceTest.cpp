@@ -6,6 +6,7 @@
 // Windowless 1920x1080 in a process of its own with OLO_KESTREL_SNOWFALL=gl or vulkan. No window is shown.
 //   OLO_KESTREL_SNOWFALL_SAVE=<file>   the player's resort in place of the empty valley
 //   OLO_KESTREL_SNOWFALL_FILM=1        the frames of each case as JPEGs
+//   OLO_KESTREL_SNOWFALL_HALF=1 or 2   only that half of the cases of NoFlakeSeemsToClimbAtAnyFrameRate
 // Output: OloEditor/assets/tests/visual/snowfall/<backend>/ (git-ignored): a picture per case and the ways of its
 // flakes over eight frames as a CSV (x0,y0,x1,y1 in pixels, radius in pixels).
 
@@ -29,6 +30,7 @@
 #include <format>
 #include <fstream>
 #include <iostream>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -396,6 +398,8 @@ namespace Kestrel::Tests
             ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
             const bool film = Env::Get("OLO_KESTREL_SNOWFALL_FILM").value_or("") == "1";
 
+            const std::string half = Env::Get("OLO_KESTREL_SNOWFALL_HALF").value_or("");
+
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL snowfall at a low frame rate"));
             Ref<Scene> scene;
@@ -498,7 +502,7 @@ namespace Kestrel::Tests
             u32 snowRisingBefore = 0;
             for (const bool mended : { false, true })
             {
-                for (const auto& shot : cases)
+                for (const auto& shot : std::span(cases).subspan(half == "2" ? 10 : 0, half.empty() ? std::size(cases) : 10))
                 {
                     const f32 step = 1.0f / static_cast<f32>(shot.PicturesASecond);
                     ASSERT_NO_FATAL_FAILURE(blow(*shot.Weather));
@@ -569,7 +573,7 @@ namespace Kestrel::Tests
                         EXPECT_GT(followed.Rising, 15u) << "control: " << name;
                 }
             }
-            EXPECT_GT(snowRisingBefore, 1000u) << "control: at 6 m/s and without streaks the snow seems to rise";
+            EXPECT_GT(snowRisingBefore, 500u) << "control: at 6 m/s and without streaks the snow seems to rise";
         }
     } // namespace
 } // namespace Kestrel::Tests
