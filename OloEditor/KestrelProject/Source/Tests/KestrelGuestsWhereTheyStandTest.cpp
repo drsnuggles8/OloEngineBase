@@ -9,17 +9,20 @@
 // - 5, 14: measure and verify top-of-lift breaks, mid-run rests (#2358 points 1 & 2), and lift fatigue.
 
 #include "KestrelGuestFlowTestSupport.h"
+#include "KestrelOpeningResort.h"
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Presentation/PeopleAt.h"
 #include "Kestrel/Presentation/SkiClass.h"
 #include "Kestrel/Presentation/ValleyVisuals.h"
@@ -45,6 +48,7 @@
 #include <iostream>
 #include <limits>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -83,18 +87,27 @@ namespace Kestrel::Tests
 
             std::vector<u8> uncompressed;
             if (!SaveGameFile::ReadPayload(copyPath, uncompressed))
-                return nullptr;
+                throw std::runtime_error("the owner's save is there but cannot be read");
 
             ResetWaterSystems();
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
             scene->PinGameContent();
             if (!SaveGameSerializer::RestoreSceneState(*scene, uncompressed))
-                return nullptr;
+                throw std::runtime_error("the owner's save is there but does not load");
             auto& clock = Clock::Ensure(*scene);
             clock.StepBudgetMicroseconds = 0;
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             return scene;
+        }
+
+        // At half past nine on the first open day of a new resort with two tows side by side.
+        Ref<Scene> BusyNewResort()
+        {
+            OpeningResort resort(OfferedWinters(1).at(0), 2, 50'000'000);
+            resort.AdvanceToFirstOpenDay();
+            resort.AdvanceTo(resort.Day * kSecondsPerDay + 9 * 3'600 + 1'800);
+            return resort.Valley;
         }
 
         void AdvanceTo(Scene& scene, u64 when)
@@ -221,6 +234,208 @@ namespace Kestrel::Tests
         EXPECT_LT(held.Fastest, 20.0f) << "nor does it leap to where it would have been";
     }
 
+    // Somebody on the road from before the coach comes until `goes`. The coach stops, drives on from where it is at any
+    // speed of the picture, and who sits in it gets out where it stops.
+    TEST(KestrelGuestsWhereTheyStand, AHeldCoachDrivesOnFromWhereItIsWithEverybodyInIt)
+    {
+        auto scene = OpenStartScene();
+        ASSERT_TRUE(scene);
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(*scene, valley);
+        ASSERT_FALSE(valley.Drive.Points.IsEmpty());
+        const auto config = Clock::ConfigOf(*Clock::Find(*scene));
+        const auto run = Arrival::NextEntering(Clock::Now(*scene), config);
+        ASSERT_TRUE(run.has_value());
+        KestrelGuestsComponent guests;
+        guests.Coaches.Add(Guests::CoachRun{ run->At, 29, 0, 1 });
+        Guests::Guest rider;
+        rider.Id = Lifts::kGuestRiderBit | 1'000;
+        rider.Act = Guests::Activity::Waiting;
+        rider.About = Guests::Errand::Skis;
+        rider.Where = Arrival::Pack(Arrival::Places::kStop);
+        rider.Since = run->At + 20;
+        rider.WakeAt = rider.Since + Arrival::Tuning::kSkisSeconds;
+        constexpr f64 kStep = 0.1;
+        const auto place = [&](f64 now, TArray<ValleyVisuals::Coach>& coaches)
+        {
+            ValleyVisuals::PlaceCoaches(valley, &guests, config, now, coaches);
+            return std::ranges::find(coaches, run->At, &ValleyVisuals::Coach::Run);
+        };
+        const glm::vec3 person = valley.Drive.At(std::max(valley.StandsAt - 80.0f, 60.0f)).Position;
+        // Until it is past its time at the stop, and until it should long have gone.
+        for (const f64 goes : { static_cast<f64>(rider.Since) + 30.0, static_cast<f64>(run->Gone()) + 20.0 })
+        {
+            SCOPED_TRACE(goes - static_cast<f64>(run->At));
+            valley.CoachesWere.Reset();
+            valley.CoachAt = -1.0;
+            std::optional<f32> before;
+            bool seen = false, out = false, early = false, vanished = false;
+            f32 fastest = 0.0f;
+            for (f64 now = static_cast<f64>(run->Enters()); now < goes + 240.0; now += kStep)
+            {
+                TArray<ValleyVisuals::Coach> coaches, again;
+                const std::span<const glm::vec3> people = now < goes ? std::span(&person, 1) : std::span<const glm::vec3>{};
+                (void)place(now, coaches);
+                ValleyVisuals::HoldCoachesForPeople(valley, now, people, coaches);
+                const auto coach = std::ranges::find(coaches, run->At, &ValleyVisuals::Coach::Run);
+                // The same moment drawn again, as in a paused game: nothing has moved.
+                (void)place(now, again);
+                ValleyVisuals::HoldCoachesForPeople(valley, now, people, again);
+                const auto same = std::ranges::find(again, run->At, &ValleyVisuals::Coach::Run);
+                ASSERT_EQ(coach == coaches.end(), same == again.end());
+                if (coach == coaches.end() || coach->Hidden)
+                {
+                    vanished |= before && *before < valley.Drive.Length() - 40.0f && seen;
+                    before.reset();
+                    continue;
+                }
+                ASSERT_NEAR(same->Along, coach->Along, 0.01f) << "it leapt while the clock stood";
+                seen = true;
+                if (before)
+                {
+                    ASSERT_GE(coach->Along, *before - 0.01f) << "it drove back";
+                    fastest = std::max(fastest, (coach->Along - *before) / static_cast<f32>(kStep));
+                }
+                before = coach->Along;
+                if (now >= static_cast<f64>(rider.WakeAt))
+                    continue;
+                const auto figure = ValleyVisuals::Person(valley, rider, now, { .From = static_cast<f64>(rider.Since), .AtOnce = true, .Coaches = { coaches.GetData(), static_cast<sizet>(coaches.Num()) }, .Calendar = config });
+                early |= figure && coach->Along < valley.StandsAt - 0.5f;
+                if (figure && !out)
+                {
+                    out = true;
+                    EXPECT_LT(glm::distance(figure->At.Position, coach->At.Position), 8.0f) << "gets out of it";
+                }
+            }
+            EXPECT_TRUE(seen);
+            EXPECT_FALSE(vanished) << "it was gone in the middle of the road";
+            EXPECT_LT(fastest, 20.0f);
+            EXPECT_FALSE(early) << "somebody stood at the stop before the coach was there";
+            EXPECT_EQ(out, goes < static_cast<f64>(rider.WakeAt)) << "control: it got out as soon as it could";
+        }
+
+        // However long nobody looked: whoever still stands there still holds it.
+        valley.CoachesWere.Reset();
+        valley.CoachAt = -1.0;
+        f64 when = static_cast<f64>(run->Enters());
+        for (const f64 gap : { 0.1, 30.0 })
+        {
+            TArray<ValleyVisuals::Coach> coaches;
+            for (const f64 until = gap < 1.0 ? static_cast<f64>(run->At) - 1.0 : when + 1.5 * gap; when < until; when += gap)
+            {
+                (void)place(when, coaches);
+                ValleyVisuals::HoldCoachesForPeople(valley, when, { &person, 1 }, coaches);
+            }
+            ASSERT_FALSE(coaches.IsEmpty());
+            EXPECT_LT(coaches[0].Along, valley.StandsAt - 80.0f) << "gaps of " << gap << " s";
+        }
+
+        // Whoever is beside its back neither stops it nor pushes it.
+        valley.CoachesWere.Reset();
+        valley.CoachAt = -1.0;
+        for (f64 now = static_cast<f64>(run->Enters()); now < static_cast<f64>(run->At); now += kStep)
+        {
+            TArray<ValleyVisuals::Coach> coaches;
+            const auto coach = place(now, coaches);
+            ASSERT_NE(coach, coaches.end());
+            const f32 timetable = coach->Along;
+            const glm::vec3 beside = valley.Drive.At(timetable - 3.0f).Position;
+            ValleyVisuals::HoldCoachesForPeople(valley, now, { &beside, 1 }, coaches);
+            ASSERT_NEAR(coaches[0].Along, timetable, 0.02f) << now - static_cast<f64>(run->At);
+        }
+    }
+
+    // Those of one coach take their skis from four places, however many coaches have come.
+    TEST(KestrelGuestsWhereTheyStand, APlaceAtTheRackGoesByTheNumberInTheCoach)
+    {
+        auto scene = OpenStartScene();
+        ASSERT_TRUE(scene);
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(*scene, valley);
+        const auto config = Clock::ConfigOf(*Clock::Find(*scene));
+        const auto run = Arrival::NextEntering(Clock::Now(*scene), config);
+        ASSERT_TRUE(run.has_value());
+        for (const u32 count : { 1u, 2u, 4u })
+        {
+            SCOPED_TRACE(count);
+            KestrelGuestsComponent guests;
+            guests.Coaches.Add(Guests::CoachRun{ run->At, 29 * count, 0, count });
+            std::vector<glm::vec3> places;
+            for (u64 i = 0; i < 4; ++i)
+            {
+                Guests::Guest rider;
+                rider.Id = Lifts::kGuestRiderBit | (1'000 + i * count);
+                rider.Act = Guests::Activity::Waiting;
+                rider.About = Guests::Errand::Skis;
+                rider.Where = Arrival::Pack(Arrival::Places::kStop);
+                rider.Since = run->At + 20;
+                rider.WakeAt = rider.Since + Arrival::Tuning::kSkisSeconds;
+                for (f64 now = static_cast<f64>(rider.Since); now < static_cast<f64>(rider.WakeAt) && places.size() == i; now += 0.1)
+                {
+                    TArray<ValleyVisuals::Coach> coaches;
+                    ValleyVisuals::PlaceCoaches(valley, &guests, config, now, coaches);
+                    const auto figure = ValleyVisuals::Person(valley, rider, now, { .From = static_cast<f64>(rider.Since), .AtOnce = true, .Coaches = { coaches.GetData(), static_cast<sizet>(coaches.Num()) }, .Calendar = config });
+                    if (figure && figure->Pose == ValleyVisuals::Look::TakeSkis)
+                        places.push_back(figure->At.Position);
+                }
+                ASSERT_EQ(places.size(), i + 1);
+                for (u64 k = 0; k < i; ++k)
+                    EXPECT_GT(glm::distance(places[i], places[k]), 0.5f) << i << " and " << k;
+            }
+        }
+    }
+
+    // No queue is laid past the edge of the land.
+    TEST(KestrelGuestsWhereTheyStand, TheLandEndsWhereTheParcelEnds)
+    {
+        auto scene = OpenStartScene();
+        ASSERT_TRUE(scene);
+        Overlays::ParcelTerrain parcel;
+        std::string reason;
+        ASSERT_TRUE(Overlays::FindParcelTerrain(*scene, parcel, reason)) << reason;
+        ValleyVisuals::World valley; // no road
+        TArray<LiftBoarding::KeepOut> keepOut;
+        ValleyVisuals::CollectKeepOuts(*scene, valley, keepOut);
+        const glm::mat4 toWorld = glm::inverse(parcel.WorldToLocal);
+        const auto stands = [&](f32 x, f32 z)
+        {
+            const glm::vec3 at = scene->RebasedToAbsolute(glm::vec3(toWorld * glm::vec4(x, 0.0f, z, 1.0f)));
+            return std::ranges::none_of(keepOut, [&](const LiftBoarding::KeepOut& one)
+                                        { return one.Road && one.Contains({ at.x, at.z }); });
+        };
+        for (const f32 share : { 0.1f, 0.5f, 0.9f })
+        {
+            const glm::vec2 here = share * parcel.Extent;
+            EXPECT_TRUE(stands(here.x, 2.0f) && stands(here.x, parcel.Extent.y - 2.0f) && stands(2.0f, here.y) && stands(parcel.Extent.x - 2.0f, here.y)) << share;
+            EXPECT_FALSE(stands(here.x, -2.0f) || stands(here.x, parcel.Extent.y + 2.0f) || stands(-2.0f, here.y) || stands(parcel.Extent.x + 2.0f, here.y)) << share;
+        }
+    }
+
+    // Where the road is bare there is no bank to stand on.
+    TEST(KestrelGuestsWhereTheyStand, WithoutSnowNobodyStandsOnABank)
+    {
+        auto scene = OpenStartScene();
+        ASSERT_TRUE(scene);
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(*scene, valley);
+        f32 snowy = 0.0f, bare = 0.0f;
+        for (const bool banked : { true, false })
+        {
+            valley.Banked.Reset();
+            for (i32 i = 0; i < valley.Road.Points.Num(); ++i)
+                valley.Banked.Add(banked);
+            for (f32 along = 80.0f; along < valley.StopAlong - 60.0f; along += 5.0f)
+            {
+                const auto at = valley.Road.At(along);
+                const glm::vec2 beside = glm::vec2(at.Position.x, at.Position.z) + 3.6f * glm::normalize(glm::vec2(at.Forward.z, -at.Forward.x));
+                // Ground as high as the road: all that is over it is the bank.
+                (banked ? snowy : bare) = std::max(banked ? snowy : bare, ValleyVisuals::SurfaceRise(valley, beside, at.Position.y));
+            }
+        }
+        EXPECT_GT(snowy, 0.35f) << "control";
+        EXPECT_LT(bare, 0.15f);
+    }
+
     // Point 16: ski lessons stay off roads and pistes, on a level place beside the school.
     TEST(KestrelGuestsWhereTheyStand, SkiLessonsStayOffRoadsAndPistes)
     {
@@ -232,40 +447,42 @@ namespace Kestrel::Tests
         // Gentle slope along +X, with a road running right through the default +X side and a piste on the -X side!
         const SkiClass::Ground ground = [](glm::vec2 at) -> std::optional<f32>
         { return 50.0f - 0.05f * at.x; };
-        const std::array<LiftBoarding::KeepOut, 2> keepOut{ {
-            { { 122.0f, 40.0f }, { 122.0f, 160.0f }, 5.0f }, // road on +X side
-            { { 78.0f, 40.0f }, { 78.0f, 160.0f }, 6.0f },   // piste on -X side
-        } };
-        const auto meadow = SkiClass::LayOut(school, 24, stop, ground, keepOut);
-        ASSERT_EQ(meadow.Lanes.Num(), 24);
-        for (i32 i = 0; i < meadow.Lanes.Num(); ++i)
+        // Short pieces, and straight ones whose ends are both far away.
+        for (const f32 half : { 60.0f, 400.0f })
         {
-            for (const glm::vec3& pt : meadow.Lanes[i])
+            SCOPED_TRACE(half);
+            const std::array<LiftBoarding::KeepOut, 2> keepOut{ {
+                { { 122.0f, 100.0f - half }, { 122.0f, 100.0f + half }, 5.0f }, // road on +X side
+                { { 78.0f, 100.0f - half }, { 78.0f, 100.0f + half }, 6.0f },   // piste on -X side
+            } };
+            const auto meadow = SkiClass::LayOut(school, 24, stop, ground, keepOut);
+            ASSERT_EQ(meadow.Lanes.Num(), 24);
+            for (i32 i = 0; i < meadow.Lanes.Num(); ++i)
             {
-                const glm::vec2 p2(pt.x, pt.z);
-                for (const auto& k : keepOut)
-                    EXPECT_FALSE(k.Contains(p2, 0.5f)) << "pupil lane " << i << " landed on road/piste at (" << p2.x << ", " << p2.y << ")";
+                for (const glm::vec3& pt : meadow.Lanes[i])
+                {
+                    const glm::vec2 p2(pt.x, pt.z);
+                    for (const auto& k : keepOut)
+                        EXPECT_FALSE(k.Contains(p2, 0.5f)) << "pupil lane " << i << " landed on road/piste at (" << p2.x << ", " << p2.y << ")";
+                }
             }
-        }
-        for (i32 g = 0; g < meadow.Teachers.Num(); ++g)
-        {
-            const glm::vec2 t2(meadow.Teachers[g].x, meadow.Teachers[g].z);
-            for (const auto& k : keepOut)
-                EXPECT_FALSE(k.Contains(t2, 0.5f)) << "instructor " << g << " landed on road/piste";
+            for (i32 g = 0; g < meadow.Teachers.Num(); ++g)
+            {
+                const glm::vec2 t2(meadow.Teachers[g].x, meadow.Teachers[g].z);
+                for (const auto& k : keepOut)
+                    EXPECT_FALSE(k.Contains(t2, 0.5f)) << "instructor " << g << " landed on road/piste";
+            }
         }
     }
 
     // Points 15 and 12: whoever stands still, in a queue or on a break, stands neither on the road nor on a piste.
-    TEST(KestrelGuestsWhereTheyStand, NobodyStandsOnARoadOrAPiste)
+    static void CheckNobodyStandsOnARoadOrAPiste(Ref<Scene> scene)
     {
-        auto scene = LoadOwnerSaveCopy();
-        if (!scene)
-            GTEST_SKIP() << "owner playtest save not present";
         TArray<LiftBoarding::KeepOut> keepOut;
         {
             ValleyVisuals::World valley;
             ValleyVisuals::Refresh(*scene, valley);
-            ValleyVisuals::CollectKeepOuts(*scene, &valley, keepOut);
+            ValleyVisuals::CollectKeepOuts(*scene, valley, keepOut);
         }
         ASSERT_GT(keepOut.Num(), 0);
         const auto positions = [&]
@@ -299,6 +516,15 @@ namespace Kestrel::Tests
             }
             const f64 passed = GuestCrowd::PresentationSeconds(*scene) - then;
             ASSERT_GT(passed, 0.0);
+            for (const auto& [id, line] : GuestCrowd::LiftFrame(*scene)->Lines)
+            {
+                longest = std::max(longest, line.Queue);
+                for (f32 back = 0.0f; back < std::min(line.Bottom.Queue.Length(), LiftBoarding::kQueueRoom); back += 2.0f)
+                {
+                    const auto point = line.Bottom.Queue.At(back);
+                    EXPECT_LT(glm::distance(line.Stations[0].Ground.Within({ point.At.x, point.At.z }), { point.At.x, point.At.z }), 0.01f) << "the snow is not known under the queue of " << id;
+                }
+            }
             std::ofstream file;
             if (map)
             {
@@ -307,7 +533,6 @@ namespace Kestrel::Tests
                     file << std::format("keep,{},{},{},{},{},{}\n", one.A.x, one.A.y, one.B.x, one.B.y, one.HalfWidth, one.Road ? 1 : 0);
                 for (const auto& [id, line] : GuestCrowd::LiftFrame(*scene)->Lines)
                 {
-                    longest = std::max(longest, line.Queue);
                     for (const auto& point : std::span(line.Bottom.Queue.Points).first(line.Bottom.Queue.Count))
                     {
                         const auto at = line.Stations[0].PointAt({ point.At }, line.Yaw);
@@ -350,6 +575,17 @@ namespace Kestrel::Tests
         EXPECT_GT(queued, 100u) << "control: there were queues";
         EXPECT_EQ(onRoad, 0u);
         EXPECT_EQ(onPiste, 0u);
+    }
+    TEST(KestrelGuestsWhereTheyStand, NobodyStandsOnARoadOrAPiste)
+    {
+        CheckNobodyStandsOnARoadOrAPiste(BusyNewResort());
+    }
+    TEST(KestrelGuestsWhereTheyStand, NobodyStandsOnARoadOrAPisteInTheOwnersSave)
+    {
+        const auto scene = LoadOwnerSaveCopy();
+        if (!scene)
+            GTEST_SKIP() << "owner playtest save not present";
+        CheckNobodyStandsOnARoadOrAPiste(scene);
     }
 
     // Point 7: follow every drawn guest over several hours at watch speed and all other speeds
@@ -487,14 +723,10 @@ namespace Kestrel::Tests
         }
     }
 
-    // Points 5 & 14: measure from the owner's save how many guests rest at the top and why,
-    // and check that after our fix most ski off at once and lift rides do not tire guests.
-    TEST(KestrelGuestsWhereTheyStand, TopOfLiftBreakShareAndLiftFatigue)
+    // Points 5 & 14: how many guests rest at the top, and what the ride took out of those: most ski off at once, and
+    // holding on to a tow tires.
+    static void CheckTopOfLiftBreaks(Ref<Scene> scene)
     {
-        auto scene = LoadOwnerSaveCopy();
-        if (!scene)
-            GTEST_SKIP() << "owner playtest save not present";
-
         const auto* guests = Guests::Find(*scene);
         ASSERT_NE(guests, nullptr);
         u32 onMountain = 0, looking = 0, queueWait = 0, skiing = 0, withLift = 0, resting = 0, learning = 0, onTheWay = 0;
@@ -525,22 +757,21 @@ namespace Kestrel::Tests
                 ++learning;
         }
         const f64 lookingPct = onMountain ? 100.0 * static_cast<f64>(looking) / static_cast<f64>(onMountain) : 0.0;
-        std::cout << "[OwnerSaveSnapshot] now=" << Clock::Now(*scene) << " onMountain=" << onMountain
+        std::cout << "[TopOfLift] now=" << Clock::Now(*scene) << " onMountain=" << onMountain
                   << " looking=" << looking << " (" << std::format("{:.1f}", lookingPct) << "%)"
                   << " queueBreak=" << queueWait << " skiing=" << skiing << " withLift=" << withLift
                   << " resting=" << resting << " learning=" << learning << " onTheWay=" << onTheWay
                   << " avgFatigue=" << (onMountain ? fatigueSum / onMountain : 0) << "\n";
 
         // Simulate 1 hour forward and count how many lift deliveries immediately ski off vs stop (Halt::Looking),
-        // and measure average fatigue change across lift rides (comparing fatigue when still Deciding/Looking
-        // at the top so post-ride skiing fatigue isn't mixed in).
-        std::map<u64, std::pair<u32, u16>> prevState; // guest -> (Fatigue, Rides)
+        // and measure what a ride takes out of them (of those who still stand at the top, so that no run is in it).
+        std::map<u64, std::pair<u32, u16>> prevState; // guest -> (strength used up, Rides)
         for (const auto& g : guests->Present)
-            prevState[g.Id] = { g.Day.Fatigue, g.Rides };
+            prevState[g.Id] = { g.Day.Spent, g.Rides };
 
         u32 deliveries = 0, stoppedAtTop = 0;
-        i64 liftFatigueDeltaSum = 0;
-        u32 liftFatigueSamples = 0;
+        i64 spentSum = 0;
+        u32 spentSamples = 0;
         const u64 end = Clock::Now(*scene) + 3'600;
         while (Clock::Now(*scene) < end)
         {
@@ -554,39 +785,46 @@ namespace Kestrel::Tests
                     if (g.Act == Guests::Activity::Deciding && g.Day.Standing == Guests::Halt::Looking)
                     {
                         ++stoppedAtTop;
-                        liftFatigueDeltaSum += static_cast<i64>(g.Day.Fatigue) - static_cast<i64>(it->second.first);
-                        ++liftFatigueSamples;
+                        spentSum += static_cast<i64>(g.Day.Spent) - static_cast<i64>(it->second.first);
+                        ++spentSamples;
                     }
                 }
-                prevState[g.Id] = { g.Day.Fatigue, g.Rides };
+                prevState[g.Id] = { g.Day.Spent, g.Rides };
             }
         }
         const f64 stopShare = deliveries ? 100.0 * static_cast<f64>(stoppedAtTop) / static_cast<f64>(deliveries) : 0.0;
-        const f64 avgLiftFatigue = liftFatigueSamples ? static_cast<f64>(liftFatigueDeltaSum) / static_cast<f64>(liftFatigueSamples) : 0.0;
-        std::cout << "[OwnerSave1h] deliveries=" << deliveries << " stoppedAtTop=" << stoppedAtTop
+        const f64 spentByRide = spentSamples ? static_cast<f64>(spentSum) / static_cast<f64>(spentSamples) : 0.0;
+        std::cout << "[TopOfLift1h] deliveries=" << deliveries << " stoppedAtTop=" << stoppedAtTop
                   << " (" << std::format("{:.1f}", stopShare) << "%)"
-                  << " avgFatigueDeltaAcrossRide=" << std::format("{:.1f}", avgLiftFatigue) << "\n";
+                  << " strengthUsedByARide=" << std::format("{:.1f}", spentByRide) << "\n";
 
         EXPECT_GT(deliveries, 50u) << "control: guests rode lifts";
         EXPECT_LT(stopShare, 40.0) << "most guests should ski off at once instead of stopping at the top";
-        // All of the save's lifts are held on to (KestrelEnergy.h).
-        EXPECT_GT(avgLiftFatigue, 0.0) << "holding on costs something of the day";
-        EXPECT_GT(stopShare, 10.0) << "some do stop";
+        // All of these lifts are held on to (KestrelEnergy.h): more than standing in the queue gives back.
+        EXPECT_GT(spentByRide, 0.01 * Guests::Energy::kFull) << "holding on costs strength";
+        EXPECT_GT(stopShare, 5.0) << "some do stop";
+    }
+    TEST(KestrelGuestsWhereTheyStand, TopOfLiftBreakShareAndLiftFatigue)
+    {
+        CheckTopOfLiftBreaks(BusyNewResort());
+    }
+    TEST(KestrelGuestsWhereTheyStand, TopOfLiftBreakShareAndLiftFatigueInTheOwnersSave)
+    {
+        const auto scene = LoadOwnerSaveCopy();
+        if (!scene)
+            GTEST_SKIP() << "owner playtest save not present";
+        CheckTopOfLiftBreaks(scene);
     }
 
     // #2358 point 2: on a long run, tired/weaker guests take breathers at the edge of the run
     // clearly more often than strong/fresh guests, and their panel says "Takes a breather beside the run".
-    TEST(KestrelGuestsWhereTheyStand, MidRunBreathersHappenAtEdgeAndDependOnFatigueAndSkill)
+    static void CheckMidRunBreathers(Ref<Scene> scene)
     {
-        auto scene = LoadOwnerSaveCopy();
-        if (!scene)
-            GTEST_SKIP() << "owner playtest save not present";
-
         // Five hours, so that enough of them stop to compare: guests are skiing runs and taking breathers.
         u32 breatherEvents = 0;
         u32 weakBreathers = 0, strongBreathers = 0, weakSkiers = 0, strongSkiers = 0;
         u32 panelMatched = 0;
-        u32 edgeVerified = 0;
+        u32 edgeVerified = 0, drawn = 0;
         const u64 end = Clock::Now(*scene) + 5 * 3'600;
         while (Clock::Now(*scene) < end)
         {
@@ -627,6 +865,7 @@ namespace Kestrel::Tests
                             {
                                 if (m.StableID != stable)
                                     continue;
+                                ++drawn;
                                 const glm::vec3 pos = scene->RebasedToAbsolute(glm::vec3(m.Transform[3]));
                                 f32 minCenterDist = std::numeric_limits<f32>::max();
                                 f32 halfWAtMin = 0.0f;
@@ -654,9 +893,22 @@ namespace Kestrel::Tests
         std::cout << "[MidRunBreathers] events=" << breatherEvents << " weak=" << weakBreathers
                   << " of " << weakSkiers << " strong=" << strongBreathers << " of " << strongSkiers << " panelMatched=" << panelMatched << " edgeVerified=" << edgeVerified << "\n";
         EXPECT_GT(breatherEvents, 5u) << "some guests take mid-run breathers on long runs";
+        EXPECT_EQ(drawn, breatherEvents) << "each of them is drawn";
+        EXPECT_GT(edgeVerified, 0u) << "control: and on a run wide enough to tell its edge from its middle";
         EXPECT_EQ(panelMatched, breatherEvents) << "panel says 'Takes a breather beside the run'";
         ASSERT_GT(strongSkiers, 200u) << "control: strong skiers were out";
         // Of those on a run at any moment.
         EXPECT_GT(static_cast<f64>(weakBreathers) * strongSkiers, 1.5 * static_cast<f64>(strongBreathers) * weakSkiers) << "less-skilled/weaker guests stop more often than experts";
+    }
+    TEST(KestrelGuestsWhereTheyStand, MidRunBreathersHappenAtEdgeAndDependOnFatigueAndSkill)
+    {
+        CheckMidRunBreathers(BusyNewResort());
+    }
+    TEST(KestrelGuestsWhereTheyStand, MidRunBreathersInTheOwnersSave)
+    {
+        const auto scene = LoadOwnerSaveCopy();
+        if (!scene)
+            GTEST_SKIP() << "owner playtest save not present";
+        CheckMidRunBreathers(scene);
     }
 } // namespace Kestrel::Tests

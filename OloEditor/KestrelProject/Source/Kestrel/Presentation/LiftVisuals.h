@@ -197,7 +197,7 @@ namespace Kestrel::LiftVisuals
         f32 Yaw = 0.0f;                      // the line's heading
         u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
         f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
-        u64 KeepOutKey = 0;                  // World's when the queue was laid
+        u64 QueueKey = 0;                    // World's when the queue was laid, 0 before it is
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
         // Whether the camera is near enough to a station or the queue to see how people move there.
@@ -261,6 +261,8 @@ namespace Kestrel::LiftVisuals
         // Roads and pistes, which no queue stands on, set before Present, and a key of all of them.
         std::span<const LiftBoarding::KeepOut> KeepOut;
         u64 KeepOutKey = 0;
+        u64 QueueKey = 0;             // of those and every lift drawn: where the queues are laid goes by it
+        OloEngine::TArray<u64> Drawn; // the lifts with a layout, in the order they were built
         OloEngine::TArray<Attendant> Attendants;
         OloEngine::TArray<SymbolSlot> SymbolCandidates;
         OloEngine::TArray<SymbolSlot> PlacedSymbols; // on screen this frame

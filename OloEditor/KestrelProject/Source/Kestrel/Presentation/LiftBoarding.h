@@ -76,7 +76,7 @@ namespace Kestrel::LiftBoarding
         // Where it ends square instead of round: a piste is not there past its last cross-section.
         bool SquareA = false;
         bool SquareB = false;
-        bool Road = false; // vehicles drive there
+        bool Road = false; // vehicles drive there, the land ends or another lift stands there: no queue goes over it, however little room there is
 
         [[nodiscard]] bool Contains(glm::vec2 point, f32 margin = 0.0f) const;
         [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 margin = 0.0f) const;
@@ -132,6 +132,10 @@ namespace Kestrel::LiftBoarding
     // room for that people stand closer (Tightness) and Cramped is set; a queue that has no room even then goes on
     // over the piste, never over the road.
     void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, f32 room = kQueueRoom);
+
+    // What the queue of a lift beside this one keeps off: what is built at the station, the line going up and the head of
+    // its queue, or with `laid` all of the queue that FitQueue makes room for.
+    void AddKeepOuts(const Valley& plan, glm::vec2 origin, glm::vec2 forward, bool laid, OloEngine::TArray<KeepOut>& out);
 
     // Metres behind the queue's head for the person with `ahead` others before
     // it (a fraction while it moves up).
@@ -339,6 +343,9 @@ namespace Kestrel::LiftBoarding
         // Whether the straight line between two points leads through it; `room` metres wider on every side.
         [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 room = 0.0f) const;
     };
+
+    // At the top of a lift: what is built there and the line coming up, for the queue of a lift that begins beside it.
+    void AddKeepOuts(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<KeepOut>& out);
 
     // The queue, the tracks and the buildings of a lift, for people who wait by it.
     void AddAreas(const Valley& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);

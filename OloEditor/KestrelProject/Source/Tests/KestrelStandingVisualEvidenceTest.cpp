@@ -163,7 +163,7 @@ namespace Kestrel::Tests
         TArray<LiftBoarding::KeepOut> keepOut;
         ValleyVisuals::World valley;
         ValleyVisuals::Refresh(*scene, valley);
-        ValleyVisuals::CollectKeepOuts(*scene, &valley, keepOut);
+        ValleyVisuals::CollectKeepOuts(*scene, valley, keepOut);
         for (const auto& body : GuestCrowd::Members(*scene))
         {
             for (const auto& member : body)
@@ -177,6 +177,6 @@ namespace Kestrel::Tests
             }
         }
         for (const auto& school : SkiSchool::SchoolsOf(*scene))
-            ASSERT_NO_FATAL_FAILURE(shoot("School", school.Center + glm::vec3(40.0f, 38.0f, 40.0f), school.Center));
+            ASSERT_NO_FATAL_FAILURE(shoot("School" + std::to_string(school.Id), school.Center + glm::vec3(40.0f, 38.0f, 40.0f), school.Center));
     }
 } // namespace Kestrel::Tests

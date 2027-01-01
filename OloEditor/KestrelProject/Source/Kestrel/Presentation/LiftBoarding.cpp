@@ -336,66 +336,12 @@ namespace Kestrel::LiftBoarding
 
         [[nodiscard]] f32 SegmentToSegmentDistSq(glm::vec2 p0, glm::vec2 p1, glm::vec2 q0, glm::vec2 q1)
         {
-            const glm::vec2 u = p1 - p0, v = q1 - q0, w = p0 - q0;
-            const f32 a = glm::dot(u, u), b = glm::dot(u, v), c = glm::dot(v, v);
-            const f32 d = glm::dot(u, w), e = glm::dot(v, w);
-            const f32 denom = a * c - b * b;
-            f32 sc = 0.0f, sN = 0.0f, sD = denom;
-            f32 tc = 0.0f, tN = 0.0f, tD = denom;
-            if (denom < 1e-7f)
-            {
-                sN = 0.0f;
-                sD = 1.0f;
-                tN = e;
-                tD = c;
-            }
-            else
-            {
-                sN = b * e - c * d;
-                tN = a * e - b * d;
-                if (sN < 0.0f)
-                {
-                    sN = 0.0f;
-                    tN = e;
-                    tD = c;
-                }
-                else if (sN > sD)
-                {
-                    sN = sD;
-                    tN = e + b;
-                    tD = c;
-                }
-            }
-            if (tN < 0.0f)
-            {
-                tN = 0.0f;
-                if (-d < 0.0f)
-                    sN = 0.0f;
-                else if (-d > a)
-                    sN = sD;
-                else
-                {
-                    sN = -d;
-                    sD = a;
-                }
-            }
-            else if (tN > tD)
-            {
-                tN = tD;
-                if ((-d + b) < 0.0f)
-                    sN = 0.0f;
-                else if ((-d + b) > a)
-                    sN = sD;
-                else
-                {
-                    sN = -d + b;
-                    sD = a;
-                }
-            }
-            sc = std::abs(sN) < 1e-7f ? 0.0f : sN / sD;
-            tc = std::abs(tN) < 1e-7f ? 0.0f : tN / tD;
-            const glm::vec2 diff = w + sc * u - tc * v;
-            return glm::dot(diff, diff);
+            const auto side = [](glm::vec2 a, glm::vec2 b, glm::vec2 at)
+            { return (b.x - a.x) * (at.y - a.y) - (b.y - a.y) * (at.x - a.x); };
+            // Each one's ends on both sides of the other: they cross. Otherwise one of the four ends is the nearest.
+            if (side(p0, p1, q0) * side(p0, p1, q1) < 0.0f && side(q0, q1, p0) * side(q0, q1, p1) < 0.0f)
+                return 0.0f;
+            return std::min({ PointToSegmentDistSq(p0, q0, q1), PointToSegmentDistSq(p1, q0, q1), PointToSegmentDistSq(q0, p0, p1), PointToSegmentDistSq(q1, p0, p1) });
         }
     } // namespace
 
@@ -613,6 +559,53 @@ namespace Kestrel::LiftBoarding
         plan.Head = head;
     }
 
+    namespace
+    {
+        // The part `bounds` (x0, z0, x1, z1) of a station's frame.
+        void AddKeepOut(const glm::vec4& bounds, glm::vec2 origin, glm::vec2 forward, TArray<KeepOut>& out)
+        {
+            const glm::vec2 size(bounds.z - bounds.x, bounds.w - bounds.y);
+            if (size.x <= 0.0f || size.y <= 0.0f)
+                return;
+            const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+            const glm::vec2 middle = 0.5f * glm::vec2(bounds.x + bounds.z, bounds.y + bounds.w);
+            const bool deep = size.y >= size.x;
+            const glm::vec2 half = deep ? glm::vec2(0.0f, 0.5f * size.y) : glm::vec2(0.5f * size.x, 0.0f);
+            const auto toWorld = [&](glm::vec2 at)
+            { return origin + at.x * right + at.y * ahead; };
+            out.Add({ toWorld(middle - half), toWorld(middle + half), 0.5f * std::min(size.x, size.y), true, true, true });
+        }
+    } // namespace
+
+    void AddKeepOuts(const Valley& plan, glm::vec2 origin, glm::vec2 forward, bool laid, TArray<KeepOut>& out)
+    {
+        AddKeepOut(plan.Footprint, origin, forward, out);
+        AddKeepOut(plan.Ramp, origin, forward, out);
+        AddKeepOut({ -plan.HalfGauge - 1.0f, 0.0f, plan.HalfGauge + 1.5f, 60.0f }, origin, forward, out);
+        const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+        // One that is laid later still needs its first metres.
+        constexpr f32 kQueueHead = 15.0f;
+        f32 left = laid ? kQueueRoom : kQueueHead;
+        const f32 half = (1.5f * kFileWidth + kRowAside + 0.35f) * (laid ? plan.Tightness : 1.0f);
+        for (u32 i = 1; i < plan.Queue.Count && left > 0.0f; ++i)
+        {
+            const glm::vec3 &from = plan.Queue.Points[i - 1].At, &to = plan.Queue.Points[i].At;
+            const glm::vec2 a(from.x, from.z), b(to.x, to.z);
+            const f32 piece = glm::distance(a, b);
+            if (piece < 1e-3f)
+                continue;
+            const glm::vec2 end = glm::mix(a, b, std::min(left / piece, 1.0f));
+            out.Add({ origin + a.x * right + a.y * ahead, origin + end.x * right + end.y * ahead, half, false, false, true });
+            left -= piece;
+        }
+    }
+
+    void AddKeepOuts(const Summit& plan, glm::vec2 origin, glm::vec2 forward, TArray<KeepOut>& out)
+    {
+        AddKeepOut(plan.Footprint, origin, forward, out);
+        AddKeepOut({ -plan.HalfGauge - 1.0f, -40.0f, plan.HalfGauge + 1.0f, 0.0f }, origin, forward, out);
+    }
+
     f32 QueueDistance(const Valley& plan, f32 ahead)
     {
         // Metres a place takes: a file's spacing over the files side by side,
@@ -665,16 +658,21 @@ namespace Kestrel::LiftBoarding
         const f32 atHead = ordinal % 2 == 0 ? -spread : spread;
         // Nobody is untidy at the very front: it is where the way in begins.
         const f32 untidy = std::clamp(0.5f * ahead, 0.0f, 1.0f);
-        const f32 across = glm::mix(atHead, file, widened) + untidy * kUntidyAcross * (look.x - 0.5f);
+        f32 across = glm::mix(atHead, file, widened) + untidy * kUntidyAcross * (look.x - 0.5f);
         f32 distance = QueueDistance(plan, ahead) + untidy * kUntidyAlong * (look.y - 0.5f);
         distance = PastCorners(plan, distance);
-        Stance middle = plan.Queue.At(distance, plan.Head > 0 && distance > plan.Queue.Along[plan.Head - 1] - kLaneCorner ? kLaneCorner : kCornerRadius);
-        // A queue longer than its way goes straight on: nobody stands in another at its end.
-        if (const f32 beyond = distance - plan.Queue.Length(); beyond > 0.0f && plan.Queue.Count > 1)
+        // What lies past the end of the way may be a road. Whoever finds no place on it stands between those at its end, closer
+        // to them than people like to.
+        const f32 beyond = std::max(distance - plan.Queue.Length(), 0.0f);
+        if (beyond > 0.0f && plan.Head > 0)
         {
-            const glm::vec3 along = plan.Queue.Points[plan.Queue.Count - 1].At - plan.Queue.Points[plan.Queue.Count - 2].At;
-            middle.At += beyond * glm::normalize(along);
+            distance = std::abs(std::remainder(distance, 2.0f * plan.Queue.Length()));
+            across = glm::mix(across, kFileWidth * (static_cast<f32>(ordinal % 3) - 1.0f) * plan.Tightness, Ease(beyond / 1.5f));
         }
+        Stance middle = plan.Queue.At(distance, plan.Head > 0 && distance > plan.Queue.Along[plan.Head - 1] - kLaneCorner ? kLaneCorner : kCornerRadius);
+        // One that goes straight back goes on like that.
+        if (beyond > 0.0f && plan.Head == 0 && plan.Queue.Count > 1)
+            middle.At += beyond * glm::normalize(plan.Queue.Points[plan.Queue.Count - 1].At - plan.Queue.Points[plan.Queue.Count - 2].At);
         Stance out = middle;
         out.Yaw = middle.Yaw + std::numbers::pi_v<f32>; // the way runs backwards
         out.At.x += across * std::cos(out.Yaw);

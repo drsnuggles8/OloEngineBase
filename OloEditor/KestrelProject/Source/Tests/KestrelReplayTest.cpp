@@ -2541,7 +2541,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(failure.Backup.parent_path(), versionPath.parent_path() / "Incompatible");
                 EXPECT_EQ(FileBytes(failure.Backup), FileBytes(versionPath)) << "the backup is not the refused file";
                 EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
-                EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find(std::format("loads {} to {}", kOldestSaveVersion, kSaveVersion)), std::string::npos) << failure.Message;
                 EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
             }
             EXPECT_EQ(std::distance(std::filesystem::directory_iterator(versionPath.parent_path() / "Incompatible"), std::filesystem::directory_iterator{}), 1)

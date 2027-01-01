@@ -7,6 +7,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -940,6 +941,7 @@ namespace Kestrel::ValleyVisuals
             const auto end = road.At(length);
             const auto flat = [](const glm::vec3& point)
             { return glm::vec2(point.x, point.z); };
+            world.Banked.Reset();
             for (f32 from = 0.0f, to = 0.0f; from < length - 0.01f; from = to)
             {
                 // A piece ends where the road changes: inside the gallery, at its mouth and at the stop.
@@ -985,6 +987,8 @@ namespace Kestrel::ValleyVisuals
 
                 MeshDraft surface, banks;
                 const bool snow = SnowAt(world, flat(road.At(middle).Position));
+                while (world.Banked.Num() < road.Points.Num() && (road.Along[world.Banked.Num()] <= to || to >= length - 0.01f))
+                    world.Banked.Add(snow);
                 const f32 wide = half + kSheetMargin;
                 // Without snow it is down on the ground before its sheet ends.
                 const f32 foot = half + (snow ? kSheetMargin : 0.6f * kSheetMargin);
@@ -1690,7 +1694,9 @@ namespace Kestrel::ValleyVisuals
         [[nodiscard]] Spot RackOf(const Coach& coach, u64 guest)
         {
             constexpr f32 kBack = -4.16f, kReach = 0.62f;
-            return { ByCoach(coach, -0.9f + 0.6f * static_cast<f32>(guest % 4), kBack - kReach), coach.At.Yaw };
+            // Its number among those of this coach (CoachOf).
+            const u64 number = guest / std::max(coach.Of, 1u);
+            return { ByCoach(coach, -0.9f + 0.6f * static_cast<f32>(number % 4), kBack - kReach), coach.At.Yaw };
         }
 
         // Between the coach's door and its rack, along its side; and between the rack and somebody's place at the stop.
@@ -1786,6 +1792,17 @@ namespace Kestrel::ValleyVisuals
         return { glm::mix(Points[next - 1], Points[next], f), glm::dot(delta, delta) > 1e-8f ? glm::normalize(delta) : glm::vec3(0.0f, 0.0f, 1.0f) };
     }
 
+    // So far along the drive, on its axles.
+    static void PutAt(const World& world, f32 along, Coach& coach)
+    {
+        const glm::vec3 ahead = world.Drive.At(along + 2.4f).Position, behind = world.Drive.At(along - 2.4f).Position;
+        const glm::vec3 axis = ahead - behind;
+        coach.Along = along;
+        coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
+        coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
+        coach.Hidden = std::min(along, world.Drive.Length() - along) + kHalfCoach < kPartition;
+    }
+
     void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now, TArray<Coach>& out,
                       std::span<const Guests::CoachRun> ahead)
     {
@@ -1846,19 +1863,14 @@ namespace Kestrel::ValleyVisuals
             for (u32 i = 0; i < count; ++i)
             {
                 const f32 along = std::clamp(front - static_cast<f32>(i) * kConvoyGap, kHiddenAt, last);
-                const glm::vec3 ahead = world.Drive.At(along + 2.4f).Position;
-                const glm::vec3 behind = world.Drive.At(along - 2.4f).Position;
-                const glm::vec3 axis = ahead - behind;
                 Coach coach;
                 coach.Run = run.At;
                 coach.Index = i;
-                coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
-                coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
+                coach.Of = count;
+                PutAt(world, along, coach);
                 coach.Load = std::max(left, loaded);
-                coach.Along = along;
                 // It stands, and nobody is inside its door any more when it closes.
                 coach.Door = Ease(static_cast<f32>(now - stops - 1.0) / 1.5f) * Ease(static_cast<f32>(leaves - 0.2 - now) / 1.5f);
-                coach.Hidden = std::min(along, length - along) + kHalfCoach < kPartition;
                 out.Add(coach);
             }
         }
@@ -1878,6 +1890,8 @@ namespace Kestrel::ValleyVisuals
         f32 bestAway = 4.4f;
         for (i32 i = cell->First; i < cell->Last; ++i)
         {
+            if (world.Banked.Num() > i && !world.Banked[i])
+                continue;
             const glm::vec3 &from = world.Road.Points[i - 1], &to = world.Road.Points[i];
             const glm::vec2 a(from.x, from.z), way = glm::vec2(to.x, to.z) - a;
             const f32 f = std::clamp(glm::dot(point - a, way) / std::max(glm::dot(way, way), 1e-6f), 0.0f, 1.0f);
@@ -1916,26 +1930,38 @@ namespace Kestrel::ValleyVisuals
         return std::max(rise, 0.0f);
     }
 
-    void CollectKeepOuts(const Scene& scene, const World* valley, TArray<LiftBoarding::KeepOut>& out)
+    void CollectKeepOuts(const Scene& scene, const World& valley, TArray<LiftBoarding::KeepOut>& out)
     {
         const auto road = [&](glm::vec2 a, glm::vec2 b, f32 half)
         { out.Add({ a, b, half, false, false, true }); };
-        if (valley && valley->Valley && !valley->Road.Points.IsEmpty())
+        if (valley.Valley && !valley.Road.Points.IsEmpty())
         {
-            const auto& points = valley->Road.Points;
+            const auto& points = valley.Road.Points;
             for (i32 i = 1; i < points.Num(); ++i)
-                road({ points[i - 1].x, points[i - 1].z }, { points[i].x, points[i].z }, valley->Road.Along[i] < valley->StopAlong ? kHalfRoad + 2.0f : kHalfTrack + 1.5f);
-            const glm::vec2 circle(valley->Circle.x, valley->Circle.z), yard(points.Last().x, points.Last().z);
+                road({ points[i - 1].x, points[i - 1].z }, { points[i].x, points[i].z }, valley.Road.Along[i] < valley.StopAlong ? kHalfRoad + 2.0f : kHalfTrack + 1.5f);
+            const glm::vec2 circle(valley.Circle.x, valley.Circle.z), yard(points.Last().x, points.Last().z);
             road(circle, circle, kTurnGround + 2.5f);
             road(yard, yard, kYardLevel + 3.0f);
         }
-        else if (!valley && Arrival::Of(scene))
+        // Past the edge of the land there is nothing to stand on.
+        Overlays::ParcelTerrain parcel;
+        if (std::string reason; Overlays::FindParcelTerrain(scene, parcel, reason))
         {
-            // Nobody has laid the road (a readout without a picture): the line it follows.
-            for (sizet i = 1; i < Arrival::Places::kRoad.size(); ++i)
-                road(Metres(Arrival::Places::kRoad[i - 1]), Metres(Arrival::Places::kRoad[i]), kHalfRoad + 2.0f);
-            const glm::vec2 stop = Metres(Arrival::Places::kStop);
-            road(stop, stop, kTurnGround + 2.5f);
+            constexpr f32 kPast = 50.0f;
+            const glm::mat4 toWorld = glm::inverse(parcel.WorldToLocal);
+            const auto corner = [&](f32 x, f32 z)
+            {
+                const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(toWorld * glm::vec4(x * parcel.Extent.x, 0.0f, z * parcel.Extent.y, 1.0f)));
+                return glm::vec2(at.x, at.z);
+            };
+            const std::array corners{ corner(0.0f, 0.0f), corner(1.0f, 0.0f), corner(1.0f, 1.0f), corner(0.0f, 1.0f) };
+            const glm::vec2 middle = corner(0.5f, 0.5f);
+            for (sizet i = 0; i < corners.size(); ++i)
+            {
+                const glm::vec2 a = corners[i], b = corners[(i + 1) % corners.size()];
+                const glm::vec2 out = kPast * glm::normalize(0.5f * (a + b) - middle);
+                road(a + out, b + out, kPast);
+            }
         }
         const auto* network = PisteNetwork::Find(scene);
         if (!network)
@@ -1982,78 +2008,51 @@ namespace Kestrel::ValleyVisuals
         }
     }
 
+    bool CoachesMove(const World& world, std::span<const Coach> coaches)
+    {
+        const auto moves = [](const Coach& coach)
+        { return !coach.Hidden && coach.Door <= 0.01f; };
+        return std::ranges::any_of(coaches, moves) || std::ranges::any_of(world.CoachesWere, moves);
+    }
+
     void HoldCoachesForPeople(const World& world, f64 now, std::span<const glm::vec3> people, TArray<Coach>& coaches)
     {
-        if (!world.Valley || world.Drive.Points.Num() < 2 || coaches.IsEmpty())
+        if (!world.Valley || world.Drive.Points.Num() < 2)
             return;
-        const bool reset = world.CoachAt < 0.0 || now < world.CoachAt || now - world.CoachAt > 10.0;
-        const f32 dt = reset ? 0.0f : static_cast<f32>(now - world.CoachAt);
-        if (reset)
-            world.CoachAlong.clear();
-        world.CoachAt = now;
-
         constexpr f32 kMaxResumeSpeed = 14.0f;
-        // One that was held is still on its way when by the timetable it stands at the stop or has gone: it drives there, it
-        // does not appear there.
-        const auto keyOf = [](const Coach& coach)
-        { return (coach.Run << 4) | (coach.Index & 0xFu); };
-        const auto late = [&](const Coach& coach)
+        constexpr f32 kCoachHalfWidth = 2.0f; // 1.35 m coach half-width + person clearance
+        constexpr f32 kStopBuffer = 2.2f;     // stop this far in front of a person on the road
+        // Back in time everything is where the timetable has it. However far forward, one that was held was still there.
+        if (world.CoachAt < 0.0 || now < world.CoachAt)
         {
-            const auto was = world.CoachAlong.find(keyOf(coach));
-            return was != world.CoachAlong.end() && coach.Along - was->second > kMaxResumeSpeed * dt + 0.01f;
-        };
-
-        // Only check when at least one coach is visible and moving (door closed).
-        bool anyMoving = false;
-        for (const Coach& coach : coaches)
-        {
-            if (late(coach) || (!coach.Hidden && coach.Door <= 0.01f && std::abs(coach.Along - world.StandsAt) > 0.5f))
-            {
-                anyMoving = true;
-                break;
-            }
+            world.CoachesWere.Reset();
+            world.CoachAt = now;
         }
-        if (!anyMoving)
-            return;
-
-        // Collect people near the road bounds so we only project those few onto world.Drive.
-        TArray<glm::vec3> nearRoad;
-        for (const glm::vec3& p : people)
-        {
-            if (p.x >= world.RoadMin.x && p.x <= world.RoadMax.x && p.z >= world.RoadMin.y && p.z <= world.RoadMax.y)
-                nearRoad.Add(p);
-        }
+        const f32 step = kMaxResumeSpeed * static_cast<f32>(now - world.CoachAt);
+        world.CoachAt = now;
 
         const f32 driveLen = world.Drive.Length();
         const f32 last = std::max(driveLen - kHiddenAt, kHiddenAt);
-        // Project a person onto world.Drive within [minAlong, maxAlong], returning its Drive distance if within lane width.
-        constexpr f32 kCoachHalfWidth = 2.0f; // 1.35 m coach half-width + person clearance
-        constexpr f32 kStopBuffer = 2.2f;     // stop this far in front of a person on the road
-
-        auto firstBlocker = [&](f32 fromAlong, f32 toAlong) -> std::optional<f32>
+        // How far along the drive the first of them on the lane is, between two places on it.
+        const auto firstBlocker = [&](f32 fromAlong, f32 toAlong) -> std::optional<f32>
         {
-            if (nearRoad.IsEmpty() || toAlong <= fromAlong)
-                return std::nullopt;
             std::optional<f32> earliest;
-            for (const glm::vec3& person : nearRoad)
+            if (toAlong <= fromAlong)
+                return earliest;
+            for (const glm::vec3& person : people)
             {
+                if (person.x < world.RoadMin.x || person.x > world.RoadMax.x || person.z < world.RoadMin.y || person.z > world.RoadMax.y)
+                    continue;
                 const glm::vec2 p2(person.x, person.z);
-                for (i32 i = 1; i < world.Drive.Points.Num(); ++i)
+                const f32* along0 = world.Drive.Along.GetData();
+                const auto begins = static_cast<i32>(std::lower_bound(along0, along0 + world.Drive.Along.Num(), fromAlong - 4.0f) - along0);
+                for (i32 i = std::max(begins, 1); i < world.Drive.Points.Num() && world.Drive.Along[i - 1] <= toAlong + 4.0f; ++i)
                 {
-                    if (world.Drive.Along[i] < fromAlong - 4.0f)
-                        continue;
-                    if (world.Drive.Along[i - 1] > toAlong + 4.0f)
-                        break;
                     const glm::vec3 &a3 = world.Drive.Points[i - 1], &b3 = world.Drive.Points[i];
                     const glm::vec2 a(a3.x, a3.z), way = glm::vec2(b3.x, b3.z) - a;
                     const f32 len2 = glm::dot(way, way);
                     const f32 f = len2 > 1e-6f ? std::clamp(glm::dot(p2 - a, way) / len2, 0.0f, 1.0f) : 0.0f;
-                    const glm::vec2 closest = a + f * way;
-                    const f32 lateral = glm::distance(p2, closest);
-                    if (lateral > kCoachHalfWidth)
-                        continue;
-                    const f32 segY = glm::mix(a3.y, b3.y, f);
-                    if (std::abs(person.y - segY) > 3.5f)
+                    if (glm::distance(p2, a + f * way) > kCoachHalfWidth || std::abs(person.y - glm::mix(a3.y, b3.y, f)) > 3.5f)
                         continue;
                     const f32 along = glm::mix(world.Drive.Along[i - 1], world.Drive.Along[i], f);
                     if (along >= fromAlong && along <= toAlong)
@@ -2063,48 +2062,64 @@ namespace Kestrel::ValleyVisuals
             return earliest;
         };
 
-        // Process coaches in convoy order (front coach first per run) so trailing coaches keep convoy spacing.
-        std::unordered_map<u64, f32> frontOfRun;
-        for (Coach& coach : coaches)
+        // The coach ahead in the same convoy: they are in order, the front one first.
+        std::optional<std::pair<u64, f32>> front;
+        const auto drive = [&](Coach& coach)
         {
-            const u64 key = keyOf(coach);
-            const bool isLate = late(coach);
-            if (!isLate && (coach.Hidden || coach.Door > 0.01f || std::abs(coach.Along - world.StandsAt) <= 0.5f))
+            const auto found = std::ranges::find_if(world.CoachesWere, [&](const Coach& other)
+                                                    { return other.Run == coach.Run && other.Index == coach.Index; });
+            const Coach* was = found == world.CoachesWere.end() ? nullptr : &*found;
+            const f32 timetable = coach.Along;
+            const bool atStop = static_cast<f64>(coach.Run) <= now && timetable <= world.StandsAt + 0.01f;
+            f32 along = timetable;
+            // One that was held is still on its way when by the timetable it stands at the stop or has gone: it drives there,
+            // it does not appear there.
+            if (was ? timetable > was->Along : !coach.Hidden && coach.Door <= 0.01f && std::abs(timetable - world.StandsAt) > 0.5f)
             {
-                world.CoachAlong[key] = coach.Along;
-                frontOfRun[coach.Run] = coach.Along;
+                if (was)
+                    along = std::min(along, was->Along + step);
+                if (front && front->first == coach.Run)
+                    along = std::min(along, front->second - kConvoyGap);
+                // From its middle on: whoever is beside its back does not stop it.
+                const f32 from = was ? was->Along : std::max(kHiddenAt, timetable - 40.0f);
+                if (const auto blocker = firstBlocker(from, std::min(last, along + kHalfCoach + kStopBuffer)))
+                    along = std::min(along, *blocker - kHalfCoach - kStopBuffer);
+                // And nobody pushes it back.
+                along = std::clamp(was ? std::max(along, was->Along) : along, kHiddenAt, last);
+            }
+            front = { coach.Run, along };
+            const bool late = timetable - along > 0.01f;
+            coach.Inbound = late && atStop;
+            coach.Delay = was ? was->Delay : 0.0;
+            if (was && was->Inbound && !coach.Inbound)
+                coach.Delay = now - static_cast<f64>(coach.Run);
+            // Its door opens when it is there.
+            if (late)
+                coach.Door = 0.0f;
+            else if (coach.Delay > 0.0 && atStop)
+                coach.Door = std::min(coach.Door, Ease(static_cast<f32>(now - static_cast<f64>(coach.Run) - coach.Delay - 1.0) / 1.5f));
+            if (std::abs(along - timetable) > 1e-4f)
+            {
+                PutAt(world, along, coach);
+            }
+        };
+        for (Coach& coach : coaches)
+            drive(coach);
+        // One that should have left the map by now drives on until it has.
+        const i32 timetabled = coaches.Num();
+        for (const Coach& was : world.CoachesWere)
+        {
+            if (was.Hidden || std::any_of(coaches.GetData(), coaches.GetData() + timetabled, [&](const Coach& coach)
+                                          { return coach.Run == was.Run; }))
                 continue;
-            }
-            const auto prevIt = world.CoachAlong.find(key);
-            const f32 prevAlong = prevIt != world.CoachAlong.end() ? prevIt->second : std::max(kHiddenAt, coach.Along - 40.0f);
-            f32 clamped = coach.Along;
-            if (prevIt != world.CoachAlong.end() && dt > 0.0f)
-                clamped = std::min(clamped, prevAlong + kMaxResumeSpeed * dt);
-            // Keep convoy gap behind the coach ahead of us in the same run.
-            if (const auto aheadIt = frontOfRun.find(coach.Run); aheadIt != frontOfRun.end())
-                clamped = std::min(clamped, aheadIt->second - kConvoyGap);
-
-            const f32 scanFrom = std::max(kHiddenAt, std::min(prevAlong, clamped) - kHalfCoach);
-            const f32 scanTo = std::min(last, clamped + kHalfCoach + kStopBuffer);
-            if (const auto blocker = firstBlocker(scanFrom, scanTo))
-                clamped = std::min(clamped, std::max(kHiddenAt, *blocker - kHalfCoach - kStopBuffer));
-
-            clamped = std::clamp(clamped, kHiddenAt, last);
-            world.CoachAlong[key] = clamped;
-            frontOfRun[coach.Run] = clamped;
-            if (std::abs(clamped - coach.Along) > 1e-4f)
-            {
-                const glm::vec3 ahead = world.Drive.At(clamped + 2.4f).Position;
-                const glm::vec3 behind = world.Drive.At(clamped - 2.4f).Position;
-                const glm::vec3 axis = ahead - behind;
-                coach.Along = clamped;
-                if (isLate)
-                    coach.Door = 0.0f;
-                coach.At = { 0.5f * (ahead + behind), YawOf(axis) };
-                coach.Pitch = std::atan2(axis.y, glm::length(glm::vec2(axis.x, axis.z)));
-                coach.Hidden = std::min(clamped, driveLen - clamped) + kHalfCoach < kPartition;
-            }
+            Coach coach = was;
+            coach.Along = last;
+            drive(coach);
+            if (!coach.Hidden)
+                coaches.Add(coach);
         }
+        world.CoachesWere.Reset();
+        world.CoachesWere.Append(coaches);
     }
 
     f32 OffRoad(const World& world, const glm::vec3& at)
@@ -2141,7 +2156,6 @@ namespace Kestrel::ValleyVisuals
         const f64 since = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
         // What is known only from the end of a tick begins then, and still ends in its second.
         const f64 begin = seen.AtOnce ? since : std::clamp(seen.From, since, until);
-        const f64 passed = std::max(now - begin, 0.0);
         const auto leaning = [&](Figure figure)
         {
             figure.Up = PlatformUp(world);
@@ -2159,9 +2173,11 @@ namespace Kestrel::ValleyVisuals
                 const Coach* coach = CoachOf(seen.Coaches, run, guest.Id);
                 if (!coach)
                     return leaning({ spot, Look::Carry });
-                if (now < begin)
-                    return std::nullopt; // still inside
-                return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, passed, std::max(0.85 * (until - begin), 1.0)));
+                // Still inside, also while the coach is late. Then they have less time.
+                const f64 gets = begin + coach->Delay;
+                if (coach->Inbound || now < gets)
+                    return std::nullopt;
+                return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, now - gets, std::max(0.85 * (until - gets), 1.0)));
             }
             case Errand::Paying:
                 return Figure{ OfficeSpot(world, guest.Where, guest.Id), Look::Carry };
@@ -2172,7 +2188,7 @@ namespace Kestrel::ValleyVisuals
                 const Spot spot = PlatformSpot(world, guest.Id);
                 const Coach* coach = CoachOf(seen.Coaches, guest.Destination, guest.Id);
                 const auto run = coach ? Arrival::RunAt(guest.Destination, seen.Calendar) : std::nullopt;
-                if (!run || now < static_cast<f64>(run->At) + kBoardFrom)
+                if (!run || coach->Inbound || now < static_cast<f64>(run->At) + kBoardFrom)
                     return leaning({ spot, Look::Carry });
                 const f64 leaves = static_cast<f64>(run->Leaves);
                 const f64 turn = static_cast<f64>(run->At) + kBoardFrom + kBoardSpread * Unit(guest.Id, 46);

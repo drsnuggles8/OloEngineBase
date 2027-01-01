@@ -1272,6 +1272,59 @@ namespace Kestrel::Tests
     }
 
     // Round a bend the skis turn without a jerk, and whoever falls there slides where they point.
+    // To the breather, beside the run where it is wide, and on from there: one way without a leap, at every speed.
+    TEST(GuestCrowd, ABreatherIsOneStopOnOneWayDown)
+    {
+        for (const bool watching : { true, false })
+        {
+            for (u64 serial = 1; serial <= 12; ++serial)
+            {
+                SCOPED_TRACE(std::format("{} {}", watching, serial));
+                auto world = OneRun(7, 1, 2, 300.0f);
+                world.Watching = watching;
+                world.TickSeconds = 60.0;
+                auto& path = world.Runs.at(7);
+                path.From = 1;
+                path.To = 2;
+                path.HalfWidth[0] = 2.0f; // wide enough from some 110 m on
+                path.HalfWidth[1] = path.HalfWidth[2] = 7.0f;
+                auto guest = Skier(serial, 500, 7, 2);
+                std::optional<glm::vec3> before, stood;
+                f32 farthest = 0.0f;
+                // A run of ten minutes with two for breath. What somebody does next is known from the end of its tick.
+                const u64 first = 6'000 + 6 * Guests::BreatherPermille(guest) / 10;
+                const std::array<std::pair<G::Halt, u64>, 4> acts{ { { G::Halt::OffLift, 6'000 }, { G::Halt::Breather, first }, { G::Halt::AfterBreather, first + 120 }, { G::Halt::None, 6'720 } } };
+                const auto known = [&](u64 at)
+                { return watching ? at : (at + 59) / 60 * 60; };
+                for (sizet i = 0; i < 3; ++i)
+                {
+                    guest.Day.Standing = acts[i].first;
+                    guest.Since = acts[i].second;
+                    guest.WakeAt = acts[i + 1].second;
+                    bool begins = i == 2;
+                    for (f64 now = static_cast<f64>(known(guest.Since)); now < static_cast<f64>(known(guest.WakeAt)); now += 0.1)
+                    {
+                        GC::Proxy drawn;
+                        ASSERT_TRUE(GC::MapGuest(guest, world, now, 0.0f, drawn));
+                        if (before)
+                            farthest = std::max(farthest, glm::distance(*before, drawn.Position));
+                        before = drawn.Position;
+                        if (i == 1)
+                            stood = drawn.Position;
+                        if (std::exchange(begins, false))
+                        {
+                            EXPECT_LT(glm::distance(*stood, drawn.Position), 0.05f) << "it sets off from there";
+                        }
+                    }
+                }
+                ASSERT_TRUE(stood);
+                EXPECT_LT(farthest, 2.2f) << "in a tenth of a second";
+                EXPECT_GT(std::abs(stood->x), 3.0f) << "at the edge";
+                EXPECT_GT(stood->z, 100.0f) << "where the run is wide";
+            }
+        }
+    }
+
     TEST(GuestCrowd, RoundABendTheSkisTurnEvenlyAndAFallSlidesWhereTheyPoint)
     {
         GC::ProxyWorld world;

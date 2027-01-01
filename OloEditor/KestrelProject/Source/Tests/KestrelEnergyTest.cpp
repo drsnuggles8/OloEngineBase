@@ -225,7 +225,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(E::StopSeconds(E::kFull, 150), E::kStopLongest);
     }
 
-    // The owner's table (docs/gameplay/guests.md): percent left after a ride of one, three, six and ten minutes.
+    // The owner's table (OloEditor/KestrelProject/docs/gameplay/guests.md): percent left after a ride of one, three, six and ten minutes.
     TEST(KestrelEnergy, TheRidesOfTheTable)
     {
         struct Row

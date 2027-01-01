@@ -1342,17 +1342,37 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // Where the queue stands: off the roads and pistes of today.
-        void LayQueue(const World& world, Line& line)
+        // Where the queue of the lift `record` stands: off the roads and pistes of today, and off the lifts beside it. The
+        // queues are laid in the order the lifts were built, and each keeps off those before it.
+        void LayQueue(const World& world, u64 record, Line& line)
         {
-            const glm::dvec2 ahead = line.Layout.Direction();
+            const glm::vec2 foot(line.Layout.Bottom);
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
-            LiftBoarding::FitQueue(line.Bottom, glm::vec2(line.Layout.Bottom), glm::vec2(ahead), world.KeepOut);
-            line.KeepOutKey = world.KeepOutKey;
+            TArray<LiftBoarding::KeepOut> around;
+            around.Append(world.KeepOut.data(), static_cast<i32>(world.KeepOut.size()));
+            bool before = true;
+            for (const u64 id : world.Drawn)
+            {
+                if (id == record)
+                {
+                    before = false;
+                    continue;
+                }
+                const Line& other = world.Lines.at(id);
+                const glm::vec2 ahead(other.Layout.Direction()), bottom(other.Layout.Bottom), top(other.Layout.Top);
+                // Two can begin at one place, and one where another ends: there is no way off that one.
+                constexpr f32 kOnePlace = 5.0f, kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
+                if (const f32 away = glm::distance(bottom, foot); away > kOnePlace && away < kBeside)
+                    LiftBoarding::AddKeepOuts(before ? other.Bottom : LiftBoarding::PlanValley(other.Machine, 0.5f * other.Gauge), bottom, ahead, before, around);
+                if (const f32 away = glm::distance(top, foot); away > kOnePlace && away < kBeside)
+                    LiftBoarding::AddKeepOuts(other.Top, top, ahead, around);
+            }
+            LiftBoarding::FitQueue(line.Bottom, foot, glm::vec2(line.Layout.Direction()), { around.GetData(), static_cast<sizet>(around.Num()) });
+            line.QueueKey = world.QueueKey;
         }
 
         // Where people move and where they stand, once a layout.
-        void PlanStations(const World& world, Line& line)
+        void PlanStations(Line& line)
         {
             const auto& parts = PartsFor(line.Machine);
             line.Yaw = static_cast<f32>(line.Layout.Heading());
@@ -1366,7 +1386,8 @@ namespace Kestrel::LiftVisuals
                               "StationRopeHeightMetres of its type must be the model's",
                               support.Height, parts.StationRope);
             }
-            LayQueue(world, line);
+            line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
+            line.QueueKey = 0; // LayQueue, when every lift has its stations
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);
             // Seen from above, that is a set way from the wheel. The rope may climb on it.
             const f64 way = line.Bottom.Mark.z + line.Bottom.TakeReach() - line.Bottom.CarrierForward;
@@ -1393,8 +1414,8 @@ namespace Kestrel::LiftVisuals
                     auto& station = line.Stations[end];
                     auto& grid = station.Ground;
                     constexpr f32 reach = 18.0f;
-                    // A folded queue stands farther to one side.
-                    f32 left = -reach, aside = reach;
+                    // A folded queue stands farther to one side, and one that lies askew also farther up.
+                    f32 left = -reach, aside = reach, up = reach;
                     if (end == 0)
                     {
                         constexpr f32 beside = 6.0f;
@@ -1402,6 +1423,7 @@ namespace Kestrel::LiftVisuals
                         {
                             left = std::min(left, std::floor(point.At.x - beside));
                             aside = std::max(aside, std::ceil(point.At.x + beside));
+                            up = std::max(up, std::ceil(point.At.z + beside));
                         }
                     }
                     grid.Step = 2.0f;
@@ -1411,7 +1433,7 @@ namespace Kestrel::LiftVisuals
                     grid.Aside = 1.0f;
                     grid.Across = static_cast<i32>(std::lround((aside - left) / grid.Aside)) + 1;
                     grid.Coarse = static_cast<i32>(std::lround((-reach - grid.First.y) / grid.Step));
-                    grid.Down = grid.Coarse + static_cast<i32>(std::lround(static_cast<f32>(GroundGrid::kFine) * 2.0f * reach / grid.Step)) + 1;
+                    grid.Down = grid.Coarse + static_cast<i32>(std::lround(static_cast<f32>(GroundGrid::kFine) * (reach + up) / grid.Step)) + 1;
                     grid.Heights.SetNum(grid.Across * grid.Down);
                     const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
                     const auto heightAt = [&](f32 x, f32 z) -> std::optional<f32>
@@ -1671,8 +1693,11 @@ namespace Kestrel::LiftVisuals
                                           {
             const auto entity = scene.TryGetEntityWithUUID(UUID(id));
             return !entity || !entity->HasComponent<InstancedMeshComponent>(); });
+        world.Drawn.Reset();
+        u64 queueKey = world.KeepOutKey;
         if (site && content)
         {
+            // Every lift's stations first: a queue keeps off those beside it.
             for (const auto& record : site->Records)
             {
                 if (!record.Present || record.Kind != Construction::Kind::Lift || record.Supports.Num() < 2)
@@ -1704,7 +1729,7 @@ namespace Kestrel::LiftVisuals
                     line.Lift = lift ? lift->Id : 0;
                     if (!BuildPath(scene, line, *geometry))
                         continue;
-                    PlanStations(world, line);
+                    PlanStations(line);
                     if (lift)
                     {
                         // Keep nominal pitch and speed unless sag would consume
@@ -1718,6 +1743,21 @@ namespace Kestrel::LiftVisuals
                         line.ArcScale = std::max(1.0, crossing / latest);
                     }
                 }
+                world.Drawn.Add(record.Id);
+                CanonicalHasher hash;
+                hash.WriteU64(queueKey);
+                hash.WriteU64(record.Id);
+                hash.WriteU64(key);
+                queueKey = hash.Finish();
+            }
+            world.QueueKey = queueKey == 0 ? 1 : queueKey;
+            for (const auto& record : site->Records)
+            {
+                if (std::ranges::find(world.Drawn, record.Id) == world.Drawn.end())
+                    continue;
+                const auto it = operated.find(record.Id);
+                const auto* lift = it == operated.end() ? nullptr : it->second;
+                auto& line = world.Lines.at(record.Id);
                 // Render resources can disappear in Play. Only a new layout
                 // or a rewind invalidates the sampled drive and its riders.
                 const bool changeModels = loadModels != (line.Symbol != 0);
@@ -1740,17 +1780,17 @@ namespace Kestrel::LiftVisuals
                 {
                     line.SpeedPercent = speed;
                     line.Machine = Lifts::AtSpeed(line.Drive, speed);
-                    PlanStations(world, line);
+                    PlanStations(line);
                     line.GroundRevision = ~0ull;
                     // Whoever is on it arrives at another second now: what was known by the old one is over.
                     line.Delayed.clear();
                     std::erase_if(world.Seats, [&](const auto& seat)
                                   { return seat.second.Lift == line.Lift && seat.second.Delivery > now; });
                 }
-                // A road or a piste has come or gone since: the queue moves out of its way.
-                if (line.KeepOutKey != world.KeepOutKey)
+                // A road, a piste or a lift beside it has come or gone since: the queue moves out of its way.
+                if (line.QueueKey != world.QueueKey)
                 {
-                    LayQueue(world, line);
+                    LayQueue(world, record.Id, line);
                     line.GroundRevision = ~0ull;
                 }
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status) : 0;

@@ -195,6 +195,11 @@ namespace OloEngine
         m_SaveVersionSet = true;
     }
 
+    std::string GameModuleRegistry::DescribeLoadedSaveVersions() const
+    {
+        return m_OldestSaveVersion == m_SaveVersion ? std::to_string(m_SaveVersion) : std::format("{} to {}", m_OldestSaveVersion, m_SaveVersion);
+    }
+
     void GameModuleRegistry::SetStateDigest(GameStateDigestFn digest)
     {
         if (!digest)

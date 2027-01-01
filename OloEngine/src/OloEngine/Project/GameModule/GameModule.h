@@ -343,6 +343,8 @@ namespace OloEngine
             return m_SaveVersion;
         }
 
+        // The save versions it loads, for a message: "26" or "25 to 26".
+        [[nodiscard]] std::string DescribeLoadedSaveVersions() const;
         [[nodiscard]] bool LoadsSaveVersion(u32 version) const
         {
             return version >= m_OldestSaveVersion && version <= m_SaveVersion;

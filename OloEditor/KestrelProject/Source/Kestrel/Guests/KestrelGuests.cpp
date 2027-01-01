@@ -94,7 +94,11 @@ namespace Kestrel::Guests
         constexpr u32 kSaveVersion = 6;
         // The oldest that is still read (KestrelModule.h). 5 knows no strength: its guests are rested.
         constexpr u32 kOldestSaveVersion = 5;
-        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 8 + 4;
+        // What SerializeGuest writes for one guest.
+        constexpr u64 GuestBytes(u32 version)
+        {
+            return 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 8 + 4 + (version >= 6 ? 2 : 0);
+        }
         constexpr u32 kFoodPlaceBytes = 8 + 2 * 4;
         constexpr u32 kMaxFoodPlaces = 1u << 16;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
@@ -861,9 +865,15 @@ namespace Kestrel::Guests
                 auto breatherRng = KestrelRng::FromSeed(context.Rng.State ^ guest.Id, at ^ segment.Id ^ 0xB4EA7E4ull);
                 if (breatherRng.UniformU32(1'000u) < chance)
                 {
-                    const u64 pause = BreatherSeconds(guest, tired);
-                    const u64 close = CloseOf(context.Config, at);
-                    if (at + runSeconds + pause + Tuning::kReturnMarginSeconds < close)
+                    // Only where there is room to stand, and if it still gets home from the end of the run.
+                    const u64 down = at + runSeconds + BreatherSeconds(guest, tired), close = CloseOf(context.Config, at);
+                    const RoutingCache& cache = context.Guests.Routing;
+                    const u32 homeNode = NodeIndex(cache, guest.Home);
+                    const u32 home = homeNode == kUnreachable && !cache.SharedHome ? kUnreachable : HomeSlot(cache, homeNode);
+                    const auto& corridors = context.Network->GetCorridors();
+                    const auto corridor = corridors.find(segment.Id);
+                    if (down + Tuning::kReturnMarginSeconds < close && corridor != corridors.end() && HasRoomToStop(corridor->second, place) &&
+                        home != kUnreachable && GetsHome(cache, TierOf(guest.Skill), home, segment.To, down, close, Tuning::kReturnMarginSeconds))
                     {
                         // Mark with Halt::OffLift while skiing leg 1 toward the breather spot.
                         guest.Day.Standing = Halt::OffLift;
@@ -1586,9 +1596,10 @@ namespace Kestrel::Guests
                         PushWake(context.Guests, guest);
                         return;
                     }
-                    // Closed mid-run: finish skiing without stopping or updating Since.
+                    // Closed mid-run: it skis on without stopping.
                     guest.Day.Standing = Halt::AfterBreather;
                     const u64 rem = AfterBreather(context, guest);
+                    guest.Since = at;
                     guest.WakeAt = at + rem;
                     PushWake(context.Guests, guest);
                     return;
@@ -1598,8 +1609,7 @@ namespace Kestrel::Guests
                     // Breather finished: resume skiing the remainder of the segment.
                     guest.Day.Standing = Halt::AfterBreather;
                     const u64 rem = AfterBreather(context, guest);
-                    if (stillOpen)
-                        guest.Since = at;
+                    guest.Since = at;
                     guest.WakeAt = at + rem;
                     PushWake(context.Guests, guest);
                     return;
@@ -2340,7 +2350,7 @@ namespace Kestrel::Guests
             ar << count;
             if (ar.IsLoading())
             {
-                if (ar.IsError() || count > kMaxGuests || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * kGuestBytes))
+                if (ar.IsError() || count > kMaxGuests || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * GuestBytes(version)))
                 {
                     OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} guests); the load is refused.", count);
                     guests = {};
@@ -2358,10 +2368,17 @@ namespace Kestrel::Guests
             }
             else
             {
+                const i64 from = ar.Tell();
                 for (Guest& guest : guests.Present)
                 {
                     if (guest.Act != Activity::Departed)
                         SerializeGuest(ar, guest, version);
+                }
+                if (const i64 wrote = ar.Tell() - from; from != INDEX_NONE && static_cast<u64>(wrote) != count * GuestBytes(version))
+                {
+                    OLO_ERROR("[Kestrel.Guests] {} guests took {} bytes of the save and not {}: GuestBytes does not say what SerializeGuest writes. The save is refused.",
+                              count, wrote, count * GuestBytes(version));
+                    ar.SetError();
                 }
             }
             if (!ar.IsLoading())
@@ -2624,6 +2641,36 @@ namespace Kestrel::Guests
         value = (value ^ (value >> 30)) * 0xBF58476D1CE4E5B9ull;
         value = (value ^ (value >> 27)) * 0x94D049BB133111EBull;
         return 250u + static_cast<u32>((value ^ (value >> 31)) % 501u);
+    }
+
+    bool HasRoomToStop(const PisteNetwork::Corridor& corridor, u32 permille)
+    {
+        const auto& samples = corridor.Samples;
+        const auto piece = [&](i32 i)
+        {
+            const auto &a = samples[i - 1].Position, &b = samples[i].Position;
+            return 0.01f * std::hypot(static_cast<f32>(b.X - a.X), static_cast<f32>(b.Z - a.Z));
+        };
+        f32 length = 0.0f;
+        for (i32 i = 1; i < samples.Num(); ++i)
+            length += piece(i);
+        const f32 ends = std::min(Tuning::kBreatherClearOfEnds, 0.2f * length);
+        const f32 wanted = std::clamp(length * static_cast<f32>(permille) / 1'000.0f, ends, length - ends);
+        const f32 first = std::max(wanted - Tuning::kBreatherReach, ends), last = std::min(wanted + Tuning::kBreatherReach, length - ends);
+        f32 along = 0.0f;
+        for (i32 i = 1; i < samples.Num(); ++i)
+        {
+            const f32 metres = piece(i), from = std::max(first - along, 0.0f), to = std::min(last - along, metres);
+            along += metres;
+            if (metres < 1e-3f || from > to)
+                continue;
+            for (const f32 at : { from, to })
+            {
+                if (0.005f * glm::mix(static_cast<f32>(samples[i - 1].Width), static_cast<f32>(samples[i].Width), at / metres) >= Tuning::kBreatherHalfWidth)
+                    return true;
+            }
+        }
+        return false;
     }
 
     bool EvacuateInjured(Scene& scene, u64 id, u64 waited, u64 at)

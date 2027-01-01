@@ -1468,39 +1468,36 @@ namespace Kestrel::GuestCrowd
             return meadow == classes.Meadows.end() ? glm::vec3(0.0f, 1.0f, 0.0f) : ClassNormal(meadow->second, pupil->Place);
         }
 
-        // #2358 point 2: finds a safe edge-of-run breather position near `targetS` (never in a narrow
-        // section, never hidden just below a crest where nobody sees them from above).
-        [[nodiscard]] f32 SafeBreatherAlong(const Path& path, f32 targetS)
+        // Where beside its run somebody takes a breather (#2358): near the place the simulation stops it at, where the piste
+        // is wide, and not just below a crest, where nobody sees them from above. The simulation only stops people with a
+        // wide place near (Guests::HasRoomToStop); without one that is right in every way it is the widest.
+        [[nodiscard]] f32 BreatherAlong(const Path& path, const Guests::Guest& guest)
         {
-            if (path.Length <= 20.0f)
-                return std::clamp(targetS, 0.0f, path.Length);
-            const f32 lo = std::min(15.0f, 0.2f * path.Length);
-            const f32 hi = std::max(lo, path.Length - std::min(15.0f, 0.2f * path.Length));
-            targetS = std::clamp(targetS, lo, hi);
-            const auto isSafe = [&](f32 s) -> bool
+            const f32 ends = std::min(Guests::Tuning::kBreatherClearOfEnds, 0.2f * path.Length);
+            const f32 wanted = std::clamp(path.Length * (static_cast<f32>(Guests::BreatherPermille(guest)) / 1'000.0f), ends, path.Length - ends);
+            f32 widest = wanted, width = 0.0f;
+            for (f32 offset = 0.0f; offset <= Guests::Tuning::kBreatherReach; offset += 6.0f)
             {
-                const PathSample here = SampleAt(path, s);
-                // Not in a narrow part of the piste.
-                if (here.HalfWidth > 0.0f && here.HalfWidth < 5.5f)
-                    return false;
-                // Not just below a convex crest (where grade suddenly steepens so skiers above can't see them).
-                const PathSample above = SampleAt(path, std::max(s - 14.0f, 0.0f));
-                const f32 gradeHere = -here.Tangent.y;
-                const f32 gradeAbove = -above.Tangent.y;
-                if (gradeHere - gradeAbove > 0.09f)
-                    return false;
-                return true;
-            };
-            if (isSafe(targetS))
-                return targetS;
-            for (f32 offset = 6.0f; offset <= 48.0f; offset += 6.0f)
-            {
-                if (targetS - offset >= lo && isSafe(targetS - offset))
-                    return targetS - offset;
-                if (targetS + offset <= hi && isSafe(targetS + offset))
-                    return targetS + offset;
+                for (const f32 s : { wanted - offset, wanted + offset })
+                {
+                    if (s < ends || s > path.Length - ends)
+                        continue;
+                    const PathSample here = SampleAt(path, s), above = SampleAt(path, std::max(s - 14.0f, 0.0f));
+                    if (here.HalfWidth >= Guests::Tuning::kBreatherHalfWidth && above.Tangent.y - here.Tangent.y <= 0.09f)
+                        return s;
+                    if (here.HalfWidth > width)
+                    {
+                        widest = s;
+                        width = here.HalfWidth;
+                    }
+                }
             }
-            return targetS;
+            return widest;
+        }
+        // And on which side of it, metres to the left of its middle.
+        [[nodiscard]] f32 BreatherAside(const PathSample& sample, const Guests::Guest& guest)
+        {
+            return std::copysign(std::max(sample.HalfWidth - 1.4f, 0.75f * sample.HalfWidth), guest.Lateral >= 0 ? 1.0f : -1.0f);
         }
 
         bool MapSkiing(const Guests::Guest& guest, const ProxyWorld& world, const GuestMotion::Set& motion, f64 now, f32 animation, const Passage& passage, const Casualty* casualty, Proxy& out,
@@ -1520,21 +1517,25 @@ namespace Kestrel::GuestCrowd
                 return true;
             }
             const Path& path = run->second;
-            // #2358 point 2: standing at the edge of the run taking a breather (upright, clearly not hurt).
-            if (!casualty && guest.Day.Injured == 0 && guest.Day.Standing == Guests::Halt::Breather && !share)
+            // On its way down to a breather beside the run, or down from it.
+            const bool whole = casualty || guest.Day.Injured != 0 || share.has_value();
+            const bool toBreather = !whole && guest.Day.Standing == Guests::Halt::OffLift, fromBreather = !whole && guest.Day.Standing == Guests::Halt::AfterBreather;
+            const bool breathes = !whole && guest.Day.Standing == Guests::Halt::Breather;
+            const f32 stopsAt = toBreather || fromBreather || breathes ? BreatherAlong(path, guest) : 0.0f;
+            // Upright and clearly not hurt.
+            const auto breathe = [&]
             {
-                const f32 s = SafeBreatherAlong(path, path.Length * (static_cast<f32>(Guests::BreatherPermille(guest)) / 1'000.0f));
-                const PathSample sample = SampleAt(path, s);
-                const f32 side = guest.Lateral >= 0 ? 1.0f : -1.0f;
-                const f32 edgeAside = side * std::max(sample.HalfWidth - 1.4f, 0.75f * sample.HalfWidth);
+                const PathSample sample = SampleAt(path, stopsAt);
                 const glm::vec3 flat = RunLine::Flat(sample);
-                const glm::vec3 pos = RunLine::Beside(sample, edgeAside);
                 // Face across/slightly down the run (skis across the fall line so they hold on the slope).
-                const f32 yaw = YawOf(flat) - side * (1.25f + 0.3f * (Unit(guest.Id, 63) - 0.5f));
-                const glm::vec3 slope = glm::normalize(glm::cross(sample.Tangent, glm::vec3(flat.z, sample.CrossGrade, -flat.x)));
-                Standing(pos, yaw, animation, guest.Id, out);
-                OnSnow(slope, out);
-                out.Along = s;
+                const f32 yaw = YawOf(flat) - (guest.Lateral >= 0 ? 1.0f : -1.0f) * (1.25f + 0.3f * (Unit(guest.Id, 63) - 0.5f));
+                Standing(RunLine::Beside(sample, BreatherAside(sample, guest)), yaw, animation, guest.Id, out);
+                OnSnow(glm::normalize(glm::cross(sample.Tangent, glm::vec3(flat.z, sample.CrossGrade, -flat.x))), out);
+                out.Along = stopsAt;
+            };
+            if (breathes)
+            {
+                breathe();
                 PassTheTime(guest, world, now, animation, static_cast<f64>(guest.Since), static_cast<f64>(guest.WakeAt), out);
                 return true;
             }
@@ -1558,7 +1559,7 @@ namespace Kestrel::GuestCrowd
                 }
             }
             // Watched, it skis on from the run it came by.
-            const bool through = world.Watching && !offLift && passage.From != Came::Other && passage.From != Came::Stood && passage.From != Came::Walked;
+            const bool through = world.Watching && !offLift && !fromBreather && passage.From != Came::Other && passage.From != Came::Stood && passage.From != Came::Walked;
             // It set off inside a tick, and that is known only since the tick's end.
             // It leaves then, not part-way down the run, and still arrives in its
             // own second: a little faster than it is simulated, never twice as fast.
@@ -1573,6 +1574,11 @@ namespace Kestrel::GuestCrowd
                 begin = std::max(known, std::min(std::max(known, since + LiftBoarding::kSettleSeconds) + kSetOffSpread * Unit(guest.Id ^ guest.Since, 9),
                                                  since + 0.5 * duration));
                 end = std::max(end, std::min(begin + 0.5 * duration, KnownFrom(world, guest.WakeAt)));
+            }
+            if (now < begin && fromBreather)
+            {
+                breathe();
+                return true;
             }
             if (now < begin && !share)
             {
@@ -1620,15 +1626,17 @@ namespace Kestrel::GuestCrowd
             const bool injured = casualty || guest.Day.Injured != 0;
             // Before a queue it stops at the end of the last real run.
             const bool restsHere = next && next->By.Rest == guest.Where;
-            const bool passes = !injured && !restsHere && onward != world.Runs.end() && !onward->second.Points.IsEmpty();
+            const bool passes = !injured && !restsHere && !toBreather && onward != world.Runs.end() && !onward->second.Points.IsEmpty();
             // The share of the run behind it: up to speed, or at speed where it skis on
             // from another run, along, and to a stop.
             const f32 x = static_cast<f32>(std::clamp((now - begin) / moving, 0.0, 1.0));
+            // The metres it skis now, from `begins` on: the whole run, or as far as the breather, or from there.
+            const f32 begins = fromBreather ? stopsAt : 0.0f, metres = toBreather ? stopsAt : path.Length - begins;
             f32 ramp = std::min(kRunStartSeconds / static_cast<f32>(moving), kRunStartShare);
             // What getting up to speed takes is made up for on the way: not on a run that is
             // as fast as anybody skis already.
             if (world.Watching)
-                ramp = std::clamp(1.0f - path.Length / (static_cast<f32>(moving) * kFastestSkiing), 0.0f, ramp);
+                ramp = std::clamp(1.0f - metres / (static_cast<f32>(moving) * kFastestSkiing), 0.0f, ramp);
             const f32 up = through ? 0.0f : ramp;
             const f32 full = 1.0f / (1.0f - 0.5f * (up + ramp));
             const auto covered = [&](f32 time)
@@ -1650,17 +1658,12 @@ namespace Kestrel::GuestCrowd
 
             if (share)
                 t = std::clamp(*share, 0.0f, 1.0f);
-            else if (!casualty && guest.Day.Injured == 0 &&
-                     (guest.Day.Standing == Guests::Halt::OffLift || guest.Day.Standing == Guests::Halt::AfterBreather) && path.Length > 1.0f)
-            {
-                // Map leg 1 (0 -> breatherS) or leg 2 (breatherS -> path.Length) smoothly onto [0, 1].
-                const f32 bFrac = SafeBreatherAlong(path, path.Length * (static_cast<f32>(Guests::BreatherPermille(guest)) / 1'000.0f)) / path.Length;
-                t = guest.Day.Standing == Guests::Halt::OffLift ? t * bFrac : bFrac + t * (1.0f - bFrac);
-            }
+            else
+                t = (begins + t * metres) / std::max(path.Length, 1e-3f);
 
             // Whoever is hurt lies in one place, however it came to this run: the rescuers, and the picture an
             // hour later, do not know that. So its line and its fall go by the simulation's pace alone.
-            const f32 cruising = casualty ? path.Length * std::clamp(casualty->Share, 0.05f, 0.95f) / std::max(static_cast<f32>(duration), 1.0f) : full * path.Length / static_cast<f32>(moving);
+            const f32 cruising = casualty ? path.Length * std::clamp(casualty->Share, 0.05f, 0.95f) / std::max(static_cast<f32>(duration), 1.0f) : full * metres / static_cast<f32>(moving);
             RunLine line(path, guest, motion, cruising);
 
             if (const auto came = through && passage.By.Run != 0 ? world.Runs.find(passage.By.Run) : world.Runs.end(); came != world.Runs.end())
@@ -1744,22 +1747,13 @@ namespace Kestrel::GuestCrowd
                 }
             }
             out.Position = line.At(s);
-            // Smoothly pull to/from the safe edge of the run when approaching or leaving a mid-run breather (#2358).
-            if (!casualty && guest.Day.Injured == 0 &&
-                (guest.Day.Standing == Guests::Halt::OffLift || guest.Day.Standing == Guests::Halt::AfterBreather) && path.Length > 1.0f)
+            // To the edge of the run before a breather, and back from it.
+            if (toBreather || fromBreather)
             {
-                const f32 breatherS = SafeBreatherAlong(path, path.Length * (static_cast<f32>(Guests::BreatherPermille(guest)) / 1'000.0f));
                 constexpr f32 kPullMetres = 18.0f;
-                const f32 w = guest.Day.Standing == Guests::Halt::OffLift
-                                  ? Ease((s - (breatherS - kPullMetres)) / kPullMetres)
-                                  : 1.0f - Ease((s - breatherS) / kPullMetres);
-                if (w > 0.0f)
-                {
-                    const f32 side = guest.Lateral >= 0 ? 1.0f : -1.0f;
-                    const f32 edgeAside = side * std::max(sample.HalfWidth - 1.4f, 0.75f * sample.HalfWidth);
-                    const glm::vec3 edgePos = RunLine::Beside(sample, edgeAside);
-                    out.Position = glm::mix(out.Position, edgePos, w);
-                }
+                const f32 pulled = 1.0f - Ease(std::abs(s - stopsAt) / kPullMetres);
+                if (pulled > 0.0f)
+                    out.Position = glm::mix(out.Position, RunLine::Beside(sample, BreatherAside(sample, guest)), pulled);
             }
             out.Along = s;
             out.Snow = 1.0f;
@@ -1798,9 +1792,9 @@ namespace Kestrel::GuestCrowd
             // Setting off and stopping are as even in time as their clip, however it gets up to speed.
             f32 standing = 1.0f;
             if (sets && s < line.Upright)
-                standing = reached(s / path.Length) / std::max(reached(line.Upright / path.Length), 1e-6f);
+                standing = reached(s / metres) / std::max(reached(line.Upright / metres), 1e-6f);
             if (stops && left < line.Upright)
-                standing = std::min(standing, (1.0f - reached(s / path.Length)) / std::max(1.0f - reached(1.0f - line.Upright / path.Length), 1e-6f));
+                standing = std::min(standing, (1.0f - reached((s - begins) / metres)) / std::max(1.0f - reached(1.0f - line.Upright / metres), 1e-6f));
             line.Pose(s, sets, stops, standing, out);
             if (!fallen)
                 return true;
@@ -2549,7 +2543,7 @@ namespace Kestrel::GuestCrowd
             return;
         world.KeepOutRead = read;
         world.KeepOut.Reset();
-        ValleyVisuals::CollectKeepOuts(scene, &world.Valley, world.KeepOut);
+        ValleyVisuals::CollectKeepOuts(scene, world.Valley, world.KeepOut);
         // By what is there: most new revisions of the network move no piste.
         u64 key = 0x510E527FADE682D1ull;
         for (const auto& one : world.KeepOut)
@@ -2591,7 +2585,7 @@ namespace Kestrel::GuestCrowd
                     liftsKey = Mix(liftsKey ^ record->second);
             }
         }
-        liftsKey = Mix(liftsKey ^ groundKey ^ Mix(world.KeepOutKey));
+        liftsKey = Mix(liftsKey ^ groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
 
         if (revision != world.NetworkRevision || groundKey != world.GroundKey)
         {
@@ -2872,7 +2866,7 @@ namespace Kestrel::GuestCrowd
             world.SeatsAt = clock->State.Now;
         }
 
-        SkiClass::Refresh(scene, world.Classes, world.Nodes, groundKey, { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) });
+        SkiClass::Refresh(scene, world.Classes, world.Nodes, Mix(groundKey ^ Mix(world.KeepOutKey)), { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) });
 
         LeaveCompanies(Guests::Find(scene), Clock::Now(scene), world);
         world.Riders.Reset();
@@ -3540,9 +3534,29 @@ namespace Kestrel::GuestCrowd
         const auto* patrol = Patrol::Find(scene);
         if (!guests && !patrol)
             return 0;
-        const std::span<const ValleyVisuals::Coach> coaches(out.Coaches.GetData(), static_cast<sizet>(out.Coaches.Num()));
         // Absolute world metres to the renderer's rebased frame.
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
+        // Last safety: no coach drives through anybody on the road. By where people were drawn last, because who gets out of
+        // a coach goes by where it is.
+        if (world.Valley.Valley)
+        {
+            auto& people = world.Valley.OnRoad;
+            people.Reset();
+            if (ValleyVisuals::CoachesMove(world.Valley, { out.Coaches.GetData(), static_cast<sizet>(out.Coaches.Num()) }))
+            {
+                for (const auto& body : previous.Members)
+                {
+                    for (const auto& m : body)
+                    {
+                        const glm::vec3 at = glm::vec3(m.Transform[3]) + origin;
+                        if (at.x >= world.Valley.RoadMin.x && at.x <= world.Valley.RoadMax.x && at.z >= world.Valley.RoadMin.y && at.z <= world.Valley.RoadMax.y)
+                            people.Add(at);
+                    }
+                }
+            }
+            ValleyVisuals::HoldCoachesForPeople(world.Valley, now, { people.GetData(), static_cast<sizet>(people.Num()) }, out.Coaches);
+        }
+        const std::span<const ValleyVisuals::Coach> coaches(out.Coaches.GetData(), static_cast<sizet>(out.Coaches.Num()));
         std::array<i32, kMaxBodies> cursor{};
         u32 drawn = 0;
         Proxy proxy;
@@ -3787,22 +3801,6 @@ namespace Kestrel::GuestCrowd
             out.Aside = previous.Aside;
         else
             StepAside(world, origin, previous, out);
-        // Last safety: a moving coach never drives through anybody standing on the road.
-        if (world.Valley.Valley && !out.Coaches.IsEmpty())
-        {
-            TArray<glm::vec3> people;
-            for (const auto& body : out.Members)
-            {
-                for (const auto& m : body)
-                {
-                    const glm::vec3 absPos = glm::vec3(m.Transform[3]) + origin;
-                    if (absPos.x >= world.Valley.RoadMin.x && absPos.x <= world.Valley.RoadMax.x &&
-                        absPos.z >= world.Valley.RoadMin.y && absPos.z <= world.Valley.RoadMax.y)
-                        people.Add(absPos);
-                }
-            }
-            ValleyVisuals::HoldCoachesForPeople(world.Valley, now, { people.GetData(), static_cast<sizet>(people.Num()) }, out.Coaches);
-        }
         return guestsDrawn;
     }
 

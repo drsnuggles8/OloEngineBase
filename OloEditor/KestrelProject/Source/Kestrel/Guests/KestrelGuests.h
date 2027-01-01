@@ -63,6 +63,11 @@ namespace Kestrel::Arrival
     struct Run;
 }
 
+namespace Kestrel::PisteNetwork
+{
+    struct Corridor;
+} // namespace Kestrel::PisteNetwork
+
 namespace Kestrel::Clock
 {
     struct SceneListener;
@@ -150,6 +155,11 @@ namespace Kestrel::Guests
         // A guest plans to be home this long before the lifts close when a lift
         // is on its way home (queues on the way are not foreseen).
         inline constexpr u32 kReturnMarginSeconds = 10 * 60;
+        // A breather is beside a piece of its run this wide on either side of the middle, at most so far from
+        // BreatherPermille, and not in the first and last metres. Metres.
+        inline constexpr f32 kBreatherHalfWidth = 5.5f;
+        inline constexpr f32 kBreatherReach = 48.0f;
+        inline constexpr f32 kBreatherClearOfEnds = 15.0f;
         // Crowding: points on a run at or above its capacity.
         inline constexpr u32 kCrowdedPoints = 8;
         // Skiing speed: a guest takes TravelSeconds x (kSlowest - skill x kSpeedSlope / 1000) / 1000.
@@ -307,6 +317,8 @@ namespace Kestrel::Guests
     [[nodiscard]] u32 FallPermille(const Guest& guest);
     // How far down its run, per mille (250..750), a guest stops for a mid-run breather (#2358).
     [[nodiscard]] u32 BreatherPermille(const Guest& guest);
+    // Whether the run is wide enough near there for somebody to stop.
+    [[nodiscard]] bool HasRoomToStop(const PisteNetwork::Corridor& corridor, u32 permille);
     // The ski patrol (#1857) has brought an injured guest (kDown) down, who lay
     // `waited` seconds before anybody came: from `at` on it goes home, unbilled (G-14),
     // in the start valley by sled to the coach stop. False when the guest is no longer there.

@@ -1090,6 +1090,14 @@ namespace OloEngine::Tests
         const std::vector<u8> one = saved(&RegisterTestGameModule), two = saved(&RegisterTestGameModuleSaveVersion2), three = saved(&RegisterTestGameModuleSaveVersion3);
         const UUID marker = scene->CreateEntity("AfterTheSave").GetUUID();
         {
+            // What a refusal says it loads.
+            GameModuleRegistry range{ kTestGameModule }, single{ kTestGameModule };
+            range.SetSaveVersion(3, 2);
+            single.SetSaveVersion(3);
+            EXPECT_EQ(range.DescribeLoadedSaveVersions(), "2 to 3");
+            EXPECT_EQ(single.DescribeLoadedSaveVersions(), "3");
+        }
+        {
             GameModuleHost::ScopedModuleForTesting reader{ kTestGameModule, &RegisterTestGameModuleSaveVersion3ReadingFrom2 };
             ASSERT_TRUE(reader.IsInstalled());
             EXPECT_EQ(SaveGameSerializer::Restore(*scene, one), SaveGameRestoreResult::IncompatibleModuleVersion) << "older than the oldest";

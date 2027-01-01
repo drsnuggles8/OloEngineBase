@@ -13,9 +13,7 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
-#include "Kestrel/Presentation/LiftBoarding.h"
 #include "Kestrel/Presentation/ScriptText.h"
-#include "Kestrel/Presentation/ValleyVisuals.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchoolComponent.h"
@@ -446,39 +444,13 @@ namespace Kestrel::Problems
                 wait.Weight = 1'000ull * (now ? queue.WaitSeconds : queue.BottleneckSeconds) / 3'600;
                 out.Add(std::move(wait));
             }
-            // Warn if roads or pistes leave too little room behind the valley station for its queue.
-            bool cramped = false;
-            if (const auto* frame = GuestCrowd::LiftFrame(reading.World))
-            {
-                if (const auto it = frame->Lines.find(record.Id); it != frame->Lines.end())
-                    cramped = it->second.Bottom.Cramped;
-            }
-            else if (reading.Ways && reading.Definitions)
-            {
-                const auto seg = reading.Ways->GetGraph().Segments.find(lift->Id);
-                const ContentDefinition* def = reading.Definitions->Find(lift->Type.ToView());
-                const auto machine = def ? Lifts::MachineOf(*def) : std::nullopt;
-                if (seg != reading.Ways->GetGraph().Segments.end() && machine)
-                {
-                    const auto& nodes = reading.Ways->GetNodes();
-                    const auto fromIt = nodes.find(seg->second.From), toIt = nodes.find(seg->second.To);
-                    if (fromIt != nodes.end() && toIt != nodes.end())
-                    {
-                        const glm::vec2 origin(static_cast<f32>(fromIt->second.Position.X) * 0.01f, static_cast<f32>(fromIt->second.Position.Z) * 0.01f);
-                        const glm::vec2 top(static_cast<f32>(toIt->second.Position.X) * 0.01f, static_cast<f32>(toIt->second.Position.Z) * 0.01f);
-                        TArray<LiftBoarding::KeepOut> keepOut;
-                        ValleyVisuals::CollectKeepOuts(reading.World, nullptr, keepOut);
-                        LiftBoarding::Valley valley = LiftBoarding::PlanValley(*machine, 1.5f);
-                        LiftBoarding::FitQueue(valley, origin, top - origin, { keepOut.GetData(), static_cast<sizet>(keepOut.Num()) });
-                        cramped = valley.Cramped;
-                    }
-                }
-            }
-            if (cramped)
+            // As its queue is drawn: without a picture there is none.
+            const auto* frame = GuestCrowd::LiftFrame(reading.World);
+            if (frame && frame->Lines.contains(record.Id) && frame->Lines.at(record.Id).Bottom.Cramped)
             {
                 Problem tight = Make(Cause::CrampedQueue, Level::Note,
-                                     "A road or piste leaves too little room behind the valley station, so the queue folds tightly.",
-                                     "Move the piste or leave more open snow behind the station.");
+                                     "A road, a piste or another lift leaves too little room behind the valley station, so the queue folds tightly.",
+                                     "Move one of them or leave more open snow behind the station.");
                 tight.Weight = 120;
                 out.Add(std::move(tight));
             }

@@ -22,6 +22,8 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Research/KestrelResearch.h"
@@ -219,15 +221,15 @@ namespace Kestrel::Tests
             }
 
             // A ski segment of `rank` (0: unrated, no piste) as its own named piste.
-            void Run(N::Id id, N::Id from, N::Id to, u32 travel, u32 rank, u64 object = 0, u32 capacity = 200)
+            void Run(N::Id id, N::Id from, N::Id to, u32 travel, u32 rank, u64 object = 0, u32 capacity = 200, u32 width = 3'000)
             {
                 N::CorridorEdit corridor;
                 corridor.Edge = { id, from, to, travel, capacity, object };
                 corridor.SampleCount = 3;
                 const N::Point a = m_At.at(from), b = m_At.at(to);
-                corridor.Samples[0] = { a, 100'000, 3'000 };
-                corridor.Samples[1] = { { (a.X + b.X) / 2 + static_cast<i32>(id % 7) * 1'500, (a.Z + b.Z) / 2 }, 90'000, 3'000 };
-                corridor.Samples[2] = { b, 80'000, 3'000 };
+                corridor.Samples[0] = { a, 100'000, width };
+                corridor.Samples[1] = { { (a.X + b.X) / 2 + static_cast<i32>(id % 7) * 1'500, (a.Z + b.Z) / 2 }, 90'000, width };
+                corridor.Samples[2] = { b, 80'000, width };
                 Apply(m_Scene, N::kEditCorridor, corridor);
                 m_Rank[id] = rank == 0 ? G::Tuning::kUnratedRank : rank;
                 if (rank == 0)
@@ -723,7 +725,8 @@ namespace Kestrel::Tests
                        {
                            if (guest.Act != G::Activity::Skiing)
                                continue;
-                           if (guest.Where == 301 && guest.Since >= closed)
+                           // Who was on it goes on after a breather.
+                           if (guest.Where == 301 && guest.Since >= closed && guest.Day.Standing != G::Halt::AfterBreather)
                                ++started;
                            if (guest.Where == 302 && guest.Since >= closed)
                                ++alternative;
@@ -732,6 +735,181 @@ namespace Kestrel::Tests
         EXPECT_GT(alternative, 0u) << "the open run carries them instead";
         EXPECT_EQ(GuestsOf(*m_Scene).Occupancy.count(301), 0u) << "the skiers already on it finished";
         ExpectConserved(*m_Scene);
+    }
+
+    // A piste that closes while people are on it, on the way to their breather or in the middle of it: they ski down, and
+    // what they skied before the closure counts once.
+    TEST_F(KestrelGuests, ARunThatClosesUnderAGuestCountsItsWayOnce)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 900, 1, trail);
+        Arrivals(*m_Scene, 500, 90, 10);
+        RunSampled(*m_Scene, At(11), [] {});
+
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ trail, 1, 0 });
+        std::map<u64, G::Guest> before, after;
+        std::map<G::Halt, u32> checked;
+        for (const G::Guest& guest : GuestsOf(*m_Scene).Present)
+        {
+            if (guest.Act == G::Activity::Skiing && guest.Where == 301 && (guest.Day.Standing == G::Halt::OffLift || guest.Day.Standing == G::Halt::Breather))
+                before[guest.Id] = guest;
+        }
+        RunSampled(*m_Scene, At(12), [&]
+                   {
+                       for (const G::Guest& guest : GuestsOf(*m_Scene).Present)
+                       {
+                           const auto was = before.find(guest.Id);
+                           if (was == before.end())
+                               continue;
+                           const bool onIt = guest.Act == G::Activity::Skiing && guest.Where == 301;
+                           const auto goesOn = after.find(guest.Id);
+                           if (onIt && goesOn == after.end() && guest.Day.Standing == G::Halt::AfterBreather)
+                           {
+                               after[guest.Id] = guest;
+                               EXPECT_GE(guest.Since, was->second.WakeAt) << "the picture would set it back to where it began";
+                           }
+                           else if (!onIt && goesOn != after.end())
+                           {
+                               // The last stretch began when the one before it, or the breather, was over.
+                               EXPECT_EQ(guest.SkiedSeconds - goesOn->second.SkiedSeconds, goesOn->second.WakeAt - was->second.WakeAt) << "the way to the breather counts once";
+                               EXPECT_LE(guest.Day.Hunger - std::min(guest.Day.Hunger, was->second.Day.Hunger), Clock::Now(*m_Scene) - was->second.Since) << "and so does the time";
+                               ++checked[was->second.Day.Standing];
+                               before.erase(was);
+                           }
+                       } });
+        EXPECT_GT(checked[G::Halt::OffLift], 1u) << "control: on the way to it";
+        EXPECT_GT(checked[G::Halt::Breather], 1u) << "control: in the middle of it";
+        ExpectConserved(*m_Scene);
+    }
+
+    // Two lifts side by side, as they are drawn: neither queue goes through the other's people or station, whatever else is
+    // round them, and the snow under each of them is known.
+    TEST_F(KestrelGuests, TheQueuesOfLiftsSideBySideAreLaidBesideEachOther)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 2'000, 2'000);
+        mountain.Node(11, 2'000, 62'000);
+        mountain.Node(12, 4'500, 2'000);
+        mountain.Node(13, 4'500, 62'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.t_bar");
+        mountain.Lift(102, 12, 13, "kestrel.lift.t_bar");
+        // A road behind both, straight or askew, and a piste to the left of them or not.
+        LiftVisuals::World world;
+        const auto road = [](glm::vec2 a, glm::vec2 b)
+        { return LiftBoarding::KeepOut{ a, b, 5.0f, false, false, true }; };
+        u32 folded = 0;
+        for (const f32 askew : { 0.0f, 30.0f, -30.0f, 60.0f, -60.0f, 90.0f, -90.0f })
+        {
+            for (const bool piste : { false, true })
+            {
+                SCOPED_TRACE(std::format("{} {}", askew, piste));
+                std::vector<LiftBoarding::KeepOut> around{ road({ -170.0f, -4.0f - askew }, { 230.0f, -4.0f + askew }) };
+                if (piste)
+                    around.push_back({ { 0.0f, -80.0f }, { 0.0f, 120.0f }, 6.0f });
+                world.KeepOut = around;
+                ++world.KeepOutKey;
+                LiftVisuals::Present(*m_Scene, world, static_cast<f64>(Clock::Now(*m_Scene)), false);
+                ASSERT_EQ(world.Lines.size(), 2u);
+                std::array<std::vector<glm::vec2>, 2> queues;
+                sizet lift = 0;
+                for (const u64 id : world.Drawn)
+                {
+                    const auto& line = world.Lines.at(id);
+                    folded += line.Bottom.Head > 0;
+                    for (f32 back = 0.0f; back < std::min(line.Bottom.Queue.Length(), LiftBoarding::kQueueRoom); back += 1.0f)
+                    {
+                        const auto place = line.Bottom.Queue.At(back);
+                        EXPECT_LT(glm::distance(line.Stations[0].Ground.Within({ place.At.x, place.At.z }), { place.At.x, place.At.z }), 0.01f) << "no snow known under lift " << lift << " at " << back;
+                        const auto at = line.Stations[0].PointAt(place, line.Yaw);
+                        queues[lift].push_back({ at.x, at.z });
+                    }
+                    ++lift;
+                }
+                f32 nearest = 1e9f;
+                for (const glm::vec2 one : queues[0])
+                {
+                    for (const glm::vec2 other : queues[1])
+                        nearest = std::min(nearest, glm::distance(one, other));
+                }
+                EXPECT_GT(nearest, 2.0f) << "four people stand side by side in each";
+            }
+        }
+        EXPECT_GT(folded, 10u) << "control";
+    }
+
+    // A breather takes time: whoever has to ride another lift to get home still has it at the end of the run, with the
+    // margin everybody plans with. And nobody stops beside a run too narrow to stand aside.
+    TEST_F(KestrelGuests, ABreatherLeavesTheWayHomeAndNeedsRoom)
+    {
+        for (const u32 width : { 3'000u, 900u })
+        {
+            SCOPED_TRACE(width);
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+            StartWorld(*m_Scene);
+            Mountain mountain(*m_Scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Node(12, 60'000, 10'000);
+            mountain.Node(13, 60'000, 90'000);
+            mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+            mountain.Lift(102, 12, 13, "kestrel.lift.double_chair", 1'200);
+            mountain.Run(201, kHome, 10, 60, 1);
+            // Home takes two lifts from there: the second has to be reached before it closes.
+            mountain.Node(14, 90'000, 10'000);
+            mountain.Node(15, 90'000, 90'000);
+            mountain.Lift(103, 14, 15, "kestrel.lift.double_chair");
+            mountain.Run(203, 13, 14, 60, 1);
+            mountain.Run(202, 15, kHome, 60, 1);
+            mountain.Run(301, 11, 12, 600, 1, 0, 200, width);
+            Arrivals(*m_Scene, 900, 90, 10);
+            const u64 close = Clock::ConfigOf(*Clock::Find(*m_Scene)).LiftsCloseSecond;
+            // And one every few seconds at the top of the run in the hour in which it gets too late for it.
+            RunUntil(*m_Scene, close - 3'600);
+            for (u64 at = close - 3'600; at < close - 600; at += 4)
+            {
+                G::Guest& guest = OneVisitor(*m_Scene);
+                guest.Where = 11;
+                guest.Since = guest.WakeAt = at;
+                auto& wakes = G::Ensure(*m_Scene).Wakes;
+                const auto later = [](const G::Wake& a, const G::Wake& b)
+                { return a.At != b.At ? a.At > b.At : a.Id > b.Id; };
+                std::ranges::find(wakes, guest.Id, &G::Wake::Id)->At = at;
+                std::ranges::make_heap(wakes, later);
+            }
+            u32 breathers = 0, late = 0;
+            u64 shortest = ~0ull;
+            RunSampled(*m_Scene, At(18), [&]
+                       {
+                           const auto& guests = GuestsOf(*m_Scene);
+                           for (const G::Guest& guest : guests.Present)
+                           {
+                               if (guest.Act != G::Activity::Skiing || guest.Where != 301 || guest.Day.Standing != G::Halt::AfterBreather)
+                                   continue;
+                               ++breathers;
+                               // A few seconds are lost where its parts are rounded.
+                               EXPECT_TRUE(G::GetsHome(guests.Routing, G::TierOf(guest.Skill), G::HomeSlot(guests.Routing, G::NodeIndex(guests.Routing, kHome)),
+                                                       G::NodeIndex(guests.Routing, 12), guest.WakeAt, close, G::Tuning::kReturnMarginSeconds - 20));
+                               late += guest.WakeAt + 3'600 > close;
+                               shortest = std::min(shortest, close - std::min(close, guest.WakeAt));
+                           } });
+            std::cout << "[Breathers] " << breathers << ", in the last hour " << late << ", the last " << shortest << " s before the lifts close\n";
+            if (width == 3'000)
+            {
+                EXPECT_GT(breathers, 20u);
+                EXPECT_GT(late, 0u) << "control: somebody did late in the day";
+            }
+            else
+                EXPECT_EQ(breathers, 0u);
+        }
     }
 
     // A guest heads for the lift it chose: at a base area with a dozen connectors

@@ -83,7 +83,8 @@ namespace Kestrel::SkiClass
             constexpr f32 kSearchReach = 90.0f;
             for (const auto& k : keepOut)
             {
-                if (std::min(glm::distance(centre, k.A), glm::distance(centre, k.B)) <= kSearchReach + k.HalfWidth)
+                // By all of it: both ends of a long straight piece may be far away.
+                if (LiftBoarding::KeepOut{ k.A, k.B, k.HalfWidth }.Contains(centre, kSearchReach))
                     nearby.push_back(k);
             }
         }
@@ -187,25 +188,25 @@ namespace Kestrel::SkiClass
         {
             glm::vec2 middle = centre + side * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross)) +
                                Perpendicular(side) * (kGroupMetres * kColumn[group % kGroupsAcross]);
-            // If this additional group lands on a road or piste, search nearby clear slots around the school.
-            if (group > 0 && groupBlocked(middle, down, across))
+            // Not where another group already is, nor on a road or piste: then the nearest free place round the school.
+            const auto taken = [&](glm::vec2 at)
             {
-                constexpr i32 kTries = 16;
-                constexpr f32 kTwoPi = 6.283185307179586f;
-                const f32 ringDist = distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross + 1);
-                for (i32 t = 0; t < kTries; ++t)
-                {
-                    const f32 ang = std::atan2(side.x, side.y) + (t % 2 ? 1.0f : -1.0f) * static_cast<f32>((t + 1) / 2) * (kTwoPi / static_cast<f32>(kTries));
-                    const glm::vec2 cand = centre + glm::vec2(std::sin(ang), std::cos(ang)) * ringDist;
-                    const bool overlapsPrev = std::any_of(groupMiddles.begin(), groupMiddles.begin() + static_cast<std::ptrdiff_t>(group),
-                                                          [&](glm::vec2 prev)
-                                                          { return glm::distance(cand, prev) < kGroupMetres * 0.9f; });
-                    if (!overlapsPrev && !groupBlocked(cand, down, across))
-                    {
-                        middle = cand;
-                        break;
-                    }
-                }
+                return std::any_of(groupMiddles.begin(), groupMiddles.begin() + static_cast<std::ptrdiff_t>(group), [&](glm::vec2 other)
+                                   { return glm::distance(at, other) < kGroupMetres * 0.9f; });
+            };
+            bool found = group == 0 || (!taken(middle) && !groupBlocked(middle, down, across));
+            constexpr u32 kTries = 16;
+            for (u32 t = 0; !found && t < 4 * kTries; ++t)
+            {
+                const u32 turn = t % kTries;
+                const f32 angle = std::atan2(side.x, side.y) + (turn % 2 ? 1.0f : -1.0f) * static_cast<f32>((turn + 1) / 2) * (6.283185307179586f / static_cast<f32>(kTries));
+                const glm::vec2 at = centre + glm::vec2(std::sin(angle), std::cos(angle)) * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross + 1 + t / kTries));
+                if (taken(at))
+                    continue;
+                found = !groupBlocked(at, down, across);
+                // Without any free one, at least on no other group.
+                if (found || taken(middle))
+                    middle = at;
             }
             groupMiddles[group] = middle;
         }

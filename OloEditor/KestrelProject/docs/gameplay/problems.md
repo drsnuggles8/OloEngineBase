@@ -44,7 +44,7 @@ panel.
 | level | meaning | shown |
 |---|---|---|
 | Expected | as the player left it, or as the hour or the season wants it | at the thing only |
-| Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; the lift that holds everything up today while its queue is short; a road or piste that leaves too little room for the queue, so it folds tightly (#2377); or a piste that waits for its sweep while the lifts run | in the list |
+| Note | it will not fix itself: built and never opened, tested and never opened, not groomed to the end; the lift that holds everything up today while its queue is short; a road, a piste or another lift that leaves too little room for the queue, so it folds tightly (#2377); or a piste that waits for its sweep while the lifts run | in the list |
 | Warning | it costs guests' patience or money now: a long queue, a piste shut for want of snow or without a patrol, a building nobody gets to, a lift the wind stopped | in the list |
 | Serious | it does not work at all: a lift that does not run or has no way back, debt; and a hurt skier | in the list |
 

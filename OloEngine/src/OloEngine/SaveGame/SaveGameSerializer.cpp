@@ -1225,9 +1225,9 @@ namespace OloEngine
             }
             if (!module->LoadsSaveVersion(savedModule->SaveVersion))
             {
-                OLO_CORE_ERROR("[SaveGameSerializer] This save is {} save version {}; this build loads only version {}. Saves are "
-                               "not migrated. The scene is unchanged.",
-                               module->GetModuleName(), savedModule->SaveVersion, module->GetSaveVersion());
+                OLO_CORE_ERROR("[SaveGameSerializer] This save is {} save version {}; this build loads only version {}. "
+                               "The scene is unchanged.",
+                               module->GetModuleName(), savedModule->SaveVersion, module->DescribeLoadedSaveVersions());
                 return SaveGameRestoreResult::IncompatibleModuleVersion;
             }
             if (savedModule->Digest.has_value() != static_cast<bool>(module->GetStateDigest()))
