@@ -1052,10 +1052,9 @@ namespace Kestrel::Tests
         // 1. NotOpen -> cleared when tested & opened.
         EXPECT_TRUE(listed(Cause::NotOpen));
         ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
-        RunUntil(scene, At(9));
-        // 2. TestRun (finished test waiting to open) -> cleared when opened.
+        // 2. TestRun -> cleared when the test ends and the lift opens by itself.
         EXPECT_TRUE(listed(Cause::TestRun));
-        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+        RunUntil(scene, At(9));
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
         EXPECT_FALSE(listed(Cause::NotOpen));
         EXPECT_FALSE(listed(Cause::TestRun));

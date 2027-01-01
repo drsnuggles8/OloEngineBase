@@ -2252,7 +2252,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(shade.Meals, 30u) << "only the seats inside";
         EXPECT_EQ(sun.Meals, 70u);
         EXPECT_GT(sun.Mood / sun.Meals, shade.Mood / shade.Meals);
-        EXPECT_EQ(shade.Stays, G::Tuning::kBreak + G::Tuning::kViewBreak / 2);
+        EXPECT_EQ(shade.Stays, G::Tuning::kBreak);
         EXPECT_EQ(sun.Stays, G::Tuning::kBreak + G::Tuning::kSunBreak + G::Tuning::kViewBreak / 2);
     }
 

@@ -248,8 +248,9 @@ Before the player pays for a hut or restaurant, the tool's line shows beside the
   whichever was more (`Guests::PassesNear`). One guest counts each time.
 
 What the preview shows is what the building gets: open food stops ask the same function once a day and after every change on the mountain.
-On a terrace in the shade nobody sits. In the sun a break lasts 3 minutes longer and the mood gains 12, a view of 100 adds 2 minutes
-and 10, a smaller one its share (`Guests::Tuning`, first values for the owner's playtest). Nobody stays so long that they miss the way home.
+On a terrace in the shade nobody sits. In the sun there a break lasts 3 minutes longer and the mood gains 12, a view of 100 adds 2 minutes
+and 10, a smaller one its share (`Guests::Tuning`, first values for the owner's playtest). Inside only the view cheers up, and nobody stays
+longer: one hut must stay enough for the first weekend with one tow. Nobody stays so long that they miss the way home.
 
 ### Extending a hut
 

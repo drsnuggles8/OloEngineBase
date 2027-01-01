@@ -1168,8 +1168,9 @@ namespace Kestrel::Guests
             HeadHome(context, guest, at, node, home, homeNode);
         }
 
-        // What sun and view do for a guest who sits down (#2318): a better mood, and how many seconds
-        // longer it stays, none when that would keep it from getting home.
+        // What sun and view do for a guest who sits down (#2318): a better mood, and how many seconds longer it
+        // stays on the terrace, none when that would keep it from getting home. Inside nobody stays longer: one
+        // hut must be enough for the first weekend.
         u32 Enjoy(Context& context, Guest& guest, Seat seat, u64 at)
         {
             const RoutingCache& cache = context.Guests.Routing;
@@ -1178,7 +1179,9 @@ namespace Kestrel::Guests
                 return 0;
             // Nobody sits outside without the sun (TerraceState::NoSun).
             AddMood(context.Guests, guest, (seat.Outside ? Tuning::kSunMood : 0) + Tuning::kViewMood * static_cast<i32>(spot->View) / 100);
-            const u32 longer = (seat.Outside ? Tuning::kSunBreak : 0) + Tuning::kViewBreak * spot->View / 100;
+            if (!seat.Outside)
+                return 0;
+            const u32 longer = Tuning::kSunBreak + Tuning::kViewBreak * spot->View / 100;
             const u32 node = NodeIndex(cache, guest.Where), homeNode = NodeIndex(cache, guest.Home);
             const u32 home = homeNode == kUnreachable && !cache.SharedHome ? kUnreachable : HomeSlot(cache, homeNode);
             const u64 close = CloseOf(context.Config, at), until = at + Tuning::kBreak + longer;
