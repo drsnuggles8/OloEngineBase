@@ -77,6 +77,14 @@ with the same number of flakes in each cubic metre. `MotionStreaks` draws each p
 the last frame. Without them, at 30 frames a second a flake jumps farther than its neighbours are away, and
 the eye sees snow that rises although every flake falls.
 
+Three settings make heavy snow look like a storm without more particles
+([PrecipitationVeil.h](../../OloEngine/src/OloEngine/Precipitation/PrecipitationVeil.h)). They grow with the intensity:
+nothing up to 0.25, about a quarter at 0.5, all at 1. `StormFlakeSize` makes the flakes larger. `StormVeil` hangs two
+sheets of blurred falling snow 30 and 55 m before the camera. `StormHaze` thickens the fog in banks that cross the land
+with the wind, at 8 to 25 m/s. The fog pass draws the last two at half resolution, so they need the scene's fog. A sheet
+moves as a flake in the middle of the picture would, held and carried the same way, so it never climbs either.
+Everything stands while the weather is paused.
+
 ## Where the trees stop
 
 A plant stops evaluating the wind where its largest sway covers less than half a pixel. The distance
@@ -97,6 +105,8 @@ Ray-traced vegetation does not use the reach: its snapshots already refresh by t
 - `WindFrameOrderTest.cpp`: a frame's presentation, foliage and particles take one wind of that
   frame, an edit of either settings copy reaches all of them, and an emitter and the snow share
   one volume.
+- `PrecipitationVeilTest.cpp`: how much of a storm each strength has, and that its sheets go down the picture at every
+  tilt, frame rate and camera movement and stand in a pause.
 - `WeatherPauseTest.cpp`: the published wind and `Scene::GetWindField()` stand while the weather is
   paused, by the scene's pause and by a game's, and go on without a jump.
 - `FoliageWindShaderTest.cpp`: the GLSL and C++ formulas agree, the volume is made only for its

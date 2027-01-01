@@ -108,7 +108,15 @@ The strategy camera has no lens that gets wet: `KestrelStart.olo`, `KestrelShell
 `KestrelStress.olo` switch the flakes and streaks across the picture off, and a change from rain to
 snow keeps them off (#2204). The same scenes keep the snow falling down the picture (`FallsDownTheScreen`, #2308): from a
 camera that looks steeply down, pulls back, zooms out or tilts, no flake climbs. Flakes go along with the camera, and up to
-3 m/s of its way leads past them. `KestrelSnowfallVisualEvidenceTest.cpp` follows every flake in the picture. The mountains shade the valley at their true size. Around midwinter the
+3 m/s of its way leads past them. `KestrelSnowfallVisualEvidenceTest.cpp` follows every flake in the picture.
+
+Snowfall has three strengths to the eye (#2308), by the water that falls in a day where the camera looks. Below about 6 mm
+there are a few flakes. Around 11 mm it snows steadily. From about 20 mm it is a storm: larger flakes, blurred snow
+falling in the middle distance, and banks of haze that hide the mountain and let it out again. The haze outside the banks is
+the scene's own for snowfall. `KestrelStart.olo` and `KestrelShell.olo` set it (`StormFlakeSize`, `StormVeil`, `StormHaze`),
+and it changes nothing but the picture. `OLO_KESTREL_STORMS=gl` or `vulkan` makes a film strip of each strength.
+
+The mountains shade the valley at their true size. Around midwinter the
 base lies in their shadow for much of the day, so its snow is evenly dark then.
 
 ## Verification
