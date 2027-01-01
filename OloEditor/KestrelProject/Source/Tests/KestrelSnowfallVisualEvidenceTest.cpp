@@ -286,5 +286,254 @@ namespace Kestrel::Tests
                     EXPECT_GT(risingInAll, 1000u) << "control: as it was, snow climbs";
             }
         }
+
+        // What falls, as the eye has it: a spot or a streak, in pixels from the picture's middle, y up.
+        struct Shape
+        {
+            glm::vec2 Tail{};
+            glm::vec2 Head{};
+        };
+
+        std::vector<Shape> ShapesOf(const SnowfallReading& reading, const f32 streakSeconds)
+        {
+            constexpr f32 kSmallest = 1.5f; // pixels across; smaller ones nobody follows
+            constexpr f32 kHalf = 0.5f * static_cast<f32>(kCaptureHeight);
+            std::vector<Shape> shapes;
+            for (const auto& flake : reading.Flakes)
+            {
+                const auto head = reading.OnScreen(flake);
+                if (!head || flake.InitialVelocitySize.w * kHalf / (head->z * reading.View.TanHalfFov) < kSmallest)
+                    continue;
+                // Drawn in its own plane (ParticleBillboardGPUVertex.glsl).
+                const glm::vec3 way = glm::vec3(flake.VelocityMaxLifetime) * streakSeconds;
+                const glm::vec2 course = glm::vec2(glm::dot(way, reading.View.Right), glm::dot(way, reading.View.Up)) * (kHalf / (head->z * reading.View.TanHalfFov));
+                const glm::vec2 at = glm::vec2(*head) * kHalf;
+                shapes.push_back({ at - course, at });
+            }
+            return shapes;
+        }
+
+        // The eye takes the nearest shape of the next picture for the one it followed (apparent motion): a
+        // spot for the nearest spot, a streak for the one that begins where it ended.
+        struct Followed
+        {
+            u32 Seen = 0;
+            u32 Rising = 0;
+            u32 RisingByMiddle = 0; // the harder question: whatever is nearest, streak or not
+
+            void Count(const std::vector<Shape>& before, const std::vector<Shape>& now)
+            {
+                constexpr f32 kUp = 1.0f; // pixels
+                const auto middle = [](const Shape& shape)
+                { return 0.5f * (shape.Tail + shape.Head); };
+                for (const auto& was : before)
+                {
+                    const Shape* next = nullptr;
+                    const Shape* beside = nullptr;
+                    f32 nearest = 1e9f;
+                    f32 nearestMiddle = 1e9f;
+                    for (const auto& is : now)
+                    {
+                        if (const f32 away = glm::distance(was.Head, is.Tail); away < nearest)
+                        {
+                            nearest = away;
+                            next = &is;
+                        }
+                        if (const f32 away = glm::distance(middle(was), middle(is)); away < nearestMiddle)
+                        {
+                            nearestMiddle = away;
+                            beside = &is;
+                        }
+                    }
+                    if (!next)
+                        continue;
+                    ++Seen;
+                    Rising += middle(*next).y - middle(was).y > kUp ? 1u : 0u;
+                    RisingByMiddle += middle(*beside).y - middle(was).y > kUp ? 1u : 0u;
+                }
+            }
+        };
+
+        // Every flake fell, and still a tenth of them seemed to rise: at the owner's 16 to 30 pictures a second
+        // one jumped farther than its neighbours are away, and the eye took another for it. The test above
+        // follows each flake by its place in the buffer, which no eye can (owner, 1 January 2027).
+        TEST(KestrelSnowfallVisualEvidence, NoFlakeSeemsToClimbAtAnyFrameRate)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_SNOWFALL");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_SNOWFALL=vulkan or gl, in a process of its own";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+            const bool film = Env::Get("OLO_KESTREL_SNOWFALL_FILM").value_or("") == "1";
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL snowfall at a low frame rate"));
+            Ref<Scene> scene;
+            ASSERT_NO_FATAL_FAILURE(OpenValley(scene));
+            ASSERT_NO_FATAL_FAILURE(AdvanceToAWinterDay(*scene, 10, 11));
+            for (int i = 0; i < 12; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f });
+
+            struct Sky
+            {
+                const char* Name;
+                f32 TemperatureC;
+                f32 Millimetres;
+                f32 Wind;
+                f32 Gust;
+            };
+            constexpr Sky kLight{ "Light", -6.0f, 3.0f, 3.0f, 6.0f };
+            constexpr Sky kSnowfall{ "Snowfall", -6.0f, 11.0f, 5.0f, 12.0f };
+            constexpr Sky kStorm{ "Storm", -6.0f, 30.0f, 20.0f, 32.0f };
+            constexpr Sky kSleet{ "Sleet", 1.0f, 11.0f, 5.0f, 12.0f };
+            constexpr Sky kRain{ "Rain", 6.0f, 11.0f, 5.0f, 12.0f };
+            enum class When
+            {
+                Watched,
+                AfterAnAdvance,
+                Paused
+            };
+            struct Case
+            {
+                const Sky* Weather;
+                u32 PicturesASecond;
+                When At = When::Watched;
+                f32 Distance = 100.0f;
+                f32 Tilt = 36.0f;
+            };
+            const Case cases[] = {
+                { &kLight, 30 }, { &kLight, 18 }, { &kSnowfall, 60 }, { &kSnowfall, 30 }, { &kSnowfall, 18 }, { &kStorm, 60 }, { &kStorm, 30 }, { &kStorm, 18 },
+                { &kSleet, 30 }, { &kSleet, 18 }, { &kRain, 30 }, { &kRain, 18 }, { &kSnowfall, 30, When::AfterAnAdvance }, { &kStorm, 18, When::AfterAnAdvance },
+                { &kSnowfall, 30, When::Paused }, { &kStorm, 18, When::Paused }, { &kSnowfall, 30, When::Watched, 1000.0f, 62.0f }, { &kStorm, 18, When::Watched, 30.0f, 27.0f },
+            };
+            const auto blow = [&](const Sky& wanted)
+            {
+                auto* weather = Weather::Find(*scene);
+                ASSERT_NE(weather, nullptr);
+                for (auto* sky : { &weather->Today.Station, &weather->Today.Summit })
+                {
+                    sky->TemperatureC = wanted.TemperatureC;
+                    sky->WindMetresPerSecond = wanted.Wind;
+                    sky->GustMetresPerSecond = wanted.Gust;
+                    sky->PrecipitationMm = wanted.Millimetres;
+                    sky->CloudFraction = 0.8f;
+                }
+                weather->Today.PrecipitationStartHour = 0;
+                weather->Today.PrecipitationHours = 24;
+            };
+
+            StartPicture(*scene);
+            Entity camera = scene->GetPrimaryCameraEntity();
+            ASSERT_TRUE(camera);
+            auto& lens = camera.GetComponent<CameraComponent>().Camera;
+            struct RestoreClock
+            {
+                ~RestoreClock()
+                {
+                    Time::ClearMockTime();
+                }
+            } restoreClock;
+            f32 now = Time::GetTime();
+            const auto frame = [&](const f32 step)
+            {
+                now += step;
+                Time::SetMockTime(now);
+                device.Frame([&]()
+                             {
+                    WinterLook::Present(*scene, step);
+                    scene->OnUpdateRuntime(Timestep{ step }); });
+            };
+            const auto choose = [&](u32 speed)
+            {
+                const auto receipt = scene->GetGameState().Commands.Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
+                ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            };
+            const auto view = [&]()
+            {
+                const auto& at = camera.GetComponent<TransformComponent>();
+                return PrecipitationView::FromMatrices(at.Translation, glm::inverse(at.GetTransform()), lens.GetProjection());
+            };
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/snowfall" / *mode;
+            std::filesystem::create_directories(directory);
+            const glm::vec3 focus = scene->AbsoluteToRebased(FirstDescent::OverlookTarget());
+            const StrategyCameraSettings limits{ glm::vec2(-4990.0f), glm::vec2(4990.0f) };
+            const auto& wind = scene->GetWindSettings().Direction;
+            const f32 yaw = std::atan2(-wind.x, -wind.z);
+            for (int i = 0; i < kWarmupFrames; ++i)
+                frame(kStep);
+
+            const auto authored = scene->GetPrecipitationSettings();
+            ASSERT_GT(authored.SnowFallSpeed, 0.0f);
+            ASSERT_TRUE(authored.MotionStreaks);
+            u32 snowRisingBefore = 0;
+            for (const bool mended : { false, true })
+            {
+                for (const auto& shot : cases)
+                {
+                    const f32 step = 1.0f / static_cast<f32>(shot.PicturesASecond);
+                    ASSERT_NO_FATAL_FAILURE(blow(*shot.Weather));
+                    ASSERT_NO_FATAL_FAILURE(choose(Clock::kWatchSpeed));
+                    StrategyCameraRig rig;
+                    rig.LookFrom(limits, focus, yaw, glm::radians(shot.Tilt), shot.Distance);
+                    auto& at = camera.GetComponent<TransformComponent>();
+                    at.Translation = rig.GetPose().Position;
+                    at.SetRotationEuler(rig.GetPose().Rotation);
+                    scene->GetPrecipitationSettings().SnowFallSpeed = mended ? authored.SnowFallSpeed : 0.0f;
+                    scene->GetPrecipitationSettings().MotionStreaks = mended;
+                    for (u32 i = 0; i < 18 * 20; ++i) // as long as a flake lives
+                        frame(0.05f);
+                    if (shot.At == When::AfterAnAdvance)
+                    {
+                        const u64 tomorrow = (Clock::Now(*scene) / kSecondsPerDay + 1) * kSecondsPerDay + 11 * 3600;
+                        const auto receipt = scene->GetGameState().Commands.Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ tomorrow, 0, 0 });
+                        ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+                        for (u32 i = 0; i < 600 && Clock::Now(*scene) < tomorrow; ++i)
+                            frame(step);
+                        ASSERT_GE(Clock::Now(*scene), tomorrow);
+                        ASSERT_NO_FATAL_FAILURE(blow(*shot.Weather));
+                    }
+                    if (shot.At == When::Paused)
+                        ASSERT_NO_FATAL_FAILURE(choose(0));
+                    for (u32 i = 0; i < 3; ++i)
+                        frame(step);
+
+                    const auto& falling = scene->GetPrecipitationSettings();
+                    ASSERT_TRUE(falling.Enabled) << shot.Weather->Name << ": nothing falls";
+                    const char* when = shot.At == When::Paused ? "_Paused" : shot.At == When::AfterAnAdvance ? "_AfterAnAdvance" : "";
+                    const std::string name = std::format("Eye_{}_{}{}_{:.0f}m_{}", shot.Weather->Name, shot.PicturesASecond, when, shot.Distance, mended ? "Now" : "Before");
+                    const f32 streak = falling.MotionStreaks ? step : 0.0f;
+                    Followed followed;
+                    sizet shapes = 0;
+                    auto before = ShapesOf(SnowfallReading::Take(view(), kAspect), streak);
+                    for (u32 i = 0; i < 60; ++i)
+                    {
+                        frame(step);
+                        if (i % 6 < 2) // two pictures in a row, ten times in the 60
+                        {
+                            auto seen = ShapesOf(SnowfallReading::Take(view(), kAspect), streak);
+                            if (i % 6 == 1)
+                            {
+                                followed.Count(before, seen);
+                                shapes += seen.size();
+                            }
+                            before = std::move(seen);
+                        }
+                        if (film && shot.PicturesASecond == 30 && shot.At == When::Watched && shot.Distance < 500.0f)
+                            ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{:03}.jpg", name, i), ReadUIComposite()));
+                    }
+                    (void)CaptureUIComposite(directory / (name + ".png"));
+                    const auto air = PrecipitationSystem::GetStatistics();
+                    const auto percent = [&](u32 of)
+                    { return 100.0 * of / std::max(followed.Seen, 1u); };
+                    std::cout << std::format("[Snowfall] {} {} type {} strength {:.2f}: {} shapes in the picture; {:.2f} % seem to rise ({:.2f} % by their middles); {} near, {} far, {:.2f} ms\n", *mode, name,
+                                             static_cast<u32>(falling.Type), falling.Intensity, shapes / 10, percent(followed.Rising), percent(followed.RisingByMiddle), air.NearFieldAlive, air.FarFieldAlive, air.GPUTimeMs);
+                    EXPECT_GT(followed.Seen, 50u) << name;
+                    if (mended)
+                        EXPECT_EQ(followed.Rising, 0u) << name;
+                    else if (falling.Type == PrecipitationType::Snow && shot.At != When::Paused)
+                        snowRisingBefore += followed.Rising;
+                }
+            }
+            EXPECT_GT(snowRisingBefore, 1000u) << "control: at 6 m/s and without streaks the snow seems to rise";
+        }
     } // namespace
 } // namespace Kestrel::Tests

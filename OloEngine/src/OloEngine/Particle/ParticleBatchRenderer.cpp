@@ -66,7 +66,8 @@ namespace OloEngine
             f32 NearClip = 0.1f;             // offset 40
             f32 FarClip = 1000.0f;           // offset 44
             glm::vec2 ViewportSize{};        // offset 48 (align 8)
-            f32 Pad1[2]{};                   // offset 56 (pad to 64)
+            f32 StreakSeconds = 0.0f;        // offset 56 (GPU billboards only)
+            f32 Pad1{};                      // offset 60 (pad to 64)
         };
         static_assert(sizeof(ParticleParamsData) == 64, "ParticleParamsData must be 64 bytes for std140");
 
@@ -399,7 +400,7 @@ namespace OloEngine
     }
 
     // Upload shared particle params UBO and rebind camera + params UBOs
-    static void UploadParticleParams(bool hasTexture)
+    static void UploadParticleParams(bool hasTexture, f32 streakSeconds = 0.0f)
     {
         auto& params = s_Data.ParticleParamsBuffer;
         params.CameraRight = s_Data.CameraRight;
@@ -410,6 +411,7 @@ namespace OloEngine
         params.NearClip = s_Data.SoftParams.NearClip;
         params.FarClip = s_Data.SoftParams.FarClip;
         params.ViewportSize = s_Data.SoftParams.ViewportSize;
+        params.StreakSeconds = streakSeconds;
         s_Data.ParticleParamsUBO->SetData(&params, sizeof(params));
 
         // Re-bind UBOs (ScenePass CommandDispatch may overwrite binding points)
@@ -675,7 +677,8 @@ namespace OloEngine
     }
 
     void ParticleBatchRenderer::RenderGPUBillboards(GPUParticleSystem& gpuSystem,
-                                                    const Ref<Texture2D>& texture)
+                                                    const Ref<Texture2D>& texture,
+                                                    const f32 streakSeconds)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -686,7 +689,7 @@ namespace OloEngine
 
         // Populate ParticleParams UBO
         bool hasTexture = (texture != nullptr);
-        UploadParticleParams(hasTexture);
+        UploadParticleParams(hasTexture, streakSeconds);
 
         // Bind GPU billboard shader -- the OIT variant inside the OIT pass, the
         // same choice every particle draw makes.

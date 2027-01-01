@@ -309,6 +309,8 @@ namespace OloEngine
             // So is how it is looked at: from above, wind must not carry flakes up the screen.
             defaults.WindDriftLimit = precip.WindDriftLimit;
             defaults.FallsDownTheScreen = precip.FallsDownTheScreen;
+            defaults.SnowFallSpeed = precip.SnowFallSpeed;
+            defaults.MotionStreaks = precip.MotionStreaks;
             precip = defaults;
         }
         precip.Enabled = b.PrecipitationEnabled;

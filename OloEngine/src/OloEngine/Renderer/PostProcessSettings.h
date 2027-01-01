@@ -1827,6 +1827,13 @@ namespace OloEngine
         // and none does because the camera pulls back or tilts (PrecipitationView.h). Off: it falls
         // through the world as it is, also up the picture below the point straight under the camera.
         bool FallsDownTheScreen = false;
+        // Metres a second snow and sleet fall; 0: as gravity and drag have it, about 6. Real flakes fall at
+        // 1 to 2. What falls farther in a frame than its neighbour is away seems to go any way, also up.
+        // As many fall through the picture as without it: they stay longer, so fewer are let go.
+        f32 SnowFallSpeed = 0.0f;
+        // Draws each particle as the way it came since the last frame, as a film does, so that the next
+        // picture begins where this one ends: at a low frame rate the eye can follow it.
+        bool MotionStreaks = false;
         f32 DragCoefficient = 0.3f;
         f32 TurbulenceStrength = 0.8f;
         f32 TurbulenceFrequency = 0.5f;
