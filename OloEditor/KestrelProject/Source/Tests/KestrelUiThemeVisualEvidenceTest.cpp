@@ -358,8 +358,9 @@ namespace Kestrel::Tests
                         (void)capture(themeCase, { 14, "NewGame" }, 0);
             }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
+            const bool noticesOnly = Env::Get("OLO_KESTREL_THEME_NOTICES") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly || namesOnly || buildingsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : noticesOnly || problemsOnly || namesOnly || buildingsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -384,7 +385,7 @@ namespace Kestrel::Tests
             for (int i = 0; i < 4; ++i)
                 scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
 
-            if (Env::Get("OLO_KESTREL_THEME_NOTICES") == "1")
+            if (noticesOnly)
             {
                 // Messages panel (Events) with Clear all & per-row dismiss across all 4 themes at 100% and 200% text.
                 for (const ThemeCase& themeCase : kThemes)

@@ -269,44 +269,60 @@ namespace Kestrel::Tests
             ASSERT_TRUE(door.has_value());
             const u64 place = A::Pack(*door);
 
-            // Seed 4 staggered guests in Errand::Paying at this ticket office.
+            // Four who come one after the other, and a coachload in the same second. Each walks up, pays and goes on.
             const u64 baseNow = Clock::Now(*scene);
-            auto& guests = Guests::Ensure(*scene);
-            guests.Present.Reset();
-            for (u32 i = 0; i < 4; ++i)
+            const u64 there = *A::WalkSeconds(*valley, A::Places::kStop, *door), on = *A::WalkSeconds(*valley, *door, station);
+            const auto people = [&](f64 now)
             {
-                Guests::Guest g{};
-                g.Id = Lifts::kGuestRiderBit | (500 + i);
-                g.Act = Guests::Activity::Waiting;
-                g.About = Guests::Errand::Paying;
-                g.Where = place;
-                g.Since = baseNow + 6 * i;
-                g.WakeAt = baseNow + 60 + 6 * i;
-                guests.Present.Add(g);
-            }
-            ++guests.Revision;
+                auto& guests = Guests::Ensure(*scene);
+                guests.Present.Reset();
+                for (u32 i = 0; i < 28; ++i)
+                {
+                    const u64 arrives = baseNow + (i < 4 ? 5 * i : 24);
+                    Guests::Guest g{};
+                    g.Id = Lifts::kGuestRiderBit | (500 + i);
+                    const bool comes = now < static_cast<f64>(arrives), pays = !comes && now < static_cast<f64>(arrives + A::Tuning::kPaySeconds);
+                    g.Act = pays ? Guests::Activity::Waiting : Guests::Activity::Walking;
+                    g.About = comes ? Guests::Errand::Office : pays ? Guests::Errand::Paying
+                                                                    : Guests::Errand::Station;
+                    g.Where = comes ? A::Pack(A::Places::kStop) : place;
+                    g.Destination = comes ? place : pays ? 0
+                                                         : A::Pack(station);
+                    g.Since = comes ? arrives - there : pays ? arrives
+                                                             : arrives + A::Tuning::kPaySeconds;
+                    g.WakeAt = comes ? arrives : pays ? arrives + A::Tuning::kPaySeconds
+                                                      : arrives + A::Tuning::kPaySeconds + on;
+                    guests.Present.Add(g);
+                }
+                ++guests.Revision;
+            };
 
-            // Camera 15 m away on the window/approach side, slightly elevated to see the wall and all 4 guests.
-            const glm::vec2 door2 = Metres(*door);
-            const glm::vec2 out2 = glm::normalize(stop2 - glm::vec2(officeCenter.x, officeCenter.z));
-            const glm::vec3 target(door2.x, groundAt(door2) + 1.4f, door2.y);
-            const glm::vec2 eye2 = door2 + out2 * 14.0f + glm::vec2(-out2.y, out2.x) * 5.0f;
-            const View officeView{ "Office", { eye2.x, groundAt(eye2) + 4.5f, eye2.y }, target };
+            // Before its windows, as the player looks at them: a little from the side and from above.
+            const auto before = [&](f32 x, f32 z)
+            { return glm::vec2(officeCenter.x + x, officeCenter.z + z); };
+            const View officeView{ "Office", onGround(before(9.0f, 15.0f)) + glm::vec3(0.0f, 4.5f, 0.0f), onGround(before(0.0f, 4.0f)) + glm::vec3(0.0f, 1.2f, 0.0f) };
 
-            // Capture 12 frames over 30 s (from baseNow + 48 s to baseNow + 75.5 s, 2.5 s apart).
+            C::DrawBuildings(*scene); // the application does it for the game
             auto& clk = Clock::Ensure(*scene);
             std::filesystem::create_directories(directory / "office");
-            for (u32 f = 0; f < 12; ++f)
+            // First the walk up, then thirty seconds at the windows, then the way on.
+            constexpr std::array<f64, 16> kSeconds{ -6.0, 2.0, 12.0, 20.0, 26.0, 28.5, 31.0, 33.5, 36.0, 38.5, 41.0, 43.5, 46.0, 60.0, 82.0, 90.0 };
+            f64 shown = kSeconds[0] - 1.0;
+            for (sizet f = 0; f < kSeconds.size(); ++f)
             {
-                const f64 targetSec = static_cast<f64>(baseNow) + 48.0 + 2.5 * static_cast<f64>(f);
-                const u64 whole = static_cast<u64>(targetSec) / 60 * 60;
-                const u64 owed = static_cast<u64>((targetSec - static_cast<f64>(whole)) * 1'000'000.0);
-                clk.State.Now = whole;
-                clk.Pacing.OwedMicroseconds = owed;
-                clk.Pacing.Speed = 0;
-                for (int w = 0; w < 3; ++w)
+                // The seconds between two pictures pass, as they do in the game.
+                for (shown = std::max(shown, kSeconds[f] - 1.0); shown < kSeconds[f] + 0.05; shown += 0.1)
+                {
+                    const f64 now = static_cast<f64>(baseNow) + std::min(shown, kSeconds[f]);
+                    const u64 tick = static_cast<u64>(now) / 60 * 60;
+                    clk.State.Now = tick;
+                    clk.Pacing.OwedMicroseconds = static_cast<u64>((now - static_cast<f64>(tick)) * 1'000'000.0);
+                    clk.Pacing.Speed = 0;
+                    clk.Pacing.LastRunningSpeed = Clock::kWatchSpeed;
+                    people(now);
                     ASSERT_NO_FATAL_FAILURE(device.Frame([&]()
-                                                         { frame(officeView, 1.0f / 60.0f); }));
+                                                         { frame(officeView, 0.1f); }));
+                }
                 const auto file = directory / "office" / std::format("{:02}.png", f);
                 const auto pixels = CaptureUIComposite(file);
                 ASSERT_FALSE(pixels.empty()) << file.string();
