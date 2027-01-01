@@ -36,17 +36,17 @@ namespace
                 const f32 r = std::sqrt((static_cast<f32>(i) + 0.5f) / kRays);
                 const f32 turn = 2.0f * std::numbers::pi_v<f32> * (static_cast<f32>(j) + 0.5f) / kRays;
                 const glm::vec3 way = side * (r * std::cos(turn)) + other * (r * std::sin(turn)) + normal * std::sqrt(1.0f - r * r);
-                f32 near = 0.0f;
-                f32 far = 1e9f;
+                f32 enter = 0.0f;
+                f32 leave = 1e9f;
                 for (i32 axis = 0; axis < 3; ++axis)
                 {
                     const f32 inverse = 1.0f / (std::abs(way[axis]) > 1e-9f ? way[axis] : 1e-9f);
                     const f32 a = (-half[axis] - position[axis]) * inverse;
                     const f32 b = (half[axis] - position[axis]) * inverse;
-                    near = std::max(near, std::min(a, b));
-                    far = std::min(far, std::max(a, b));
+                    enter = std::max(enter, std::min(a, b));
+                    leave = std::min(leave, std::max(a, b));
                 }
-                met += near < far ? 1u : 0u;
+                met += enter < leave ? 1u : 0u;
             }
         }
         return static_cast<f32>(met) / static_cast<f32>(kRays * kRays);

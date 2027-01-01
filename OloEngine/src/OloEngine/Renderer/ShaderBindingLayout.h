@@ -2934,6 +2934,7 @@ namespace OloEngine
             // w = weight. Appended after RenderBounds so GTAO_Denoise.comp's
             // shorter prefix is unaffected.
             glm::vec4 WideAOParams{ 0.0f, 0.70f, 0.0f, 1.0f };
+            glm::vec4 WideUp{ 0.0f, 1.0f, 0.0f, 0.0f }; // xyz = the world's up in view space, w reserved
 
             static constexpr u32 GetSize()
             {
@@ -3221,11 +3222,11 @@ namespace OloEngine
     static_assert(sizeof(UBOStructures::SelectionOutlineUBO) % 16 == 0, "SelectionOutlineUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::SelectionOutlineUBO) == 304, "SelectionOutlineUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::GTAOUBO) % 16 == 0, "GTAOUBO size must be 16-byte aligned for std140");
-    // 208 since issue #2359 appended WideAOParams vec4 (was 192 after #1537,
+    // 224 since issue #2359 appended WideAOParams and WideUp (was 192 after #1537,
     // 176 after #683, 160 originally). Appended, never inserted —
     // GTAO_Denoise.comp declares a shorter PREFIX of the same GTAOParams block,
     // so an insertion would relayout every field it reads with no build error.
-    static_assert(sizeof(UBOStructures::GTAOUBO) == 208, "GTAOUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::GTAOUBO) == 224, "GTAOUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::JumpFloodUBO) % 16 == 0, "JumpFloodUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::JumpFloodUBO) == 48, "JumpFloodUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::SHCoefficientsUBO) % 16 == 0, "SHCoefficientsUBO size must be 16-byte aligned for std140");

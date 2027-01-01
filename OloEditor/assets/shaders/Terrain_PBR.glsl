@@ -675,7 +675,7 @@ void main()
         o_ViewNormal = octEncode(normalize(mat3(u_View) * snowFilledN));
         return;
     }
-    ao *= oloTerrainOvercastShape(snowFilledN, snowWeight);
+    ao *= oloTerrainOvercastShape(snowFilledN, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, snowWeight);
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);

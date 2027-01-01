@@ -65,6 +65,9 @@ layout(std140, binding = 28) uniform GTAOParams
     // y = falloff range, z = thin-occluder compensation, w = weight.
     // Appended after u_RenderBounds so GTAO_Denoise.comp's prefix is unaffected.
     vec4 u_WideAOParams;
+
+    // xyz = the world's up in view space (#2359), w reserved.
+    vec4 u_WideUp;
 };
 
 // ---------------------------------------------------------------------------
@@ -476,7 +479,10 @@ void main()
     float projScale = 1.0 / u_NDCToViewMul.x; // = proj[0][0] / 2
     float pixelRadius = u_EffectRadius * projScale * float(u_ScreenWidth) / abs(pixCenterPos.z);
     float wideRadius = u_WideAOParams.x;
-    float widePixelRadius = (wideRadius > u_EffectRadius)
+    // The wide shade is for the ground. On a bough or a coat it would only count what the near steps
+    // and the material already have, and a spruce would turn black.
+    float liesFlat = smoothstep(0.35, 0.75, dot(viewNormal, u_WideUp.xyz));
+    float widePixelRadius = (wideRadius > u_EffectRadius && liesFlat > 0.0)
                                 ? (wideRadius * projScale * float(u_ScreenWidth) / abs(pixCenterPos.z))
                                 : 0.0;
 
@@ -648,7 +654,7 @@ void main()
             float wideMaxPx = min(widePixelRadius, float(u_ScreenWidth) * 0.25);
             float wideFalloff = max(u_WideAOParams.y, 0.05);
             float wideThinScale = 1.0 + u_WideAOParams.z;
-            float wideStrength = u_WideAOParams.w;
+            float wideStrength = u_WideAOParams.w * liesFlat;
 
             for (int wStep = 0; wStep < 2; wStep++)
             {

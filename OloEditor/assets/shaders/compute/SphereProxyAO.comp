@@ -30,6 +30,10 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 // Mirror AmbientOccluders::kMaxBoxes and kReachPerHeight.
 #define OLO_SPA_MAX_BOXES   256
 #define OLO_SPA_REACH       1.25
+// What is hidden counts for more than its share, or a wall would hardly show on snow this bright:
+// the tone curve is flat up there. And however many stand together, some light comes in.
+#define OLO_SPA_BOX_DEPTH   3.4
+#define OLO_SPA_BOX_FLOOR   0.30
 #define OLO_SPA_PI          3.14159265358979
 // Mirrors SphereProxyAO::kSelfOcclusionFadeWidth.
 #define OLO_SPA_SELF_FADE   0.15
@@ -295,18 +299,19 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     mat3 toBox = transpose(mat3(axisX, cross(axisZ.xyz, axisX), axisZ.xyz));
     vec3 p = toBox * (position - centerDensity.xyz);
     vec3 n = toBox * normal;
+    // The shade lies on the ground, uphill too. Coats, boughs, walls and eaves have their own.
+    float lies = smoothstep(0.35, 0.75, n.y) * (1.0 - smoothstep(0.38, 0.55, 0.5 + 0.5 * p.y / halfSize.y));
 
     vec3 outside = max(abs(p) - halfSize, vec3(0.0));
     // AmbientOccluders::Reach.
     float t = clamp((length(outside) / (2.0 * halfSize.y * OLO_SPA_REACH) - 0.3) / 0.7, 0.0, 1.0);
-    float shade = centerDensity.w * (1.0 - t * t * (3.0 - 2.0 * t));
+    float shade = lies * centerDensity.w * (1.0 - t * t * (3.0 - 2.0 * t));
     if (shade <= 0.0)
         return 0.0;
     if (outside.x + outside.z <= 0.0)
     {
-        // Between the feet of a mast: the ground there looks up into it, as far as it lets light
-        // through at all. Inside a house are its own floors, which this says nothing about.
-        shade *= (1.0 - centerDensity.w) * (1.0 - smoothstep(0.5, 1.5, p.y + halfSize.y));
+        // Between the feet of a mast: the ground there looks up into it, and is about as dark as at its edge. Inside a house are its own floors, which this says nothing about.
+        shade *= 0.35 * (1.0 - smoothstep(0.5, 1.5, p.y + halfSize.y));
         p.y = min(p.y, -halfSize.y - 0.3);
     }
     return shade * BoxOcclusion(p, n, halfSize);
@@ -479,6 +484,7 @@ void main()
             for (uint left = s_TileBoxMask[w]; left != 0u; left &= left - 1u)
                 openSky *= 1.0 - BoxShade(32u * w + uint(findLSB(left)), viewPos, normal);
         }
+        openSky = max(pow(openSky, OLO_SPA_BOX_DEPTH), OLO_SPA_BOX_FLOOR);
         openSky = mix(1.0, openSky, clamp(u_BoxParams.y, 0.0, 1.0));
     }
 

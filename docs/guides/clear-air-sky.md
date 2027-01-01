@@ -102,9 +102,9 @@ drawn as if none of it existed. `Renderer3D::SetClosedSkyShade(0)` switches it o
 
 | What | Where |
 |---|---|
-| Houses, masts and people take their part of the sky from the ground round them, as boxes integrated in closed form | `Scene::SetAmbientOccluders`, `AmbientOccluder.h`, drawn by `SphereProxyAORenderPass`. A game hands them over each frame; the 256 largest in the picture count, and each fades before it is left out. No depth buffer, so the shade is smooth and stays when the camera moves |
-| Trees, and everything nobody handed over | `GTAO.comp`'s wide steps, 9 m (`GTAOWideRadius`, quality tier Medium and up), and the forest's own shade on its ground (`oloTerrainApplyStandShade`) |
-| The shape of a snow slope | `oloTerrainOvercastShape`: a closed sky is brightest round the sun behind it, which the baked irradiance leaves out. Level snow keeps its light, what turns away from there loses some |
+| Houses, masts and people take their part of the sky from the ground round them, as boxes integrated in closed form | `Scene::SetAmbientOccluders`, `AmbientOccluder.h`, drawn by `SphereProxyAORenderPass`. A game hands them over each frame; the 256 largest in the picture count, and each fades before it is left out. No depth buffer, so the shade is smooth and stays when the camera moves. It falls on what lies flat only, and is deeper than the share of sky (`OLO_SPA_BOX_DEPTH`), because the tone curve is flat where snow is |
+| Trees, and everything nobody handed over | `GTAO.comp`'s wide steps, 9 m (`GTAOWideRadius`, quality tier Medium and up), again on what lies flat only, and the forest's own shade on its ground (`oloTerrainApplyStandShade`) |
+| The shape of a snow slope | `oloTerrainOvercastShape`: a closed sky is brightest round the sun behind it, which the baked irradiance leaves out. Level snow keeps its light. Most of the shade goes by how 20 m of a slope turn away from the 160 m round them, so a slope shows its rolls and hollows whichever way it faces |
 | Snow does not wash the shade out | the light that bounces back into it is that of dark trees and walls, not of snow (`bounceAlbedo` in `Terrain_PBR.glsl` and `DeferredLightingShared.glsl`), and a little blue |
 
 GTAO and the boxes both see the foot of a wall, so the darker of the two holds; they are not multiplied.

@@ -29,8 +29,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <numbers>
+#include <optional>
 #include <unordered_set>
 #include <utility>
 
@@ -490,6 +492,7 @@ namespace Kestrel::LiftVisuals
         {
             PieceList Fixed;
             PieceList Wheel;
+            std::optional<BoundingBox> Walls; // without the eaves and the snow heaped at the entrance
         };
 
         StationPieces CutStation(u64 asset, bool loadModels, const glm::mat4& wheel, f32 radius)
@@ -506,6 +509,10 @@ namespace Kestrel::LiftVisuals
             const auto& all = model->GetVertices();
             const auto& order = model->GetIndices();
             const glm::mat4 toWheel = glm::inverse(wheel);
+            constexpr f32 kWallHeight = 2.0f; // over the heaped snow, under the eaves
+            f32 roof = 0.0f;
+            glm::vec3 low(std::numeric_limits<f32>::max());
+            glm::vec3 high(std::numeric_limits<f32>::lowest());
             for (i32 part = 0; part < model->GetSubmeshes().Num(); ++part)
             {
                 const auto& submesh = model->GetSubmeshes()[part];
@@ -518,6 +525,17 @@ namespace Kestrel::LiftVisuals
                     glm::vec3 middle(0.0f);
                     for (u32 corner = 0; corner < 3; ++corner)
                         middle += all[static_cast<i32>(order[static_cast<i32>(i + corner)])].Position / 3.0f;
+                    for (u32 corner = 0; corner < 3; ++corner)
+                    {
+                        const auto& from = all[static_cast<i32>(order[static_cast<i32>(i + corner)])].Position;
+                        const auto& to = all[static_cast<i32>(order[static_cast<i32>(i + (corner + 1) % 3)])].Position;
+                        roof = std::max(roof, from.y);
+                        if ((from.y < kWallHeight) == (to.y < kWallHeight))
+                            continue;
+                        const auto cut = glm::mix(from, to, (kWallHeight - from.y) / (to.y - from.y));
+                        low = glm::min(low, cut);
+                        high = glm::max(high, cut);
+                    }
                     const auto at = glm::vec3(toWheel * glm::vec4(middle, 1.0f));
                     const sizet turns = std::abs(at.y) <= kWheelHalfDepth && std::hypot(at.x, at.z) <= radius + kWheelRim ? 1 : 0;
                     for (u32 corner = 0; corner < 3; ++corner)
@@ -547,6 +565,8 @@ namespace Kestrel::LiftVisuals
                     (turns ? pieces.Wheel : pieces.Fixed).Add(look);
                 }
             }
+            if (low.x < high.x && low.z < high.z)
+                pieces.Walls = BoundingBox({ low.x, 0.0f, low.z }, { high.x, roof, high.z });
             if (pieces.Wheel.Meshes.IsEmpty())
                 OLO_ERROR("[Kestrel] Lift station {} has no wheel where the rope runs; it is drawn without one that turns", asset);
             return pieces;
@@ -846,14 +866,8 @@ namespace Kestrel::LiftVisuals
                         }
                     };
                     place(found->second.Fixed, 1.0f, "Lift station", SupportFrame(line, SupportAt(line, end)), false);
-                    std::optional<BoundingBox> house;
-                    for (const auto& mesh : found->second.Fixed.Meshes)
-                    {
-                        if (mesh)
-                            house = house ? house->Union(mesh->GetBoundingBox()) : mesh->GetBoundingBox();
-                    }
-                    if (house)
-                        line.Hides.Add(SkyShade::Station(SupportFrame(line, SupportAt(line, end)), *house));
+                    if (const auto& walls = found->second.Walls)
+                        line.Hides.Add(SkyShade::Station(SupportFrame(line, SupportAt(line, end)), *walls));
                     place(found->second.Wheel, 1001.0f, "Lift station wheel", WheelFrame(line, end), true);
                 }
                 for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)

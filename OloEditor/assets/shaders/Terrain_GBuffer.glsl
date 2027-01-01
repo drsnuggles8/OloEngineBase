@@ -593,7 +593,7 @@ void main()
                                            v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
     ao = min(ao, openSky);
     oloTerrainApplyStandShade(layerCoords, distance(u_CameraPosition, v_WorldPos), canopyCover, crownSnow, albedo, ao);
-    ao *= oloTerrainOvercastShape(N, snowWeight);
+    ao *= oloTerrainOvercastShape(N, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, snowWeight);
 
     o_GBufferAlbedo   = vec4(albedo, metallic);
     o_GBufferNormal   = vec4(octEncodeGB(N), roughness, ao);

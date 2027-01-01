@@ -150,7 +150,7 @@ namespace Kestrel::Tests
                 { "Queue", above(valley + 22.0f * aside - 14.0f * up, 9.0f), valley + glm::vec3(0.0f, 1.5f, 0.0f) },
                 { "Middle", above(valley + 70.0f * aside - 40.0f * up, 30.0f), 0.5f * (valley + towerFoot) },
                 { "Far", above(towerFoot + 110.0f * aside - 90.0f * up, 55.0f), towerFoot },
-                { "Slope", above(towerFoot + 60.0f * aside + 40.0f * up, 14.0f), above(towerFoot - 120.0f * aside + 110.0f * up, 0.0f) },
+                { "Slope", above(valley - 45.0f * aside + 20.0f * up, 12.0f), above(valley - 20.0f * aside + 190.0f * up, 0.0f) },
                 { "Strategy", towerFoot + 420.0f * aside - 380.0f * up + glm::vec3(0.0f, 420.0f, 0.0f), towerFoot },
                 { "Overlook", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
             };
@@ -215,6 +215,8 @@ namespace Kestrel::Tests
                     taken[weather + "_" + shot.Name][static_cast<sizet>(shaded)] = CaptureUIComposite(outDir / file);
                 }
             };
+            for (const auto& box : line.Hides)
+                std::cout << std::format("[CloudyShade] hides the sky: {:.1f} x {:.1f} x {:.1f} m, density {:.2f}\n", 2.0f * box.HalfExtents.x, 2.0f * box.HalfExtents.y, 2.0f * box.HalfExtents.z, box.Density);
             const auto pixels = [&](const std::string& name, bool shaded) -> const std::vector<u8>&
             { return taken.at(name)[shaded ? 1 : 0]; };
 

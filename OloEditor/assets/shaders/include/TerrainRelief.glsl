@@ -78,15 +78,28 @@ float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
 }
 
 // The shape of a snow slope under a closed sky (#2359), as a share of that sky's light. Such a sky is
-// brightest round the sun behind the cloud, and the baked irradiance has lost that: level snow and snow
-// that faces it keep their light, what turns away loses some. `normal` in world space.
-float oloTerrainOvercastShape(vec3 normal, float snowWeight)
+// brightest round the sun behind the cloud, and the baked irradiance has lost that: snow that turns away
+// from there loses light. So that every slope shows its rolls and hollows, whichever way it faces, most
+// of it goes by how a place turns away from the slope it is part of; level snow keeps its light.
+// `normal` in world space, `uv` and its gradients as in oloTerrainOpenSky.
+float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, float snowWeight)
 {
-    const float kDepth = 0.95;  // light lost per unit of turning away
-    const float kSoft = 0.03; // how gently that begins
-    float away = kDepth * (u_TerrainOvercast.y - dot(normal, u_TerrainOvercast.xyz));
+    const float kWhole = 0.5;     // light lost per unit of turning away, all of the slope
+    const float kPart = 2.6;      // the same, a part of it from the rest
+    const float kPartRun = 20.0;  // metres, what a part is measured over
+    const float kRestRun = 160.0; // and the rest
+    const float kSoft = 0.03;     // how gently the loss begins
+    float share = u_TerrainOvercast.w * snowWeight;
+    if (share <= 0.0)
+        return 1.0;
+    float pixel = max(max(length(uvDx), length(uvDy)) * u_WorldSizeAndHeightScale.x, 0.00001);
+    float part = max(kPartRun / pixel, 1.0);
+    float rest = max(kRestRun / pixel, 1.0);
+    vec3 turned = oloTerrainPixelNormalLocal(uv, uvDx * rest, uvDy * rest) - oloTerrainPixelNormalLocal(uv, uvDx * part, uvDy * part);
+    vec2 bright = u_TerrainOvercast.xz / max(length(u_TerrainOvercast.xz), 0.0001);
+    float away = max(kWhole * (u_TerrainOvercast.y - dot(normal, u_TerrainOvercast.xyz)), 0.0) + kPart * dot(turned.xz, bright);
     float lost = 0.5 * (away + sqrt(away * away + kSoft * kSoft));
-    return 1.0 - min(lost, 0.4) * u_TerrainOvercast.w * snowWeight;
+    return 1.0 - min(lost, 0.35) * share;
 }
 
 #endif // OLO_TERRAIN_RELIEF_GLSL

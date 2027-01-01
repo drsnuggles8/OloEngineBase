@@ -29,7 +29,7 @@ namespace Kestrel::SkyShade
     {
         half = std::max(half, 0.1f);
         height = std::max(height, 0.5f);
-        return { glm::vec3(frame * glm::vec4(0.0f, 0.5f * height, 0.0f, 1.0f)), { half, 0.5f * height, half }, AxisOf(frame), std::clamp(0.55f / half, 0.4f, 0.9f) };
+        return { glm::vec3(frame * glm::vec4(0.0f, 0.5f * height, 0.0f, 1.0f)), { half, 0.5f * height, half }, AxisOf(frame), std::clamp(0.9f / half, 0.6f, 0.9f) };
     }
 
     AmbientOccluder Station(const glm::mat4& frame, const BoundingBox& bounds)

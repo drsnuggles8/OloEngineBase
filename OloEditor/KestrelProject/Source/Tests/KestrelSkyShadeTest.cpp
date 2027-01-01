@@ -55,7 +55,7 @@ namespace Kestrel::Tests
         EXPECT_LT(all[0].Center.y - all[0].HalfExtents.y, 500.0f) << "no light under a hut on a slope";
         EXPECT_NEAR(all[1].Center.y - all[1].HalfExtents.y, 500.0f, 1e-3f) << "a tower stands on the snow";
         EXPECT_NEAR(all[1].Center.y + all[1].HalfExtents.y, 511.0f, 1e-3f);
-        EXPECT_LT(all[1].Density, 0.6f) << "the sky shows through a lattice";
+        EXPECT_LT(all[1].Density, 0.7f) << "the sky shows through a lattice";
         EXPECT_NEAR(all[2].Center.y - all[2].HalfExtents.y, 501.0f, 1e-3f) << "feet on the snow";
         EXPECT_NEAR(all[3].Center.x, 5.0f, 1e-3f);
 
