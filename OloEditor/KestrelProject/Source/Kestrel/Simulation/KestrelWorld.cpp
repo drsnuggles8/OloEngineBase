@@ -288,7 +288,8 @@ namespace Kestrel::World
             const auto found = std::ranges::find(site->Records, id, &Construction::Record::Id);
             if (found == site->Records.end() || !found->Present)
                 return 0;
-            *committed = found->EverOpened ? 1u : 0u;
+            *committed = Construction::CanStillUndoExtension(*scene, *found) ? 2u : Construction::GivesMoneyBack(*scene, *found) ? 0u
+                                                                                                                                 : 1u;
             *testCost = found->Kind == Construction::Kind::Lift ? Ledger::ToMinorUnits(site->TestCost) : 0;
             if (found->TestReadyAt > at)
                 *remaining = found->TestReadyAt - at;
@@ -352,8 +353,27 @@ namespace Kestrel::World
             return static_cast<u32>(stop.State);
         }
 
-        // The seats of a restaurant or hut now (#2318); false for any other building.
-        bool ReadSeating(u64 building, u32* insideTaken, u32* inside, u32* terraceTaken, u32* terrace, u32* outdoors)
+        // What a food stop at this spot would have (#2318): hours of sun on its terrace today, its view
+        // from 0 to 100, and how often guests came past. False where the ground is not known.
+        bool ReadFoodSpot(f32 x, f32 floor, f32 z, f32 heading, u32* sunHours, u32* view, u64* passes)
+        {
+            *sunHours = 0;
+            *view = 0;
+            *passes = 0;
+            const auto* scene = ScriptEngine::GetSceneContext();
+            if (!scene || !std::isfinite(x) || !std::isfinite(floor) || !std::isfinite(z) || !std::isfinite(heading))
+                return false;
+            const auto spot = Guests::LookAtSpot(*scene, x, z, heading, floor);
+            if (!spot)
+                return false;
+            *sunHours = spot->SunHours();
+            *view = spot->View;
+            *passes = Guests::PassesNear(*scene, x, z);
+            return true;
+        }
+
+        // The seats of a restaurant or hut now and its meals today (#2318); false for any other building.
+        bool ReadSeating(u64 building, u32* insideTaken, u32* inside, u32* terraceTaken, u32* terrace, u32* outdoors, u32* meals, i64* income)
         {
             const auto* scene = ScriptEngine::GetSceneContext();
             const auto seating = scene ? Guests::SeatingOf(*scene, building) : std::nullopt;
@@ -363,6 +383,8 @@ namespace Kestrel::World
             *terraceTaken = now.TerraceTaken;
             *terrace = now.Terrace;
             *outdoors = static_cast<u32>(now.Outdoors);
+            *meals = now.Meals;
+            *income = now.Meals * Guests::Tuning::kMealPrice;
             return seating.has_value();
         }
 
@@ -578,6 +600,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetOperation", reinterpret_cast<const void*>(&ReadOperation));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetBase", reinterpret_cast<const void*>(&ReadBase));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodStop", reinterpret_cast<const void*>(&ReadFoodStop));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetFoodSpot", reinterpret_cast<const void*>(&ReadFoodSpot));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetSeating", reinterpret_cast<const void*>(&ReadSeating));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));

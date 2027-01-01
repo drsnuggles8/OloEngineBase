@@ -103,6 +103,13 @@ namespace Kestrel::Tests
                 EXPECT_EQ(invariants.at(name), Json(true)) << name;
             }
         }
+
+        // How long a lift's test takes from here on: it opens by itself afterwards.
+        void TestsFor(Scene& scene, u32 seconds)
+        {
+            auto sites = scene.GetAllEntitiesWith<KestrelConstructionComponent>();
+            sites.get<KestrelConstructionComponent>(*sites.begin()).TestDurationSeconds = seconds;
+        }
     } // namespace
 
     TEST(KestrelFixture, EditorFixedStepDigest)
@@ -530,6 +537,7 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, FirstDescent::Tow(*scene)));
         const auto tow = LiftTool::FindBuilt(*scene, site->Records.Last().Id);
         ASSERT_TRUE(tow);
+        TestsFor(*scene, 3'600); // it is still testing when the panel asks
         // A shorter path with two open edges is unusable while its intermediate
         // junction follows the testing lift. Only the two stations are exempt.
         namespace N = PisteNetwork;
@@ -716,6 +724,8 @@ namespace Kestrel::Tests
         const u64 trail = site->Records.Last().Id;
         EXPECT_FALSE(queue.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ built->Record }).Accepted);
         EXPECT_FALSE(queue.Submit(*scene, Construction::kTest, Construction::ObjectCommand{ trail }).Accepted);
+        const u32 testSeconds = site->TestDurationSeconds;
+        TestsFor(*scene, 3'600); // undone during its test: after it the lift opens
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ built->Record }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ trail }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ built->Record }));
@@ -725,6 +735,7 @@ namespace Kestrel::Tests
         for (const auto id : { built->Record, trail })
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kRedo, Construction::ObjectCommand{ id }));
         // The lift panel opens its return piste directly after the tow test.
+        TestsFor(*scene, testSeconds);
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ built->Record }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ trail }));
         ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ built->Record }));

@@ -368,7 +368,7 @@ namespace Kestrel.UI
         {
             var noOperator = new ResortProblem(ProblemLevel.Serious, "Lift #1 does not run", "It has no operator.", "Hire more operators in its details, or as many as needed.", 1, 1, 0, 5, new[] { 1UL });
             var queue = new ResortProblem(ProblemLevel.Warning, "Lift #1: 90 waiting, 25 min", "At its limit.", "A second lift here.", 1, 1, 416, 7, new[] { 1UL });
-            var closed = new ResortProblem(ProblemLevel.Note, "Lift #1 is not open", "It is not open.", "Test it, then open it.", 1, 1, 0, 0, new[] { 1UL });
+            var closed = new ResortProblem(ProblemLevel.Note, "Lift #1 is not open", "It is not open.", "Test it: it opens when the test is done.", 1, 1, 0, 0, new[] { 1UL });
             var resort = new PlaceholderResort(() => 0, () => new List<BuildingRecord> { PlacedTicketOfficeFixture() });
             resort.Advance(0);
             IBuildingView row = resort.FindBuilding(42);
@@ -918,7 +918,7 @@ namespace Kestrel.UI
             const ulong lift = 3, run = 4;
             ResortProblem Row(ProblemLevel level, uint cause, ulong thing, string what, string helps, string outlook = "") =>
                 new ResortProblem(level, what, "Why.", helps, thing == lift ? 1 : -1, thing, 0, cause, new[] { thing }, "", outlook);
-            ResortProblem untested = Row(ProblemLevel.Note, ProblemList.NotOpen, lift, "Lift #3 is not open", "Test it, then open it.");
+            ResortProblem untested = Row(ProblemLevel.Note, ProblemList.NotOpen, lift, "Lift #3 is not open", "Test it: it opens when the test is done.");
             ResortProblem unopened = Row(ProblemLevel.Note, ProblemList.NotOpen, run, "Larch Meadow is not open", "Open it: a piste needs no test.");
             ResortProblem dry = Row(ProblemLevel.Warning, ProblemList.NoSnow, run, "Larch Meadow lacks snow", "", "It usually opens in about 20 days.");
             ResortProblem noWay = Row(ProblemLevel.Expected, ProblemList.ReturnClosed, lift, "Lift #3 has no open way back", "", "Wait until it snows.");
@@ -1166,8 +1166,8 @@ namespace Kestrel.UI
             ExpectEqual("Lift #1   Running\n9 waiting, 1 min   0 riders/h\nNo piste leads from its top back to its bottom.", HudFormat.LiftHover(lift, "No piste leads from its top back to its bottom."), "a running lift nobody can come back from");
             lift.Status = LiftStatus.Closed;
             lift.QueueLength = 0;
-            lift.StatusCause = "Test it, then open it.";
-            ExpectEqual("Lift #1   Closed\nTest it, then open it.", HudFormat.LiftHover(lift, "It is not open."), "a closed one says one thing: what opens it");
+            lift.StatusCause = "Test it: it opens when the test is done.";
+            ExpectEqual("Lift #1   Closed\nTest it: it opens when the test is done.", HudFormat.LiftHover(lift, "It is not open."), "a closed one says one thing: what opens it");
             // Each pattern of a map is drawn in its legend, and no two alike.
             var icons = new HashSet<string>();
             foreach (OloEngine.TerrainOverlayPattern pattern in Enum.GetValues(typeof(OloEngine.TerrainOverlayPattern)))
@@ -1358,7 +1358,7 @@ namespace Kestrel.UI
             ExpectEqual(1200u, sketch.Payload(1, 2).Widths[0], "a first piste leaves room beside the tow");
             ExpectEqual(BadgeTone.Alert, InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Tone, "closed is red");
             var closedBuilding = new PlacedThing { Id = 42, Name = "Ticket Office", Lifecycle = BuildingLifecycle.Closed };
-            InfoPanelContent buildingPanel = BuildingService.Describe(closedBuilding, InfoPanel.ForBuilding(closedBuilding), null, null, null);
+            InfoPanelContent buildingPanel = BuildingService.Describe(closedBuilding, InfoPanel.ForBuilding(closedBuilding), null);
             Expect(buildingPanel.Summary.Contains("Closed") && !buildingPanel.Summary.Contains("Test"), "a closed building panel mentions no test");
             ExpectEqual("On its test run, 1 min left", InfoPanel.TestStatus(60), "the clock owns the countdown");
             ExpectEqual("Test waits for the clock, 1 min left", InfoPanel.TestStatus(60, paused: true), "a paused lift test says it waits for the clock");
@@ -1654,8 +1654,8 @@ namespace Kestrel.UI
                 return string.Join("; ", text);
             }
             ExpectEqual("Build a lift 0/1", Lines(new GoalsState(GoalStep.BuildLift)), "a new game shows one goal");
-            ExpectEqual("Build a piste and open it 0/1; Test the lift and open it 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste)), "then two");
-            ExpectEqual("Build a piste and open it 1/1; Test the lift and open it 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true)),
+            ExpectEqual("Build a piste and open it 0/1; Test the lift 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste)), "then two");
+            ExpectEqual("Build a piste and open it 1/1; Test the lift 0/1", Lines(new GoalsState(GoalStep.OpenLiftAndPiste, pisteOpen: true)),
                         "each with its own count");
             ExpectEqual("Build a ticket office 0/1", Lines(new GoalsState(GoalStep.TicketOffice)), "then the ticket office");
             ExpectEqual("Advance to the start of the season", Lines(new GoalsState(GoalStep.SeasonStart)), "which has nothing to count");

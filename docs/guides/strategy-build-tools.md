@@ -47,7 +47,7 @@ Open **Runs** to inspect the named piste. To branch, press **T** again and click
 
 Select a piste on the ground or in **Build → Built**. Choose **Open** (Ctrl+G) without a test or **Close** (Ctrl+L). On a closed piste, **Edit piste** brings its points back, to be changed in the same way. Enter buys the replacement. Esc leaves the piste as it is. A piste built before curves is offered in its smooth form. Before first opening use **Undo build**. After opening, **Demolish** (Ctrl+Delete) is paid and closing never restores the refund.
 
-On a lift, choose **Test**, watch the simulated time remaining, then choose **Open return piste** for each closed section and **Open** for the lift. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active, the packaged game opens its pause menu ([shipping.md](../ops/shipping.md#kestrel-playtest-candidate)); Editor Play has no pause menu, so there that Esc does nothing.
+On a lift, choose **Test**, watch the simulated time remaining, and choose **Open return piste** for each closed section. The lift opens by itself when the test ends. The test costs money. Ctrl+T, Ctrl+G and Ctrl+L remain shortcuts. Esc cancels the tool or closes the active panel. With neither active, the packaged game opens its pause menu ([shipping.md](../ops/shipping.md#kestrel-playtest-candidate)); Editor Play has no pause menu, so there that Esc does nothing.
 
 Building a piste cuts the trees on it in every tree layer, on the start valley as on a test parcel, and an undo plants them again ([construction transactions](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records)). Grass layers that set `ExclusionSplatmapChannel: 7` on a terrain with a CPU splatmap also follow the coarser trail mask. Grading as a tool is a separate task (#1855).
 
@@ -82,10 +82,10 @@ terrain, footprint, dependencies and ledger again before committing the building
 and terrain would prevent a placement, the quote reports the terrain, since the price depends on it. A refusal shows
 its reason on the tool's line. The HUD reads cash from the resort ledger.
 
-Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
-run, Ctrl+G opens the building after the test duration, and Ctrl+L closes it. A temporary daily,
+Press Esc to leave placement mode and click a building to select it. A building is open as soon as it
+is built. Ctrl+L closes it and Ctrl+G opens it again; Ctrl+T starts a lift's paid test. A temporary daily,
 weather or safety closure is tracked independently. Ctrl+Z can undo a safe placement before the
-first opening; with no building selected it undoes the newest step that can still be undone,
+first opening, and a building for 15 simulated minutes after it was built; with no building selected it undoes the newest step that can still be undone,
 passing over opened steps and steps another relies on. The **Undo** button at the lower left does the
 same and is dimmed while there is no such step. That pays back the configured share of its recorded payment. Test-run expenses
 stay in the ledger. Ctrl+Y quotes the current definition and checks the site again.
@@ -98,9 +98,9 @@ replacement. Undo clears it. The HUD's info panel shows it as the build date, wi
 in words (`Closed`, `Test run`, `Open`, `Closed for now`) and why it does not work.
 
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Heading`, `Paid`,
-`Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
+`Lifecycle`, `Closures`, `BuiltAt`, `Extended`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 9 (version 5 introduced generic records); any other
+block is version 10 (version 5 introduced generic records); any other
 version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
 lifts, trails, grading and clearing use the same commands.
 

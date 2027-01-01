@@ -26,7 +26,8 @@ namespace Kestrel::Construction
         // 7: trail design and join identities, including undone trails.
         // 9: a list of terrain deltas and the ground sources of level pads, and the
         //    ground cleared at lift stations; the pinned terrain's resolution (#2157).
-        constexpr u32 kSaveVersion = 9;
+        // 10: a hut's extension (#2318).
+        constexpr u32 kSaveVersion = 10;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
         // Its square stays a sample index.
@@ -73,6 +74,7 @@ namespace Kestrel::Construction
             auto status = static_cast<u8>(record.Status);
             auto opened = static_cast<u8>(record.EverOpened);
             auto present = static_cast<u8>(record.Present);
+            auto extended = static_cast<u8>(record.Extended);
             ar << record.Id << record.Asset << kind << record.Definition;
             SerializeRows(ar, record.Shape.Points, kMaxShapePoints, 8, [&](glm::vec2& point)
                           { ar << point; });
@@ -103,14 +105,16 @@ namespace Kestrel::Construction
             SerializeRows(ar, record.Supports, kMaxSupports, 12, [&](LiftSupport& support)
                           { ar << support.Distance << support.Ground << support.Height; });
             ar << record.BuiltAt << record.TestReadyAt << record.Closures << status << opened << present;
+            ar << extended << record.ExtensionAsset << record.ExtensionPaid << record.ExtendedAt;
             if (ar.IsLoading())
             {
-                if (kind >= kKindCount || status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1)
+                if (kind >= kKindCount || status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1 || extended > 1)
                     ar.SetError();
                 record.Kind = static_cast<Kind>(kind);
                 record.Status = static_cast<Lifecycle>(status);
                 record.EverOpened = opened != 0;
                 record.Present = present != 0;
+                record.Extended = extended != 0;
             }
         }
 
@@ -290,10 +294,17 @@ namespace Kestrel::Construction
                         return false;
                     if (record.Asset && !assets.insert(record.Asset).second)
                         return false;
+                    if (record.Extended && record.Kind != Kind::Building)
+                        return false;
+                    if (record.ExtensionPaid < 0 || (record.ExtensionPaid > 0) != record.Extended || (record.ExtensionAsset != 0) != record.Extended ||
+                        (record.Extended ? record.ExtendedAt < record.BuiltAt : record.ExtendedAt != 0))
+                        return false;
+                    if (record.ExtensionAsset && !assets.insert(record.ExtensionAsset).second)
+                        return false;
                     active.insert(record.Id);
                 }
                 else if (redo.erase(record.Id) != 1 || record.Asset || record.BuiltAt || record.EverOpened || record.Closures ||
-                         record.Status != Lifecycle::Red)
+                         record.Status != Lifecycle::Red || record.Extended || record.ExtensionAsset || record.ExtensionPaid || record.ExtendedAt)
                     return false;
             }
             if (!undo.empty() || !redo.empty())
@@ -475,6 +486,10 @@ namespace Kestrel::Construction
             hasher.WriteU8(static_cast<u8>(record.Status));
             hasher.WriteBool(record.EverOpened);
             hasher.WriteBool(record.Present);
+            hasher.WriteBool(record.Extended);
+            hasher.WriteU64(record.ExtensionAsset);
+            hasher.WriteI64(record.ExtensionPaid);
+            hasher.WriteU64(record.ExtendedAt);
         }
         for (const auto* history : { &site->Undo, &site->Redo })
         {

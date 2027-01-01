@@ -11,8 +11,10 @@
 // transform, and presenting changes nothing the digest covers. The proxies-on
 // and moving-camera digest cases are in KestrelReplayTest (KestrelInvariance).
 
+#include "KestrelOpeningResort.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -2171,6 +2173,104 @@ namespace Kestrel::Tests
         EXPECT_TRUE(scene->FindEntityByName("Kestrel Guest Crowd"));
         EXPECT_TRUE(scene->FindEntityByName("Lift carriers"));
         EXPECT_EQ(StateDigest::Compute(*scene), digest) << "presenting changes no simulation state";
+    }
+
+    // The owner's picture of 31 December 2026: a guest on the way from the top station to a hut on the slope below stood
+    // in the snow to the knees. It walked the straight line between the two, wherever the ground went.
+    static void ExpectWalksOverToAHut(f32 heading)
+    {
+        OpeningResort resort(OfferedWinters(1).front(), 1, 4'000'000);
+        Scene& scene = *resort.Valley;
+        const auto tow = LiftTool::FindBuilt(scene, resort.Tows[0]);
+        ASSERT_TRUE(tow);
+        const auto top = PisteNetwork::Find(scene)->GetNodes().at(tow->Top).Position;
+        const glm::vec2 station(static_cast<f32>(top.X) / 100.0f, static_cast<f32>(top.Z) / 100.0f);
+        // Where the ground leaves the straight line furthest, of the places round the station that take a hut.
+        const auto bulge = [&](glm::vec2 at)
+        {
+            const f32 from = Construction::GroundHeight(scene, station).value(), to = Construction::GroundHeight(scene, at).value();
+            f32 most = 0.0f;
+            for (const f32 share : { 0.25f, 0.5f, 0.75f })
+                most = std::max(most, std::abs(Construction::GroundHeight(scene, glm::mix(station, at, share)).value() - glm::mix(from, to, share)));
+            return most;
+        };
+        std::optional<Construction::PlacementCommand> hut;
+        f32 most = 0.0f;
+        for (u32 i = 0; i < 24; ++i)
+        {
+            for (const f32 metres : { 45.0f, 70.0f })
+            {
+                const f32 angle = 0.2618f * static_cast<f32>(i);
+                const glm::vec2 at = station + metres * glm::vec2(std::sin(angle), std::cos(angle));
+                auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.y, heading);
+                const auto quote = Construction::QuotePlacement(scene, command);
+                if (!quote.Verdict.Accepted || bulge(at) <= most)
+                    continue;
+                most = bulge(at);
+                command.QuotedCost = quote.Cost;
+                command.Uses = quote.Required;
+                hut = command;
+            }
+        }
+        ASSERT_TRUE(hut);
+        ASSERT_GT(most, 2.0f) << "control: further from the snow than the crowd corrects anywhere else";
+        ASSERT_NO_THROW(resort.Apply(Construction::kPlace, *hut));
+
+        G::Guest guest = Skier(1, 500, 0, 0);
+        guest.Act = G::Activity::Resting;
+        guest.Home = guest.Where = tow->Top;
+        guest.Day.Facility = Construction::Find(scene)->Records.Last().Id;
+        // Its break begins at the clock's second: at the watch speed at once, else with the tick after the decision.
+        guest.Since = Clock::Now(scene) - (Clock::LooksAhead(*Clock::Find(scene)) ? 0u : 60u);
+        guest.WakeAt = guest.Since + G::Tuning::kBreak;
+        auto& guests = G::Ensure(scene);
+        guests.Present.Reset();
+        guests.Present.Add(guest);
+        auto& pacing = Clock::Find(scene)->Pacing;
+        pacing.Speed = 0;
+        const Construction::Record house = Construction::Find(scene)->Records.Last();
+        // How far a place is from the house's walls, as they stand turned; below 0 inside them.
+        const auto fromWall = [&](const glm::vec3& at)
+        {
+            const f32 c = std::cos(heading), s = std::sin(heading);
+            const glm::vec2 way(at.x - house.Center.x, at.z - house.Center.z);
+            const glm::vec2 out = glm::abs(glm::vec2(way.x * c - way.y * s, way.x * s + way.y * c)) - 0.5f * glm::vec2(house.Size.x, house.Size.z);
+            return std::max(out.x, out.y);
+        };
+        f32 nearest = std::numeric_limits<f32>::max();
+        u32 seen = 0;
+        for (u64 second = 0; second < 60; ++second)
+        {
+            pacing.OwedMicroseconds = second * 1'000'000;
+            GC::Present(scene, 0.0f, false);
+            for (const auto& body : GC::Members(scene))
+            {
+                for (const auto& member : body)
+                {
+                    if (member.StableID != 1)
+                        continue;
+                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    const f32 snow = Construction::GroundHeight(scene, { at.x, at.z }).value();
+                    // The skis lie across the edge of the hut's level ground: a little over the snow there, or a hand deep in its edge.
+                    EXPECT_LT(at.y, snow + 0.4f) << second << " s";
+                    EXPECT_GT(at.y, snow - 0.2f) << second << " s: metres over the snow, " << glm::distance(glm::vec2(at.x, at.z), station) << " m from the station";
+                    EXPECT_GT(fromWall(at), -0.1f) << second << " s: inside the wall";
+                    nearest = std::min(nearest, fromWall(at));
+                    ++seen;
+                }
+            }
+        }
+        EXPECT_GT(seen, 20u) << "it is seen on its way";
+        EXPECT_LT(nearest, 2.0f) << "and goes as far as the wall";
+    }
+
+    TEST(GuestCrowd, WhoWalksOverToAHutStandsOnTheSnowAllTheWay)
+    {
+        for (const f32 degrees : { 0.0f, 45.0f, 105.0f })
+        {
+            SCOPED_TRACE(degrees);
+            ExpectWalksOverToAHut(glm::radians(degrees));
+        }
     }
 
     // The 1k rung of the guest fixture at 12:30, when guests ski, queue, ride and rest.

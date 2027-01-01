@@ -114,6 +114,8 @@ namespace Kestrel::Problems
                     return { "is full at noon", "are full at noon" };
                 case Cause::FullToday:
                     return { "was full today", "were full today" };
+                case Cause::NoFoodInReach:
+                    return { "has no open hut or restaurant", "have no open hut or restaurant" };
                 case Cause::CrampedQueue:
                     return { "has little room for its queue", "have little room for their queues" };
                 case Cause::Count:
@@ -207,6 +209,14 @@ namespace Kestrel::Problems
             std::set<PisteNetwork::Id> Home;
         };
 
+        // From which nodes guests get to food over open lifts and pistes.
+        struct FoodReach
+        {
+            bool AnyOpen = false;
+            std::set<PisteNetwork::Id> ToOpen;
+            std::map<PisteNetwork::Id, const Record*> ToClosed; // the closed one built first
+        };
+
         struct Reading
         {
             const Scene& World;
@@ -235,6 +245,7 @@ namespace Kestrel::Problems
             }
 
             mutable std::optional<PisteNetwork::AvailabilityProvider> Availability;
+            mutable std::optional<FoodReach> Food; // FoodReachOf, once
 
             // Whether a stretch and both its ends are open to guests, but for the patrol.
             [[nodiscard]] bool IsStretchOpen(PisteNetwork::Id id, const PisteNetwork::Link& stretch) const
@@ -398,6 +409,70 @@ namespace Kestrel::Problems
 
         // ── Lifts ───────────────────────────────────────────────────────────
 
+        // One search back from the food places for all lifts, not one from every lift.
+        const FoodReach& FoodReachOf(const Reading& reading)
+        {
+            if (reading.Food)
+                return *reading.Food;
+            FoodReach& food = reading.Food.emplace();
+            const auto& graph = reading.Ways->GetGraph();
+            const auto& nodes = reading.Ways->GetNodes();
+            std::map<u64, bool> ownerUsable;
+            const auto usable = [&](u64 owner)
+            {
+                if (owner == 0)
+                    return true;
+                const auto [entry, added] = ownerUsable.try_emplace(owner, false);
+                if (added)
+                {
+                    const auto state = Construction::QueryAvailability(reading.World, owner);
+                    entry->second = state && state->Status == Construction::Lifecycle::Green &&
+                                    (state->Closures & ~static_cast<u32>(Construction::Daily)) == 0 && !Snow::IsRunClosedForSnow(reading.World, owner);
+                }
+                return entry->second;
+            };
+            // Every node that leads to `building`, but for those `take` has already.
+            const auto spread = [&](const Record& building, auto&& take)
+            {
+                constexpr f64 kSqWalk = static_cast<f64>(Guests::Tuning::kWalkMetres) * Guests::Tuning::kWalkMetres;
+                TArray<PisteNetwork::Id> pending;
+                for (const auto& [id, node] : nodes)
+                {
+                    const f64 dx = node.Position.X / 100.0 - building.Center.x;
+                    const f64 dz = node.Position.Z / 100.0 - building.Center.z;
+                    if (dx * dx + dz * dz <= kSqWalk && take(id))
+                        pending.Add(id);
+                }
+                for (i32 i = 0; i < pending.Num(); ++i)
+                {
+                    const auto node = graph.Nodes.find(pending[i]);
+                    if (node == graph.Nodes.end() || !usable(nodes.at(pending[i]).ConstructionObject))
+                        continue;
+                    for (const PisteNetwork::Id into : node->second.Incoming)
+                    {
+                        const auto& segment = graph.Segments.at(into);
+                        if (usable(segment.ConstructionObject) && take(segment.From))
+                            pending.Add(segment.From);
+                    }
+                }
+            };
+            for (const Record& building : reading.Site->Records)
+            {
+                if (!building.Present || building.Kind != Construction::Kind::Building || !Guests::ServesFood(building.Definition.ToView()))
+                    continue;
+                if (building.Status == Construction::Lifecycle::Green && (building.Closures & ~static_cast<u32>(Construction::Daily)) == 0)
+                {
+                    food.AnyOpen = true;
+                    spread(building, [&](PisteNetwork::Id node)
+                           { return food.ToOpen.insert(node).second; });
+                }
+                else
+                    spread(building, [&](PisteNetwork::Id node)
+                           { return food.ToClosed.try_emplace(node, &building).second; });
+            }
+            return food;
+        }
+
         void OfLift(const Reading& reading, const Record& record, TArray<Problem>& out)
         {
             const Lifts::Lift* lift = reading.LiftOf(record.Id);
@@ -425,6 +500,30 @@ namespace Kestrel::Problems
                 Add(out, std::move(place.Lacks));
             if (!lift)
                 return;
+            // Whether guests in this lift's area can reach any open food building over open lifts and pistes.
+            if (reading.Phase != OperatingPhase::OffSeason && reading.Site && reading.Ways && !place.Lacks)
+            {
+                const auto& segments = reading.Ways->GetGraph().Segments;
+                const FoodReach& food = FoodReachOf(reading);
+                const auto segment = segments.find(lift->Id);
+                if (segment != segments.end() && !food.ToOpen.contains(segment->second.From) && !food.ToOpen.contains(segment->second.To))
+                {
+                    const auto* guests = Guests::Find(reading.World);
+                    const bool anyHungry = guests && guests->Day.Complaints[static_cast<sizet>(Guests::Reason::Hunger)] > 0;
+                    // The closed one built first, whichever end of the lift leads to it.
+                    const Record* closed = nullptr;
+                    for (const PisteNetwork::Id end : { segment->second.From, segment->second.To })
+                    {
+                        const auto there = food.ToClosed.find(end);
+                        if (there != food.ToClosed.end() && (!closed || there->second->Id < closed->Id))
+                            closed = there->second;
+                    }
+                    if (closed)
+                        out.Add(OfNoFoodArea(true, NameOf(reading, *closed)));
+                    else if (food.AnyOpen || anyHungry)
+                        out.Add(OfNoFoodArea(false));
+                }
+            }
             // A queue is a problem while something shortens it: the queue's own sentence and remedy. The lift that holds
             // everything up today is one all day and in the evening, when the player plans; with a queue it is the same row.
             const GuestFlow::LiftFlow queue = GuestFlow::ReadQueue(reading.World, *lift);
@@ -793,12 +892,12 @@ namespace Kestrel::Problems
             case Construction::Lifecycle::Red:
                 // One the player opened before and closed is as they left it.
                 return Make(Cause::NotOpen, everOpened ? Level::Expected : Level::Note, Construction::Describe(status),
-                            tested                              ? "Test it, then open it."
+                            tested                              ? "Test it: it opens when the test is done."
                             : kind == Construction::Kind::Trail ? "Open it: a piste needs no test."
                                                                 : "Open it.");
             case Construction::Lifecycle::Yellow:
                 return Make(Cause::TestRun, testDone ? Level::Note : Level::Expected, Construction::Describe(status),
-                            testDone ? "The test is done: open it." : "Open it when the test is done.");
+                            testDone ? "The test is done: open it." : "It opens by itself when the test is done.");
             case Construction::Lifecycle::Green:
                 return std::nullopt;
         }
@@ -828,9 +927,9 @@ namespace Kestrel::Problems
                 return Make(Cause::NotOpen, Level::Expected, why, "Build it first.");
             // The record's own lifecycle and closures say more: Of(Lifecycle), OfClosures.
             case Lifts::StopCause::UnderConstruction:
-                return Make(Cause::NotOpen, Level::Expected, why, "Test it, then open it.");
+                return Make(Cause::NotOpen, Level::Expected, why, "Test it: it opens when the test is done.");
             case Lifts::StopCause::TestRun:
-                return Make(Cause::TestRun, Level::Expected, why, "Open it when the test is done.");
+                return Make(Cause::TestRun, Level::Expected, why, "It opens by itself when the test is done.");
             case Lifts::StopCause::TemporaryClosure:
                 return MakePassing(Cause::ClosedForNow, Level::Warning, why, "It opens again when the closure ends.");
             case Lifts::StopCause::NoOperators:
@@ -1035,6 +1134,24 @@ namespace Kestrel::Problems
                             "Build another hut where they pass, or a restaurant.");
         full.Weight = std::min<u64>(missed, 1'000);
         return full;
+    }
+
+    Problem OfNoFoodArea(bool closedFood, std::string_view closedName)
+    {
+        if (closedFood)
+        {
+            const std::string why = closedName.empty()
+                                        ? "A built hut stands closed there, and hungry guests cannot reach any open one."
+                                        : std::format("{} stands closed there, and hungry guests cannot reach any open one.", closedName);
+            const std::string helps = closedName.empty() ? "Open the closed hut there." : std::format("Open {}.", closedName);
+            Problem problem = Make(Cause::NoFoodInReach, Level::Warning, why, helps);
+            problem.Weight = 220;
+            return problem;
+        }
+        Problem problem = Make(Cause::NoFoodInReach, Level::Warning, "Hungry guests here cannot reach any open hut or restaurant.",
+                               "Build a hut or restaurant beside this lift, or connect it to one.");
+        problem.Weight = 180;
+        return problem;
     }
 
     std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen)

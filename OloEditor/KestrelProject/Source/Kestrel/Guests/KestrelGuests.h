@@ -202,6 +202,15 @@ namespace Kestrel::Guests
         inline constexpr u32 kHungry = 5 * 3'600;
         inline constexpr u32 kChilled = 6 * 3'600;
         inline constexpr u32 kBreak = 20 * 60;
+        // A hungry guest takes the known shortest way to food unless it would queue for longer than this on it. Then it
+        // looks for another way.
+        inline constexpr u32 kQueueForFood = 10 * 60;
+        // A break in the sun on the terrace, and one with a view (FoodSpot::View of 100): how much longer
+        // it takes and how much more it cheers up (#2318). A smaller view counts for its share.
+        inline constexpr u32 kSunBreak = 3 * 60;
+        inline constexpr u32 kViewBreak = 2 * 60;
+        inline constexpr i32 kSunMood = 12;
+        inline constexpr i32 kViewMood = 10;
         inline constexpr u32 kWalkMetres = 80;
         // Every place to sit was full (#2318): a guest skis on for this long before it looks
         // again. A cold or exhausted one goes home when it has looked in vain so many times.
@@ -329,7 +338,7 @@ namespace Kestrel::Guests
     // in the start valley by sled to the coach stop. False when the guest is no longer there.
     bool EvacuateInjured(OloEngine::Scene& scene, u64 id, u64 waited, u64 at);
 
-    // The seats of a restaurant or hut now (#2318), empty for any other record.
+    // The seats and the meals of a restaurant or hut now (#2318), empty for any other record.
     struct Seating
     {
         u32 InsideTaken = 0;
@@ -339,6 +348,7 @@ namespace Kestrel::Guests
         TerraceState Outdoors = TerraceState::Open;
         u32 Missed = 0; // FoodPlace::Missed
         u32 AtNoon = 0; // FoodPlace::AtNoon
+        u32 Meals = 0;  // FoodPlace::Meals
     };
     [[nodiscard]] std::optional<Seating> SeatingOf(const OloEngine::Scene& scene, u64 building);
 
@@ -467,6 +477,14 @@ namespace Kestrel::Guests
     [[nodiscard]] FoodStop FindFoodStop(const OloEngine::Scene& scene, f32 x, f32 z);
     // Where its guests come from, or why none come, one short sentence.
     [[nodiscard]] std::string Describe(FoodStopState state, f32 metres);
+    // What the ground gives a hut or restaurant at this spot today (#2318): the build preview shows it, and the
+    // guests of one that stands there get it. `floor` is the height a building not yet there will stand at, for the
+    // ground is levelled under it. Empty where the ground is not known.
+    [[nodiscard]] std::optional<FoodSpot> LookAtSpot(const OloEngine::Scene& scene, f32 x, f32 z, f32 heading, std::optional<f32> floor = std::nullopt);
+    // The spot of an open food stop, as its guests know it. Null for any other.
+    [[nodiscard]] const FoodSpot* SpotOf(const RoutingCache& cache, u64 building);
+    // How often guests came to the stops a hut here would serve, today or yesterday, whichever was more.
+    [[nodiscard]] u64 PassesNear(const OloEngine::Scene& scene, f32 x, f32 z);
     // The rows of the home tables, and the row of a guest whose home is `homeNode` (a dense
     // node index), or kUnreachable: its own node's, or the one row the start valley's
     // stations share (RoutingCache::SharedHome).

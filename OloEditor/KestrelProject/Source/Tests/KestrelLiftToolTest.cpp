@@ -869,7 +869,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, DoubleChairStartsTestingBetweenTicksWithoutSkippingGrips)
     {
         auto& scene = *m_Scene;
-        StartSite(scene, false);
+        StartSite(scene, false).TestDurationSeconds = 120; // still testing after the first tick
         const auto built = Build(scene, Line(scene, "kestrel.lift.double_chair", { { 40, 20 }, { 40, 220 } }));
         ASSERT_NE(built.Record, 0u);
         LiftVisuals::World frame;

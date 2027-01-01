@@ -1070,7 +1070,7 @@ namespace Kestrel::Lifts
             case StopCause::NotBuilt:
                 return "It has not been built.";
             case StopCause::UnderConstruction:
-                return "Test it, then open it."; // the lift's badge says closed
+                return "Test it: it opens when the test is done."; // the lift's badge says closed
             case StopCause::TestRun:
                 return Construction::Describe(Construction::Lifecycle::Yellow);
             case StopCause::TemporaryClosure:

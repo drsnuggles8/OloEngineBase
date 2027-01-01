@@ -143,6 +143,9 @@ namespace Kestrel
                 case "Close":
                     Track(ConstructionCommands.Close(id), "Construction closed", id);
                     break;
+                case "Extend":
+                    Track(ConstructionCommands.Extend(id), "Hut extended", id);
+                    break;
                 case "Undo":
                     Track(ConstructionCommands.Undo(id), "Construction undone", id);
                     break;
@@ -290,6 +293,14 @@ namespace Kestrel
                 m_Lifts.Update(m_PointAt, origin, true, false, false, out _, out _);
                 m_PointAt = Ground(end);
             }
+        }
+
+        /// <summary>For a visual evidence stage: a building being planned at an absolute place.</summary>
+        internal void PlanBuilding(string type, Vector3 at, float distance)
+        {
+            if (SelectBuilding(type))
+                m_PointAt = at;
+            LookAt(at, distance);
         }
 
         /// <summary>The same between two absolute places, seen from above.</summary>
@@ -834,16 +845,20 @@ namespace Kestrel
         {
             BuildingDefinition definition = m_Catalog.SelectedBuilding;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-            if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
-                !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+            Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
+            Vector3 absoluteHit;
+            if (m_PointAt is Vector3 pointed)
+                absoluteHit = pointed;
+            else if (overViewport && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                     TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                absoluteHit = hit.Position + worldOrigin;
+            else
             {
                 HideGhost();
                 m_ClickRefused = true;
                 return $"{definition.Name}: point at the ground where it should stand";
             }
 
-            Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
-            Vector3 absoluteHit = hit.Position + worldOrigin;
             if (confirm && !m_Request.IsPending)
             {
                 RefreshBuildingsIfStale();
@@ -872,10 +887,33 @@ namespace Kestrel
                 m_Pad.ShowBox(new Vector3(absoluteBase.X - worldOrigin.X, absoluteBase.Y - worldOrigin.Y, absoluteBase.Z - worldOrigin.Z),
                               new Vector2(definition.Size.X, definition.Size.Z), m_BuildingHeading, outlineColor);
             string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
-                           (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "") +
-                           "   ·   R / Shift+R to turn";
-            string site = BuildingService.ServesFood(definition.Id) || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
+                           (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
+            const string Turn = "R / Shift+R to turn";
+            bool servesFood = BuildingService.ServesFood(definition.Id);
+            string site = servesFood || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
+            if (servesFood && refusal == null)
+            {
+                // The spot stands beside the price; the walk there goes to the tooltip, unless nobody comes by.
+                FoodSpot spot = SpotAt(absoluteBase, m_BuildingHeading);
+                if (spot.Known)
+                    return spot.Passes > 0 ? $"{site}\n{build}   ·   {spot.Summary()}   ·   {Turn}" : $"{build}   ·   {spot.Summary()}   ·   {site}   ·   {Turn}";
+            }
+            build += $"   ·   {Turn}";
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
+        }
+
+        // The spot under the pointer, looked at again every two metres and twice a second: the horizon and the trees
+        // around it cost more than the rest of the preview.
+        private FoodSpot SpotAt(Vector3 absolute, float heading)
+        {
+            if (++m_SpotAge > 30 || System.Math.Abs(heading - m_SpotHeading) > 1e-4f || System.Math.Abs(absolute.X - m_SpotPlace.X) > 2 || System.Math.Abs(absolute.Z - m_SpotPlace.Z) > 2)
+            {
+                m_SpotAge = 0;
+                m_SpotPlace = absolute;
+                m_SpotHeading = heading;
+                m_Spot = FoodSpot.At(absolute, heading);
+            }
+            return m_Spot;
         }
 
         // The lift tool's frame: the cursor's terrain point (absolute), Shift for fine-tuning, and a
@@ -924,6 +962,10 @@ namespace Kestrel
         }
 
         // Asked again twice a second at most: the answer walks the whole network.
+        private FoodSpot m_Spot;
+        private Vector3 m_SpotPlace;
+        private float m_SpotHeading;
+        private int m_SpotAge = 30;
         private const int ArrivalFrames = 30;
         private int m_ArrivalAge = ArrivalFrames;
         private bool m_ArrivalServed;

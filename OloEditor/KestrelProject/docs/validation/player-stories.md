@@ -27,7 +27,7 @@ A session cannot judge whether the game is fun or looks good. That stays with th
 | # | Story | It worked when | Look out for | Needs |
 |---|---|---|---|---|
 | 1 | **A new game.** Start one and find out what to do first. | Within a minute you know the first goal and where to begin. | Long texts, more than one goal at once, words nobody explained. | #2285 |
-| 2 | **The first lift.** Build a lift, test it and open it. | The lift runs, and the game showed at each step what was missing. | A test that waits without saying why, for example in a pause. A preview that does not look like the lift. | |
+| 2 | **The first lift.** Build a lift and test it; it opens by itself. | The lift runs, and the game showed at each step what was missing. | A test that waits without saying why, for example in a pause. A preview that does not look like the lift. | |
 | 3 | **The first run.** Build a piste down from the lift and open it. | It is open, or the game says what it waits for, for example snow, and roughly until when. | Numbers in the panel you cannot explain. | |
 | 4 | **Opening day.** Go to the start of the season and wait for guests. | The date is right, the game stops there, and the first guests come. | Not knowing where Advance will stop. Guests who appear out of nothing. | #2209 for the arrival |
 | 5 | **One guest's day.** Follow one guest from arriving to leaving. | The guest rides up, gets off in time, skis down and goes home. | Standing still for more than a minute without a visible reason. Sliding, jumping, going through things. | |
