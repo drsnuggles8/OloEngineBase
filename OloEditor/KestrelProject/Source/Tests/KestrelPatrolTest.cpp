@@ -328,6 +328,32 @@ namespace Kestrel::Tests
         EXPECT_EQ(patrol.Crew[0].At, 11u) << "back at its post";
     }
 
+    // One accident is one complaint, whoever else skis past (playtest of 1 January 2027: 4 in 10 guests of a day
+    // complained of a crash, most of whom had only come by).
+    TEST_F(KestrelPatrol, OneAccidentIsOneComplaintHoweverManySkiPast)
+    {
+        StartWorld(*m_Scene, 2);
+        Hire(*m_Scene, 1);
+        RunUntil(*m_Scene, At(9));
+        const u64 hurt = Injure(*m_Scene, kFarRun);
+        for (u32 i = 0; i < 100 && PatrolOf(*m_Scene).Tasks.IsEmpty(); ++i)
+            RunUntil(*m_Scene, Clock::Now(*m_Scene) + 60);
+        ASSERT_EQ(GuestOf(*m_Scene, hurt).Day.Injured, G::kDown);
+        const auto& task = PatrolOf(*m_Scene).Tasks[0];
+        ASSERT_TRUE(P::IsUnattended(task, Clock::Now(*m_Scene)));
+        const auto complaints = [&]
+        { return G::Find(*m_Scene)->Day.Complaints[static_cast<u32>(G::Reason::Crash)]; };
+        const u64 before = complaints();
+        std::vector<u64> passers;
+        for (u32 i = 0; i < 12; ++i)
+            passers.push_back(VisitorAt(*m_Scene, N::Find(*m_Scene)->GetGraph().Segments.at(kFarRun).From));
+        RunUntil(*m_Scene, Clock::Now(*m_Scene) + 60);
+        const auto spoke = std::ranges::count_if(passers, [&](u64 id)
+                                                 { return (GuestOf(*m_Scene, id).Day.Complaints & G::ReasonBit(G::Reason::Crash)) != 0; });
+        EXPECT_EQ(spoke, 1) << "the first who came by";
+        EXPECT_EQ(complaints(), before + 1);
+    }
+
     TEST_F(KestrelPatrol, WithoutAPatrolTheAbstractRecoveryAtTheRunsEndStays)
     {
         StartWorld(*m_Scene);

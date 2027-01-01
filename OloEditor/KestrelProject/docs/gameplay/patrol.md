@@ -55,7 +55,7 @@ from the valley, with a crew, without one and outside the shift. Anyone still ou
 [other guests still out](guests.md), and the wait until then counts.
 
 **What the wait costs.** After five minutes a casualty loses one mood point per 10 seconds, at most 300. A guest
-who skis past a casualty nobody has reached yet loses 40, once a day. "Yet" goes by the second help arrives. The patrol
+who is the first to ski past a casualty nobody has reached yet loses 40, once for each accident. "Yet" goes by the second help arrives. The patrol
 answers calls after the guests of the same clock tick, so whoever passes in the very minute a call is answered still finds
 nobody coming. Both count as the `Crash` complaint.
 

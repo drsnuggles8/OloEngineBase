@@ -770,10 +770,15 @@ namespace Kestrel::Patrol
         return { std::min(arrives, midnight), task.Patroller == 0 || arrives > midnight };
     }
 
+    bool IsUnattended(const Task& task, u64 at)
+    {
+        return IsRescue(task) && task.ReportedAt <= at && at < HelpOf(task).At;
+    }
+
     bool HasUnattendedCasualty(const KestrelPatrolComponent& patrol, u64 segment, u64 at)
     {
         return std::ranges::any_of(patrol.Tasks, [segment, at](const Task& task)
-                                   { return task.Segment == segment && IsRescue(task) && task.ReportedAt <= at && at < HelpOf(task).At; });
+                                   { return task.Segment == segment && IsUnattended(task, at); });
     }
 
     std::optional<Response> ResponseOf(const Scene& scene)

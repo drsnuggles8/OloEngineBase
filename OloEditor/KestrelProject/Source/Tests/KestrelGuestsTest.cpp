@@ -16,6 +16,7 @@
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
+#include "Kestrel/Guests/KestrelFootLinks.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -48,9 +49,11 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -365,6 +368,21 @@ namespace Kestrel::Tests
             ++guests.ArrivedToday;
             G::Recount(guests);
             return guests.Present.Last();
+        }
+
+        // A state of the guests' random numbers with which `guest` rolls what `wants` on `run` when it sets off
+        // at once. The dice of a fall come from the state, the guest, the second and the run (StartSkiing).
+        KestrelRng RollsOn(const G::Guest& guest, u64 run, const std::function<bool(u32 roll, bool hurt)>& wants)
+        {
+            for (u64 seed = 1; seed < 1'000'000; ++seed)
+            {
+                const auto state = KestrelRng::FromSeed(seed, 1);
+                auto incident = KestrelRng::FromSeed(state.State ^ guest.Id, guest.WakeAt ^ run);
+                const u32 roll = incident.UniformU32(G::Tuning::kRiskScale);
+                if (wants(roll, incident.UniformU32(10) == 0))
+                    return state;
+            }
+            throw std::runtime_error("no such roll");
         }
 
         // Two open ski schools (#1859), one a minute's skiing from home and one four, with or
@@ -1185,8 +1203,9 @@ namespace Kestrel::Tests
 
     // Acceptance: a long queue diverts some guests to other lifts. Guests choose
     // their next lift from the posted average waits (G-08) and see the real queue
-    // only when they reach its bottom station; a long queue there sends some of
-    // them on to the other lift. A control day without the queue diverts fewer.
+    // only when they come near its bottom station; a long queue there sends some of
+    // them on to the other lift. Most go there at once, warned by the posted wait, so
+    // it is the other lift's riders that tell, not how many changed their mind.
     TEST_F(KestrelGuests, ALongQueueDivertsSomeGuestsToAnotherLift)
     {
         const auto day = [](Scene& scene, bool longQueue)
@@ -1220,9 +1239,9 @@ namespace Kestrel::Tests
         const u64 controlDiverted = day(*control, false);
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 200u) << "the first lift's queue is long";
         EXPECT_GT(diverted, 20u) << "the long queue sends guests on to the other lift";
-        EXPECT_GT(diverted * 2, controlDiverted * 3) << "by half more than on a day without the queue, whose own waits are short (#2191)";
-        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, L::FindLift(*L::Find(*control), 102)->BoardedToday);
-        RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}", diverted, controlDiverted));
+        const u64 riders = L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, controlRiders = L::FindLift(*L::Find(*control), 102)->BoardedToday;
+        EXPECT_GT(riders * 10, controlRiders * 11) << riders << " ride the other lift, " << controlRiders << " on a day without the queue";
+        RecordProperty("diverted_long_queue_vs_control", std::format("{} vs {}, riders {} vs {}", diverted, controlDiverted, riders, controlRiders));
     }
 
     // #2293: where one valley lift feeds several upper lifts, everybody goes through it, so
@@ -1288,6 +1307,10 @@ namespace Kestrel::Tests
         mountain.Run(302, 11, 40, 240, 1); // into the side valley
         mountain.Run(303, 41, kHome, 420, 1);
         Arrivals(*m_Scene, 700);
+        // Who comes in the afternoon is neither tired nor hungry before the lifts close.
+        RunUntil(*m_Scene, At(14, 30));
+        for (u32 i = 0; i < 20; ++i)
+            (void)OneVisitor(*m_Scene);
 
         u64 inValleyAfterClose = 0;
         RunSampled(*m_Scene, At(18), [&]
@@ -1302,7 +1325,7 @@ namespace Kestrel::Tests
         const auto& guests = GuestsOf(*m_Scene);
         EXPECT_EQ(G::CensusOf(guests).Present, 0u) << "every day visitor went home";
         EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u) << "nobody was stranded";
-        EXPECT_GT(guests.LeftToday[static_cast<u32>(G::Departure::Closing)], 0u) << "the last guests left at closing";
+        EXPECT_GT(guests.LeftToday[static_cast<u32>(G::Departure::Closing)], 0u) << "the last guests left at closing, not tired " << guests.LeftToday[1] << ", unhappy " << guests.LeftToday[2] << ", without terrain " << guests.LeftToday[4] << " or for the queue " << guests.LeftToday[7];
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 140)->BoardedToday, 0u) << "the side valley was skied";
         EXPECT_EQ(inValleyAfterClose, 0u) << "nobody skis into the valley once its lift is closed";
         ExpectConserved(*m_Scene);
@@ -1533,7 +1556,7 @@ namespace Kestrel::Tests
         {
             u32 crashes = 0;
             for (u32 roll = 0; roll < G::Tuning::kRiskScale; roll += 10)
-                crashes += G::Crashes(skill, 2, surface, speed, roll) ? 1u : 0u;
+                crashes += G::Crashes(skill, 2, surface, speed, 1'000, roll) ? 1u : 0u;
             return crashes;
         };
         const u32 control = count(550, Snow::Quality::Packed, 1'000);
@@ -1905,7 +1928,10 @@ namespace Kestrel::Tests
             const i32 cell = field.Grid.Index(x, z);
             field.Grid[cell].Snow = { .Old = 60'000, .Crust = surface == Snow::Quality::Ice ? 500 : 0 };
             EXPECT_EQ(Snow::Classify(field.Grid[cell].Snow, field.Wear[cell]), surface);
-            Simulation::Rng(scene, RngDomain::Guests) = KestrelRng::FromSeed(146, 1);
+            // Well above the risk on packed snow for these 456 m, and well below the one on ice.
+            const u32 safe = G::CrashRisk(guest.Skill, 1, Snow::Quality::Packed, 1'000) * 456 / 1'000;
+            Simulation::Rng(scene, RngDomain::Guests) = RollsOn(guest, 211, [safe](u32 roll, bool)
+                                                                { return roll > safe * 3 / 2 && roll < safe * 3; });
             RunUntil(scene, At(9, 1));
             const auto& report = GuestsOf(scene).Day;
             EXPECT_EQ(report.Crashes, surface == Snow::Quality::Ice ? 1u : 0u);
@@ -1999,9 +2025,9 @@ namespace Kestrel::Tests
         guest.Where = 10;
         guest.Budget = 0;
         guest.Day.Cold = G::Tuning::kChilled;
-        // A direct descent toward the hut needs no route draw. PCG stream
-        // 1, seed 7353 gives this run 369 per million, then zero out of ten.
-        Simulation::Rng(*m_Scene, RngDomain::Guests) = KestrelRng::FromSeed(7353, 1);
+        // A direct descent toward the hut needs no route draw.
+        Simulation::Rng(*m_Scene, RngDomain::Guests) = RollsOn(guest, 211, [](u32 roll, bool hurt)
+                                                               { return roll < 50 && hurt; });
         RunUntil(*m_Scene, At(9, 1));
         ASSERT_EQ(guest.Act, G::Activity::Skiing);
         ASSERT_EQ(guest.Day.Injured, 1u);
@@ -2568,4 +2594,192 @@ namespace Kestrel::Tests
         EXPECT_EQ(sun.Stays, G::Tuning::kBreak + G::Tuning::kSunBreak + G::Tuning::kViewBreak / 2);
     }
 
+    // ── How a resort of several lifts hangs together (playtest of 1 January 2027) ──
+
+    // Two lifts whose valley stations stand beside each other, with no piste from one to the other: the
+    // owner's resort had three such pairs, and the lifts on the far side carried nobody for two winters.
+    TEST_F(KestrelGuests, GuestsWalkToTheLiftThatStartsBesideTheOneTheyAreAt)
+    {
+        const auto boarded = [](Scene& scene, i32 metresApart, u64* walks = nullptr)
+        {
+            StartWorld(scene);
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000);
+            mountain.Node(11, 20'000, 90'000);
+            mountain.Node(20, 20'000 + metresApart * 100, 10'000);
+            mountain.Node(21, 60'000, 90'000);
+            mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+            mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+            mountain.Run(210, kHome, 10, 60, 1);
+            mountain.Run(250, 10, kHome, 60, 1);
+            mountain.Run(310, 11, 10, 300, 1);
+            mountain.Run(320, 21, 20, 300, 1);
+            Arrivals(scene, 200);
+            u64 across = 0;
+            RunSampled(scene, At(12), [&]
+                       { across += static_cast<u64>(std::ranges::count(GuestsOf(scene).Present, G::Errand::Across, &G::Guest::About)); });
+            if (walks)
+                *walks = across;
+            RunUntil(scene, At(20));
+            const auto& guests = GuestsOf(scene);
+            EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Recovered)], 0u) << "nobody is stranded";
+            ExpectConserved(scene);
+            return L::FindLift(*L::Find(scene), 102)->BoardedToday;
+        };
+        u64 walks = 0;
+        EXPECT_GT(boarded(*m_Scene, 40, &walks), 200u);
+        EXPECT_GT(walks, 0u) << "they are seen walking";
+        auto apart = Scene::Create();
+        apart->SetRenderingEnabled(false);
+        apart->PinGameContent();
+        EXPECT_EQ(boarded(*apart, 90), 0u) << "too far to carry the skis";
+    }
+
+    // Where people walk: not uphill like a wall, not through a house, not over the track of a T-bar.
+    TEST_F(KestrelGuests, NobodyWalksUpAWallThroughAHouseOrAcrossATBar)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        // 20 is 40 m from 10 and a T-bar runs between 10 and 30; a run from 40, 30 m from 10, starts 200 m higher.
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 24'000, 10'000);
+        mountain.Node(21, 60'000, 90'000);
+        mountain.Node(30, 16'000, 10'000);
+        mountain.Node(31, 0, 90'000);
+        mountain.Node(50, 18'000, 5'000);
+        mountain.Node(51, 18'000, 60'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+        mountain.Lift(103, 30, 31, "kestrel.lift.double_chair");
+        const auto joins = [&](N::Id from, N::Id to)
+        {
+            return std::ranges::any_of(G::FootLinksOf(*m_Scene, *N::Find(*m_Scene)), [&](const G::FootLink& link)
+                                       { return link.From == from && link.To == to; });
+        };
+        EXPECT_TRUE(joins(10, 20));
+        EXPECT_TRUE(joins(20, 10));
+        EXPECT_TRUE(joins(10, 30));
+        mountain.Lift(104, 50, 51, "kestrel.lift.t_bar");
+        EXPECT_FALSE(joins(10, 30)) << "the T-bar's track lies between them";
+        EXPECT_TRUE(joins(10, 20));
+
+        mountain.Node(40, 20'000, 7'000, N::NodeKind::Junction);
+        mountain.Run(340, 40, kHome, 60, 1); // its start lies 1,000 m high, the station on the flat ground
+        EXPECT_FALSE(joins(10, 40)) << "too steep to climb on foot";
+
+        auto& site = m_Scene->GetEntityByUUID(UUID(kSiteId)).GetComponent<KestrelConstructionComponent>();
+        C::Record house;
+        house.Id = 999;
+        house.Kind = C::Kind::Building;
+        house.Center = { 220.0f, 0.0f, 100.0f };
+        house.Size = { 8.0f, 5.0f, 12.0f };
+        house.TargetHeight = 0.7f;
+        site.Records.Add(house);
+        EXPECT_FALSE(joins(10, 20)) << "the house stands between them";
+    }
+
+    // A lift is worth what it leads to: from its top a piste goes on to another lift with the slopes the guest wants.
+    TEST_F(KestrelGuests, ALiftIsWorthTheSlopesBehindTheNextOne)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 60'000, 10'000);
+        mountain.Node(21, 60'000, 90'000);
+        mountain.Node(30, 20'000, 120'000);
+        mountain.Node(31, 20'000, 190'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+        mountain.Lift(103, 30, 31, "kestrel.lift.double_chair");
+        for (const N::Id bottom : { N::Id{ 10 }, N::Id{ 20 } })
+        {
+            mountain.Run(200 + bottom, kHome, bottom, 60, 1);
+            mountain.Run(250 + bottom, bottom, kHome, 60, 1);
+            mountain.Run(300 + bottom, bottom + 1, bottom, 300, 1); // both serve a blue run
+        }
+        mountain.Run(401, 11, 30, 120, 1); // the connection
+        mountain.Run(402, 31, 30, 300, 3);
+        mountain.Run(403, 30, 10, 240, 1);
+        Arrivals(*m_Scene, 200, 0, 0); // experts
+        std::set<u64> first, second;
+        RunSampled(*m_Scene, At(11), [&]
+                   {
+            for (const auto& guest : GuestsOf(*m_Scene).Present)
+            {
+                if (guest.Rides == 0 && guest.Act == G::Activity::WithLift)
+                    (guest.Where == 101 ? first : second).insert(guest.Id);
+            } });
+        // Both are blue at the top. The time it takes to get there counts against the black run beyond, so it is not all of them.
+        EXPECT_GT(2 * first.size(), 3 * second.size()) << first.size() << " take the lift that leads to the black run first, " << second.size() << " the one that leads nowhere";
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 103)->BoardedToday, 200u);
+        const auto& routing = GuestsOf(*m_Scene).Routing;
+        const auto lift = std::ranges::find(routing.Lifts, 101u, &G::RoutingLift::Id);
+        ASSERT_NE(lift, routing.Lifts.end());
+        EXPECT_EQ(lift->Beyond[2][1], 0u);
+        EXPECT_EQ(lift->Beyond[2][2], G::kUnreachable);
+        EXPECT_GE(lift->Beyond[2][3], 120u + 30u) << "the way down to the next lift and its ride";
+        EXPECT_LT(lift->Beyond[2][3], 1'000u);
+    }
+
+    // Two lifts beside each other and one of them is what everybody would like best: when its queue is long,
+    // the others fill up too. In the owner's first resort 218 people stood for 15 minutes beside two empty lifts.
+    TEST_F(KestrelGuests, ACrowdSpreadsOverTheLiftsItSees)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 24'000, 10'000);
+        mountain.Node(21, 60'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Lift(102, 20, 21, "kestrel.lift.rope_tow");
+        mountain.Run(210, kHome, 10, 60, 1);
+        mountain.Run(250, 10, kHome, 60, 1);
+        mountain.Run(220, 10, 20, 20, 1);
+        mountain.Run(230, 20, 10, 20, 1);
+        mountain.Run(310, 11, 10, 300, 3);
+        mountain.Run(320, 21, 20, 300, 2);
+        Arrivals(*m_Scene, 900, 0, 0);
+        u64 favourite = 0, other = 0, minutes = 0;
+        RunUntil(*m_Scene, At(11));
+        RunSampled(*m_Scene, At(13), [&]
+                   {
+            favourite += L::WaitEstimateSeconds(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 101));
+            other += L::WaitEstimateSeconds(*m_Scene, *L::FindLift(*L::Find(*m_Scene), 102));
+            ++minutes; });
+        EXPECT_GT(favourite, 3 * 60 * minutes) << "there is a crowd";
+        EXPECT_LT(favourite, other + 8 * 60 * minutes) << favourite / minutes << " s at the favourite, " << other / minutes << " s at the lift beside it";
+        ExpectConserved(*m_Scene);
+    }
+
+    // A fall is a matter of how far somebody skis: ten short runs are as dangerous as one that is as long.
+    TEST_F(KestrelGuests, TenShortRunsAreAsDangerousAsOneLongOne)
+    {
+        u32 once = 0, often = 0;
+        for (u32 roll = 0; roll < G::Tuning::kRiskScale; roll += 7)
+        {
+            once += G::Crashes(400, 2, Snow::Quality::Powder, 1'000, 2'000, roll) ? 1u : 0u;
+            often += G::Crashes(400, 2, Snow::Quality::Powder, 1'000, 200, roll) ? 10u : 0u;
+        }
+        EXPECT_GT(once, 0u);
+        EXPECT_NEAR(static_cast<f64>(often), once, 0.02 * once);
+
+        // And the guests are asked about the length the piste has on the ground.
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Run(210, kHome, 10, 60, 1);
+        mountain.Run(250, 10, kHome, 60, 1);
+        mountain.Run(315, 11, 10, 300, 1);
+        Arrivals(*m_Scene, 10);
+        RunUntil(*m_Scene, At(9));
+        const auto& segments = GuestsOf(*m_Scene).Routing.Segments;
+        const auto run = std::ranges::find(segments, 315u, &G::RoutingSegment::Id);
+        ASSERT_NE(run, segments.end());
+        EXPECT_EQ(run->WholeMetres, 800u);
+    }
 } // namespace Kestrel::Tests

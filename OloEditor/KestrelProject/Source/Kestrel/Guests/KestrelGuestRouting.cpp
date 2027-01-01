@@ -128,6 +128,7 @@ namespace Kestrel::Guests
                 return cause == Lifts::StopCause::None || cause == Lifts::StopCause::AfterHours || cause == Lifts::StopCause::OutOfSeason ||
                        cause == Lifts::StopCause::Wind;
             };
+            const auto onFoot = FootLinksOf(scene, network);
             // Every node a guest can come to the stop from, or go to from it.
             const auto reach = [&](bool onward)
             {
@@ -135,8 +136,18 @@ namespace Kestrel::Guests
                 std::unordered_set<u64> seen{ stop };
                 while (!pending.empty())
                 {
-                    const auto& links = graph.Nodes.at(pending.back());
+                    const u64 here = pending.back();
+                    const auto& links = graph.Nodes.at(here);
                     pending.pop_back();
+                    for (const FootLink& link : onFoot)
+                    {
+                        const u64 next = onward ? link.To : link.From;
+                        if ((onward ? link.From : link.To) == here && !seen.contains(next) && open(PisteNetwork::ElementKind::Node, next) && !IsTooDeep(scene, link))
+                        {
+                            seen.insert(next);
+                            pending.push_back(next);
+                        }
+                    }
                     for (const u64 id : onward ? links.Outgoing : links.Incoming)
                     {
                         const auto& segment = graph.Segments.at(id);
@@ -387,6 +398,7 @@ namespace Kestrel::Guests
             cache.LessonStops.Reset();
             cache.Lesson.Reset();
             cache.SkiToLift.Reset();
+            cache.CarriesToLift.Reset();
             cache.ReachStart.Reset();
             cache.ReachLifts.Reset();
             cache.HomeSki.Reset();
@@ -453,6 +465,7 @@ namespace Kestrel::Guests
             // each segment, so many short ones would take more than their share.
             std::unordered_map<u64, u64> lengths;
             std::unordered_map<u64, std::pair<u64, u64>> parts;
+            constexpr u64 kInAMetre = 10'000; // of LengthOf
             const auto isPart = [](const PisteNetwork::Segment& segment)
             { return segment.Kind == PisteNetwork::SegmentKind::Ski && segment.ConstructionObject != 0; };
             for (const auto& [id, segment] : network->GetGraph().Segments)
@@ -463,6 +476,22 @@ namespace Kestrel::Guests
                 const u64 from = length;
                 length += LengthOf(network->GetCorridors().at(id));
                 parts[id] = { from, length };
+            }
+
+            // The ways on foot first: they have no ID, and the segments are in the order of theirs.
+            for (i32 i = 0; i < cache.FootLinks.Num(); ++i)
+            {
+                const FootLink& link = cache.FootLinks[i];
+                if (cache.TooDeep[i] || !open(PisteNetwork::ElementKind::Node, link.From) || !open(PisteNetwork::ElementKind::Node, link.To))
+                    continue;
+                RoutingSegment walk;
+                walk.From = NodeIndex(cache, link.From);
+                walk.To = NodeIndex(cache, link.To);
+                walk.OnSkis = link.OnSkis;
+                walk.WalkSeconds = link.Seconds;
+                walk.Travel = link.Seconds + (link.OnSkis ? 0 : Tuning::kFootReluctance);
+                walk.Walk = true;
+                cache.Segments.Add(walk);
             }
 
             for (const auto& [id, segment] : network->GetGraph().Segments)
@@ -486,7 +515,8 @@ namespace Kestrel::Guests
                     routed.Ski = false;
                     routed.Travel = ride->second;
                     routed.Lift = cache.Lifts.Num();
-                    cache.Lifts.Add(RoutingLift{ id, routed.From, routed.To, ride->second, {} });
+                    const auto& bottom = network->GetNodes().at(segment.From).Position;
+                    cache.Lifts.Add(RoutingLift{ .Id = id, .Bottom = routed.From, .Top = routed.To, .Ride = ride->second, .BottomX = bottom.X, .BottomZ = bottom.Z });
                 }
                 else
                 {
@@ -498,7 +528,10 @@ namespace Kestrel::Guests
                         routed.Piste = segment.ConstructionObject;
                         routed.PartFrom = static_cast<u32>(from * kWholePiste / length);
                         routed.PartTo = static_cast<u32>(to * kWholePiste / length);
+                        routed.WholeMetres = static_cast<u32>(length / kInAMetre);
                     }
+                    else
+                        routed.WholeMetres = static_cast<u32>(LengthOf(network->GetCorridors().at(id)) / kInAMetre);
                     const auto rank = ranks.find(id);
                     routed.Rank = rank != ranks.end() ? rank->second : Tuning::kUnratedRank;
                     routed.AssessedRank = std::max(routed.Rank, assessed[id]);
@@ -547,6 +580,12 @@ namespace Kestrel::Guests
             const u32 liftCount = static_cast<u32>(cache.Lifts.Num());
             const u32 homeCount = HomeRows(cache);
             cache.SkiToLift.SetNumUninitialized(static_cast<i32>(kTiers * liftCount * nodes));
+            const bool carries = std::ranges::any_of(cache.Segments, [](const RoutingSegment& segment)
+                                                     { return segment.Walk && !segment.OnSkis; });
+            if (carries)
+                cache.CarriesToLift.SetNumZeroed(static_cast<i32>(kTiers * liftCount * nodes));
+            TArray<u32> onSkis;
+            onSkis.SetNumUninitialized(static_cast<i32>(nodes));
             cache.HomeSki.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
             cache.HomeAny.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
             cache.HomeSlack.SetNumUninitialized(static_cast<i32>(kTiers * homeCount * nodes));
@@ -575,6 +614,15 @@ namespace Kestrel::Guests
                 for (u32 lift = 0; lift < liftCount; ++lift)
                     ReverseDijkstra(cache, inStart, inSegments, std::span(&cache.Lifts[static_cast<i32>(lift)].Bottom, 1),
                                     &cache.SkiToLift[static_cast<i32>(((tier - 1) * liftCount + lift) * nodes)], ski);
+                for (u32 lift = 0; carries && lift < liftCount; ++lift)
+                {
+                    ReverseDijkstra(cache, inStart, inSegments, std::span(&cache.Lifts[static_cast<i32>(lift)].Bottom, 1), onSkis.GetData(),
+                                    [&](const RoutingSegment& segment)
+                                    { return ski(segment) && (!segment.Walk || segment.OnSkis); });
+                    const auto row = static_cast<i32>(((tier - 1) * liftCount + lift) * nodes);
+                    for (i32 node = 0; node < static_cast<i32>(nodes); ++node)
+                        cache.CarriesToLift[row + node] = cache.SkiToLift[row + node] < onSkis[node] ? 1 : 0;
+                }
                 for (u32 home = 0; home < homeCount; ++home)
                 {
                     const auto targets = cache.SharedHome ? std::span<const u32>(cache.Homes.GetData(), static_cast<sizet>(cache.Homes.Num()))
@@ -602,9 +650,9 @@ namespace Kestrel::Guests
             }
 
             // The terrain each lift's top serves a tier: the ranks of the runs it may
-            // ski from the top down to the next lift's bottom station or a base area
-            // (beyond those the terrain belongs to another lift). A top that is
-            // only a transfer to other lifts serves what they serve.
+            // ski from the top down to the next lift's bottom station or a base area.
+            // Beyond those the terrain belongs to another lift, and is worth what it
+            // takes to get there (Beyond).
             TArray<u8> stop;
             stop.SetNumZeroed(static_cast<i32>(nodes));
             for (const RoutingLift& lift : cache.Lifts)
@@ -632,7 +680,8 @@ namespace Kestrel::Guests
                             const RoutingSegment& segment = cache.Segments[static_cast<i32>(cache.OutSegments[static_cast<i32>(i)])];
                             if (!segment.Ski || segment.Rank > tier)
                                 continue;
-                            mask = static_cast<u8>(mask | (1u << segment.Rank));
+                            if (!segment.Walk)
+                                mask = static_cast<u8>(mask | (1u << segment.Rank));
                             if (!seen[static_cast<i32>(segment.To)] && !stop[static_cast<i32>(segment.To)])
                             {
                                 seen[static_cast<i32>(segment.To)] = 1;
@@ -643,34 +692,62 @@ namespace Kestrel::Guests
                     lift.TopRanks[tier - 1] = mask;
                 }
             }
-            // Transfers chain (A's top is B's bottom, B's top is C's bottom): pass the
-            // terrain back until nothing changes, so the result never depends on the
-            // lifts' order. Each pass adds a bit or stops, so it ends.
-            TArray<std::array<u8, kTiers>> own;
-            for (const RoutingLift& lift : cache.Lifts)
-                own.Add(lift.TopRanks);
-            for (bool changed = true; changed;)
+            // What a lift leads to: the way from its top to another lift, the ride, and what that one leads to.
+            // Only lifts with a way home from their top count (G-14). Each pass shortens a way or stops, so it
+            // ends, and the result never depends on the lifts' order.
+            for (u32 tier = 1; tier <= kTiers; ++tier)
             {
-                changed = false;
-                for (i32 i = 0; i < cache.Lifts.Num(); ++i)
+                for (RoutingLift& lift : cache.Lifts)
                 {
-                    RoutingLift& lift = cache.Lifts[i];
-                    for (u32 tier = 1; tier <= kTiers; ++tier)
+                    for (u32 rank = 0; rank < lift.Beyond[tier - 1].size(); ++rank)
+                        lift.Beyond[tier - 1][rank] = (lift.TopRanks[tier - 1] >> rank & 1u) != 0 ? 0 : kUnreachable;
+                }
+                const auto returns = [&](const RoutingLift& lift)
+                {
+                    for (u32 home = 0; home < homeCount; ++home)
                     {
-                        if (own[i][tier - 1] != 0)
-                            continue;
-                        u8 mask = lift.TopRanks[tier - 1];
-                        for (const RoutingLift& onward : cache.Lifts)
+                        if (HomeSlackOf(cache, tier, home, lift.Top) != kNoWayHome)
+                            return true;
+                    }
+                    return false;
+                };
+                TArray<u32> onward; // the lifts worth going on to
+                for (u32 i = 0; i < liftCount; ++i)
+                {
+                    if (returns(cache.Lifts[static_cast<i32>(i)]))
+                        onward.Add(i);
+                }
+                for (bool changed = true; changed;)
+                {
+                    changed = false;
+                    for (RoutingLift& lift : cache.Lifts)
+                    {
+                        for (const u32 i : onward)
                         {
-                            if (onward.Bottom == lift.Top && &onward != &lift)
-                                mask = static_cast<u8>(mask | onward.TopRanks[tier - 1]);
-                        }
-                        if (mask != lift.TopRanks[tier - 1])
-                        {
-                            lift.TopRanks[tier - 1] = mask;
-                            changed = true;
+                            const RoutingLift& next = cache.Lifts[static_cast<i32>(i)];
+                            const u32 way = &next == &lift ? kUnreachable : SkiToLift(cache, tier, i, lift.Top);
+                            if (way == kUnreachable)
+                                continue;
+                            for (u32 rank = 1; rank < lift.Beyond[tier - 1].size(); ++rank)
+                            {
+                                u32& known = lift.Beyond[tier - 1][rank];
+                                const u32 there = next.Beyond[tier - 1][rank];
+                                if (there == kUnreachable || static_cast<u64>(way) + next.Ride + there >= known)
+                                    continue;
+                                known = way + next.Ride + there;
+                                changed = true;
+                            }
                         }
                     }
+                }
+                // A top that is only a transfer to other lifts serves what they serve.
+                for (RoutingLift& lift : cache.Lifts)
+                {
+                    u8& mask = lift.TopRanks[tier - 1];
+                    if (mask != 0)
+                        continue;
+                    for (u32 rank = 1; rank < lift.Beyond[tier - 1].size(); ++rank)
+                        mask = static_cast<u8>(mask | (lift.Beyond[tier - 1][rank] != kUnreachable ? 1u << rank : 0u));
                 }
             }
         }
@@ -686,6 +763,12 @@ namespace Kestrel::Guests
     {
         const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
         return cache.SkiToLift[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Lifts.Num()) + lift) * nodes + node)];
+    }
+
+    bool CarriesToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node)
+    {
+        const u32 nodes = static_cast<u32>(cache.NodeIds.Num());
+        return !cache.CarriesToLift.IsEmpty() && cache.CarriesToLift[static_cast<i32>(((tier - 1) * static_cast<u32>(cache.Lifts.Num()) + lift) * nodes + node)] != 0;
     }
 
     u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node)
@@ -970,6 +1053,23 @@ namespace Kestrel::Guests
         }
         // Runs that opened or closed for snow since.
         Mix(liftKey, Snow::RunCoverKey(scene));
+        // The ways on foot, and which of them nobody wades through now.
+        const bool hasValley = Arrival::Of(scene) != nullptr;
+        if (cache.FootNetwork != network || cache.FootConstruction != construction || cache.FootValley != hasValley)
+        {
+            const auto* ways = PisteNetwork::Find(scene);
+            cache.FootLinks = ways ? FootLinksOf(scene, *ways) : TArray<FootLink>();
+            cache.FootNetwork = network;
+            cache.FootConstruction = construction;
+            cache.FootValley = hasValley;
+        }
+        cache.TooDeep.Reset();
+        for (i32 i = 0; i < cache.FootLinks.Num(); ++i)
+        {
+            cache.TooDeep.Add(IsTooDeep(scene, cache.FootLinks[i]) ? 1 : 0);
+            if (cache.TooDeep[i])
+                Mix(liftKey, static_cast<u64>(i) + 1);
+        }
         const auto* clock = Clock::Find(scene);
         cache.WindStep = at / LiftWind::kStepSeconds;
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));

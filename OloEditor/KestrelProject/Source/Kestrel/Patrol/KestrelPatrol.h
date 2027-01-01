@@ -146,6 +146,7 @@ namespace Kestrel::Patrol
     // Whether an injured guest lies on the run at `at` with nobody there yet. The guests
     // act before the patrol in a tick, so this goes by when help arrives, not by whether the
     // patrol has noted it. A call the patrol answers in this same tick has nobody coming yet.
+    [[nodiscard]] bool IsUnattended(const Task& task, u64 at);
     [[nodiscard]] bool HasUnattendedCasualty(const KestrelPatrolComponent& patrol, u64 segment, u64 at);
 
     // What the safety reputation reads (#1860): the day so far and the day before,

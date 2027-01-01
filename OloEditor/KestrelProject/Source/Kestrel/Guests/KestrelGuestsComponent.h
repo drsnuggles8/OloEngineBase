@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Kestrel/Guests/KestrelFootLinks.h"
 #include "Kestrel/Lifts/KestrelLiftsComponent.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -40,6 +41,7 @@ namespace Kestrel::Guests
         Opening, // there before the lifts open
         Home,    // walking home to the village, or to the coach stop
         Coach,   // waiting for the coach that stops at second Destination, then in it
+        Across,  // on the mountain, walking from one lift or piste to the next one beside it (FootLink)
         Count
     };
 
@@ -244,8 +246,8 @@ namespace Kestrel::Guests
 
     inline constexpr u32 kWholePiste = 1'000'000;
 
-    // The derived routing tables (KestrelGuestRouting.cpp), rebuilt when the
-    // network, construction lifecycle, content or the set of running lifts change.
+    // The derived routing tables (KestrelGuestRouting.cpp), rebuilt when the network, construction
+    // lifecycle, content, the set of running lifts or the ways on foot change.
     struct RoutingSegment
     {
         u64 Id = 0;
@@ -256,6 +258,9 @@ namespace Kestrel::Guests
         i32 Lift = -1;    // index into RoutingLift, for a running lift's segment
         u8 Rank = 0;      // the published difficulty, 1 (easiest) to 3; 0 for a lift
         bool Ski = true;
+        bool Walk = false;   // a way on foot (FootLink), with Id and Rank 0: taken as a run is, by everybody
+        bool OnSkis = false; // of those, only a few steps
+        u32 WalkSeconds = 0; // what it takes: Travel counts the reluctance to carry the skis, too
         u8 AssessedRank = 0; // physical difficulty, independent of advertising
         i32 SnowWidthMetres = 1;
         f32 SnowX = 0; // midpoint of the corridor's central samples, absolute metres
@@ -265,6 +270,8 @@ namespace Kestrel::Guests
         u64 Piste = 0;
         u32 PartFrom = 0;
         u32 PartTo = kWholePiste;
+        // How long the whole of it is: the piste, or the segment itself where no construction owns it.
+        u32 WholeMetres = 0;
     };
 
     struct RoutingLift
@@ -276,6 +283,12 @@ namespace Kestrel::Guests
         // Per ability tier: the ranks a guest of that tier can ski down from the
         // top (bit r for rank r), the terrain the lift serves it.
         std::array<u8, 3> TopRanks{};
+        // Per tier and rank: the seconds from the top, on runs, lifts and on foot, to where that terrain
+        // begins. 0 for what the top itself serves, kUnreachable for what it does not lead to.
+        std::array<std::array<u32, 4>, 3> Beyond{};
+        // Where it starts, absolute centimetres.
+        i32 BottomX = 0;
+        i32 BottomZ = 0;
     };
 
     struct ServiceRoute
@@ -309,6 +322,13 @@ namespace Kestrel::Guests
         u64 ConstructionRevision = ~0ull;
         u64 Content = ~0ull;
         u64 LiftKey = ~0ull;
+        // The ways on foot, of one state of the network and the mountain, and which of them the loose
+        // snow closes now.
+        OloEngine::TArray<FootLink> FootLinks;
+        OloEngine::TArray<u8> TooDeep;
+        u64 FootNetwork = ~0ull;
+        u64 FootConstruction = ~0ull;
+        bool FootValley = false;
         // The operating phase of the instant it was last refreshed at: a decision
         // in another phase (the lifts opened or closed within a tick) refreshes it.
         u8 Phase = 0xFF;
@@ -328,6 +348,8 @@ namespace Kestrel::Guests
         // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
         // on runs the tier may ski, kUnreachable when none.
         OloEngine::TArray<u32> SkiToLift;
+        // The same, 1 where the skis have to be carried on that way. Empty where nobody carries them anywhere.
+        OloEngine::TArray<u8> CarriesToLift;
         // The open restaurants and huts a guest can walk to, in the order they were built,
         // the way to the nearest by safe runs only, and the way over safe runs and running
         // lifts, [tier][node]. All empty without an open food stop.

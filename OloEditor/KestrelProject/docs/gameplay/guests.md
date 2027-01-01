@@ -93,14 +93,17 @@ black. A rank's challenge is 250, 550 and 850 on the skill scale, and a guest sk
 challenge is at most its skill + 300. Every option below is drawn among safe ones only.
 
 **Which lift next.** At its decision node a guest without a target, or standing at its target's bottom
-station, scores every running lift it can reach by skiing safe runs:
+station, scores every running lift it can reach by skiing safe runs, or [on foot](#on-foot):
 
-- the terrain the lift serves it: the best fit among the ranks it may ski from the top down to the next
-  lift's bottom station or a base area (fit = -|challenge - (skill + wanted challenge)| / 25); a top that
-  only transfers to other lifts serves what they serve;
+- the best terrain the lift leads to: for each rank it may ski, the fit (-|challenge - (skill + wanted
+  challenge)| / 25) less the minutes from the top to where that terrain begins. Those are 0 for the runs
+  from the top down to the next lift's bottom station or a base area; beyond them, the way to that lift, its
+  ride, and so on over any number of lifts (`RoutingLift::Beyond`). So a connection is worth what it leads to,
+  less the time it takes. Only lifts with a way home from their top count;
 - minus the minutes of skiing to the lift's bottom;
-- minus the queue it expects (patience x minutes / 10): the real queue (the lift view's wait estimate)
-  at the bottom station it stands at, the lift's posted average wait today everywhere else (G-08);
+- minus the queue it expects (patience, 2 to 8 points, for every 2 minutes): the real queue (the lift view's
+  wait estimate) at every lift that starts within 150 m of where it stands, the lift's posted average wait
+  today everywhere else (G-08). A minute in a queue weighs 1 to 4 times as much as a minute on skis;
 - plus its variety, unless the lift is one of the two it rode last.
 
 A lift is a candidate only if the guest reaches its bottom before the lifts close and can get home from
@@ -117,13 +120,32 @@ with a way home from its top (with none left, it chooses another lift): the run'
 holds its capacity (G-07).
 
 **Diversion and reroute.** A guest keeps its target while it can reach it. At the target's bottom it
-sees the real queue; when that is more than 5 minutes longer than the wait the lift posts, it chooses
-again with the real queue in the score, and a long queue sends some guests to another lift
+sees the real queue, and those of the lifts beside it; when it is more than 5 minutes longer than the wait the
+lift posts, or longer than 2 minutes while a lift in sight is worth 4 points more, it chooses
+again with the real queues in the score, and a long queue sends some guests to another lift
 (`DivertedToday`). A guest diverts at most once per ride: it joins its next target's queue as it finds it,
 and if that queue alone would leave it no way home, it goes home instead of changing queues again.
 A closed run or lift changes the routing tables; a guest whose target is gone or unreachable chooses
 again at its next node (`ReroutedToday`), and a run that closed is never started again. Guests already on
 a run when it closes finish it.
+
+<a id="on-foot"></a>
+
+**On foot between lifts and pistes.** Two things that stand beside each other are connected also where no piste joins
+them: guests step across on their skis where it is no farther than 25 m, and else carry them (`Guests::FootLinksOf`, `Errand::Across`). They walk from any station or
+piste to the bottom station of a lift, and from a station or the end of a piste to where another piste begins,
+
+- up to 60 m in a straight line, and up to 250 m between two stations of the valley, along the ways people take there;
+- no steeper than 30 %, as on the way from the coach;
+- not through a building, and not over the track of a T-bar or rope tow (they pass under a chairlift);
+- not where more than 45 cm of loose snow lies, but for those few steps beside a station. In the valley the ways are kept clear.
+
+Walking takes 40 seconds for the skis, 0.9 seconds a metre and 6 seconds for each metre up; a few steps on skis 5 seconds and 1.5 a metre. In
+the tables it counts as a run everybody may take, so it opens lifts, slopes, huts and ways home. Nobody likes to carry skis: a way on foot counts
+as 10 minutes longer than it is, and is taken only where nothing on skis is quicker than that, and only to a
+lift worth more than every one within reach on skis.
+The panel of a lift or piste names what guests walk to from it (`Problems::OnFootFrom`), and the pointer over a guest says *Goes across to
+the next lift or piste*.
 
 <a id="breaks-and-queues"></a>
 
@@ -137,7 +159,7 @@ Hunger and cold go on. Nobody stops who could not get home after it.
 its edge, never where it is narrow or just below a crest. The chance goes by the skill, by the strength they will have left at that
 place, and by the length and steepness of the run; good skiers do it rarely.
 
-**A queue that is too long (#2293).** A guest looks at the queue of a station it stands at before it joins. The longest it
+**A queue that is too long (#2293).** A guest looks at the queue of a station in sight before it joins. The longest it
 joins is 16 minutes for the most impatient and 34 for the most patient (`Guests::QueueLimitSeconds`). Beyond that it does one of
 these, in this order:
 
@@ -318,7 +340,8 @@ resort without a staffed ski school has none of this.
 ## Crashes and satisfaction
 
 Where a guest judges a run ([one place a run](#the-choice)) a local PCG uses the Guests domain state XOR visitor ID as seed and departure
-second XOR segment ID as stream. It consumes no arrival or routing draws. Risk rises with the shortfall against the
+second XOR segment ID as stream. It consumes no arrival or routing draws. The risk is one per kilometre: it goes by the length of the
+whole piste, so ten short runs are as dangerous as one that is as long as they are together. It rises with the shortfall against the
 harder of assessed and posted difficulty, surface risk and actual speed relative to the run's usual
 travel time. Ice has six times the risk of packed snow. At entry the skier samples the
 [actual snowpack](snowpack.md) at the central corridor sample (the midpoint of the central pair for
@@ -339,15 +362,17 @@ The surface also changes the time down and the mood of the run (`Guests::Tuning`
 
 A run without [enough snow](snowpack.md#runs-need-snow) is closed, so guests plan around it.
 
-One crash in ten causes injury under the proposed tuning. An injured skier leaves occupancy at the
+One crash in ten causes injury under the proposed tuning, which is set so that a resort of the time has about as many as real ones had:
+7.6 injuries per 1,000 skiers and day at Sun Valley from 1952 to 1957 (Earle and others, quoted in Hunter, *Skiing Injuries*) and 5.9 at Mount
+Snow in 1961 (Haddon and others, 1962), when a day was about 2,400 m of descent (New England in the 1960s). An injured skier leaves occupancy at the
 end of the run and receives unconditional abstract recovery (`Injured`). This keeps accident response
 ([G-09](guests-and-networks.md#g-09), G-14) separate from a stranded guest's recovery. In a resort with a
 [ski patrol](patrol.md) (#1857) it falls part-way down instead and lies on the run until the patrol has brought
 it down. A lift fall can use the same response after hand-off (#2015).
 
 Mood is each visitor's 0–1000 satisfaction score. The day report counts each visitor once per
-complaint category ([G-11](guests-and-networks.md#g-11)). The crash complaint includes guests who only skied past
-an injured one nobody had reached ([ski patrol](patrol.md#injured-guests)); `CrashesToday` counts the falls. Long waits and turned-away queues retain
+complaint category ([G-11](guests-and-networks.md#g-11)). The crash complaint includes one guest for each accident who only skied past:
+the first who comes by while nobody has reached the injured one ([ski patrol](patrol.md#injured-guests)); `CrashesToday` counts the falls. Long waits and turned-away queues retain
 the lift ID. A poor run retains the segment ID. Crowding, crashes, a pass taking over half the budget,
 bad weather and unmet needs also reduce the score. A meal adds 60 points. The report retains the final
 scores and complaints of guests who left, so sending unhappy visitors home cannot improve the average.
