@@ -1826,6 +1826,10 @@ namespace OloEngine
         // limit. For a camera that looks down: a flake that drifts away from it climbs the screen
         // when it drifts faster than it falls times the cotangent of the angle it is seen at (#2281).
         f32 WindDriftLimit = 0.0f;
+        // For a camera that looks down and moves fast: no particle climbs the picture, whatever the tilt,
+        // and none does because the camera pulls back or tilts (PrecipitationView.h). Off: it falls
+        // through the world as it is, also up the picture below the point straight under the camera.
+        bool FallsDownTheScreen = false;
         f32 DragCoefficient = 0.3f;
         f32 TurbulenceStrength = 0.8f;
         f32 TurbulenceFrequency = 0.5f;

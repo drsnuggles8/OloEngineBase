@@ -2899,7 +2899,8 @@ namespace OloEngine
                 glm::vec3 windDir = (windXZLen > 1e-6f) ? (windXZ / windXZLen) : glm::vec3(1.0f, 0.0f, 0.0f);
                 f32 windSpeed = wind.w;
                 if (primaryView)
-                    PrecipitationSystem::Update(data.Scene.Precipitation, data.View.ViewPos, windDir, windSpeed, Timestep(dt), data.WeatherPaused);
+                    PrecipitationSystem::Update(data.Scene.Precipitation,
+                                                PrecipitationView::FromMatrices(data.View.ViewPos, data.View.ViewMatrix, data.View.ProjectionMatrix), windDir, windSpeed, Timestep(dt), data.WeatherPaused);
 
                 // Rain-impact ripples (issue #1034, §7.3) — the SKY half of the
                 // gate. The water half was published by the scene; the two meet

@@ -1588,6 +1588,8 @@ set(SOURCES
 		"OloEngine/Precipitation/PrecipitationEmitter.cpp"
 		"OloEngine/Precipitation/PrecipitationSystem.h"
 		"OloEngine/Precipitation/PrecipitationSystem.cpp"
+		"OloEngine/Precipitation/PrecipitationView.h"
+		"OloEngine/Precipitation/PrecipitationView.cpp"
 		"OloEngine/Precipitation/ScreenSpacePrecipitation.h"
 		"OloEngine/Precipitation/ScreenSpacePrecipitation.cpp"
 
