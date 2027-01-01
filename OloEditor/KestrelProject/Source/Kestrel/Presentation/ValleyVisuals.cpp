@@ -1564,8 +1564,8 @@ namespace Kestrel::ValleyVisuals
             const f32 right = x - static_cast<f32>(column), out = z - static_cast<f32>(row);
             const f32 y = glm::mix(glm::mix(at(column, row), at(column + 1, row), right), glm::mix(at(column, row + 1), at(column + 1, row + 1), right), out);
             const f32 boards = std::abs(local.x) < kHalfBoards ? Ease((kBoardsEnd - local.y) / 0.2f) : 0.0f;
-            const glm::vec2 at = office.Middle + FromOffice(office.Heading, local);
-            return { at.x, glm::mix(y, std::max(y, office.Boards), boards), at.y };
+            const glm::vec2 place = office.Middle + FromOffice(office.Heading, local);
+            return { place.x, glm::mix(y, std::max(y, office.Boards), boards), place.y };
         }
 
         // In rows on both sides of the lines, those near the office first.
