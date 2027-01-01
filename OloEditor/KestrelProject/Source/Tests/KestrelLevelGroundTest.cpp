@@ -873,10 +873,24 @@ namespace Kestrel::Tests
     {
         auto& site = StartSlope(*m_Scene, Slope(0.0f, 0.2f), kCoarse);
         Apply(*m_Scene, LiftTool::kBuildCommand, Lift(*m_Scene, "kestrel.lift.t_bar", { 100, 40 }, { 100, 200 }));
+        // Where a hut would bank up the track between two towers: what moves a tower is refused either way.
+        const auto refusal = [&](f32 z)
+        {
+            auto hut = C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, 109.0f, z);
+            return C::QuotePlacement(*m_Scene, hut).Verdict.Reason;
+        };
+        std::vector<f32> places;
+        for (f32 z = 60.0f; z <= 180.0f; z += 3.0f)
+        {
+            const auto reason = refusal(z);
+            if (reason.find("under another lift") != std::string::npos && reason.find("a support of") == std::string::npos)
+                places.push_back(z);
+        }
+        ASSERT_FALSE(places.empty());
         for (auto& support : site.Records[0].Supports)
             support.Height += 20.0f; // higher than any T-bar rides
-        const auto close = C::QuotePlacement(*m_Scene, Building(*m_Scene, "kestrel.building.hut", 109, 123));
-        EXPECT_NE(close.Verdict.Reason.find("under another lift"), std::string::npos) << close.Verdict.Reason;
+        for (const f32 z : places)
+            EXPECT_NE(refusal(z).find("under another lift"), std::string::npos) << z << ": " << refusal(z);
     }
 
     TEST_F(KestrelLevelGround, AnUndoneNeighbourLeavesWithTheGroundItStoodOn)
