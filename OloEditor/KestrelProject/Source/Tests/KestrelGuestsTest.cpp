@@ -2707,7 +2707,7 @@ namespace Kestrel::Tests
                 mountain.Run(401, 11, 30, 120, 1);
             mountain.Run(402, 31, 30, 300, 3);
             mountain.Run(403, 30, 10, 240, 1);
-            Arrivals(scene, 200, 0, 0);
+            Arrivals(scene, 60, 0, 0); // few: a queue would weigh against the better lift
             std::set<u64> first, second;
             RunSampled(scene, At(11), [&]
                        {
@@ -2725,9 +2725,9 @@ namespace Kestrel::Tests
         const auto [firstApart, secondApart] = take(*apart, false);
         RecordProperty("first_lift", std::format("{} and {}, without the connection {} and {}", first, second, firstApart, secondApart));
         // The time it takes to get to the black run counts against it, so it is not all of them.
-        EXPECT_GT(first * (firstApart + secondApart) * 10, firstApart * (first + second) * 12)
+        EXPECT_GT(first * (firstApart + secondApart) * 10, firstApart * (first + second) * 14)
             << first << " and " << second << " take each lift first, " << firstApart << " and " << secondApart << " without the connection";
-        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 103)->BoardedToday, 200u);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 103)->BoardedToday, 60u);
         const auto& routing = GuestsOf(*m_Scene).Routing;
         const auto lift = std::ranges::find(routing.Lifts, 101u, &G::RoutingLift::Id);
         ASSERT_NE(lift, routing.Lifts.end());
@@ -2765,7 +2765,7 @@ namespace Kestrel::Tests
             ++minutes; });
         RecordProperty("average_waits", std::format("{} s and {} s", favourite / minutes, other / minutes));
         EXPECT_GT(favourite, 3 * 60 * minutes) << "there is a crowd";
-        EXPECT_LT(favourite, other + 8 * 60 * minutes) << favourite / minutes << " s at the favourite, " << other / minutes << " s at the lift beside it";
+        EXPECT_LT(favourite, other + 2 * 60 * minutes) << favourite / minutes << " s at the favourite, " << other / minutes << " s at the lift beside it";
         ExpectConserved(*m_Scene);
     }
 
