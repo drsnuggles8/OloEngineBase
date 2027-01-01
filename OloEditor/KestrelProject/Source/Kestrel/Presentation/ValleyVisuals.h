@@ -72,6 +72,7 @@ namespace Kestrel::ValleyVisuals
     struct Coach
     {
         u64 Run = 0;
+        u64 Leaves = 0;
         u32 Index = 0; // in its convoy, 0 in front
         Spot At;
         f32 Pitch = 0.0f;
@@ -81,7 +82,9 @@ namespace Kestrel::ValleyVisuals
         f32 Along = 0.0f;    // how far it has driven, for its wheels
         f32 Door = 0.0f;     // 1 is open
         // HoldCoachesForPeople:
-        bool Inbound = false; // not at the stop yet, though by the timetable it is
+        bool Late = false;    // behind the timetable
+        bool Came = false;    // it has been at the stop
+        bool Inbound = false; // not at the stop yet, though by the timetable it has been
         f64 Delay = 0.0;      // seconds after its time it came there
     };
 
@@ -202,6 +205,8 @@ namespace Kestrel::ValleyVisuals
         // HoldCoachesForPeople (the picture only, never saved or digested): the coaches as they were drawn last, and when.
         mutable OloEngine::TArray<Coach> CoachesWere;
         mutable f64 CoachAt = -1.0;
+        // Who came by a coach that was late: its run, and how long after its stop they get out.
+        mutable std::unordered_map<u64, std::pair<u64, f64>> Aboard;
         mutable OloEngine::TArray<glm::vec3> OnRoad; // who was by the road then, kept for its memory
     };
 

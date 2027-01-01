@@ -1020,6 +1020,9 @@ namespace Kestrel::GuestCrowd
             const GuestMotion::Turns& Manner;
             f32 Cruising = 0.0f; // metres a second between its ends
             f32 Start = 0.0f;    // from where on along the run: where it got up after a fall
+            // The piece of the run it skis, standing at its ends: all of it, or as far as a breather or from there.
+            f32 First = 0.0f;
+            f32 Last = 0.0f;
             f32 Join = 0.0f;
             f32 Upright = 0.0f;
             f32 Lead = 0.0f;  // metres from riding straight to turning
@@ -1035,18 +1038,18 @@ namespace Kestrel::GuestCrowd
             f32 Enters = 0.0f;
             f32 Leaves = 0.0f;
 
-            RunLine(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion, f32 cruising, f32 start = 0.0f)
-                : Run(run), Guest(guest), Manner(MannerOf(run, guest, motion, cruising)), Cruising(cruising), Start(start)
+            RunLine(const Path& run, const Guests::Guest& guest, const GuestMotion::Set& motion, f32 cruising, f32 start = 0.0f, f32 first = 0.0f, std::optional<f32> end = std::nullopt)
+                : Run(run), Guest(guest), Manner(MannerOf(run, guest, motion, cruising)), Cruising(cruising), Start(std::max(start, first)), First(first), Last(end.value_or(run.Length))
             {
-                Join = std::max(std::min(kJoinRunMetres, 0.45f * run.Length), 1e-3f);
+                Join = std::max(std::min(kJoinRunMetres, 0.45f * Piece()), 1e-3f);
                 Upright = kUprightShare * Join;
-                Lead = std::min(kJoinSeconds * cruising, 0.1f * run.Length);
-                const f32 first = Start + Upright + Lead;
-                const f32 last = std::max(run.Length - Upright - Lead, first);
+                Lead = std::min(kJoinSeconds * cruising, 0.1f * Piece());
+                const f32 from = Start + Upright + Lead;
+                const f32 to = std::max(Last - Upright - Lead, from);
                 const f32 usual = Manner.Length * (1.0f + kRhythmSpread * (Unit(guest.Id, 7) - 0.5f));
-                Begin = first + std::min(std::min(usual, kFirstTurnSpread) * Unit(guest.Id, 6), 0.2f * (last - first));
+                Begin = from + std::min(std::min(usual, kFirstTurnSpread) * Unit(guest.Id, 6), 0.2f * (to - from));
                 // As many cycles as fit, a little longer or shorter so that they fill the run.
-                const f32 room = last - Begin;
+                const f32 room = to - Begin;
                 Cycles = std::round(room / usual);
                 if (Cycles > 0.0f && room < kSmallestTurns * Manner.Length * Cycles)
                     Cycles -= 1.0f;
@@ -1065,6 +1068,11 @@ namespace Kestrel::GuestCrowd
                 }
                 Width = std::min(Width, steepest * Length / kTwoPi);
                 WidestLane = steepest * Join / 1.5f; // over a join, at its steepest
+            }
+
+            [[nodiscard]] f32 Piece() const
+            {
+                return Last - First;
             }
 
             // Metres aside a metre along at which somebody cruising like that is as fast as anybody skis.
@@ -1103,7 +1111,7 @@ namespace Kestrel::GuestCrowd
                 // A place is up to 13 m off (kRingOuter), more along a slope, over the share in At. On a
                 // run too short for one after the other both count all the way: At takes them together.
                 const f32 reach = std::max(Join, 36.0f) + kHeadingMetres;
-                return Run.Length < 2.0f * reach ? std::max(Run.Length, reach) : reach;
+                return Piece() < 2.0f * reach ? std::max(Piece(), reach) : reach;
             }
 
             // The place on the run's centre line, straight on past its two ends.
@@ -1199,36 +1207,37 @@ namespace Kestrel::GuestCrowd
 
             [[nodiscard]] glm::vec3 At(f32 distance) const
             {
-                distance = std::clamp(distance, 0.0f, Run.Length);
+                distance = std::clamp(distance, First, Last);
+                const f32 done = distance - First, remains = Last - distance;
                 // Towards each end the line gives way to the place there. How far that is along
                 // the run is evened out over the join, so it never goes backwards; what is left
                 // is to the side and is added. A line drawn to the place itself would stand
                 // still in it, and hurry before.
-                const f32 begun = From ? Ease(distance / Join) : 1.0f;
-                const f32 left = To ? Ease((Run.Length - distance) / Join) : 1.0f;
+                const f32 begun = From ? Ease(done / Join) : 1.0f;
+                const f32 left = To ? Ease(remains / Join) : 1.0f;
                 // How far along the run each place lies past its end of it.
-                f32 ahead = From ? glm::dot(From->Position - Run.Points[0], SampleAt(Run, 0.0f).Tangent) : 0.0f;
-                f32 beyond = To ? glm::dot(To->Position - Run.Points.Last(), SampleAt(Run, Run.Length).Tangent) : 0.0f;
+                f32 ahead = From ? glm::dot(From->Position - Middle(First), SampleAt(Run, First).Tangent) : 0.0f;
+                f32 beyond = To ? glm::dot(To->Position - Middle(Last), SampleAt(Run, Last).Tangent) : 0.0f;
                 constexpr f32 share = 0.4f; // of the way over which it is evened out, at most
                 const f32 first = From ? std::max(Join, std::abs(ahead) / share) : 0.0f;
                 const f32 last = To ? std::max(Join, std::abs(beyond) / share) : 0.0f;
                 f32 along = distance;
-                if (first + last <= Run.Length)
+                if (first + last <= Piece())
                 {
                     if (From)
-                        along += ahead * Evened(1.0f - distance / first);
+                        along += ahead * Evened(1.0f - done / first);
                     if (To)
-                        along += beyond * Evened(1.0f - (Run.Length - distance) / last);
+                        along += beyond * Evened(1.0f - remains / last);
                 }
-                else if (Run.Length + beyond - ahead > 0.0f)
-                    along = glm::mix(ahead, Run.Length + beyond, distance / Run.Length); // too short for that: evenly from place to place
+                else if (Piece() + beyond - ahead > 0.0f)
+                    along = glm::mix(First + ahead, Last + beyond, done / Piece()); // too short for that: evenly from place to place
                 else
                     ahead = beyond = 0.0f; // the place to go to lies before the one it comes from
                 glm::vec3 aside(0.0f);
                 if (From)
-                    aside += (From->Position - Middle(ahead)) * (1.0f - begun);
+                    aside += (From->Position - Middle(First + ahead)) * (1.0f - begun);
                 if (To)
-                    aside += (To->Position - Middle(Run.Length + beyond)) * (1.0f - left);
+                    aside += (To->Position - Middle(Last + beyond)) * (1.0f - left);
                 const PathSample at = SampleAt(Run, along);
                 const f32 off = Aside(distance, at.HalfWidth) * begun * left + Bend(distance);
                 const glm::vec3 flat = Flat(at);
@@ -1264,7 +1273,7 @@ namespace Kestrel::GuestCrowd
             // how far it is from that in time, 0 to 1 over Upright.
             void Pose(f32 distance, bool sets, bool stops, f32 standing, Proxy& out) const
             {
-                const f32 left = Run.Length - distance;
+                const f32 left = Last - distance;
                 const f32 turning = GuestMotion::JoinTurning(Manner);
                 const f32 straight = GuestMotion::JoinStraight(Manner);
                 if ((sets && distance - Start < Upright) || (stops && left < Upright))
@@ -1288,7 +1297,7 @@ namespace Kestrel::GuestCrowd
                     out.Pose = Clip::Straight;
                     const bool before = Cycles > 0.0f && distance < Begin;
                     const f32 from = before || Cycles <= 0.0f ? Start + (sets ? Upright : 0.0f) : End + Lead; // FallsAt too
-                    const f32 to = before ? Begin - Lead : Run.Length - (stops ? Upright : 0.0f);
+                    const f32 to = before ? Begin - Lead : Last - (stops ? Upright : 0.0f);
                     out.Hold = StraightPhase(distance, from, to);
                 }
             }
@@ -1523,13 +1532,19 @@ namespace Kestrel::GuestCrowd
             const bool breathes = !whole && guest.Day.Standing == Guests::Halt::Breather;
             const f32 stopsAt = toBreather || fromBreather || breathes ? BreatherAlong(path, guest) : 0.0f;
             // Upright and clearly not hurt.
-            const auto breathe = [&]
+            const auto breather = [&]
             {
                 const PathSample sample = SampleAt(path, stopsAt);
-                const glm::vec3 flat = RunLine::Flat(sample);
                 // Face across/slightly down the run (skis across the fall line so they hold on the slope).
-                const f32 yaw = YawOf(flat) - (guest.Lateral >= 0 ? 1.0f : -1.0f) * (1.25f + 0.3f * (Unit(guest.Id, 63) - 0.5f));
-                Standing(RunLine::Beside(sample, BreatherAside(sample, guest)), yaw, animation, guest.Id, out);
+                const f32 yaw = YawOf(RunLine::Flat(sample)) - (guest.Lateral >= 0 ? 1.0f : -1.0f) * (1.25f + 0.3f * (Unit(guest.Id, 63) - 0.5f));
+                return Stand{ RunLine::Beside(sample, BreatherAside(sample, guest)), yaw };
+            };
+            const auto breathe = [&]
+            {
+                const Stand stand = breather();
+                const PathSample sample = SampleAt(path, stopsAt);
+                const glm::vec3 flat = RunLine::Flat(sample);
+                Standing(stand.Position, stand.Yaw, animation, guest.Id, out);
                 OnSnow(glm::normalize(glm::cross(sample.Tangent, glm::vec3(flat.z, sample.CrossGrade, -flat.x))), out);
                 out.Along = stopsAt;
             };
@@ -1664,7 +1679,8 @@ namespace Kestrel::GuestCrowd
             // Whoever is hurt lies in one place, however it came to this run: the rescuers, and the picture an
             // hour later, do not know that. So its line and its fall go by the simulation's pace alone.
             const f32 cruising = casualty ? path.Length * std::clamp(casualty->Share, 0.05f, 0.95f) / std::max(static_cast<f32>(duration), 1.0f) : full * metres / static_cast<f32>(moving);
-            RunLine line(path, guest, motion, cruising);
+            const f32 ends = begins + metres;
+            RunLine line(path, guest, motion, cruising, 0.0f, begins, ends);
 
             if (const auto came = through && passage.By.Run != 0 ? world.Runs.find(passage.By.Run) : world.Runs.end(); came != world.Runs.end())
             {
@@ -1676,8 +1692,8 @@ namespace Kestrel::GuestCrowd
                 RunLine::Meet(path, onward->second, line.Leaves, enters);
 
             // Whether it stands at the ends of its run: the same all the way down it.
-            const bool sets = !through && path.From && world.Nodes.contains(path.From);
-            const bool stops = !passes && path.To && world.Nodes.contains(path.To);
+            const bool sets = fromBreather || (!through && path.From && world.Nodes.contains(path.From));
+            const bool stops = toBreather || (!passes && path.To && world.Nodes.contains(path.To));
 
             // An injured skier falls part-way down and lies there until the
             // patrol's abstract recovery at the run's end (guests.md).
@@ -1691,8 +1707,11 @@ namespace Kestrel::GuestCrowd
             const PathSample sample = SampleAt(path, s);
             // Its places at the two ends, worked out only for the few who are near one.
             // On a run too short to even out one end after the other, both count all the way.
-            const bool brief = path.Length < 2.0f * line.Reach();
-            if (path.From && (brief || s < line.Reach()))
+            const bool brief = metres < 2.0f * line.Reach();
+            const f32 skied = s - begins, left = ends - s;
+            if (fromBreather)
+                line.From = breather();
+            else if (path.From && (brief || skied < line.Reach()))
             {
                 if (through)
                 {
@@ -1717,7 +1736,9 @@ namespace Kestrel::GuestCrowd
                 else
                     line.From = StandBeside(world, path.From, guest.Id);
             }
-            if (path.To && (brief || path.Length - s < line.Reach()))
+            if (toBreather)
+                line.To = breather();
+            else if (path.To && (brief || left < line.Reach()))
             {
                 if (passes)
                 {
@@ -1747,41 +1768,42 @@ namespace Kestrel::GuestCrowd
                 }
             }
             out.Position = line.At(s);
-            // To the edge of the run before a breather, and back from it.
-            if (toBreather || fromBreather)
-            {
-                constexpr f32 kPullMetres = 18.0f;
-                const f32 pulled = 1.0f - Ease(std::abs(s - stopsAt) / kPullMetres);
-                if (pulled > 0.0f)
-                    out.Position = glm::mix(out.Position, RunLine::Beside(sample, BreatherAside(sample, guest)), pulled);
-            }
             out.Along = s;
             out.Snow = 1.0f;
             out.Yaw = line.Heading(s, sample);
-            const f32 left = path.Length - s;
             const f32 reach = line.Reach();
-            if ((line.From && s < reach) || (line.To && left < reach))
+            if ((line.From && skied < reach) || (line.To && left < reach))
             {
                 const glm::vec3 heading = line.At(s + kHeadingMetres) - line.At(s - kHeadingMetres);
                 // Into the heading of the run itself over the last metres in which At evens it out.
-                const f32 within = std::min(line.From ? s : reach, line.To ? left : reach);
+                const f32 within = std::min(line.From ? skied : reach, line.To ? left : reach);
                 if (glm::length(glm::vec2(heading.x, heading.z)) > 1e-4f)
                     out.Yaw = MixAngle(YawOf(heading), out.Yaw, Ease((within - reach) / kTurnToRunMetres + 1.0f));
+                // Out of and into how it stands there, always the same way round: by the nearest it would turn over when its
+                // own heading passes the opposite one.
+                const auto turning = [&](const Stand& stand, f32 end, f32 weight)
+                {
+                    if (weight >= 1.0f)
+                        return;
+                    const f32 down = YawOf(RunLine::Flat(SampleAt(path, end)));
+                    out.Yaw = std::remainder(down + glm::mix(std::remainder(stand.Yaw - down, kTwoPi), std::remainder(out.Yaw - down, kTwoPi), weight), kTwoPi);
+                };
                 if (line.From && !through)
-                    out.Yaw = MixAngle(line.From->Yaw, out.Yaw, Ease(s / kTurnToRunMetres));
+                    turning(*line.From, begins, Ease(skied / kTurnToRunMetres));
                 if (line.To)
-                    out.Yaw = MixAngle(line.To->Yaw, out.Yaw, Ease(left / (passes ? kTurnThroughMetres : kSwingMetres)));
+                    turning(*line.To, ends, Ease(left / (passes ? kTurnThroughMetres : kSwingMetres)));
             }
             out.Seconds = animation + 10.0f * Unit(guest.Id, 3);
             // On the slope: along the run by its fall, across it by its cross slope.
             // Who stands about at its ends stands upright, on the snow that is there.
             const glm::vec3 flat = RunLine::Flat(sample);
             const glm::vec3 slope = glm::normalize(glm::cross(sample.Tangent, glm::vec3(flat.z, sample.CrossGrade, -flat.x)));
-            const f32 tilted = Ease(std::min(sets ? s / line.Upright : 1.0f, stops ? left / line.Upright : 1.0f));
+            const f32 tilted = Ease(std::min(sets ? skied / line.Upright : 1.0f, stops ? left / line.Upright : 1.0f));
             out.Upright = 1.0f - tilted;
             out.Ground = slope;
-            if (tilted < 1.0f)
-                out.Ground = glm::normalize(glm::mix(SnowBy(world, sets && s < line.Upright ? path.From : path.To).Normal(out.Position), slope, tilted));
+            const bool nearFrom = sets && skied < line.Upright;
+            if (tilted < 1.0f && !(nearFrom ? fromBreather : toBreather)) // on the run itself there is only its own slope
+                out.Ground = glm::normalize(glm::mix(SnowBy(world, nearFrom ? path.From : path.To).Normal(out.Position), slope, tilted));
             // The share of the time after which so much of the run is behind it: `covered` turned round.
             const auto reached = [&](f32 way)
             {
@@ -1791,10 +1813,10 @@ namespace Kestrel::GuestCrowd
             };
             // Setting off and stopping are as even in time as their clip, however it gets up to speed.
             f32 standing = 1.0f;
-            if (sets && s < line.Upright)
-                standing = reached(s / metres) / std::max(reached(line.Upright / metres), 1e-6f);
+            if (nearFrom)
+                standing = reached(skied / metres) / std::max(reached(line.Upright / metres), 1e-6f);
             if (stops && left < line.Upright)
-                standing = std::min(standing, (1.0f - reached((s - begins) / metres)) / std::max(1.0f - reached(1.0f - line.Upright / metres), 1e-6f));
+                standing = std::min(standing, (1.0f - reached(skied / metres)) / std::max(1.0f - reached(1.0f - line.Upright / metres), 1e-6f));
             line.Pose(s, sets, stops, standing, out);
             if (!fallen)
                 return true;

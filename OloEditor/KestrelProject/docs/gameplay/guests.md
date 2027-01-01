@@ -472,12 +472,12 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 Nobody waits, rests or has a lesson on a road, nor, where there is any other room, on a piste (#2358, #2377). `ValleyVisuals::CollectKeepOuts` lists both as strips, without the last
 12 m of a piste before a station, where people come together. A queue goes straight on for as long as there is room, then in lanes beside
-each other, turned by up to 34 degrees where that finds more room. It also keeps off the edge of the land and off the lifts beside it:
+each other, turned by up to 34 degrees where that finds more room. That is for some 250 people (`kQueueRoom`, 100 m); a straight queue longer than that goes straight on, whatever is there. It also keeps off the edge of the land and off the lifts beside it:
 their stations, their lines, and the queues of those built before it (`LiftVisuals::LayQueue`). Where that is not
 enough people stand closer, and only then a queue may go on over a piste, never over a road or through the lift beside it. Such a lift says so in the list of
 [problems](problems.md). A ski class stands on a level place beside its school. Whoever stands on the bank of the road stands on its
 snow, not in it (`ValleyVisuals::SurfaceRise`). Coaches stop for somebody on the road, and drive on from there when it is free, also if they are late by then.
-Whoever sits in a late coach gets out when it is at the stop.
+Whoever sits in a late coach gets out when it is at the stop. It stands there until everybody is out (75 s), also after its time to leave.
 
 ### In the valley
 

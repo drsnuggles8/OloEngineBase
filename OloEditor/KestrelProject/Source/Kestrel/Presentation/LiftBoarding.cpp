@@ -384,6 +384,7 @@ namespace Kestrel::LiftBoarding
     {
         plan.Cramped = false;
         plan.Tightness = 1.0f;
+        plan.CornerCount = 0;
         if (keepOut.empty() || plan.Queue.Count < 2)
             return;
 
@@ -557,6 +558,18 @@ namespace Kestrel::LiftBoarding
             queue.Add(Snow(at.x, at.y));
         plan.Queue = queue;
         plan.Head = head;
+        // Once, and not for everybody who stands in it in every picture.
+        const auto direction = [&](u32 i)
+        { return glm::normalize(queue.Points[i + 1].At - queue.Points[i].At); };
+        f32 ends = 0.0f; // of the last corner
+        for (u32 i = std::max(head, 2u) - 1; i + 1 < queue.Count; ++i)
+        {
+            if (glm::dot(direction(i - 1), direction(i)) > 0.9f)
+                continue;
+            const f32 begins = std::max(queue.Along[i] - kLaneCorner, ends);
+            ends = queue.Along[i] + kLaneCorner;
+            plan.Corners[plan.CornerCount++] = { begins, ends };
+        }
     }
 
     namespace
@@ -585,7 +598,9 @@ namespace Kestrel::LiftBoarding
         const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
         // One that is laid later still needs its first metres.
         constexpr f32 kQueueHead = 15.0f;
-        f32 left = laid ? kQueueRoom : kQueueHead;
+        // A folded one all the way, because its corners hold few. A straight one as far as room was made for it.
+        f32 left = !laid ? kQueueHead : plan.Head > 0 ? plan.Queue.Length()
+                                                      : plan.Queue.Along[plan.Queue.Count - 2] + kQueueRoom;
         const f32 half = (1.5f * kFileWidth + kRowAside + 0.35f) * (laid ? plan.Tightness : 1.0f);
         for (u32 i = 1; i < plan.Queue.Count && left > 0.0f; ++i)
         {
@@ -624,24 +639,14 @@ namespace Kestrel::LiftBoarding
     // corners there is little room on the inner side: one row stands where otherwise four would.
     static f32 PastCorners(const Valley& plan, f32 distance)
     {
-        if (plan.Head == 0)
-            return distance;
-        const auto& way = plan.Queue;
-        const auto direction = [&](u32 from)
-        { return glm::normalize(way.Points[from + 1].At - way.Points[from].At); };
-        f32 ends = 0.0f; // of the last corner
-        for (u32 i = plan.Head - 1; i + 1 < way.Count; ++i)
+        for (const glm::vec2& corner : std::span(plan.Corners).first(plan.CornerCount))
         {
-            if (i == 0 || glm::dot(direction(i - 1), direction(i)) > 0.9f)
-                continue;
-            const f32 begins = std::max(way.Along[i] - kLaneCorner, ends);
+            const f32 begins = corner.x, metres = corner.y - corner.x, round = metres / kCornerStretch;
             if (distance <= begins)
                 break;
-            ends = way.Along[i] + kLaneCorner;
-            if (const f32 round = (ends - begins) / kCornerStretch; distance < begins + round)
+            if (distance < begins + round)
                 return begins + (distance - begins) * kCornerStretch;
-            else
-                distance += (ends - begins) - round;
+            distance += metres - round;
         }
         return distance;
     }
@@ -666,7 +671,10 @@ namespace Kestrel::LiftBoarding
         const f32 beyond = std::max(distance - plan.Queue.Length(), 0.0f);
         if (beyond > 0.0f && plan.Head > 0)
         {
-            distance = std::abs(std::remainder(distance, 2.0f * plan.Queue.Length()));
+            // Not as far forward as the way out of the station, where there is no room beside others.
+            const f32 length = plan.Queue.Length(), lane = plan.Queue.Along[plan.Head - 1];
+            const f32 tail = std::max(length - std::max(lane + kLaneCorner, QueueDistance(plan, kWidenTo)), 1.0f);
+            distance = length - std::abs(std::remainder(beyond, 2.0f * tail));
             across = glm::mix(across, kFileWidth * (static_cast<f32>(ordinal % 3) - 1.0f) * plan.Tightness, Ease(beyond / 1.5f));
         }
         Stance middle = plan.Queue.At(distance, plan.Head > 0 && distance > plan.Queue.Along[plan.Head - 1] - kLaneCorner ? kLaneCorner : kCornerRadius);

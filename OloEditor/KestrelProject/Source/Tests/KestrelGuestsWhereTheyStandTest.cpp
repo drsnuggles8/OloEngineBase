@@ -264,6 +264,14 @@ namespace Kestrel::Tests
         rider.Where = Arrival::Pack(Arrival::Places::kStop);
         rider.Since = run->At + 20;
         rider.WakeAt = rider.Since + Arrival::Tuning::kSkisSeconds;
+        auto walker = rider;
+        walker.Act = Guests::Activity::Walking;
+        walker.About = Guests::Errand::Station;
+        walker.Destination = Arrival::Pack({ Arrival::Places::kStop.X + 12'000, Arrival::Places::kStop.Z });
+        walker.Since = rider.WakeAt;
+        walker.WakeAt = walker.Since + 120;
+        ValleyVisuals::LayWay(*scene, valley, walker);
+        ASSERT_TRUE(valley.Ways.contains({ walker.Where, walker.Destination }));
         constexpr f64 kStep = 0.1;
         const auto place = [&](f64 now, TArray<ValleyVisuals::Coach>& coaches)
         {
@@ -278,7 +286,7 @@ namespace Kestrel::Tests
             valley.CoachesWere.Reset();
             valley.CoachAt = -1.0;
             std::optional<f32> before;
-            bool seen = false, out = false, early = false, vanished = false;
+            bool seen = false, out = false, early = false, vanished = false, opened = false;
             f32 fastest = 0.0f;
             for (f64 now = static_cast<f64>(run->Enters()); now < goes + 240.0; now += kStep)
             {
@@ -306,9 +314,16 @@ namespace Kestrel::Tests
                     fastest = std::max(fastest, (coach->Along - *before) / static_cast<f32>(kStep));
                 }
                 before = coach->Along;
+                // A minute later the simulation has it walk to its lift.
+                auto guest = rider;
                 if (now >= static_cast<f64>(rider.WakeAt))
-                    continue;
-                const auto figure = ValleyVisuals::Person(valley, rider, now, { .From = static_cast<f64>(rider.Since), .AtOnce = true, .Coaches = { coaches.GetData(), static_cast<sizet>(coaches.Num()) }, .Calendar = config });
+                {
+                    guest = walker;
+                    if (now >= static_cast<f64>(walker.WakeAt))
+                        guest.WakeAt = static_cast<u64>(now) + 1; // whatever it does by then, it comes out of the coach
+                }
+                opened |= coach->Door > 0.99f && coach->Along > valley.StandsAt - 0.5f && coach->Along < valley.StandsAt + 0.5f;
+                const auto figure = ValleyVisuals::Person(valley, guest, now, { .From = static_cast<f64>(rider.Since), .AtOnce = true, .Coaches = { coaches.GetData(), static_cast<sizet>(coaches.Num()) }, .Calendar = config });
                 early |= figure && coach->Along < valley.StandsAt - 0.5f;
                 if (figure && !out)
                 {
@@ -320,7 +335,8 @@ namespace Kestrel::Tests
             EXPECT_FALSE(vanished) << "it was gone in the middle of the road";
             EXPECT_LT(fastest, 20.0f);
             EXPECT_FALSE(early) << "somebody stood at the stop before the coach was there";
-            EXPECT_EQ(out, goes < static_cast<f64>(rider.WakeAt)) << "control: it got out as soon as it could";
+            EXPECT_TRUE(opened) << "it stopped, however late";
+            EXPECT_TRUE(out) << "control: it got out as soon as it could";
         }
 
         // However long nobody looked: whoever still stands there still holds it.
