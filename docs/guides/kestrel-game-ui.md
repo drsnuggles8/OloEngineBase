@@ -243,7 +243,8 @@ pointer leaves all of them, so nothing moves away under it. Where they stand is 
 `KestrelHud.RoomForMessages` (#2307 moves more of the HUD): under the readouts, right of the tools, or right of a panel that is open
 there. Where that leaves no room they wait, and one that had no room yet does not count as shown.
 
-Every line has a cross that clears it without going there, and **Clear all** under them clears all. By itself good news goes
+Each of the newest messages has a cross that clears it without going there, and **Clear all** under them clears all; the older
+ones behind the bell have neither. By itself good news goes
 after 20 seconds on the screen, what passes after 60, a warning after 90 and a serious problem after 120 (`NotificationFeed`);
 the time stands still while the pointer is on a line. The bell keeps what went. Only the message goes: what is still wrong stays
 in the list of problems, and the sign that opens the list counts it. A kind of warning that can last therefore needs a row there.
