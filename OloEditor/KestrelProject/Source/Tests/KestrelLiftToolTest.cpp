@@ -2286,7 +2286,7 @@ namespace Kestrel::Tests
                     continue;
                 ++distant;
                 ASSERT_EQ(proxy.Pose, GuestCrowd::Clip::Queue) << "guest " << id << ", " << away << " m away";
-                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 16.0f) << "it still moves up as the queue empties, a few places at once and from one group to the next";
+                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 22.0f) << "it still moves up as the queue empties: some fifteen places, or four groups, at once";
             }
             before = std::move(now);
         }

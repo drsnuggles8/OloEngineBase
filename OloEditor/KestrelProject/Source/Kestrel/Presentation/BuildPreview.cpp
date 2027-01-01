@@ -286,7 +286,7 @@ namespace Kestrel::BuildPreview
 
         // The meadow of the school `school`, or with 0 of `definition` built at `absoluteBase`: in words, or null where
         // there is nothing to say. Its groups' grounds come from ScriptGetMeadowCorner.
-        MonoString* ScriptFindMeadow(u64 school, u64 definition, const glm::vec3* absoluteBase, f32 heading)
+        MonoString* ScriptGetMeadow(u64 school, u64 definition, const glm::vec3* absoluteBase, f32 heading)
         {
             s_Practice = {};
             const Scene* scene = ScriptEngine::GetSceneContext();
@@ -738,7 +738,7 @@ namespace Kestrel::BuildPreview
     void Register(GameModuleRegistry& registry)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_FindMeadow", reinterpret_cast<const void*>(&ScriptFindMeadow));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetMeadow", reinterpret_cast<const void*>(&ScriptGetMeadow));
         registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetMeadowCorner", reinterpret_cast<const void*>(&ScriptGetMeadowCorner));
         registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_ShowBuilding", reinterpret_cast<const void*>(&ScriptShowBuilding));
         registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_HideBuilding", reinterpret_cast<const void*>(&ScriptHideBuilding));

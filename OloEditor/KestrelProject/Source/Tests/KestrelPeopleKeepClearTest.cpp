@@ -1033,14 +1033,46 @@ namespace Kestrel::Tests
         EXPECT_GT(without, 0u) << "control";
 
         // It is said openly, and only of a school whose classes have no room.
+        const auto told = [&](u64 school)
+        {
+            return std::ranges::any_of(Problems::About(scene, school), [](const auto& one)
+                                       { return one.Cause == Problems::Cause::NoMeadow; });
+        };
+        u64 found = 0;
         for (const auto& school : SkiSchool::SchoolsOf(scene))
         {
-            const auto held = BuildPreview::PracticeOf(scene, school.Id);
-            const auto problems = Problems::About(scene, school.Id);
-            const bool told = std::ranges::any_of(problems, [&](const auto& one)
-                                                  { return one.Cause == Problems::Cause::NoMeadow; });
-            EXPECT_EQ(told, !held.Found()) << school.Id;
+            const bool has = BuildPreview::PracticeOf(scene, school.Id).Found();
+            EXPECT_EQ(told(school.Id), !has) << school.Id;
+            if (has)
+                found = school.Id;
         }
+        // Huts on the meadow it has, wherever that goes, until there is none: then it says so as well.
+        ASSERT_NE(found, 0u);
+        u32 huts = 0;
+        for (bool built = true; built && huts < 40 && BuildPreview::PracticeOf(scene, found).Found();)
+        {
+            built = false;
+            const auto meadow = BuildPreview::PracticeOf(scene, found).Meadows[0];
+            for (const f32 share : { 0.5f, 0.3f, 0.7f })
+            {
+                const glm::vec3 at = glm::mix(meadow[0], meadow[2], share);
+                auto hut = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.z);
+                const auto quote = Construction::QuotePlacement(scene, hut);
+                if (!quote.Verdict.Accepted)
+                    continue;
+                hut.QuotedCost = quote.Cost;
+                hut.Uses = quote.Required;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, hut));
+                Picture(scene);
+                built = true;
+                ++huts;
+                break;
+            }
+        }
+        std::cout << "  " << huts << " huts on the meadow of a school until it had none\n";
+        EXPECT_GT(huts, 0u);
+        EXPECT_FALSE(BuildPreview::PracticeOf(scene, found).Found());
+        EXPECT_TRUE(told(found));
     }
 
     // In the owner's own resort, from its mornings on.

@@ -9,7 +9,7 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string BuildPreview_FindMeadow(ulong school, ulong definition, ref Vector3 absoluteBase, float heading);
+        internal static extern string BuildPreview_GetMeadow(ulong school, ulong definition, ref Vector3 absoluteBase, float heading);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool BuildPreview_GetMeadowCorner(uint meadow, uint corner, out Vector3 absolute);
     }
@@ -67,7 +67,7 @@ namespace Kestrel
             m_Asked = absoluteBase;
             m_Heading = heading;
             m_Version = version;
-            m_Text = InternalCalls.BuildPreview_FindMeadow(school, definition, ref absoluteBase, heading);
+            m_Text = InternalCalls.BuildPreview_GetMeadow(school, definition, ref absoluteBase, heading);
             m_Fields.Clear();
             for (uint meadow = 0; InternalCalls.BuildPreview_GetMeadowCorner(meadow, 0, out Vector3 first); ++meadow)
             {
