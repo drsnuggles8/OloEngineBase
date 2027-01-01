@@ -387,12 +387,13 @@ TEST(SnowSurfaceShader, TheDriftSpreadsTheSimulatedSnowAndAddsNone)
     EXPECT_LT(bare, spread);
     EXPECT_GT(surface.find("oloSnowCoverage(ground.Depth, halfCover, roughGround) * shed"), spread);
     EXPECT_NE(surface.find("oloSnowCoverage(ground.Depth, halfCover, roughGround) * shed"), std::string::npos);
-    // It slides off by the finest slope there is, not by the 30 m ground's.
+    // It slides off by the height map's slope: BothTerrainProgramsProjectTheLayersAsTheTilesWereBaked pins what Footing holds.
     EXPECT_NE(surface.find("smoothstep(holds - outline, holds + outline, place.Footing.y)"), std::string::npos);
 
     const f32 doublings = ShaderConstant(surface, "OLO_SNOW_DRIFT_DOUBLINGS");
     EXPECT_NEAR(std::exp2(doublings * 0.5f), 4.9f, 0.1f) << "a full gully holds five times what fell";
-    EXPECT_NEAR(ShaderConstant(surface, "OLO_SNOW_STAND_SHARE"), 0.8f, 1e-6f);
+    // How much snow hides a place is the same from near and far: nothing drawn only from afar adds to it.
+    EXPECT_NE(surface.find("float halfCover = u_SnowSurfaceShape.z;"), std::string::npos);
     // A terrain without a form.
     EXPECT_NE(ShaderSource("TerrainRelief.glsl").find("textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).a : 0.5;"), std::string::npos);
 }
