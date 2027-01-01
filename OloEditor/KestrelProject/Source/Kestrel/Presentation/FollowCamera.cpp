@@ -15,7 +15,6 @@
 
 #include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
 #include "OloEngine/Math/Math.h"
-#include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -49,6 +48,7 @@ namespace Kestrel::FollowCamera
         constexpr f32 kSeatDrop = 2.4f;
         constexpr f32 kBarToSkis = 4.0f;
         constexpr f32 kHandleToSkis = 1.0f;
+        constexpr f32 kBesideTheRope = 0.4f; // radians
         // A coach, metres from its middle on the road (ValleyVisuals).
         constexpr glm::vec3 kCoachHalf{ 1.25f, 1.6f, 4.3f };
         constexpr f32 kLiftPostHalf = 0.6f;
@@ -58,8 +58,8 @@ namespace Kestrel::FollowCamera
         constexpr f32 kGoMetresPerSecond = 300.0f;
         constexpr f32 kBackSeconds = 0.45f;
         // What the strategy camera looks at afterwards.
-        constexpr f32 kBackNearest = 20.0f, kBackAnywhere = 60.0f;
-        constexpr f32 kBackPitchLeast = 0.26f, kBackPitchMost = 1.48f;
+        constexpr f32 kBackNearest = 20.0f;
+        constexpr f32 kBackPitchLeast = 0.42f, kBackPitchMost = 1.48f;
         // Staff whom nobody draws for so long have gone: an instructor after the last lesson.
         constexpr f32 kStaffGoneSeconds = 10.0f;
 
@@ -173,9 +173,12 @@ namespace Kestrel::FollowCamera
             const auto rider = lifts->Riders.find(Lifts::kGuestRiderBit | id);
             if (rider == lifts->Riders.end() || rider->second.Grip < 0)
                 return found;
-            as.Above = 0.12f; // under the rope
             if (!rider->second.Seated)
+            {
+                as.Above = 0.12f; // under the rope, and not behind it: the side away from the towers
+                as.Aside = kBesideTheRope;
                 return found;
+            }
             as.Middle = 1.0f;
             as.Eyes = { 0.35f, 1.2f };
             as.Above = 0.04f;
@@ -219,6 +222,7 @@ namespace Kestrel::FollowCamera
             found.As.Looks = Level(glm::vec3(grip[2]));
             found.As.Middle = 1.0f;
             found.As.Above = line->Machine.Aerial ? 0.04f : 0.12f;
+            found.As.Aside = line->Machine.Aerial ? 0.0f : kBesideTheRope;
             found.As.Eyes = { 0.45f, line->Machine.Aerial ? 1.25f : 1.6f };
             found.As.Usual = 7.0f;
             return found;
@@ -405,7 +409,8 @@ namespace Kestrel::FollowCamera
             s_Session = Session{};
         }
 
-        // The player's camera, from what is shown now.
+        // The player's camera, from what is shown now. It does not come as near as this one, so it draws back from
+        // whoever was followed and they stay in the picture.
         void HandBack(Scene& scene)
         {
             auto* driver = StrategyCameraDriver::Find(scene);
@@ -413,15 +418,10 @@ namespace Kestrel::FollowCamera
                 return;
             Pose pose = s_Session.ShownLast;
             pose.Pitch = std::clamp(pose.Pitch, kBackPitchLeast, kBackPitchMost);
-            const glm::vec3 from = scene.AbsoluteToRebased(pose.Position), way = pose.Forward();
-            f32 distance = kBackAnywhere;
-            if (auto* physics = scene.GetPhysicsScene())
-            {
-                if (const auto hit = QueryStrategyRay(*physics, from, way); hit && std::isfinite(*hit))
-                    distance = *hit;
-            }
+            const glm::vec3 place = s_Session.Camera.Place();
+            const f32 distance = glm::distance(pose.Position, place);
             const auto& limits = driver->GetRig().GetSettings();
-            (void)driver->TakeBack(from + way * distance, pose.Yaw, pose.Pitch, std::clamp(distance, std::max(kBackNearest, limits.MinDistance), limits.MaxDistance));
+            (void)driver->TakeBack(scene.AbsoluteToRebased(place), pose.Yaw, pose.Pitch, std::clamp(distance, std::max(kBackNearest, limits.MinDistance), limits.MaxDistance));
         }
 
         [[nodiscard]] bool MovesTheCamera(const StrategyCameraIntent& intent)

@@ -243,6 +243,53 @@ namespace Kestrel::Tests
         }
     }
 
+    // A tow passes its towers within arm's reach, and the camera goes past them too.
+    TEST(KestrelFollowRig, ATowerBesideTheWayDoesNotShutItIn)
+    {
+        TArray<Follow::Box> towers;
+        for (i32 i = 1; i < 6; ++i)
+            towers.Add({ { -1.0f, 503.0f, 20.0f * static_cast<f32>(i) }, { 0.6f, 3.5f, 0.6f }, 0.0f });
+        Around around;
+        around.Ground = [](glm::vec2) -> std::optional<f32>
+        { return 500.0f; };
+        around.Boxes = { towers.GetData(), static_cast<sizet>(towers.Num()) };
+        const auto there = [](const f32 seconds)
+        {
+            Subject subject;
+            subject.At = { 0.0f, 500.0f, 3.0f * seconds };
+            subject.Above = 0.12f;
+            subject.Aside = 0.4f;
+            return subject;
+        };
+        Rig rig;
+        rig.Begin(there(0.0f));
+        for (u32 i = 1; i < 60 * 30; ++i)
+        {
+            const Subject now = there(static_cast<f32>(i) * kFrame);
+            const auto& pose = rig.Step(kFrame, &now, {}, around);
+            ASSERT_GT(glm::distance(pose.Position, now.At), 5.0f) << i;
+            ASSERT_LT(pose.Pitch, 0.4f) << i << ": it looks down on their head";
+            ASSERT_GT(pose.Position.x, 1.5f) << i << ": on the side away from the towers";
+        }
+    }
+
+    TEST(KestrelFollowRig, WhileTheyAreInsideItWaitsOutsideAndDoesNotFaceTheWall)
+    {
+        const Subject at = Skiing(0.0f, 0.0f);
+        Rig rig;
+        rig.Begin(at);
+        rig.Show(View::Eyes);
+        for (u32 i = 0; i < 120; ++i)
+            (void)rig.Step(kFrame, &at, {}, OnTheSlope());
+        ASSERT_LT(glm::distance(rig.Get().Position, at.At), 2.0f) << "control: at their eyes";
+        for (u32 i = 0; i < 120; ++i)
+            (void)rig.Step(kFrame, nullptr, {}, OnTheSlope());
+        EXPECT_GT(glm::distance(rig.Get().Position, at.At), 4.0f);
+        for (u32 i = 0; i < 120; ++i)
+            (void)rig.Step(kFrame, &at, {}, OnTheSlope());
+        EXPECT_LT(glm::distance(rig.Get().Position, at.At), 2.0f) << "and through their eyes again";
+    }
+
     TEST(KestrelFollowRig, ThroughTheirEyesOnlyAsLongAsOneCanLook)
     {
         Rig rig;
@@ -337,12 +384,15 @@ namespace Kestrel::Tests
         auto& scene = *resort.Valley;
         resort.SetSpeed(1);
         resort.Frame();
+        resort.MakeHungry();
         bool queued = false, rode = false, skied = false, inside = false, cameOut = false, sat = false;
         for (u32 tries = 0; tries < 6 && !(queued && rode && skied && inside && cameOut && sat); ++tries)
         {
-            // Whoever is hungry soon goes to the restaurant.
             const auto chosen = WaitFor(resort, [&](const Guests::Guest& guest)
-                                        { return IsSkiing(guest) && guest.Leaving == Guests::Departure::None && (tries == 0 || guest.Id % 7 == tries); });
+                                        {
+                                            const bool sits = tries == 0 || sat;
+                                            const auto* ride = RideOf(scene, { FC::Kind::Person, 0, guest.Id & ~Lifts::kGuestRiderBit });
+                                            return guest.Leaving == Guests::Departure::None && (sits ? IsSkiing(guest) && guest.Id % 7 == tries : ride && ride->Seated); });
             if (!chosen)
                 continue;
             ASSERT_TRUE(FC::Start(scene, *chosen));
@@ -499,7 +549,10 @@ namespace Kestrel::Tests
             EXPECT_LT(glm::distance(Shown(scene).Position, shown), 2.0f) << "no jump";
             play(60);
             EXPECT_EQ(scene.GetPresentationOverride(), nullptr) << "the game's own view again";
-            EXPECT_LT(glm::distance(GameEye(scene), shown), 60.0f) << "and it is there, not where it was before";
+            EXPECT_LT(glm::distance(GameEye(scene), shown), 30.0f) << "and it is there, not where it was before";
+            const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(DrawnMember(scene, guest->Id)->Transform[3]));
+            const glm::vec3 ahead = -glm::vec3(scene.ComputeWorldTransform(scene.GetPrimaryCameraEntity())[2]);
+            EXPECT_GT(glm::dot(glm::normalize(ahead), glm::normalize(at - GameEye(scene))), std::cos(0.3f)) << "they are still in the picture";
         }
     }
 

@@ -18,6 +18,7 @@ namespace Kestrel::Follow
         constexpr f32 kWay = 1.5f;          // the way they go: linked turns are not to swing the view
         constexpr f32 kFace = 0.45f;        // where they face
         constexpr f32 kPosture = 0.35f;     // sitting down, standing up
+        constexpr f32 kStepAside = 1.5f;    // out from under a tow's rope
         constexpr f32 kDrawBack = 0.35f;    // the distance grows
         constexpr f32 kDrawNear = 0.9f;     // and shrinks
         constexpr f32 kRise = 0.25f;        // over the ground between
@@ -44,6 +45,8 @@ namespace Kestrel::Follow
         constexpr f32 kHeadTop = 2.0f; // with a hat, and room over it
         constexpr f32 kHeadReach = 0.75f;
         constexpr f32 kWallRoom = 0.6f;
+        // Of the way back from them, up to kWallRoom: a post they pass within reach does not shut the camera in.
+        constexpr f32 kRoomGrows = 0.25f;
         constexpr f32 kTightest = 0.5f;
         constexpr f32 kOverHead = 2.6f;
         constexpr f32 kInDoorway = -0.3f;
@@ -114,6 +117,7 @@ namespace Kestrel::Follow
         m_Eyes = subject.Eyes;
         m_Middle = subject.Middle;
         m_Above = subject.Above;
+        m_Aside = subject.Aside;
         m_Chosen = m_Distance = subject.Usual;
     }
 
@@ -153,6 +157,7 @@ namespace Kestrel::Follow
         m_Eyes += (m_Subject.Eyes - m_Eyes) * Gone(dt, kPosture);
         m_Middle += (m_Subject.Middle - m_Middle) * Gone(dt, kPosture);
         m_Above += (m_Subject.Above - m_Above) * Gone(dt, kPosture);
+        m_Aside += (m_Subject.Aside - m_Aside) * Gone(dt, kStepAside);
     }
 
     void Rig::KeepInPicture()
@@ -247,7 +252,7 @@ namespace Kestrel::Follow
                 return;
             for (f32 at = kStep; at < free; at += kStep)
             {
-                if (Inside(solid, place + back * at, kWallRoom))
+                if (Inside(solid, place + back * at, std::min(kRoomGrows * at, kWallRoom)))
                 {
                     free = at - kStep;
                     return;
@@ -271,7 +276,7 @@ namespace Kestrel::Follow
     {
         glm::vec3 place = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Middle, 0.0f);
         const f32 farAway = glm::smoothstep(kNear, kFar, m_Distance);
-        const f32 yaw = m_Yaw + m_BehindTurn.x;
+        const f32 yaw = m_Yaw - m_Aside + m_BehindTurn.x;
         // Turned to the side or round to the front, the line behind them is no longer the slope's.
         const f32 asked = std::clamp(glm::mix(m_Above - m_Slope * std::cos(m_BehindTurn.x), kFarAbove, farAway) + m_BehindTurn.y, kPitchLeast, kPitchMost);
         const f32 steeper = PitchOverGround(place, yaw, asked, m_Distance, around) - asked;
@@ -319,7 +324,7 @@ namespace Kestrel::Follow
         Pose pose;
         // The eyes are ahead of them wherever the player looks: turned round one does not look out of a neck.
         const glm::vec3 ahead = DirectionOf(m_FaceYaw + m_EyesTurn.x, 0.0f);
-        pose.Position = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Eyes.y, 0.0f) + ahead * m_Eyes.x;
+        pose.Position = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Eyes.y, 0.0f) + ahead * m_Eyes.x + glm::vec3(ahead.z, 0.0f, -ahead.x) * m_Aside;
         pose.Yaw = m_FaceYaw + m_EyesTurn.x;
         pose.Pitch = std::clamp(0.1f - 0.8f * m_Slope * std::cos(m_EyesTurn.x) + m_EyesTurn.y, -1.4f, 1.4f);
         return pose;
@@ -333,7 +338,7 @@ namespace Kestrel::Follow
         Turn(dt, hands);
         m_TooFast = m_Speed > (m_TooFast ? kEyesAgain : kEyesUntil);
         const f32 change = dt / kChangeSeconds;
-        m_AtEyes = std::clamp(m_AtEyes + (m_View == View::Eyes && !m_TooFast ? change : -change), 0.0f, 1.0f);
+        m_AtEyes = std::clamp(m_AtEyes + (m_View == View::Eyes && !m_TooFast && subject ? change : -change), 0.0f, 1.0f);
 
         const Pose behind = FromBehind(dt, around);
         if (m_AtEyes <= 0.0f)

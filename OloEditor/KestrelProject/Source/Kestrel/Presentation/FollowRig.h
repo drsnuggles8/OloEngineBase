@@ -39,6 +39,7 @@ namespace Kestrel::Follow
         f32 Usual = 6.0f;                      // the distance behind it at first
         f32 Nearest = 2.2f;
         f32 Above = 0.26f; // radians the camera is above the line behind it
+        f32 Aside = 0.0f;  // and to the left of it; the eyes, as many metres
     };
 
     // What the player's hands did since the last frame (StrategyCameraIntent's signs).
@@ -95,7 +96,7 @@ namespace Kestrel::Follow
 
         // From here on with this one, from behind, where they face.
         void Begin(const Subject& subject);
-        // `subject` is empty while they are out of sight (in a hut): the camera waits where they were.
+        // `subject` is empty while they are out of sight (in a hut): the camera waits behind where they were.
         const Pose& Step(f32 dt, const Subject* subject, const Hands& hands, const Around& around);
 
         void Show(View view);
@@ -111,6 +112,11 @@ namespace Kestrel::Follow
         [[nodiscard]] const Pose& Get() const
         {
             return m_Pose;
+        }
+        // The place on them that the camera looks at.
+        [[nodiscard]] glm::vec3 Place() const
+        {
+            return m_Subject.At + glm::vec3(0.0f, m_Middle, 0.0f);
         }
         // Metres a second of the player's own time, smoothed.
         [[nodiscard]] f32 Speed() const
@@ -148,6 +154,7 @@ namespace Kestrel::Follow
         glm::vec2 m_Eyes{ 0.0f };
         f32 m_Middle = 0.0f;
         f32 m_Above = 0.0f;
+        f32 m_Aside = 0.0f;
 
         f32 m_Chosen = 6.0f; // by the wheel
         f32 m_Distance = 6.0f;

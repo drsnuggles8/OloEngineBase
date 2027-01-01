@@ -16,6 +16,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/ScenePresentationOverride.h"
 
+#include <algorithm>
 #include <functional>
 #include <optional>
 #include <stdexcept>
@@ -26,7 +27,8 @@ namespace Kestrel::Tests
 
     struct FollowResort : OpeningResort
     {
-        u64 Chair = 0; // construction record
+        u64 Chair = 0;              // construction record
+        bool LoadsModels = false; // people are drawn in pictures; before the first frame
 
         // `running`: with the game's scripts and its interface.
         explicit FollowResort(bool running = false) : OpeningResort(OfferedWinters(1).front(), 1, 40'000'000, running), m_Running(running)
@@ -75,6 +77,16 @@ namespace Kestrel::Tests
             return *OloEngine::StrategyCameraDriver::Find(*Valley);
         }
 
+        // Everybody wants lunch now, and goes for it from the next station on.
+        void MakeHungry()
+        {
+            for (auto& guest : Guests::Ensure(*Valley).Present)
+            {
+                guest.Day.Hunger = std::max(guest.Day.Hunger, Guests::Tuning::kLunch);
+                guest.Budget = std::max<i64>(guest.Budget, Guests::Tuning::kMealPrice);
+            }
+        }
+
         void SetSpeed(u32 speed)
         {
             Apply(Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
@@ -84,7 +96,7 @@ namespace Kestrel::Tests
         void Frame(f32 seconds = kFollowFrame)
         {
             Valley->OnUpdateRuntime(OloEngine::Timestep{ seconds });
-            GuestCrowd::Present(*Valley, seconds, false);
+            GuestCrowd::Present(*Valley, seconds, LoadsModels);
             FollowCamera::PresentFrame(*Valley, seconds);
         }
 

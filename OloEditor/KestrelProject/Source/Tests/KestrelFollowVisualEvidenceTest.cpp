@@ -23,6 +23,7 @@
 #include <array>
 #include <filesystem>
 #include <format>
+#include <chrono>
 #include <functional>
 #include <iostream>
 #include <optional>
@@ -59,12 +60,14 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL follow capture"));
         ASSERT_TRUE(StartScriptRuntimeOnce());
         FollowResort resort(/*running=*/true);
+        resort.LoadsModels = true;
         auto& scene = *resort.Valley;
         scene.SetIs3DModeEnabled(true);
         scene.OnViewportResize(kCaptureWidth, kCaptureHeight);
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         std::cout << "[Follow] backend=" << backend << " path=" << ToToken(Renderer3D::GetRendererSettings().Path) << '\n';
 
+        std::vector<f64> spent; // microseconds a frame
         const auto draw = [&](const u32 frames)
         {
             scene.SetRenderingEnabled(true);
@@ -75,7 +78,9 @@ namespace Kestrel::Tests
                              {
                     Construction::DrawBuildings(scene); // the game does it itself, a capture has no Application
                     GuestCrowd::Present(scene, kFollowFrame, true);
+                    const auto began = std::chrono::steady_clock::now();
                     FC::PresentFrame(scene, kFollowFrame);
+                    spent.push_back(std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - began).count());
                     WinterLook::Present(scene, kFollowFrame);
                     scene.OnUpdateRuntime(Timestep{ kFollowFrame }); });
             }
@@ -118,9 +123,16 @@ namespace Kestrel::Tests
             const auto* ride = RideOf(scene, who);
             return ride && ride->Seated == seated && ride->FromTop < -120.0f;
         };
-        const u64 restaurant = Construction::Find(scene)->Records.Last().Id;
-        const auto toTheDoor = [&](const Guests::Guest& guest)
-        { return guest.Act == Guests::Activity::Resting && guest.Day.Facility == restaurant; };
+        const auto& restaurant = Construction::Find(scene)->Records.Last();
+        // A few seconds from the wall.
+        const auto toTheDoor = [&](const FC::Target& who, const Guests::Guest& guest)
+        {
+            const auto* member = DrawnMember(scene, who.Id);
+            if (guest.Act != Guests::Activity::Resting || guest.Day.Facility != restaurant.Id || !member || Clock::Now(scene) > guest.Since + 300)
+                return false;
+            const glm::vec3 off = scene.RebasedToAbsolute(glm::vec3(member->Transform[3])) - restaurant.Center;
+            return glm::length(glm::vec2(off.x, off.z)) < 0.5f * std::max(restaurant.Size.x, restaurant.Size.z) + 9.0f;
+        };
         const std::array<Strip, 4> strips{ {
             { "Chair", 150, [&](const auto& who, const auto&)
               { return rides(who, true); } },
@@ -128,8 +140,8 @@ namespace Kestrel::Tests
               { return rides(who, false); } },
             { "Skiing", 100, [&](const auto&, const auto& guest)
               { return guest.Act == Guests::Activity::Skiing && Clock::Now(scene) < guest.Since + 15; } },
-            { "Hut", 130, [&](const auto&, const auto& guest)
-              { return toTheDoor(guest); } },
+            { "Hut", 130, [&](const auto& who, const auto& guest)
+              { return toTheDoor(who, guest); } },
         } };
         const auto only = Env::Get("OLO_KESTREL_FOLLOW_ONLY");
         const auto wanted = [&](const std::string_view name)
@@ -138,6 +150,8 @@ namespace Kestrel::Tests
         {
             if (!wanted(strip.Name))
                 continue;
+            if (strip.Name == "Hut")
+                resort.MakeHungry();
             for (const View view : { View::Behind, View::Eyes })
             {
                 const std::string name = std::format("{}_{}", strip.Name, view == View::Behind ? "Behind" : "Eyes");
@@ -150,6 +164,9 @@ namespace Kestrel::Tests
                     capture(std::format("{}_{}", name, i));
                     draw(strip.Apart);
                 }
+                std::ranges::sort(spent);
+                std::cout << std::format("[Follow] {}: {:.0f} us a frame, 99 % {:.0f}\n", name, spent[spent.size() / 2], spent[spent.size() * 99 / 100]);
+                spent.clear();
                 if (strip.Name != "Skiing" && strip.Name != "Hut")
                     EXPECT_EQ(FC::Followed(scene), *who) << name;
             }
