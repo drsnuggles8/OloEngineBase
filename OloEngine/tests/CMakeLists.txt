@@ -2164,6 +2164,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/UIDataVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UITextScaleVisualEvidenceTest.cpp
 		Rendering/PropertyTests/UIShapesEvidenceTest.cpp
+		Rendering/PropertyTests/UIUploadCostTest.cpp
 		Rendering/PropertyTests/UIImageEvidenceTest.cpp
 		Functional/Accessibility/SubtitlesFollowDialogueStateTest.cpp
 

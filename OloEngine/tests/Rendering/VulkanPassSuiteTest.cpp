@@ -14331,6 +14331,30 @@ TEST_F(VulkanPassSuite, FirstVertexStreamRewriteKeepsBothRecordedDraws)
     EXPECT_EQ(greenAt(96), 0);
 }
 
+// A UI frame writes hundreds of small batches into one vertex stream. Each draw copies the stream's live bytes
+// into the arena: for a partial write that is everything written so far, for a write that replaces the content
+// that write alone.
+TEST_F(VulkanPassSuite, AReplacingVertexWriteSnapshotsItsOwnBytesAndAPartialOneKeepsTheTail)
+{
+    std::array<u8, 4096> large{};
+    std::array<u8, 64> small{};
+    auto stream = VertexBuffer::Create(static_cast<u32>(large.size()));
+    const auto& buffer = *static_cast<VulkanVertexBuffer*>(stream.Raw());
+    auto& arena = VulkanFrameArena::Get();
+    arena.BeginFrame(0);
+    const auto pushedBy = [&](const VertexData& data)
+    {
+        const u64 before = arena.GetConsumerBytesThisFrame(VulkanFrameArenaConsumer::VertexSnapshot);
+        stream->SetData(data);
+        EXPECT_NE(buffer.GetPullAddress(), 0u);
+        return arena.GetConsumerBytesThisFrame(VulkanFrameArenaConsumer::VertexSnapshot) - before;
+    };
+    EXPECT_EQ(pushedBy({ large.data(), 4096 }), 4096u);
+    EXPECT_EQ(pushedBy({ small.data(), 64 }), 4096u) << "a draw may still read the older tail";
+    EXPECT_EQ(pushedBy({ .data = small.data(), .size = 64, .replacesContent = true }), 64u);
+    EXPECT_EQ(pushedBy({ .data = large.data(), .size = 4096, .replacesContent = true }), 4096u);
+}
+
 // #1446. A bound groom rewrites a 125-219 MB vertex stream every frame. Since
 // #1433 every rewrite became a whole-range arena snapshot, and a 16 MiB slot can
 // never hold one, so each of the coat's draws was dropped and every animated
