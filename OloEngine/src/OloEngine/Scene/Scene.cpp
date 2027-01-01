@@ -19424,6 +19424,16 @@ namespace OloEngine
                                          material.GetAlphaMode() == AlphaMode::Opaque &&
                                          !material.GetFlag(MaterialFlag::DisableShadowCasting);
 
+                // Every instance takes its own level of detail (#2354): on screen by its size there, in
+                // the shadow by the cascade, as a single mesh does. A crowd's group is of its skinned
+                // surface, not of this mesh.
+                const LODGroup* lodGroup = nullptr;
+                if (const auto* lodComp = m_Registry.try_get<LODGroupComponent>(entity);
+                    lodComp && lodComp->m_Enabled && !crowd && !Levers::InstancedFullDetail())
+                {
+                    lodGroup = &lodComp->m_LODGroup;
+                }
+
                 if (!imc.MeshSource->GetSubmeshes().IsEmpty())
                 {
                     for (i32 i = 0; i < imc.MeshSource->GetSubmeshes().Num(); ++i)
@@ -19451,7 +19461,8 @@ namespace OloEngine
                         auto* packet = Renderer3D::DrawMeshInstanced(
                             submesh,
                             std::span<const InstanceData>(instData, totalCount),
-                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) }, imc.FrustumCullPerInstance);
+                            material, true, ownerKey, { drawLinks.GetData(), static_cast<sizet>(drawLinks.Num()) }, imc.FrustumCullPerInstance,
+                            lodGroup);
                         if (packet)
                             Renderer3D::SubmitPacket(packet);
 
@@ -19472,13 +19483,49 @@ namespace OloEngine
                                 const bool morphed = MorphDeforms(imc.MeshSource.Raw(), nullptr);
                                 const BoundingBox local = MorphPaddedBounds(
                                     submesh->GetShadowBoundingBox(), MorphDisplacementOf(imc.MeshSource.Raw(), nullptr));
+                                // The levels follow from the cascades' texels and the instance's scale
+                                // alone, so copies of one size share them. A caster's identity in the
+                                // cached cascades holds its geometry and its cascades: another level is
+                                // another caster, and the layers it is in are redrawn.
+                                ShadowCasterLevels casterLevels;
+                                f32 levelsStretch = -1.0f;
+                                const bool twoSided = material.GetFlag(MaterialFlag::TwoSided);
                                 for (sizet k = 0; k < totalCount; ++k)
                                 {
+                                    const glm::mat4& transform = instData[k].Transform;
+                                    const BoundingBox bounds = local.Transform(transform);
+                                    const u32 link = drawLinks[static_cast<i64>(k)];
+                                    if (lodGroup && !morphed)
+                                    {
+                                        // A turn alone moves the stretch by rounding.
+                                        const f32 stretch = MaxStretch(transform);
+                                        if (levelsStretch < 0.0f || std::abs(stretch - levelsStretch) > 1.0e-4f * levelsStretch)
+                                        {
+                                            casterLevels = SelectCasterLevels(imc.MeshSource, transform, lodGroup);
+                                            levelsStretch = stretch;
+                                        }
+                                    }
+                                    u8 baseCascades = casterLevels.Entries[0].CascadeMask;
+                                    for (u32 entry = 1; entry < casterLevels.Count; ++entry)
+                                    {
+                                        const ShadowCasterLevels::Entry& caster = casterLevels.Entries[entry];
+                                        const Ref<Mesh> level = caster.Level->GetSubmeshIndex() == static_cast<u32>(i)
+                                                                    ? caster.Level
+                                                                    : caster.Level->GetSubmeshView(static_cast<u32>(i));
+                                        Ref<VertexArray> levelVa = level ? level->GetVertexArray() : Ref<VertexArray>();
+                                        if (!levelVa || level->GetIndexCount() == 0)
+                                        {
+                                            baseCascades |= caster.CascadeMask; // nothing to cast with: the mesh does
+                                            continue;
+                                        }
+                                        Renderer3D::AddMeshShadowCaster(levelVa->GetRHIHandle(), level->GetIndexCount(),
+                                                                        level->GetBaseIndex(), transform, GetShadowVaoID(level),
+                                                                        bounds, twoSided, caster.CascadeMask, false, link,
+                                                                        /*cascadesOnly*/ true);
+                                    }
                                     Renderer3D::AddMeshShadowCaster(va->GetRHIHandle(), submesh->GetIndexCount(),
-                                                                    submesh->GetBaseIndex(), instData[k].Transform,
-                                                                    shadowVao, local.Transform(instData[k].Transform),
-                                                                    material.GetFlag(MaterialFlag::TwoSided), 0xFFu,
-                                                                    morphed, drawLinks[static_cast<i64>(k)]);
+                                                                    submesh->GetBaseIndex(), transform, shadowVao, bounds,
+                                                                    twoSided, baseCascades, morphed, link);
                                 }
                             }
                         }

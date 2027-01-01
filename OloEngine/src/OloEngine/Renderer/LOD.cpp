@@ -315,12 +315,14 @@ namespace OloEngine
         Ref<Mesh>& outMesh)
     {
         OLO_PROFILE_FUNCTION();
-        outMesh = mesh;
-        LODSelectionResult result;
+        return ResolveLODMesh(mesh, lodGroup, SelectLODIndex(mesh, modelMatrix, view, lodGroup), outMesh);
+    }
 
+    i32 SelectLODIndex(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const LODViewParams& view, const LODGroup* lodGroup)
+    {
         if (!mesh || !lodGroup || lodGroup->Levels.IsEmpty())
         {
-            return result;
+            return -1;
         }
 
         // `mesh` is ONE submesh, and a mesh with several is drawn one submesh at a time
@@ -332,31 +334,35 @@ namespace OloEngine
         Ref<MeshSource> const baseSource = mesh->GetMeshSource();
         bool const multiSubmesh = baseSource && baseSource->GetSubmeshes().Num() > 1;
 
-        i32 lodIndex = -1;
         if (lodGroup->HasErrorData())
         {
             BoundingBox const selectionBounds = multiSubmesh ? baseSource->GetBoundingBox() : mesh->GetBoundingBox();
             f32 const pixelSize = EstimateProjectedPixelSize(selectionBounds, modelMatrix, view);
-            lodIndex = lodGroup->SelectLODByPixelError(pixelSize, view.PixelErrorThreshold);
-        }
-        else
-        {
-            // Hand-authored group with no measured error — keep the legacy
-            // camera-distance thresholds so existing scenes select as before.
-            BoundingSphere sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
-            if (multiSubmesh)
-            {
-                const BoundingBox& whole = baseSource->GetBoundingBox();
-                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
-                sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
-            }
-            lodIndex = lodGroup->SelectLOD(glm::length(view.ViewPosition - sphere.Center));
+            return lodGroup->SelectLODByPixelError(pixelSize, view.PixelErrorThreshold);
         }
 
-        if (lodIndex < 0)
+        // Hand-authored group with no measured error — keep the legacy
+        // camera-distance thresholds so existing scenes select as before.
+        BoundingSphere sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+        if (multiSubmesh)
+        {
+            const BoundingBox& whole = baseSource->GetBoundingBox();
+            glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
+            sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+        }
+        return lodGroup->SelectLOD(glm::length(view.ViewPosition - sphere.Center));
+    }
+
+    LODSelectionResult ResolveLODMesh(const Ref<Mesh>& mesh, const LODGroup* lodGroup, i32 lodIndex, Ref<Mesh>& outMesh)
+    {
+        outMesh = mesh;
+        LODSelectionResult result;
+        if (!mesh || !lodGroup || lodIndex < 0 || lodIndex >= lodGroup->Levels.Num())
         {
             return result;
         }
+        Ref<MeshSource> const baseSource = mesh->GetMeshSource();
+        bool const multiSubmesh = baseSource && baseSource->GetSubmeshes().Num() > 1;
 
         result.SelectedLODIndex = lodIndex;
         if (AssetHandle lodMeshHandle = lodGroup->Levels[lodIndex].MeshHandle; lodMeshHandle != 0)

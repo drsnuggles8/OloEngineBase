@@ -108,6 +108,14 @@ namespace OloEngine
         [[nodiscard]] i32 SelectLODByPixelError(f32 projectedPixelSize, f32 pixelErrorThreshold) const;
     };
 
+    // A range of levels and a scalar, no interior pointers.
+    template<>
+    struct TIsTriviallyRelocatable<LODGroup>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable<decltype(LODGroup::Levels)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(LODGroup::Bias)>::Value;
+    };
+
     // Estimated on-screen size, in pixels, of a mesh with `localBounds` placed by
     // `modelMatrix` and viewed from `view.ViewPosition`.
     //
@@ -157,6 +165,13 @@ namespace OloEngine
         const LODViewParams& view,
         const LODGroup* lodGroup,
         Ref<class Mesh>& outMesh);
+
+    // The two halves of SelectLODMesh, for a batch of many copies of one mesh (#2354): the level
+    // is chosen per copy, its mesh looked up once per level. -1: the mesh itself.
+    [[nodiscard]] i32 SelectLODIndex(const Ref<class Mesh>& mesh, const glm::mat4& modelMatrix, const LODViewParams& view,
+                                     const LODGroup* lodGroup);
+    [[nodiscard]] LODSelectionResult ResolveLODMesh(const Ref<class Mesh>& mesh, const LODGroup* lodGroup, i32 lodIndex,
+                                                    Ref<class Mesh>& outMesh);
 
     // ---- Shadow casters (#2196) ------------------------------------------------------------
     //

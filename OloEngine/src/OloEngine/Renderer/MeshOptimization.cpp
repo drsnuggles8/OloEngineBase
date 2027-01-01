@@ -1537,6 +1537,113 @@ namespace OloEngine::MeshOptimization
         return group;
     }
 
+    TArray<LODGroup> GeneratePartLODGroups(std::span<const Ref<MeshSource>> parts, const AutoLODSettings& settings)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        TArray<LODGroup> groups;
+        groups.SetNum(static_cast<i32>(parts.size()));
+
+        TArray<Vertex> vertices;
+        TArray<u32> indices;
+        TArray<Submesh> submeshes;
+        for (const Ref<MeshSource>& part : parts)
+        {
+            if (!part || part->GetSubmeshes().Num() > 1 || part->GetVertices().IsEmpty() || part->GetIndices().Num() < 3)
+            {
+                OLO_CORE_ERROR("MeshOptimization::GeneratePartLODGroups: a part is missing, empty or has several submeshes; "
+                               "no levels are generated for its {} parts",
+                               parts.size());
+                return groups;
+            }
+            Submesh submesh;
+            submesh.m_BaseVertex = static_cast<u32>(vertices.Num());
+            submesh.m_VertexCount = static_cast<u32>(part->GetVertices().Num());
+            submesh.m_BaseIndex = static_cast<u32>(indices.Num());
+            submesh.m_IndexCount = static_cast<u32>(part->GetIndices().Num());
+            vertices.Append(part->GetVertices());
+            for (const u32 index : part->GetIndices())
+            {
+                indices.Add(submesh.m_BaseVertex + index);
+            }
+            submeshes.Add(submesh);
+        }
+        if (parts.empty())
+        {
+            return groups;
+        }
+
+        auto whole = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+        whole->SetSubmeshes(submeshes);
+        f32 const wholeExtent = MeasureModelExtent(*whole);
+        TArray<AutoLODChainEntry> const chain = BuildAutoLODChain(*whole, settings);
+
+        for (i32 p = 0; p < groups.Num(); ++p)
+        {
+            LODGroup& group = groups[p];
+            u32 triangles = submeshes[p].m_IndexCount / 3;
+            group.Levels.Emplace(AssetHandle(0), 0.0f, triangles, 0.0f);
+
+            // Selection multiplies the error by the size of the mesh it draws, the part's own box.
+            glm::vec3 const size = parts[static_cast<sizet>(p)]->GetBoundingBox().GetSize();
+            f32 const extent = std::max({ size.x, size.y, size.z });
+            if (!std::isfinite(extent) || extent <= 0.0f)
+            {
+                continue;
+            }
+            for (i32 i = 1; i < chain.Num(); ++i)
+            {
+                const auto& source = chain[i].Source;
+                if (!source)
+                {
+                    continue;
+                }
+                const auto& levelIndices = source->GetIndices();
+                const auto& levelVertices = source->GetVertices();
+                u32 first = 0;
+                auto count = static_cast<u32>(levelIndices.Num());
+                if (submeshes.Num() > 1)
+                {
+                    first = source->GetSubmeshes()[p].m_BaseIndex;
+                    count = source->GetSubmeshes()[p].m_IndexCount;
+                }
+                // The same triangles as the level before: this part stopped and the others went on.
+                if (count < 3 || count / 3 == triangles)
+                {
+                    continue;
+                }
+
+                TArray<u32> slots(levelVertices.Num(), ~0u);
+                TArray<Vertex> ownVertices;
+                TArray<u32> ownIndices;
+                ownIndices.Reserve(static_cast<i32>(count));
+                for (u32 k = first; k < first + count; ++k)
+                {
+                    u32 const index = levelIndices[static_cast<i32>(k)];
+                    u32& slot = slots[static_cast<i32>(index)];
+                    if (slot == ~0u)
+                    {
+                        slot = static_cast<u32>(ownVertices.Num());
+                        ownVertices.Add(levelVertices[static_cast<i32>(index)]);
+                    }
+                    ownIndices.Add(slot);
+                }
+                Submesh submesh;
+                submesh.m_VertexCount = static_cast<u32>(ownVertices.Num());
+                submesh.m_IndexCount = count;
+                auto levelSource = Ref<MeshSource>::Create(MoveTemp(ownVertices), MoveTemp(ownIndices));
+                levelSource->AddSubmesh(submesh);
+                levelSource->Build();
+
+                triangles = count / 3;
+                AssetHandle const handle = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(levelSource, 0));
+                group.Levels.Emplace(handle, 0.0f, triangles, chain[i].Error * wholeExtent / extent);
+            }
+            FillNominalLODDistances(group, extent);
+        }
+        return groups;
+    }
+
     // ── Shadow rendering ───────────────────────────────────────────
 
     void GenerateShadowIndices(MeshSource& meshSource)

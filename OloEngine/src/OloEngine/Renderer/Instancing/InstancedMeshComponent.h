@@ -25,7 +25,8 @@ namespace OloEngine
     // is a fully-resolved world-space InstanceData (Transform, Color, ...),
     // uploaded into the renderer's InstanceBuffer SSBO and drawn through a
     // single DrawMeshInstanced packet (chunked at MaxMeshInstances when the
-    // count exceeds the per-batch cap).
+    // count exceeds the per-batch cap). With a LODGroupComponent beside it each
+    // instance takes its own level of detail, one packet per level in use (#2354).
     //
     // Lifetime / ownership:
     //   - `MeshSource` is shared between all instances; null entries are

@@ -37,6 +37,8 @@
 // two-material subject from one close camera, for cracks and material swaps.
 // ShadowCasterLOD_<Backend>_<Path>_{Full,Levels,NoShadow}.png (#2196) — the same
 // shadows cast by the closest level everywhere and by one level per cascade.
+// InstancedLOD_<Backend>_<Path>_{Full,Levels,NoShadow}.png (#2354) — the copies of two
+// batches at the closest level and at a level each.
 // ShadowCasterLODCached_<Backend>_<Path>_{Levels,Rebuild,Full,NoShadow,Step,
 // StepRebuild}.png (#2196) — the same with the cascade cache on (the default).
 //
@@ -95,9 +97,11 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 #include <numeric>
+#include <set>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -945,6 +949,103 @@ namespace OloEngine::Tests
         }
     };
 
+    // InstancedLODScene (#2354): the same two-material subject drawn as KESTREL draws its lifts, one
+    // InstancedMeshComponent per material, with six copies from 14 to 150 m away in each.
+    class InstancedLODScene : public ShadowCasterLODScene
+    {
+      protected:
+        static constexpr std::array<f32, 6> kCopies{ -14.0f, -20.0f, -32.0f, -65.0f, -110.0f, -150.0f };
+
+        void BuildScene() override
+        {
+            ASSERT_NO_FATAL_FAILURE(ShadowCasterLODScene::BuildScene());
+            std::vector<Entity> singles;
+            for (auto e : GetScene().GetAllEntitiesWith<LODGroupComponent>())
+            {
+                singles.emplace_back(e, &GetScene());
+            }
+            for (Entity const& single : singles)
+            {
+                GetScene().DestroyEntity(single);
+            }
+            m_Subject = Entity{};
+
+            std::array<Ref<MeshSource>, 2> parts;
+            for (i32 s = 0; s < 2; ++s)
+            {
+                parts[static_cast<sizet>(s)] = PartOf(*m_SubjectSource, s);
+            }
+            m_PartGroups = MeshOptimization::GeneratePartLODGroups(parts);
+            ASSERT_EQ(m_PartGroups.Num(), 2);
+            for (i32 s = 0; s < 2; ++s)
+            {
+                ASSERT_GE(m_PartGroups[s].Levels.Num(), 3) << "part " << s << " got no chain";
+                Entity part = GetScene().CreateEntity("InstancedPart");
+                auto& batch = part.AddComponent<InstancedMeshComponent>();
+                batch.MeshSource = parts[static_cast<sizet>(s)];
+                batch.OverrideMaterial = m_SubjectSource->GetImportedMaterials()[s];
+                batch.CastShadows = true;
+                for (sizet i = 0; i < kCopies.size(); ++i)
+                {
+                    InstanceData copy;
+                    copy.Transform = glm::translate(glm::mat4(1.0f), glm::vec3(-2.0f - 3.0f * static_cast<f32>(i), 1.0f, kCopies[i]));
+                    copy.StableID = i + 1;
+                    copy.Color = i % 2 == 0 ? glm::vec4(1.0f) : glm::vec4(0.5f, 1.0f, 0.5f, 1.0f);
+                    batch.Instances.Add(copy);
+                }
+                part.AddComponent<LODGroupComponent>().m_LODGroup = m_PartGroups[s];
+            }
+        }
+
+        // One submesh of `source` as a mesh of its own.
+        static Ref<MeshSource> PartOf(const MeshSource& source, i32 index)
+        {
+            const Submesh& from = source.GetSubmeshes()[index];
+            TArray<Vertex> vertices;
+            TArray<u32> indices;
+            for (u32 v = 0; v < from.m_VertexCount; ++v)
+            {
+                vertices.Add(source.GetVertices()[static_cast<i32>(from.m_BaseVertex + v)]);
+            }
+            for (u32 k = 0; k < from.m_IndexCount; ++k)
+            {
+                indices.Add(source.GetIndices()[static_cast<i32>(from.m_BaseIndex + k)] - from.m_BaseVertex);
+            }
+            Submesh whole;
+            whole.m_VertexCount = from.m_VertexCount;
+            whole.m_IndexCount = from.m_IndexCount;
+            auto part = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            part->AddSubmesh(whole);
+            part->Build();
+            return part;
+        }
+
+        struct Drawn
+        {
+            u64 Triangles = 0;
+            u32 Instances = 0;
+            u32 Draws = 0;
+        };
+
+        // What the last frame's scene draws of the batches held.
+        static Drawn SceneDraws()
+        {
+            Drawn drawn;
+            for (const auto& record : RendererProfiler::GetInstance().GetInstancedDrawRecords())
+            {
+                if (record.m_Source.ToView().starts_with("Scene"))
+                {
+                    drawn.Triangles += static_cast<u64>(record.m_IndexCount / 3) * record.m_InstanceCount;
+                    drawn.Instances += record.m_InstanceCount;
+                    ++drawn.Draws;
+                }
+            }
+            return drawn;
+        }
+
+        TArray<LODGroup> m_PartGroups;
+    };
+
     // Distinct meshes prevent ordinary instancing. At the far cut their two
     // materials should need two draws, still with three distinct picking IDs.
     class FarFieldLODScene : public AutoMeshLODScene
@@ -1557,6 +1658,200 @@ namespace OloEngine::Tests
             EXPECT_EQ(grown, grownRebuilt);
             EXPECT_EQ(after.StaticMeshCasters, change.StaticMeshCasters);
             EXPECT_EQ(after.Rebuilt, 0u) << "the layers were redrawn a second time for one change";
+        }
+    }
+
+    // #2354: each copy in a batch takes its own level, on screen and in each cascade, and the frame is
+    // the one the closest level draws. OLO_INSTANCED_FULL_DETAIL is the control.
+    TEST_F(InstancedLODScene, EveryCopyTakesItsOwnLevelAndTheFrameStaysTheSame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& profiler = RendererProfiler::GetInstance();
+        struct Restore
+        {
+            RenderingPath Path = Renderer3D::GetRendererSettings().Path;
+            bool FullDetail = Levers::InstancedFullDetail();
+            Levers::Tristate Cache = Levers::CsmStaticCache();
+            bool Recording = RendererProfiler::GetInstance().IsRecordingInstancedDraws();
+            Restore() = default;
+            Restore(const Restore&) = delete;
+            Restore& operator=(const Restore&) = delete;
+            ~Restore()
+            {
+                Levers::SetInstancedFullDetail(FullDetail);
+                Levers::SetCsmStaticCache(Cache);
+                RendererProfiler::GetInstance().SetRecordInstancedDraws(Recording);
+                Renderer3D::GetRendererSettings().Path = Path;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } const restore;
+        Levers::SetCsmStaticCache(Levers::Tristate::Off);
+        profiler.SetRecordInstancedDraws(true);
+
+        for (const auto& [path, pathName] : { std::pair{ RenderingPath::Forward, "Forward" },
+                                              std::pair{ RenderingPath::ForwardPlus, "ForwardPlus" },
+                                              std::pair{ RenderingPath::Deferred, "Deferred" } })
+        {
+            SCOPED_TRACE(pathName);
+            Renderer3D::GetRendererSettings().Path = path;
+            Renderer3D::ApplyRendererSettings();
+
+            u32 w = 0;
+            u32 h = 0;
+            auto capture = [&](const char* arm, std::vector<u8>& frame)
+            {
+                RunFrames(4);
+                ASSERT_TRUE(ReadbackComposite(frame, w, h));
+                WriteEvidence(TestRenderBackend::EvidenceName("InstancedLOD") + pathName + "_" + arm, frame, w, h);
+            };
+            std::vector<u8> full;
+            Levers::SetInstancedFullDetail(true);
+            ASSERT_NO_FATAL_FAILURE(capture("Full", full));
+            const Drawn fullDraws = SceneDraws();
+            u64 const fullShadow = CascadeTriangles();
+
+            std::vector<u8> levels;
+            Levers::SetInstancedFullDetail(false);
+            ASSERT_NO_FATAL_FAILURE(capture("Levels", levels));
+            const Drawn levelDraws = SceneDraws();
+            u64 const levelShadow = CascadeTriangles();
+
+            std::vector<u8> unshadowed;
+            SetSunCastsShadows(false);
+            ASSERT_NO_FATAL_FAILURE(capture("NoShadow", unshadowed));
+            SetSunCastsShadows(true);
+
+            f32 const shadowed = FractionChanged(full, unshadowed, 24);
+            f32 const changed = FractionChanged(full, levels, 24);
+            std::cout << "[ instanced LOD ] " << pathName << ": scene " << fullDraws.Triangles << " -> " << levelDraws.Triangles
+                      << " triangles in " << fullDraws.Draws << " -> " << levelDraws.Draws << " draws, cascades " << fullShadow << " -> "
+                      << levelShadow << "; " << (shadowed * 100.0f) << "% of the frame in shadow, " << (changed * 100.0f) << "% changed\n";
+            ASSERT_GT(shadowed, 0.005f) << "no shadow in the frame, so the comparison is vacuous";
+            ASSERT_GT(fullDraws.Instances, 0u) << "the scene's instanced draws were not recorded";
+            ASSERT_GT(fullShadow, 0u) << "the shadow pass's draws were not recorded";
+            EXPECT_EQ(levelDraws.Instances, fullDraws.Instances) << "a copy was lost or drawn twice";
+            EXPECT_GT(levelDraws.Draws, fullDraws.Draws) << "all copies took one level";
+            EXPECT_LT(levelDraws.Triangles * 2, fullDraws.Triangles);
+            EXPECT_LT(levelShadow * 2, fullShadow);
+            EXPECT_LT(changed, 0.002f) << "the levels' frame is not the closest level's";
+        }
+    }
+
+    // #2354 with the cascade cache on: a grown first cascade moves casters to other levels, and the
+    // layers hold what those draw, byte for byte what redrawing every layer every frame gives.
+    TEST_F(InstancedLODScene, TheCachedCascadesFollowACopyThatChangesItsLevel)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct Restore
+        {
+            bool FullDetail = Levers::InstancedFullDetail();
+            Levers::Tristate Cache = Levers::CsmStaticCache();
+            bool Rebuild = Levers::CsmStaticCacheRebuildEveryFrame();
+            Restore() = default;
+            Restore(const Restore&) = delete;
+            Restore& operator=(const Restore&) = delete;
+            ~Restore()
+            {
+                Levers::SetInstancedFullDetail(FullDetail);
+                Levers::SetCsmStaticCache(Cache);
+                Levers::SetCsmStaticCacheRebuildEveryFrame(Rebuild);
+                Time::ClearMockTime();
+            }
+        } const restore;
+        Time::SetMockTime(5.0f);
+        constexpr u32 kStaticAfter = 3;
+        ShadowSettings settings = Renderer3D::GetShadowMap().GetSettings(); // the fixture restores them
+        settings.CascadeCache = CascadeCacheSettings{};
+        settings.CascadeCache.StaticAfterFrames = kStaticAfter;
+        Renderer3D::GetShadowMap().SetSettings(settings);
+        Levers::SetInstancedFullDetail(false);
+
+        u32 w = 0;
+        u32 h = 0;
+        // At rest, in the frame the cascade grows, and in the one after.
+        struct Arm
+        {
+            std::array<std::vector<u8>, 3> Frames;
+            std::array<CascadeShadowCache::Stats, 3> Stats;
+        };
+        const auto run = [&](bool rebuildEveryFrame, Arm& arm)
+        {
+            SetFirstCascade(5.0f);
+            Levers::SetCsmStaticCacheRebuildEveryFrame(rebuildEveryFrame);
+            Levers::SetCsmStaticCache(Levers::Tristate::Off);
+            RunFrames(1);
+            Levers::SetCsmStaticCache(Levers::Tristate::On);
+            Renderer3D::ResetFrameSequences();
+            RunFrames(kStaticAfter + 4);
+            for (sizet i = 0; i < arm.Frames.size(); ++i)
+            {
+                if (i == 1)
+                {
+                    SetFirstCascade(40.0f);
+                }
+                if (i > 0)
+                {
+                    RunFrames(1);
+                }
+                arm.Stats[i] = Renderer3D::GetCascadeCacheStats();
+                ASSERT_TRUE(ReadbackComposite(arm.Frames[i], w, h));
+            }
+        };
+        Arm rebuilt;
+        ASSERT_NO_FATAL_FAILURE(run(true, rebuilt));
+        Arm cached;
+        ASSERT_NO_FATAL_FAILURE(run(false, cached));
+
+        ASSERT_GT(cached.Stats[0].StaticMeshCasters, 1u) << "no copy rests in a static layer";
+        EXPECT_EQ(cached.Stats[0].Rebuilt, 0u);
+        EXPECT_GE(cached.Stats[1].Rebuilt, 1u);
+        EXPECT_EQ(cached.Stats[2].Rebuilt, 0u) << "the layers were redrawn a second time for one change";
+        for (sizet i = 0; i < cached.Frames.size(); ++i)
+        {
+            EXPECT_EQ(cached.Frames[i], rebuilt.Frames[i]) << "frame " << i << " shows an old shadow";
+        }
+    }
+
+    // #2354: the parts of a model are simplified together. Every vertex where the wall meets the roof is in
+    // every level of both, and a part's error is the same length on the model as the whole chain's.
+    TEST_F(InstancedLODScene, ThePartsOfAModelKeepTheirCommonBorderInEveryLevel)
+    {
+        const auto positions = [](const MeshSource& source)
+        {
+            std::set<std::array<f32, 3>> found;
+            for (const u32 index : source.GetIndices())
+            {
+                const glm::vec3& p = source.GetVertices()[static_cast<i32>(index)].Position;
+                found.insert(std::array<f32, 3>{ p.x, p.y, p.z });
+            }
+            return found;
+        };
+        const auto wall = positions(*PartOf(*m_SubjectSource, 0));
+        const auto roof = positions(*PartOf(*m_SubjectSource, 1));
+        std::vector<std::array<f32, 3>> border;
+        std::ranges::set_intersection(wall, roof, std::back_inserter(border));
+        ASSERT_GT(border.size(), 20u);
+        for (const LODGroup& group : m_PartGroups)
+        {
+            EXPECT_EQ(static_cast<u64>(group.Levels[0].MeshHandle), 0u) << "level 0 is the part itself";
+            for (i32 level = 1; level < group.Levels.Num(); ++level)
+            {
+                SCOPED_TRACE(level);
+                EXPECT_LT(group.Levels[level].TriangleCount, group.Levels[level - 1].TriangleCount);
+                EXPECT_GE(group.Levels[level].Error, group.Levels[level - 1].Error);
+                const auto mesh = AssetManager::GetAsset<Mesh>(group.Levels[level].MeshHandle);
+                ASSERT_TRUE(mesh);
+                const auto kept = positions(*mesh->GetMeshSource());
+                EXPECT_TRUE(std::ranges::all_of(border, [&](const auto& vertex)
+                                                { return kept.contains(vertex); }))
+                    << "a border vertex is gone: the parts gape";
+            }
+        }
+
+        const std::array<Ref<MeshSource>, 2> missing{ PartOf(*m_SubjectSource, 0), Ref<MeshSource>() };
+        for (const LODGroup& group : MeshOptimization::GeneratePartLODGroups(missing))
+        {
+            EXPECT_TRUE(group.Levels.IsEmpty());
         }
     }
 

@@ -1336,7 +1336,7 @@ namespace OloEngine
     }
 
     CommandPacket* Renderer3D::DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic, u64 ownerKey,
-                                                 std::span<const u32> drawLinks, bool frustumCull)
+                                                 std::span<const u32> drawLinks, bool frustumCull, const LODGroup* lodGroup)
     {
         OLO_PROFILE_FUNCTION();
         if (!mesh || instances.empty() || instances.size() > static_cast<sizet>(std::numeric_limits<i32>::max()))
@@ -1359,6 +1359,36 @@ namespace OloEngine
                                                     {}, InstanceTint(member.Color)));
             }
             drawLinks = { stagedLinks.GetData(), instances.size() };
+        }
+        // One draw per level of detail in use (#2354). Each record above is of the batch's own mesh,
+        // so an instance keeps its ID, its history and its colour when it takes another level.
+        if (lodGroup && !lodGroup->Levels.IsEmpty() && drawLinks.size() == instances.size() && !Levers::InstancedFullDetail())
+        {
+            const auto levelOf = [&](const InstanceData& member)
+            { return SelectLODIndex(mesh, member.Transform, s_Data.View.LODView, lodGroup); };
+            const auto submit = [&](i32 level, auto members, auto links)
+            {
+                Ref<Mesh> drawn;
+                const LODSelectionResult selected = ResolveLODMesh(mesh, lodGroup, level, drawn);
+                if (!drawn)
+                    return; // submesh 0 draws an authored proxy for the whole mesh (#1933)
+                auto* packet = DrawMeshInstanced(drawn, members, material, isStatic, ownerKey, links, frustumCull);
+                if (!packet)
+                    return;
+                if (selected.SelectedLODIndex >= 0)
+                {
+                    const u32 count = packet->GetCommandData<DrawMeshInstancedCommand>()->instanceCount;
+                    auto& stats = s_Data.Frame.Stats;
+                    if (selected.SelectedLODIndex >= stats.ObjectsPerLODLevel.Num())
+                        stats.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(selected.SelectedLODIndex + 1));
+                    stats.ObjectsPerLODLevel[selected.SelectedLODIndex] += count;
+                    if (selected.Switched)
+                        stats.LODSwitches += count;
+                }
+                SubmitPacket(packet);
+            };
+            ForEachInstanceLevel(instances, drawLinks, levelOf, submit);
+            return nullptr;
         }
         if (drawLinks.size() != instances.size() || instances.size() > CommandBucketConfig::kMaxDispatchableMeshInstances)
         {

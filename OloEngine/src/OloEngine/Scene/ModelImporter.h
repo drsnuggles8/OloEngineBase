@@ -143,6 +143,23 @@ namespace OloEngine
         static bool EnsureAutoLODGroup(Entity entity);
 
         /**
+         * @brief Give @p entity a generated LOD group and the ownership of its level meshes.
+         *
+         * For levels generated elsewhere (@c MeshOptimization::GeneratePartLODGroups): they are
+         * released with the component, like those of @ref EnsureAutoLODGroup.
+         */
+        static void AttachGeneratedLODGroup(Entity entity, LODGroup&& group);
+
+        /**
+         * @brief The levels of a model drawn as several one-material batches, one group per part (#2354).
+         *
+         * Under the same conditions and import settings (the first part's) as @ref EnsureAutoLODGroup.
+         * Empty when it would decline. The caller owns the levels: pass each group to
+         * @ref AttachGeneratedLODGroup.
+         */
+        static TArray<LODGroup> GeneratePartLODGroups(std::span<const Ref<MeshSource>> parts);
+
+        /**
          * @brief Release the memory-only LOD meshes a generated group owns.
          *
          * Bounds the lifetime of assets nothing else frees: a generated chain is

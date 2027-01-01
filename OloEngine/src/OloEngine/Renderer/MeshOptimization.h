@@ -5,6 +5,8 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/LOD.h"
 
+#include <span>
+
 namespace OloEngine
 {
     class MeshSource;
@@ -219,6 +221,16 @@ namespace OloEngine
         // (issues #1927 and #1227).
         LODGroup GenerateAutoLODGroup(const MeshSource& meshSource, AssetHandle baseMeshHandle,
                                       const AutoLODSettings& settings = {});
+
+        // The levels of a model that is drawn as several one-submesh meshes, one per material (an
+        // InstancedMeshComponent draws one material, #2354): one group per part, in order. The parts are
+        // simplified together, as the submeshes of one mesh are (#1927), so the vertices where two
+        // parts meet stay in every level and no gap opens between them. All parts stand in one frame.
+        //
+        // Level 0 has no mesh handle: it is the part itself. The other levels are memory-only Mesh assets
+        // the caller owns (ModelImporter::AttachGeneratedLODGroup). A part that cannot be simplified gets
+        // level 0 alone. Empty groups when a part is missing, empty or has several submeshes.
+        TArray<LODGroup> GeneratePartLODGroups(std::span<const Ref<MeshSource>> parts, const AutoLODSettings& settings = {});
 
         // ── Shadow rendering ──
 

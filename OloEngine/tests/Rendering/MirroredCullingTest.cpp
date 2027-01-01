@@ -10,6 +10,8 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <span>
+#include <utility>
 #include <vector>
 
 // Which side a draw culls when its transform mirrors the mesh (issue #2234). The
@@ -93,4 +95,48 @@ TEST(MirroredCulling, AMixedBatchIsDrawnInTwoPartsWithTheirOwnLinks)
     EXPECT_FALSE(SplitMixedHandedness({ members.GetData() + 1, 1 }, { links.GetData() + 1, 1 }, submit));
     EXPECT_FALSE(SplitMixedHandedness({ members.GetData() + 2, 2 }, { links.GetData() + 2, 2 }, submit));
     EXPECT_TRUE(parts.empty());
+}
+
+// A batch is drawn once per level of detail its members take (#2354). Members keep their order and
+// their links, and a batch on one level is handed on as it is.
+TEST(InstanceLevels, EachLevelIsDrawnWithItsOwnMembersAndLinks)
+{
+    const std::vector<i32> levelOf{ 2, 0, 2, -1, 0 };
+    TArray<InstanceData> members;
+    TArray<u32> links;
+    for (i32 i = 0; i < 5; ++i)
+    {
+        InstanceData member;
+        member.EntityID = i;
+        member.StableID = 50u + static_cast<u64>(i);
+        members.Add(member);
+        links.Add(100u + static_cast<u32>(i));
+    }
+
+    std::vector<std::pair<i32, std::vector<i32>>> draws;
+    const InstanceData* handed = nullptr;
+    const auto submit = [&](i32 level, std::span<const InstanceData> batch, std::span<const u32> refs)
+    {
+        ASSERT_EQ(batch.size(), refs.size());
+        handed = batch.data();
+        auto& draw = draws.emplace_back(level, std::vector<i32>{});
+        for (sizet i = 0; i < batch.size(); ++i)
+        {
+            draw.second.push_back(batch[i].EntityID);
+            EXPECT_EQ(batch[i].StableID, 50u + static_cast<u64>(batch[i].EntityID));
+            EXPECT_EQ(refs[i], 100u + static_cast<u32>(batch[i].EntityID));
+        }
+    };
+    ForEachInstanceLevel(std::span<const InstanceData>(members.GetData(), 5), std::span<const u32>(links.GetData(), 5), [&](const InstanceData& member)
+                         { return levelOf[static_cast<sizet>(member.EntityID)]; }, submit);
+    const std::vector<std::pair<i32, std::vector<i32>>> expected{ { -1, { 3 } }, { 0, { 1, 4 } }, { 2, { 0, 2 } } };
+    EXPECT_EQ(draws, expected);
+
+    draws.clear();
+    ForEachInstanceLevel(std::span<const InstanceData>(members.GetData(), 5), std::span<const u32>(links.GetData(), 5), [](const InstanceData&)
+                         { return 1; }, submit);
+    ASSERT_EQ(draws.size(), 1u);
+    EXPECT_EQ(draws[0].first, 1);
+    EXPECT_EQ(draws[0].second.size(), 5u);
+    EXPECT_EQ(handed, members.GetData()) << "a batch on one level was copied";
 }

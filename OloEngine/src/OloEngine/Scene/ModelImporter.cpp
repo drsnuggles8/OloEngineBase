@@ -336,6 +336,18 @@ namespace OloEngine
             return false;
         }
 
+        AttachGeneratedLODGroup(entity, MoveTemp(group));
+        const auto& lodComp = entity.GetComponent<LODGroupComponent>();
+
+        OLO_CORE_TRACE("ModelImporter::EnsureAutoLODGroup: generated {} LOD levels ({} -> {} triangles)",
+                       lodComp.m_LODGroup.Levels.Num(),
+                       lodComp.m_LODGroup.Levels[0].TriangleCount,
+                       lodComp.m_LODGroup.Levels.Last().TriangleCount);
+        return true;
+    }
+
+    void ModelImporter::AttachGeneratedLODGroup(Entity entity, LODGroup&& group)
+    {
         auto& lodComp = entity.AddComponent<LODGroupComponent>();
         lodComp.m_LODGroup = MoveTemp(group);
         // Marks the chain as derived data so the scene serializer regenerates it on
@@ -346,11 +358,23 @@ namespace OloEngine
         {
             lodComp.m_GeneratedLODHandles.Add(level.MeshHandle);
         }
+    }
 
-        OLO_CORE_TRACE("ModelImporter::EnsureAutoLODGroup: generated {} LOD levels ({} -> {} triangles)",
-                       lodComp.m_LODGroup.Levels.Num(),
-                       lodComp.m_LODGroup.Levels[0].TriangleCount,
-                       lodComp.m_LODGroup.Levels.Last().TriangleCount);
-        return true;
+    TArray<LODGroup> ModelImporter::GeneratePartLODGroups(std::span<const Ref<MeshSource>> parts)
+    {
+        const AutoLODImportConfig& config = GetAutoLODConfig();
+        if (!config.Enabled || parts.empty() || !parts.front() || !Project::HasAssetManager() ||
+            (config.RequireGraphicsDevice && !RenderCommand::IsDeviceAvailable()))
+        {
+            return {};
+        }
+        MeshOptimization::AutoLODSettings settings = config.Settings;
+        const MeshImportSettings& saved = parts.front()->GetImportSettings();
+        if (saved.AutoLODEnabled.has_value() && !*saved.AutoLODEnabled)
+        {
+            return {};
+        }
+        saved.ApplyTo(settings);
+        return MeshOptimization::GeneratePartLODGroups(parts, settings);
     }
 } // namespace OloEngine

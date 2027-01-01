@@ -77,4 +77,44 @@ namespace OloEngine
         }
         return true;
     }
+
+    // Submits a batch once per level of detail its members take (`levelOf`), the closest level
+    // first, each with its members in their own order and their own links (#2354). A batch on one
+    // level is submitted as it is, without a copy.
+    template<typename LevelOf, typename Submit>
+    void ForEachInstanceLevel(std::span<const InstanceData> instances, std::span<const u32> links, LevelOf levelOf, Submit submit)
+    {
+        if (instances.empty() || instances.size() != links.size())
+            return;
+        TArray<i32> levels;
+        levels.Reserve(static_cast<i32>(instances.size()));
+        for (const InstanceData& member : instances)
+            levels.Add(levelOf(member));
+        const auto [lowest, highest] = std::minmax_element(levels.GetData(), levels.GetData() + levels.Num());
+        const i32 first = *lowest;
+        const i32 last = *highest;
+        if (first == last)
+        {
+            submit(first, instances, links);
+            return;
+        }
+        TArray<InstanceData> members;
+        TArray<u32> memberLinks;
+        for (i32 level = first; level <= last; ++level)
+        {
+            members.Reset();
+            memberLinks.Reset();
+            for (sizet i = 0; i < instances.size(); ++i)
+            {
+                if (levels[static_cast<i32>(i)] != level)
+                    continue;
+                members.Add(instances[i]);
+                memberLinks.Add(links[i]);
+            }
+            if (members.IsEmpty())
+                continue;
+            submit(level, std::span<const InstanceData>(members.GetData(), static_cast<sizet>(members.Num())),
+                   std::span<const u32>(memberLinks.GetData(), static_cast<sizet>(memberLinks.Num())));
+        }
+    }
 } // namespace OloEngine

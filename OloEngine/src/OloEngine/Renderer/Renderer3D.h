@@ -893,8 +893,10 @@ namespace OloEngine
         // per-instance tints + free-float data end-to-end. When supplied,
         // drawLinks names one GPU Scene record per source before culling.
         // frustumCull false draws every instance, on the CPU and the GPU route.
+        // With lodGroup each instance takes its own level of detail and every level in use is one
+        // draw (#2354); the draws are then submitted here, and nullptr comes back.
         static CommandPacket* DrawMeshInstanced(const Ref<Mesh>& mesh, std::span<const InstanceData> instances, const Material& material, bool isStatic = true, u64 ownerKey = 0,
-                                                std::span<const u32> drawLinks = {}, bool frustumCull = true);
+                                                std::span<const u32> drawLinks = {}, bool frustumCull = true, const LODGroup* lodGroup = nullptr);
         static bool SubmitCrowdTiers(const std::array<Ref<Mesh>, 3>& meshes, const Material& material,
                                      u32 memberCount, const CrowdCull& cull);
         static std::span<const InstanceData> CommitCrowdRaster(u64 owner, std::span<const InstanceData> placements,
