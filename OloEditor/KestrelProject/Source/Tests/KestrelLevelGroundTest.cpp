@@ -888,7 +888,7 @@ namespace Kestrel::Tests
         }
         ASSERT_FALSE(places.empty());
         for (auto& support : site.Records[0].Supports)
-            support.Height += 20.0f; // higher than any T-bar rides
+            support.Height -= 20.0f; // its rope lies in the snow
         for (const f32 z : places)
             EXPECT_NE(refusal(z).find("under another lift"), std::string::npos) << z << ": " << refusal(z);
     }
