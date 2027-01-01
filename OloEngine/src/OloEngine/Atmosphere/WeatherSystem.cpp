@@ -313,6 +313,10 @@ namespace OloEngine
             defaults.FallsDownTheScreen = precip.FallsDownTheScreen;
             defaults.SnowFallSpeed = precip.SnowFallSpeed;
             defaults.MotionStreaks = precip.MotionStreaks;
+            // And what a storm looks like in it.
+            defaults.StormFlakeSize = precip.StormFlakeSize;
+            defaults.StormVeil = precip.StormVeil;
+            defaults.StormHaze = precip.StormHaze;
             precip = defaults;
         }
         precip.Enabled = b.PrecipitationEnabled;

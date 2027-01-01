@@ -128,6 +128,9 @@ layout(std140, binding = 46) uniform FroxelFogData
 // Include local fog volume evaluation
 #include "include/FogVolumeCommon.glsl"
 
+// What heavy snow adds
+#include "include/SnowVeil.glsl"
+
 // ---------------------------------------------------------------------------
 // Reconstruct world position from depth
 // ---------------------------------------------------------------------------
@@ -162,6 +165,10 @@ void main()
     vec3 worldPos = worldPosFromDepth(v_TexCoord, depth);
     vec3 cameraPos = u_CameraPosition + u_RenderOrigin;
 
+    // In half heights of the picture from its middle, for what hangs before the camera.
+    vec2 pictureSize = vec2(textureSize(u_DepthTexture, 0)) * oloRenderScaleBounds();
+    vec2 screen = (oloFrameUV(v_TexCoord) * 2.0 - 1.0) * vec2(pictureSize.x / pictureSize.y, 1.0);
+
     // Unpack fog parameters
     float baseDensity    = u_FogColorAndDensity.a;
     float heightFalloff  = u_FogDistanceParams.z;
@@ -194,7 +201,7 @@ void main()
             analyticFog = mix(analyticFog, volResult.color * volFogFactor, volFogFactor / max(fogFactor, 0.001));
         }
 
-        o_Color = vec4(analyticFog, 1.0 - fogFactor);
+        o_Color = applySnowVeil(vec4(analyticFog, 1.0 - fogFactor), screen, worldPos, cameraPos);
         return;
     }
 
@@ -247,5 +254,5 @@ void main()
     transmittance = max(transmittance, 1.0 - maxOpacity);
     accumulatedLight = min(accumulatedLight, vec3(10.0));
 
-    o_Color = vec4(accumulatedLight, transmittance);
+    o_Color = applySnowVeil(vec4(accumulatedLight, transmittance), screen, worldPos, cameraPos);
 }

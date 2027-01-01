@@ -192,6 +192,30 @@ TEST(UpscaleSettingsSceneYAMLRoundTripTest, TheWindDriftLimitIsReadBackAndNeverL
     EXPECT_FLOAT_EQ(load(".inf"), 0.0f);
 }
 
+TEST(UpscaleSettingsSceneYAMLRoundTripTest, WhatAStormLooksLikeIsReadBackAndNeverLeavesItsRange)
+{
+    const auto load = [](const std::string& values)
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        EXPECT_TRUE(SceneSerializer(scene).DeserializeFromYAML("Scene: Storm\nVersion: 3\nPrecipitationSettings: { " + values + " }\nEntities: []\n")) << values;
+        Ref<Scene> reopened = Scene::Create();
+        reopened->SetRenderingEnabled(false);
+        EXPECT_TRUE(SceneSerializer(reopened).DeserializeFromYAML(SceneSerializer(scene).SerializeToYAML())) << values;
+        const auto& read = reopened->GetPrecipitationSettings();
+        return glm::vec3(read.StormFlakeSize, read.StormVeil, read.StormHaze);
+    };
+    const auto expect = [](const glm::vec3& read, const glm::vec3& wanted)
+    {
+        for (glm::length_t i = 0; i < 3; ++i)
+            EXPECT_FLOAT_EQ(read[i], wanted[i]) << i;
+    };
+    expect(load("StormFlakeSize: 1.8, StormVeil: 0.75, StormHaze: 2.5"), { 1.8f, 0.75f, 2.5f });
+    expect(load("StormFlakeSize: 90, StormVeil: 7, StormHaze: 99"), { 5.0f, 1.0f, 10.0f });
+    expect(load("StormFlakeSize: .nan, StormVeil: .inf, StormHaze: .nan"), { 1.0f, 0.0f, 0.0f });
+    expect(load("Intensity: 0.5"), { 1.0f, 0.0f, 0.0f }); // a scene that says nothing looks as it did
+}
+
 TEST(UpscaleSettingsSceneYAMLRoundTripTest, ExplicitNoAOSurvivesSaveReopenAndSceneCopy)
 {
     PostProcessSettings authored;

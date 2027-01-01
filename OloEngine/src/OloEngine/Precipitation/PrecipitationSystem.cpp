@@ -268,6 +268,7 @@ namespace OloEngine
         s_Data.m_FeedShader = nullptr;
         s_FeedParamsUBO = nullptr;
         s_Data.m_HasLastView = false;
+        s_Data.m_Veil = {};
         s_Data.m_Initialized = false;
 
         OLO_CORE_INFO("PrecipitationSystem shut down");
@@ -317,6 +318,9 @@ namespace OloEngine
         s_Data.m_AccumulatedTime += deltaTime;
         s_Data.m_StreakSeconds = settings.MotionStreaks ? deltaTime : 0.0f;
 
+        const auto veil = [&]()
+        { s_Data.m_Veil.Update(settings, lastView, view, { .Intensity = s_Data.m_CurrentIntensity, .WindDirection = windDir, .WindSpeed = windSpeed, .Seconds = deltaTime }); };
+
         if (!settings.Enabled)
         {
             // Still simulate existing particles to let them die naturally.
@@ -351,6 +355,7 @@ namespace OloEngine
                 s_Data.m_FarFieldSystem->PrepareIndirectDraw();
             }
 
+            veil();
             s_Data.m_LastAccumulationFeedCount = 0;
             return;
         }
@@ -369,6 +374,8 @@ namespace OloEngine
         s_Data.m_FallingType = settings.Type;
         f32 lerpFactor = std::clamp(settings.TransitionSpeed * deltaTime, 0.0f, 1.0f);
         s_Data.m_CurrentIntensity = std::lerp(s_Data.m_CurrentIntensity, s_Data.m_TargetIntensity, lerpFactor);
+
+        veil();
 
         // What was emitted lives on after the intensity has faded or the kind has changed: a pause
         // has to know of it.
@@ -537,7 +544,8 @@ namespace OloEngine
             s_Data.m_FallingType = settings.Type;
             s_Data.m_DrainTimeRemaining = falls ? DrainTime(settings) : 0.0f;
         }
-        else if (!falls)
+        s_Data.m_Veil.Update(settings, lastView, view, { .Intensity = s_Data.m_CurrentIntensity, .WindDirection = windDir, .WindSpeed = windSpeed, .Seconds = deltaTime, .Standing = true, .AtOnce = renew });
+        if (!renew && !falls)
         {
             s_Data.m_LastAccumulationFeedCount = 0;
             return;
@@ -676,6 +684,7 @@ namespace OloEngine
             s_Data.m_EmissionReductionFactor = 1.0f;
             s_Data.m_DrainTimeRemaining = 0.0f;
             s_Data.m_HasLastView = false;
+            s_Data.m_Veil = {};
 
             // Clear timer state so stale timing doesn't affect budget calculations
             s_Data.m_TimerQueryActive = false;
@@ -734,6 +743,11 @@ namespace OloEngine
     const GPUParticleSystem* PrecipitationSystem::GetFarField()
     {
         return s_Data.m_FarFieldSystem.get();
+    }
+
+    const PrecipitationVeil& PrecipitationSystem::GetVeil()
+    {
+        return s_Data.m_Veil;
     }
 
     Ref<UniformBuffer> PrecipitationSystem::GetPrecipitationUBO()

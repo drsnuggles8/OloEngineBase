@@ -144,6 +144,9 @@ namespace OloEngine::Functional
         scene.FallsDownTheScreen = true;
         scene.SnowFallSpeed = 1.5f;
         scene.MotionStreaks = true;
+        scene.StormFlakeSize = 1.7f; // and what a storm looks like in it (#2308)
+        scene.StormVeil = 0.9f;
+        scene.StormHaze = 2.5f;
         const f32 snowRate = scene.LensImpactRate;
         auto& weather = m_Director.GetComponent<WeatherStateComponent>();
         weather.m_TransitionDuration = 0.1f;
@@ -162,6 +165,9 @@ namespace OloEngine::Functional
             EXPECT_TRUE(precip.FallsDownTheScreen);
             EXPECT_FLOAT_EQ(precip.SnowFallSpeed, 1.5f);
             EXPECT_TRUE(precip.MotionStreaks);
+            EXPECT_FLOAT_EQ(precip.StormFlakeSize, 1.7f);
+            EXPECT_FLOAT_EQ(precip.StormVeil, 0.9f);
+            EXPECT_FLOAT_EQ(precip.StormHaze, 2.5f);
             EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().ScreenStreaksEnabled);
             EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().LensImpactsEnabled);
         }

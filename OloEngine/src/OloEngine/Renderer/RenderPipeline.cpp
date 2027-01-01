@@ -2922,6 +2922,26 @@ namespace OloEngine
                         ScreenSpacePrecipitation::Update(data.Scene.Precipitation, PrecipitationSystem::GetCurrentIntensity(), windDirScreen, windSpeed, weatherDt);
                     PrecipitationSystem::UpdateScreenEffectsUBO(data.Scene.Precipitation, windDirScreen, data.Clock.FogTime);
                 }
+
+                // Heavy snow thickens the fog and hangs in it, known only now: the block above went up without it.
+                if (data.Scene.Fog.Enabled)
+                {
+                    const auto& veil = PrecipitationSystem::GetVeil();
+                    auto& gpu = data.SceneEffectsGPU.FogData;
+                    if (veil.IsVisible() || gpu.SnowSheets.x > 0.0f || gpu.SnowSheets.y > 0.0f || gpu.SnowBanks.w > 0.0f)
+                    {
+                        gpu.SnowSheets = veil.GetSheets();
+                        gpu.SnowScroll = veil.GetScroll();
+                        gpu.SnowBanks = veil.GetBanks();
+                        data.SceneEffectsGPU.Fog->SetData(&gpu, FogUBOData::GetSize());
+                        data.SceneEffectsGPU.Fog->Bind();
+                    }
+                }
+                else if (static bool told = false; !told && PrecipitationSystem::GetVeil().IsVisible())
+                {
+                    told = true;
+                    OLO_CORE_WARN("The scene's StormVeil and StormHaze are drawn by the fog, which is switched off: a storm shows only its flakes.");
+                }
             }
         }
 

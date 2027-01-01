@@ -1737,6 +1737,14 @@ namespace OloEngine
         // vec4(density of red, green and blue over Density, 1 if they differ)
         glm::vec4 AirParams = glm::vec4(1.0f, 1.0f, 1.0f, 0.0f);
 
+        // What heavy snow adds (PrecipitationVeil, include/SnowVeil.glsl). All 0: nothing.
+        // vec4(how many flakes the near and the far sheet have, 0-1, the distance of each in metres)
+        glm::vec4 SnowSheets = glm::vec4(0.0f);
+        // vec4(how far the near sheet and the far one have moved over the picture, in half heights)
+        glm::vec4 SnowScroll = glm::vec4(0.0f);
+        // vec4(how far the banks of haze have blown in x and z, in banks; banks a metre; how many times more haze)
+        glm::vec4 SnowBanks = glm::vec4(0.0f);
+
         // Colour, density and the sun's authored glow, from the settings and the light
         // of a computed sky. Under one the sky says what the fog looks like from here
         // to the horizon, its glow round the sun included; the authored glow is left
@@ -1834,6 +1842,11 @@ namespace OloEngine
         // Draws each particle as the way it came since the last frame, as a film does, so that the next
         // picture begins where this one ends: at a low frame rate the eye can follow it.
         bool MotionStreaks = false;
+        // What a storm adds to a snowfall (PrecipitationVeil.h, #2308). All of it grows with the intensity: nothing up
+        // to a quarter of the full one, about a quarter of it at half. Snow, and sleet half as much for the last two.
+        f32 StormFlakeSize = 1.0f; // how many times larger flakes are than authored; 1: as large at any strength
+        f32 StormVeil = 0.0f;      // 0-1: how many of the blurred flakes hang in the middle distance. Needs the scene's fog
+        f32 StormHaze = 0.0f;      // how many times more haze a bank that blows through adds to the scene's fog; 0: none
         f32 DragCoefficient = 0.3f;
         f32 TurbulenceStrength = 0.8f;
         f32 TurbulenceFrequency = 0.5f;

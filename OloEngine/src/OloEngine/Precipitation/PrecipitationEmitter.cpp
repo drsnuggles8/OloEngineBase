@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Precipitation/PrecipitationEmitter.h"
+#include "OloEngine/Precipitation/PrecipitationVeil.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,15 @@ namespace OloEngine
         {
             return (settings.Type == PrecipitationType::Snow || settings.Type == PrecipitationType::Sleet) &&
                    std::isfinite(settings.SnowFallSpeed) && settings.SnowFallSpeed > 0.0f;
+        }
+
+        // How many times larger than authored the flakes of a snowfall of this strength are.
+        f32 FlakeGrowth(const PrecipitationSettings& settings, f32 intensity)
+        {
+            const bool flakes = settings.Type == PrecipitationType::Snow || settings.Type == PrecipitationType::Sleet;
+            if (!flakes || !std::isfinite(settings.StormFlakeSize))
+                return 1.0f;
+            return glm::mix(1.0f, std::max(settings.StormFlakeSize, 0.1f), PrecipitationVeil::StormShare(intensity));
         }
 
         // Particles a second for one layer.
@@ -115,7 +125,7 @@ namespace OloEngine
         particlesToEmit = std::min(particlesToEmit, 4096u);
 
         // Velocity-compensated spawning: offset to counteract camera motion
-        return Spawn(particlesToEmit, cameraPos, cameraPos - lastCameraPos, settings, layer, windDir, windSpeed);
+        return Spawn(particlesToEmit, cameraPos, cameraPos - lastCameraPos, settings, layer, windDir, windSpeed, FlakeGrowth(settings, intensity));
     }
 
     f32 PrecipitationEmitter::Pull(const PrecipitationSettings& settings)
@@ -151,7 +161,7 @@ namespace OloEngine
         const f32 lifetime = nearField ? settings.NearFieldLifetime : settings.FarFieldLifetime;
         const u32 most = nearField ? settings.MaxParticlesNearField : settings.MaxParticlesFarField;
         const f32 falling = intensity > 0.001f ? LayerRate(settings, intensity, layer) * std::max(lifetime, 0.0f) : 0.0f;
-        auto particles = Spawn(static_cast<u32>(std::min(falling, static_cast<f32>(most))), cameraPos, glm::vec3(0.0f), settings, layer, windDir, windSpeed);
+        auto particles = Spawn(static_cast<u32>(std::min(falling, static_cast<f32>(most))), cameraPos, glm::vec3(0.0f), settings, layer, windDir, windSpeed, FlakeGrowth(settings, intensity));
         const glm::vec3 velocity = SteadyVelocity(settings, windDir, windSpeed);
         for (auto& particle : particles)
         {
@@ -164,7 +174,7 @@ namespace OloEngine
 
     std::vector<GPUParticle> PrecipitationEmitter::Spawn(u32 count, const glm::vec3& cameraPos, const glm::vec3& cameraDelta,
                                                          const PrecipitationSettings& settings, PrecipitationLayer layer,
-                                                         const glm::vec3& windDir, f32 windSpeed)
+                                                         const glm::vec3& windDir, f32 windSpeed, f32 growth)
     {
         // Select layer-specific parameters
         const glm::vec3& extent = (layer == PrecipitationLayer::NearField)
@@ -267,7 +277,7 @@ namespace OloEngine
 
             // Size with variance
             f32 size = particleSize + s_Rng.GetFloat32InRange(-sizeVariance, sizeVariance);
-            size = std::max(size, 0.005f);
+            size = std::max(size * growth, 0.005f);
 
             // Color with alpha variance
             glm::vec4 color = settings.ParticleColor;

@@ -323,6 +323,33 @@ TEST(PrecipitationEmitter, SnowFallsAsFastAsTheSceneSaysAndNoDenser)
     }
 }
 
+// A storm's flakes are larger, a few flakes are as authored, and rain never changes (#2308).
+TEST(PrecipitationEmitter, FlakesGrowWithTheStrengthOfTheSnowfallOnly)
+{
+    const auto mean = [](PrecipitationType type, f32 growth, f32 intensity, PrecipitationLayer layer)
+    {
+        auto settings = PrecipitationSettings::GetDefaultsForType(type);
+        settings.BaseEmissionRate = 20000;
+        settings.StormFlakeSize = growth;
+        f32 sum = 0.0f;
+        const auto particles = PrecipitationEmitter::GenerateStanding({}, settings, intensity, layer, glm::vec3(1.0f, 0.0f, 0.0f), 5.0f);
+        EXPECT_GT(particles.size(), 500u);
+        for (const auto& particle : particles)
+            sum += particle.InitialVelocitySize.w;
+        return sum / static_cast<f32>(std::max<sizet>(particles.size(), 1));
+    };
+    for (const auto layer : { PrecipitationLayer::NearField, PrecipitationLayer::FarField })
+    {
+        const f32 authored = mean(PrecipitationType::Snow, 1.0f, 1.0f, layer);
+        EXPECT_NEAR(mean(PrecipitationType::Snow, 1.8f, 0.2f, layer) / authored, 1.0f, 0.05f);
+        const f32 steady = mean(PrecipitationType::Snow, 1.8f, 0.5f, layer) / authored;
+        EXPECT_GT(steady, 1.1f);
+        EXPECT_LT(steady, 1.4f);
+        EXPECT_NEAR(mean(PrecipitationType::Snow, 1.8f, 1.0f, layer) / authored, 1.8f, 0.09f);
+        EXPECT_NEAR(mean(PrecipitationType::Rain, 1.8f, 1.0f, layer) / mean(PrecipitationType::Rain, 1.0f, 1.0f, layer), 1.0f, 0.05f);
+    }
+}
+
 // A camera that looks down sees a flake climb the screen when it is carried away faster than it falls
 // times the cotangent of the angle it is seen at. The limit keeps it below that at any wind, down to
 // the lower edge of a 45 degree view tilted by 55 (#2281).

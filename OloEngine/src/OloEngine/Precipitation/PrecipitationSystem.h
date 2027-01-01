@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Precipitation/PrecipitationVeil.h"
 #include "OloEngine/Precipitation/PrecipitationView.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
@@ -126,6 +127,9 @@ namespace OloEngine
         [[nodiscard]] static const GPUParticleSystem* GetNearField();
         [[nodiscard]] static const GPUParticleSystem* GetFarField();
 
+        /// @return What heavy snow adds to the picture beyond its particles, for the fog pass.
+        [[nodiscard]] static const PrecipitationVeil& GetVeil();
+
         /// @return The precipitation UBO (binding 18). Used by passes that
         /// need to rebind before sampling (other passes may have displaced
         /// the binding point between this system's update and the draw).
@@ -151,6 +155,7 @@ namespace OloEngine
             PrecipitationType m_FallingType = PrecipitationType::Snow;
             u32 m_LastBaseEmissionRate = 4000;
             PrecipitationView m_LastView;
+            PrecipitationVeil m_Veil;
             f32 m_StreakSeconds = 0.0f; // the way each particle is drawn with; what stands keeps the last one
             bool m_HasLastView = false; // not before the first update
             f32 m_AccumulatedTime = 0.0f;

@@ -126,7 +126,7 @@ namespace OloEngine
             f32 windSpeed);
 
       private:
-        // `count` new particles in the spawn volume, spread along the camera's last movement.
+        // `count` new particles in the spawn volume, spread along the camera's last movement, `growth` times as large as authored.
         static std::vector<GPUParticle> Spawn(
             u32 count,
             const glm::vec3& cameraPos,
@@ -134,7 +134,8 @@ namespace OloEngine
             const PrecipitationSettings& settings,
             PrecipitationLayer layer,
             const glm::vec3& windDir,
-            f32 windSpeed);
+            f32 windSpeed,
+            f32 growth);
 
         static FastRandom<PCG32Algorithm> s_Rng;
     };
