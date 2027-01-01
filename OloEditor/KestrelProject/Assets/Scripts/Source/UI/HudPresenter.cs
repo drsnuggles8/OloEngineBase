@@ -403,7 +403,8 @@ namespace Kestrel.UI
     }
 
     /// <summary>Which events the feed shows: newest first, dismissed ones gone, at most <see cref="Rows"/>.
-    /// Every notification leaves by itself once old enough; ongoing problems stay in the list of problems (#2177).</summary>
+    /// Every one leaves by itself in the end. Only the message goes: what is still wrong stays in the list of problems, and
+    /// the sign that opens the list counts it in the worst one's colour (#2177). So a warning that can last must have a row there.</summary>
     public sealed class NotificationFeed
     {
         /// <summary>Real seconds an <see cref="NotificationKind.Info"/> or <see cref="NotificationKind.Good"/> row is shown.</summary>

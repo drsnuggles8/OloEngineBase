@@ -1041,9 +1041,9 @@ namespace Kestrel::Tests
         EXPECT_TRUE(list[0].Things.IsEmpty());
     }
 
-    // Point 8: cause each kind of problem, verify it appears in the list, remove the cause,
-    // and verify it disappears from the list immediately.
-    TEST_F(KestrelProblems, EveryKindOfProblemDisappearsWhenItsCauseIsGone)
+    // What the player can put right leaves the list with its cause, not at midnight and not an hour later. What counts
+    // the day's guests stays until midnight on purpose (GuestsHungry, GuestsCold), and a queue is read once an hour.
+    TEST_F(KestrelProblems, WhatWasPutRightLeavesTheListAtOnce)
     {
         Scene& scene = *m_Scene;
         ASSERT_NO_FATAL_FAILURE(StartWorld(scene));

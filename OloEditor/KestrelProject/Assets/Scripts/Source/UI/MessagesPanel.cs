@@ -409,7 +409,7 @@ namespace Kestrel.UI
 
             float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), room.Z - room.X);
             float tall = Math.Min(room.W - room.Y, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
-            float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0;
+            float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0, foot = FootHeight(width, bell);
             bool fits = width >= LeastWidth;
             m_Shown = 0;
             for (int i = 0; i < Rows; ++i)
@@ -417,14 +417,14 @@ namespace Kestrel.UI
                 bool on = fits && i == m_Shown && i < m_Listed.Count;
                 float height = on ? LayRow(i, y, width, g) : 0;
                 // The bell stands below them.
-                on &= y + height <= tall - bell - gap;
+                on &= y + height <= tall - foot - gap;
                 m_Visibility.SetShown(m_Row[i], on);
                 if (!on)
                     continue;
                 ++m_Shown;
                 y += height + gap;
             }
-            y += LayFoot(y, width, bell, fits && m_All.Count > 0 && y + bell <= tall);
+            y += LayFoot(y, width, bell, fits && m_All.Count > 0 && y + foot <= tall);
             var at = new Vector2(room.X, room.Y);
             var size = new Vector2(width, Math.Max(1, y));
             if (Math.Abs(m_Rect.AnchoredPosition.X - at.X) > 0.25f || Math.Abs(m_Rect.AnchoredPosition.Y - at.Y) > 0.25f)
@@ -441,8 +441,9 @@ namespace Kestrel.UI
         {
             ResortNotification message = m_Listed[i];
             float padX = KestrelChrome.Px(12), padY = KestrelChrome.Px(6), sign = KestrelChrome.Px(33) * g, between = KestrelChrome.Px(10);
-            bool hasDismiss = m_Dismiss[i] != null;
-            float dismiss = hasDismiss ? KestrelChrome.Px(20) * Math.Min(g, 1.4f) : 0;
+            // What was already told is only read again: there is nothing to clear in it.
+            bool hasDismiss = m_Dismiss[i] != null && !ShowsOlder;
+            float dismiss = hasDismiss ? KestrelChrome.Px(28) * Math.Min(g, 2) : 0;
             float dismissGap = hasDismiss ? KestrelChrome.Px(6) : 0;
             float textX = padX + sign + between, when = UiText.Width(m_When[i]), room = Math.Max(40, width - textX - when - between - padX - dismiss - dismissGap);
             float line = UiText.Line(m_Head[i]), head = UiText.Wrap(m_Head[i], room), first = Math.Max(sign, head);
@@ -494,11 +495,23 @@ namespace Kestrel.UI
             return height;
         }
 
-        // The bell with how many are older, the way back from them, and Clear all.
+        // What the buttons under the lines need at most: side by side, or one under the other in large type.
+        private float FootHeight(float width, float height)
+        {
+            SetText(m_BellLabel, EarlierText(m_All.Count));
+            float pad = 2 * KestrelChrome.Px(14), between = KestrelChrome.Px(8);
+            float first = pad + UiText.Line(m_BellLabel) * 0.8f + between + UiText.Width(m_BellLabel);
+            float second = pad + UiText.Width(ShowsOlder ? m_BackLabel : m_ClearLabel);
+            return first + between + second <= width ? height : 2 * height + KestrelChrome.Px(6);
+        }
+
+        private static string EarlierText(int older) => $"{HudFormat.Number(older)} earlier";
+
+        // The bell with how many are older, and beside it Clear all, or the way back from the older ones.
         private float LayFoot(float y, float width, float height, bool room)
         {
             int older = Older();
-            bool bell = room && older > 0, back = room && ShowsOlder, clear = room && m_Clear != null && (m_Shown > 0 || ShowsOlder);
+            bool bell = room && older > 0, back = room && ShowsOlder, clear = room && m_Clear != null && m_Shown > 0 && !ShowsOlder;
             m_Visibility.SetShown(m_Bell, bell);
             m_Visibility.SetShown(m_Back, back);
             m_Visibility.SetShown(m_Clear, clear);
@@ -516,7 +529,7 @@ namespace Kestrel.UI
             }
             if (bell)
             {
-                SetText(m_BellLabel, $"{HudFormat.Number(older)} earlier");
+                SetText(m_BellLabel, EarlierText(older));
                 float icon = UiText.Line(m_BellLabel) * 0.8f, words = UiText.Width(m_BellLabel), wide = 2 * padX + icon + between + words;
                 PlaceFoot(m_Bell, wide, (_, __) =>
                 {
