@@ -2,7 +2,7 @@
 
 // Headless 1920x1080 captures of where people stand and wait, on a copy of the owner's playtest save of 31 December:
 // the longest queue from above and from beside, the road by the lift, the top of the lift and the ski school's class.
-// Run in its own process with OLO_KESTREL_STANDING_VISUAL=gl or vulkan. No window is shown. The PNGs go to git-ignored
+// Run in its own process with OLO_KESTREL_STANDING_VISUAL=gl or vulkan; OLO_KESTREL_STANDING_SAVE names another save. No window is shown. The PNGs go to git-ignored
 // OloEditor/assets/tests/visual/standing/; look at them. The assertions only say that the frame is not empty.
 
 #include "OloEnginePCH.h"
@@ -48,7 +48,7 @@ namespace Kestrel::Tests
         if (!mode || mode->empty())
             GTEST_SKIP() << "Set OLO_KESTREL_STANDING_VISUAL=gl or vulkan to capture where people stand";
         const bool vulkan = *mode == "vulkan";
-        const auto save = RepositoryRoot() / "build-cached/review/night/evidence/Saves/save_resort-1_1.olosave";
+        const auto save = RepositoryRoot() / Env::Get("OLO_KESTREL_STANDING_SAVE").value_or("build-cached/review/night/evidence/Saves/save_resort-1_1.olosave");
         if (!std::filesystem::exists(save))
             GTEST_SKIP() << "owner playtest save not present";
         const auto copy = FreshTempDir("standing-visual") / "copy.olosave";
@@ -149,8 +149,8 @@ namespace Kestrel::Tests
             std::cout << "[Standing] lift " << rank << ": " << line.Queue << " wait, cramped " << line.Bottom.Cramped << ", lanes " << line.Bottom.Queue.Count << "\n";
             const glm::vec3 foot = line.Stations[0].Origin, top = line.Stations[1].Origin;
             const glm::vec3 up(std::sin(line.Yaw), 0.0f, std::cos(line.Yaw)), side(up.z, 0.0f, -up.x);
-            // The middle of the queue's people.
-            const auto middle = line.Stations[0].PointAt(LiftBoarding::QueuePlace(line.Bottom, 0, 0.5f * static_cast<f32>(line.Queue), glm::vec2(0.5f)), line.Yaw);
+            // By the station, so that two builds with different queues have the same picture.
+            const glm::vec3 middle = ground(foot - 22.0f * up);
             const auto tag = std::to_string(rank);
             ASSERT_NO_FATAL_FAILURE(shoot("Above" + tag, middle - 26.0f * up + 14.0f * side + glm::vec3(0.0f, 34.0f, 0.0f), middle));
             const glm::vec3 beside = ground(middle + 24.0f * side - 8.0f * up) + glm::vec3(0.0f, 5.0f, 0.0f);
@@ -178,5 +178,22 @@ namespace Kestrel::Tests
         }
         for (const auto& school : SkiSchool::SchoolsOf(*scene))
             ASSERT_NO_FATAL_FAILURE(shoot("School" + std::to_string(school.Id), school.Center + glm::vec3(40.0f, 38.0f, 40.0f), school.Center));
+        // The class wherever it is.
+        glm::vec3 pupils(0.0f);
+        f32 count = 0.0f;
+        for (const auto& body : GuestCrowd::Members(*scene))
+        {
+            for (const auto& member : body)
+            {
+                const auto* guest = GuestCrowd::GuestShown(*scene, Lifts::kGuestRiderBit | member.StableID);
+                if (guest && guest->Act == Guests::Activity::Learning && count < 8.0f)
+                {
+                    pupils += scene->RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    count += 1.0f;
+                }
+            }
+        }
+        if (count > 0.0f)
+            ASSERT_NO_FATAL_FAILURE(shoot("Class", pupils / count + glm::vec3(16.0f, 14.0f, 16.0f), pupils / count));
     }
 } // namespace Kestrel::Tests
