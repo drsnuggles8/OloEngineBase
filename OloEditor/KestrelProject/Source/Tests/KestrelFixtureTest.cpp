@@ -361,7 +361,6 @@ namespace Kestrel::Tests
         ASSERT_TRUE(tow);
         EXPECT_EQ(Lifts::StatusAt(*scene, *tow, Clock::Now(*scene)).Cause, Lifts::StopCause::AfterHours);
         EXPECT_FALSE(scene->GetGameState().Commands.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ piste.Id }).Accepted);
-        EXPECT_FALSE(scene->GetGameState().Commands.Submit(*scene, Construction::kDemolish, Construction::ObjectCommand{ built->Record }).Accepted);
 
         // Only count an ID if it went through every activity in order. Never
         // infer a return by comparing aggregate arrivals and boardings.
@@ -722,7 +721,6 @@ namespace Kestrel::Tests
         ASSERT_TRUE(built);
         ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
         const u64 trail = site->Records.Last().Id;
-        EXPECT_FALSE(queue.Submit(*scene, Construction::kUndo, Construction::ObjectCommand{ built->Record }).Accepted);
         EXPECT_FALSE(queue.Submit(*scene, Construction::kTest, Construction::ObjectCommand{ trail }).Accepted);
         const u32 testSeconds = site->TestDurationSeconds;
         TestsFor(*scene, 3'600); // undone during its test: after it the lift opens

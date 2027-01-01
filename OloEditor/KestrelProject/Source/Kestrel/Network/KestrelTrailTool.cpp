@@ -23,6 +23,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <unordered_set>
 #include <utility>
 
 namespace Kestrel::PisteNetwork
@@ -125,17 +126,8 @@ namespace Kestrel::PisteNetwork
                     if (!cm)
                         return Refused("The piste leaves the resort's land here. Keep it inside the border.", section, glm::dvec2(point));
                     sample.Height = *cm;
-                    if (edit.SampleCount < 2)
-                        continue;
-                    const auto& previous = edit.Samples[edit.SampleCount - 2];
-                    const f64 rise = std::abs(static_cast<f64>(sample.Height) - previous.Height);
-                    const f64 run = Distance(previous.Position, sample.Position);
-                    if (run > 0.0 && 100.0 * rise / run > quote.Gradient)
-                    {
-                        quote.Gradient = 100.0 * rise / run;
-                        quote.SteepestSection = section;
-                        quote.SteepestAt = metres(sample.Position);
-                    }
+                    const glm::dvec2 at = metres(sample.Position);
+                    quote.Run.push_back({ quote.Run.empty() ? 0.0 : quote.Run.back().Along + glm::length(at - quote.Run.back().At), *cm / 100.0, section, at });
                 }
             }
             return {};
@@ -159,26 +151,40 @@ namespace Kestrel::PisteNetwork
             if (!advertised || advertised->Type.ToView() != Content::kPisteRule)
                 return Refused("This difficulty does not exist here. Choose another one with R.");
             const auto convention = advertised->GetString("Convention");
-            const ContentDefinition* assessed = nullptr;
+            const auto read = [&](const ContentDefinition& rule)
+            {
+                const GradeReading reading = ReadGrade(rule, quote.Run);
+                if (!quote.Run.empty())
+                {
+                    quote.Gradient = reading.Percent;
+                    quote.SteepestSection = quote.Run[static_cast<sizet>(reading.At)].Section;
+                    quote.SteepestAt = quote.Run[static_cast<sizet>(reading.At)].At;
+                }
+                return reading.Fits;
+            };
+            std::vector<const ContentDefinition*> rules;
             for (const auto* rule : content.GetDefinitions(Content::kPisteRule))
             {
-                if (rule->GetString("Convention") != convention || rule->GetNumber("MaxGradientPercent").value() < quote.Gradient)
-                    continue;
-                const auto order = [](const ContentDefinition* entry)
-                { return std::pair{ entry->GetInteger("Rank").value(), entry->Id.ToView() }; };
-                if (!assessed || order(rule) < order(assessed))
-                    assessed = rule;
+                if (rule->GetString("Convention") == convention)
+                    rules.push_back(rule);
             }
+            std::ranges::sort(rules, {}, [](const ContentDefinition* entry)
+                              { return std::pair{ entry->GetInteger("Rank").value(), entry->Id.ToView() }; });
+            const auto fitting = std::ranges::find_if(rules, [&](const ContentDefinition* rule)
+                                                      { return read(*rule); });
+            const ContentDefinition* assessed = fitting != rules.end() ? *fitting : nullptr;
             if (!assessed)
                 return Steep(TrailProblem::Kind::Steep, quote,
                              std::format("At {:.0f} % it is too steep here for any piste. Draw it across the slope.", quote.Gradient));
             quote.Assessed = NameOf(*assessed);
             quote.AssessedId = std::string(assessed->Id.ToView());
             quote.AssessedRank = assessed->GetInteger("Rank").value();
-            if (quote.Gradient > advertised->GetNumber("MaxGradientPercent").value())
+            // One harder than its choice is always allowed; what is too steep for the choice is measured against that one.
+            if (!read(*advertised))
                 return Steep(TrailProblem::Kind::Rating, quote,
                              std::format("At {:.0f} % it is too steep here for {}. Choose {} with R, or draw it across the slope.", quote.Gradient,
                                          NameOf(*advertised), quote.Assessed));
+            (void)read(*assessed);
             std::ranges::copy(design.Name.ToView(), piste.Name.begin());
             std::ranges::copy(advertised->Id.ToView(), piste.Advertised.begin());
             std::ranges::copy(assessed->Id.ToView(), piste.Assessed.begin());
@@ -191,7 +197,8 @@ namespace Kestrel::PisteNetwork
         bool LeavesStation(const Network& network, const Record& lift, Id join, glm::vec2 at, glm::vec2 away)
         {
             const auto it = network.GetNodes().find(join);
-            if (it == network.GetNodes().end() || it->second.ConstructionObject != lift.Id || it->second.Kind != NodeKind::LiftStation)
+            // A lift that is being placed (no ID yet) takes over an end an earlier one left behind.
+            if (it == network.GetNodes().end() || it->second.ConstructionObject != lift.Id || (lift.Id && it->second.Kind != NodeKind::LiftStation))
                 return false;
             const auto& line = lift.Shape.Points;
             const auto leaves = [&](glm::vec2 station, glm::vec2 next)
@@ -577,8 +584,8 @@ namespace Kestrel::PisteNetwork
         if (!owningPiste)
             return strict ? "Another piste joins this one. Change or remove that piste first." : "";
 
-        if (strict && (HurtGuestOn(scene, firstId) || HurtGuestOn(scene, secondId)))
-            return std::string(kHurtSkier);
+        if (HurtGuestOn(scene, firstId) || HurtGuestOn(scene, secondId))
+            return strict ? std::string(kHurtSkier) : "";
 
         const Corridor first = firstIt->second;
         const Corridor second = secondIt->second;
@@ -842,6 +849,106 @@ namespace Kestrel::PisteNetwork
         return Verdict::Accept();
     }
 
+    bool JoinedByAPiste(const Scene& scene, u64 record)
+    {
+        const auto* network = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!network || !site)
+            return false;
+        const auto stands = [&](Id node)
+        {
+            const auto it = network->GetNodes().find(node);
+            return it != network->GetNodes().end() && it->second.ConstructionObject == record;
+        };
+        return std::ranges::any_of(site->Records, [&](const Record& row)
+                                   { return row.Present && row.Id != record && row.Trail.Piste &&
+                                            (row.Trail.FromOwner == record || row.Trail.ToOwner == record || stands(row.Trail.From) || stands(row.Trail.To)); });
+    }
+
+    bool TrailDraft::TakeOut(const Scene& scene, const Record& record, TArray<FreedJoin>& freed)
+    {
+        const auto* existing = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!existing || !site)
+            return true;
+        State = *existing;
+        const auto& design = record.Trail;
+        const auto piste = State.GetPistes().find(design.Piste);
+        const TArray<Id> segments = design.Piste && piste != State.GetPistes().end() ? piste->second.Segments : TArray<Id>{};
+        const auto* guests = Guests::Find(scene);
+        for (const Id segment : segments)
+        {
+            if (HurtGuestOn(scene, segment))
+                return false;
+            if (const auto occupied = guests ? guests->Occupancy.find(segment) : decltype(guests->Occupancy)::const_iterator{};
+                guests && occupied != guests->Occupancy.end() && occupied->second > 0)
+                return false;
+        }
+
+        // The pistes that end on it. A junction another piste put on this one's line is that piste's own end.
+        std::unordered_set<Id> used;
+        for (const Record& row : site->Records)
+        {
+            if (!row.Present || row.Id == record.Id || !row.Trail.Piste || row.Shape.Points.IsEmpty())
+                continue;
+            for (const bool start : { true, false })
+            {
+                const Id join = start ? row.Trail.From : row.Trail.To;
+                const u64 owner = start ? row.Trail.FromOwner : row.Trail.ToOwner;
+                const bool midway = (join & kCorridorSnapFlag) != 0;
+                const Id end = midway || !join ? row.Trail.FirstNode + static_cast<Id>(start ? 0 : row.Shape.Points.Num() - 1) : join;
+                used.insert(end);
+                if (owner != record.Id)
+                    continue;
+                freed.Add({ row.Id, start, midway ? 0 : join });
+                if (const auto node = State.GetNodes().find(end); midway && node != State.GetNodes().end())
+                    State.Apply(Node{ end, node->second.Position, NodeKind::Access, row.Id });
+            }
+        }
+
+        if (!segments.IsEmpty())
+        {
+            State.Apply(Removal{ design.Piste, ElementKind::Piste });
+            for (const Id segment : segments)
+                State.Apply(Removal{ segment, ElementKind::Segment });
+            // The pistes it joined midway are whole again, unless another one joins at the same point.
+            const i32 last = record.Shape.Points.Num() - 1;
+            for (const Id end : { design.FirstNode + static_cast<Id>(last), design.FirstNode, design.To, design.From })
+            {
+                const auto node = State.GetNodes().find(end);
+                if (node != State.GetNodes().end() && node->second.Kind == NodeKind::Inserted)
+                    (void)HealSplit(scene, end, record.Id, false);
+            }
+        }
+
+        // Its own points go, except those something still joins: they stay as open ground.
+        TArray<Node> own;
+        for (const auto& [id, node] : State.GetNodes())
+        {
+            if (node.ConstructionObject == record.Id)
+                own.Add(node);
+        }
+        for (Node& node : own)
+        {
+            const auto& links = State.GetGraph().Nodes.at(node.Key);
+            const auto foreign = [&](Id segment)
+            { return State.GetGraph().Segments.at(segment).ConstructionObject != record.Id; };
+            if (used.contains(node.Key) || std::ranges::any_of(links.Incoming, foreign) || std::ranges::any_of(links.Outgoing, foreign))
+            {
+                // A station stays one in the network: the old lift's segment still ends there.
+                if (node.Kind != NodeKind::LiftStation)
+                    node.Kind = NodeKind::Access;
+                node.ConstructionObject = 0;
+                State.Apply(node);
+            }
+            else if (links.Incoming.empty() && links.Outgoing.empty())
+            {
+                State.Apply(Removal{ node.Key, ElementKind::Node });
+            }
+        }
+        return true;
+    }
+
     GameCommandVerdict FitPiste(const Scene& scene, const Record& trail, u64 without, const Construction::GroundHeightQuery& height,
                                 const LiftLine::Breaks& cells, const LiftLine::BandCeiling& ceiling, PisteFit& fit)
     {
@@ -868,11 +975,8 @@ namespace Kestrel::PisteNetwork
                 const auto cm = ground ? Centimetres(*ground) : std::nullopt;
                 if (!cm)
                     return Verdict::Refuse("The height of a piste here cannot be measured. Build farther from it.");
-                if (i > 0)
-                {
-                    const f64 rise = std::abs(static_cast<f64>(*cm) - fit.Heights.Last());
-                    quote.Gradient = std::max(quote.Gradient, 100.0 * rise / Distance(samples[i - 1].Position, at));
-                }
+                const glm::dvec2 place = glm::dvec2(at.X, at.Z) / 100.0;
+                quote.Run.push_back({ quote.Run.empty() ? 0.0 : quote.Run.back().Along + (i > 0 ? glm::length(place - quote.Run.back().At) : 0.0), *cm / 100.0, 0, place });
                 fit.Heights.Add(*cm);
             }
         }
@@ -887,6 +991,212 @@ namespace Kestrel::PisteNetwork
                 return Verdict::Refuse("It would come too close to a lift's rope. Build farther from it, or change that piste first.");
         }
         return Verdict::Accept();
+    }
+
+    bool TrailDraft::LayYield(const Scene& scene, const Record& trail, const Record& moved, const TrailSurroundings& around, const LiftLine::CrossingLine& lift,
+                              const Record& placed, const TrailGround& ground)
+    {
+        const auto was = Construction::TraceTrail(trail), is = Construction::TraceTrail(moved);
+        if (CheckTrailCrossing(moved, lift, ground.Cells, ground.Ceiling, &State, &placed).Found())
+            return false;
+        for (const auto& other : around.Lifts)
+        {
+            if (other.Row->Id == placed.Id)
+                continue;
+            const LiftLine::CrossingLine crossing{ &other.Line, &other.Type, other.Row->Shape.HalfWidth };
+            if (CheckTrailCrossing(moved, crossing, ground.Cells, ground.Ceiling, &State, other.Row).Found())
+                return false;
+        }
+        const auto shape = Construction::TracedShape(moved);
+        if (std::ranges::any_of(around.Buildings, [&](const Record* building)
+                                { return Construction::Shape::Overlaps(shape, building->Shape); }))
+            return false;
+
+        const auto& design = trail.Trail;
+        const auto found = State.GetPistes().find(design.Piste);
+        if (found == State.GetPistes().end() || found->second.Segments.IsEmpty())
+            return false;
+        const NamedPiste piste = found->second;
+        const i32 last = trail.Shape.Points.Num() - 1;
+        const Id firstNode = State.GetCorridors().at(piste.Segments[0]).Edge.From, lastNode = State.GetCorridors().at(piste.Segments.Last()).Edge.To;
+        const auto nodeOf = [&](i32 point)
+        { return point == 0 ? firstNode : point == last ? lastNode
+                                                        : design.FirstNode + static_cast<Id>(point); };
+        const auto sameSection = [&](i32 section)
+        {
+            const i32 a = was.Points[section - 1], b = is.Points[section - 1], count = was.Points[section] - a;
+            if (is.Points[section] - b != count)
+                return false;
+            for (i32 i = 0; i <= count; ++i)
+            {
+                if (glm::length(was.Knots[a + i].Position - is.Knots[b + i].Position) > 0.001f || std::abs(was.Knots[a + i].HalfWidth - is.Knots[b + i].HalfWidth) > 0.001f)
+                    return false;
+            }
+            return true;
+        };
+        for (i32 point = 1; point < last; ++point)
+        {
+            if (glm::length(trail.Shape.Points[point] - moved.Shape.Points[point]) < 0.001f)
+                continue;
+            const auto node = State.GetNodes().find(nodeOf(point));
+            if (node == State.GetNodes().end() || node->second.ConstructionObject != trail.Id)
+                return false;
+            const auto& links = State.GetGraph().Nodes.at(node->first);
+            if (links.Incoming.size() != 1 || links.Outgoing.size() != 1)
+                return false; // another piste joins here
+            Node next = node->second;
+            next.Position = { *Centimetres(moved.Shape.Points[point].x), *Centimetres(moved.Shape.Points[point].y) };
+            State.Apply(next);
+        }
+        TrailQuote quote;
+        for (const Id segment : piste.Segments)
+        {
+            const auto corridor = State.GetCorridors().find(segment);
+            if (corridor == State.GetCorridors().end())
+                return false;
+            const i32 section = segment >= design.FirstSegment && segment < design.FirstSegment + static_cast<Id>(last) ? static_cast<i32>(segment - design.FirstSegment) + 1 : 0;
+            CorridorEdit edit;
+            edit.Edge = corridor->second.Edge;
+            if (section && !sameSection(section))
+            {
+                // Another piste joins this stretch midway: it keeps its line.
+                if (edit.Edge.From != nodeOf(section - 1) || edit.Edge.To != nodeOf(section) || HurtGuestOn(scene, segment))
+                    return false;
+                const i32 first = is.Points[section - 1];
+                const std::span<const CorridorMask::Knot> knots(&is.Knots[first], static_cast<sizet>(is.Points[section] - first + 1));
+                if (Profile(ground.Height, State.GetNodes().at(edit.Edge.From), State.GetNodes().at(edit.Edge.To), knots, moved.Trail.WidthsCm[section - 1],
+                            moved.Trail.WidthsCm[section], section, edit, quote)
+                        .Found())
+                    return false;
+            }
+            else
+            {
+                for (const Sample& sample : corridor->second.Samples)
+                {
+                    const auto height = ground.Height({ static_cast<f32>(sample.Position.X / 100.0), static_cast<f32>(sample.Position.Z / 100.0) });
+                    const auto cm = height ? Centimetres(*height) : std::nullopt;
+                    if (!cm)
+                        return false;
+                    edit.Samples[edit.SampleCount] = sample;
+                    edit.Samples[edit.SampleCount++].Height = *cm;
+                    const glm::dvec2 at = glm::dvec2(sample.Position.X, sample.Position.Z) / 100.0;
+                    quote.Run.push_back({ quote.Run.empty() ? 0.0 : quote.Run.back().Along + glm::length(at - quote.Run.back().At), *cm / 100.0, section, at });
+                }
+            }
+            if (!State.Check(edit).empty())
+                return false;
+            State.Apply(edit);
+        }
+        PisteEdit rated;
+        if (Rate(*around.Content, design, quote, rated).Found())
+            return false;
+        const auto* before = around.Content->Find(piste.Assessed.ToView());
+        if (before && quote.AssessedRank > before->GetInteger("Rank").value_or(0))
+            return false;
+        PisteEdit edit = EditFromPiste(piste);
+        edit.Assessed = rated.Assessed;
+        if (piste.Current == piste.Assessed)
+            edit.Current = rated.Assessed;
+        State.Apply(edit);
+        return State.ValidatePiste(piste.Key, kTrailMinimumWidthCm, *around.Content).IsEmpty();
+    }
+
+    std::optional<PisteYield> YieldTo(const Scene& scene, const Record& trail, const LiftLine::CrossingLine& lift, const Record& placed, const TrailGround& ground,
+                                      Network& state)
+    {
+        constexpr f64 kNear = 35.0; // from the station the piste joins to the one beside it
+        const i32 last = trail.Shape.Points.Num() - 1;
+        if (last < 2 || !Construction::IsSmoothTrail(trail))
+            return {};
+        const auto around = TrailSurroundings::Read(scene, placed.Id);
+        if (!around.Refusal.empty())
+            return {};
+
+        // Where a piste may go between its station and its next point but one, seen from the station: out past its
+        // end and towards the new one, in shares of the room a piste needs beside a lift.
+        struct Mouth
+        {
+            glm::dvec2 At{ 0.0 }, Out{ 0.0 }, Aside{ 0.0 };
+            f64 Distance = 0.0;
+        };
+        const auto mouthAt = [&](bool start) -> std::optional<Mouth>
+        {
+            const glm::dvec2 at(trail.Shape.Points[start ? 0 : last]);
+            for (const auto& other : around.Lifts)
+            {
+                for (const bool top : { false, true })
+                {
+                    const glm::dvec2 station = top ? other.Line.Top : other.Line.Bottom, beside = top ? lift.Line->Top : lift.Line->Bottom;
+                    if (glm::length(station - at) > 0.05 || glm::length(beside - at) > kNear)
+                        continue;
+                    const glm::dvec2 out = other.Line.Direction() * (top ? 1.0 : -1.0), across(-out.y, out.x);
+                    const f64 aside = glm::dot(beside - at, across);
+                    return Mouth{ at, out, across * (aside < 0.0 ? -1.0 : 1.0), std::abs(aside) };
+                }
+            }
+            return {};
+        };
+        const std::array<std::optional<Mouth>, 2> mouths{ mouthAt(true), mouthAt(false) };
+        if (!mouths[0] && !mouths[1])
+            return {};
+        // Out by the first number, aside by the second, both in shares of that room, and aside by the third in
+        // shares of the distance between the two stations. The first one leaves the point where it is.
+        constexpr std::array<std::array<f64, 3>, 9> kWays{ { { 0.0, 0.0, 0.0 }, { 0.1, -1.0, 0.0 }, { 1.0, 0.0, 0.0 }, { 1.2, 0.0, 0.5 }, { 1.4, 0.0, 1.0 }, { 1.7, 0.0, 0.5 }, { 2.0, 0.0, 1.0 }, { 1.2, -0.5, 0.0 }, { 2.4, 0.5, 1.0 } } };
+
+        const f64 band = LiftLine::SweptHalfWidth(*lift.Type, lift.HalfWidth);
+        const glm::dvec2 up = lift.Line->Direction(), across(-up.y, up.x);
+        for (const u32 narrow : { 20'000u, 800u, kTrailMinimumWidthCm })
+        {
+            for (sizet first = 0; first < (mouths[0] ? kWays.size() : 1); ++first)
+            {
+                for (sizet second = 0; second < (mouths[1] ? kWays.size() : 1); ++second)
+                {
+                    Record moved = trail;
+                    const auto lead = [&](const std::optional<Mouth>& mouth, sizet way, i32 end, i32 next)
+                    {
+                        if (!mouth)
+                            return;
+                        for (const i32 point : { end, next })
+                            moved.Trail.WidthsCm[point] = std::min(moved.Trail.WidthsCm[point], std::max(narrow, kTrailMinimumWidthCm));
+                        if (!way)
+                            return;
+                        const f64 room = band + 0.005 * moved.Trail.WidthsCm[next] + 1.0;
+                        const auto& [out, aside, share] = kWays[way];
+                        const glm::dvec2 at = mouth->At + mouth->Out * (out * room) + mouth->Aside * (aside * room + share * mouth->Distance);
+                        moved.Shape.Points[next] = glm::vec2(glm::round(at * 100.0) / 100.0);
+                    };
+                    lead(mouths[0], first, 0, 1);
+                    lead(mouths[1], second, last, last - 1);
+                    // What lies beside the new lift moves out of its way.
+                    for (i32 point = 1; point < last; ++point)
+                    {
+                        if ((point == 1 && first) || (point == last - 1 && second))
+                            continue;
+                        const glm::dvec2 from = glm::dvec2(moved.Shape.Points[point]) - lift.Line->Bottom;
+                        const f64 room = band + 0.005 * moved.Trail.WidthsCm[point] + 1.0, along = glm::dot(from, up), aside = glm::dot(from, across);
+                        if (along < -room || along > lift.Line->Horizontal + room || std::abs(aside) >= room)
+                            continue;
+                        const auto& mouth = mouths[0] ? mouths[0] : mouths[1];
+                        const f64 outside = glm::dot(mouth->Aside, across) < 0.0 ? -1.0 : 1.0;
+                        const f64 side = std::abs(aside) > 0.5 * room ? (aside < 0.0 ? -1.0 : 1.0) : outside;
+                        const glm::dvec2 at = glm::dvec2(moved.Shape.Points[point]) + across * (side * room - aside);
+                        moved.Shape.Points[point] = glm::vec2(glm::round(at * 100.0) / 100.0);
+                    }
+                    bool apart = true;
+                    for (i32 point = 1; point <= last; ++point)
+                        apart &= glm::length(moved.Shape.Points[point] - moved.Shape.Points[point - 1]) > 3.0f;
+                    // The line alone first: most ways end here.
+                    if (!apart || CheckTrailCrossing(moved, lift, ground.Cells, ground.Ceiling, &state, &placed).Found())
+                        continue;
+                    TrailDraft draft{ state };
+                    if (!draft.LayYield(scene, trail, moved, around, lift, placed, ground))
+                        continue;
+                    state = std::move(draft.State);
+                    return PisteYield{ trail.Id, moved.Shape, moved.Trail.WidthsCm };
+                }
+            }
+        }
+        return {};
     }
 
     Id SnapTrailPoint(const Scene& scene, glm::vec3& hit, u64 edit)

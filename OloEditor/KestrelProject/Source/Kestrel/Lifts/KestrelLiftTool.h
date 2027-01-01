@@ -56,5 +56,19 @@ namespace Kestrel::LiftTool
     // stations and segment bound to it.
     [[nodiscard]] std::optional<Built> FindBuilt(const OloEngine::Scene& scene, u64 record);
 
+    // Where a station the player points at stands best: on the end a demolished lift left to its pistes, or beside
+    // the station of a lift, so that the two run side by side.
+    struct StationSnap
+    {
+        glm::vec2 At{ 0.0f };
+        u64 Beside = 0; // the lift it runs beside, or zero for a piste's end
+        // For a bottom station beside a lift: where the top station stands then.
+        std::optional<glm::vec2> Top;
+    };
+    // `bottom` is the bottom station once it stands; the answer is then about the top one. It reads the ground,
+    // and looks for the nearest place the ground allows.
+    [[nodiscard]] std::optional<StationSnap> SnapStation(const OloEngine::Scene& scene, OloEngine::ContentRef type, glm::vec2 cursor,
+                                                         std::optional<glm::vec2> bottom = std::nullopt);
+
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::LiftTool

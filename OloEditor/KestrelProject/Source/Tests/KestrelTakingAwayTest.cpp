@@ -1,0 +1,282 @@
+// OLO_TEST_LAYER: Functional
+//
+// Demolishing just works (#22 of the playtest of 1 January 2027): what merely touches a lift or a piste does not
+// hold it back. A piste stays when its lift goes, and is closed when no lift leads to it any more; a piste with
+// people on it closes and goes when they are down; levelled ground a neighbour stands on stays.
+#include "OloEnginePCH.h"
+
+#include "KestrelConstructionTestSupport.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Lifts/KestrelLiftTool.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Network/KestrelTrailTool.h"
+
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <string_view>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace ConstructionFixture;
+    namespace N = PisteNetwork;
+    using KestrelTakingAway = KestrelSceneTest;
+
+    namespace
+    {
+        constexpr std::string_view kTow = "kestrel.lift.rope_tow";
+
+        KestrelConstructionComponent& StartResort(Scene& scene)
+        {
+            Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
+            terrain.AddComponent<TerrainComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 5'000'000;
+            scene.PrepareNewGameWorld({});
+            auto& clock = Clock::Ensure(scene);
+            clock.Pacing.Speed = 0;
+            clock.State.Now = 0;
+            clock.DriveTimeOfDay = false;
+            clock.StepBudgetMicroseconds = 0;
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            return site;
+        }
+
+        LiftTool::Built BuildTow(Scene& scene, glm::vec2 bottom, glm::vec2 top)
+        {
+            const auto content = Content::ForScene(scene);
+            const auto half = static_cast<f32>(content->Find(kTow)->GetNumber("CorridorHalfWidthMetres").value());
+            const std::array line{ bottom, top };
+            auto command = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(kTow), 0, line, half);
+            const auto quote = C::QuotePlacement(scene, command);
+            EXPECT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+            command.QuotedCost = quote.Cost;
+            command.Uses = quote.Required;
+            Apply(scene, LiftTool::kBuildCommand, command);
+            return LiftTool::FindBuilt(scene, C::Find(scene)->Records.Last().Id).value_or(LiftTool::Built{});
+        }
+
+        u64 BuildPiste(Scene& scene, std::string_view name, N::Id from, N::Id to, std::initializer_list<N::Point> points)
+        {
+            N::TrailCommand trail;
+            trail.Work = ContentRef::FromId("kestrel.work.trail");
+            trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
+            trail.Count = static_cast<u32>(points.size());
+            std::ranges::copy(points, trail.Points.begin());
+            std::fill_n(trail.WidthsCm.begin(), trail.Count, 800u);
+            trail.From = from;
+            trail.To = to;
+            std::ranges::copy(name, trail.Name.begin());
+            const auto quote = C::GetTrailPreview(scene, trail);
+            EXPECT_TRUE(quote.Verdict.Accepted) << name << ": " << quote.Verdict.Reason;
+            trail.QuotedCost = quote.Cost;
+            Apply(scene, N::kBuildTrail, trail);
+            return C::Find(scene)->Records.Last().Id;
+        }
+
+        const C::Record& RecordOf(const Scene& scene, u64 id)
+        {
+            const auto& records = C::Find(scene)->Records;
+            const auto found = std::ranges::find(records, id, &C::Record::Id);
+            EXPECT_TRUE(found != records.end()) << id;
+            return *found;
+        }
+
+        bool Stands(const Scene& scene, u64 id)
+        {
+            return C::QueryAvailability(scene, id).has_value();
+        }
+
+        // Two tows side by side, a piste from the top of the one to the bottom of the other.
+        struct Pair
+        {
+            LiftTool::Built West, East;
+            u64 FromWest = 0;
+        };
+
+        Pair BuildPair(Scene& scene)
+        {
+            Pair pair;
+            pair.West = BuildTow(scene, { 60, 40 }, { 60, 200 });
+            pair.East = BuildTow(scene, { 180, 40 }, { 180, 200 });
+            pair.FromWest = BuildPiste(scene, "Westwards", pair.West.Top, pair.East.Bottom, { { 6000, 20000 }, { 9000, 22000 }, { 12000, 16000 }, { 15000, 3000 }, { 18000, 4000 } });
+            return pair;
+        }
+
+        void Open(Scene& scene, u64 lift, std::initializer_list<u64> pistes)
+        {
+            Apply(scene, C::kTest, C::ObjectCommand{ lift });
+            for (const u64 piste : pistes)
+            {
+                if (RecordOf(scene, piste).Status != C::Lifecycle::Green)
+                    Apply(scene, C::kOpen, C::ObjectCommand{ piste });
+            }
+            AdvanceTo(scene, RecordOf(scene, lift).TestReadyAt);
+            Apply(scene, C::kOpen, C::ObjectCommand{ lift });
+        }
+    } // namespace
+
+    TEST_F(KestrelTakingAway, ALiftGoesItsPisteStaysClosedAndANewLiftTakesItOver)
+    {
+        const auto& site = StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        ASSERT_TRUE(tow.Record);
+        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, tow.Record, { piste }));
+        ASSERT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Green);
+
+        const auto cash = Cash(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ tow.Record }));
+        EXPECT_FALSE(Stands(*m_Scene, tow.Record));
+        ASSERT_TRUE(Stands(*m_Scene, piste));
+        EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Red) << "nobody gets up there any more";
+        EXPECT_EQ(Cash(*m_Scene), cash - Ledger::ToMinorUnits(site.DemolitionCost));
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+        EXPECT_EQ(N::Find(*m_Scene)->GetPistes().size(), 1u);
+
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved)) << "a piste without its lift can be saved";
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+
+        // The ends the piste kept belong to the next lift that stands on them.
+        const auto next = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        ASSERT_TRUE(next.Record);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(next.Top).Outgoing.size(), 1u);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(next.Bottom).Incoming.size(), 1u);
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, next.Record, { piste }));
+        EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Green);
+        // And a second time.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ next.Record }));
+        EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Red);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ piste }));
+        EXPECT_TRUE(N::Find(*m_Scene)->GetPistes().empty());
+        EXPECT_TRUE(C::Find(*m_Scene)->Records.IsEmpty());
+    }
+
+    TEST_F(KestrelTakingAway, OnlyAPisteWithoutAnyOtherWayUpIsClosed)
+    {
+        StartResort(*m_Scene);
+        const auto pair = BuildPair(*m_Scene);
+        const u64 round = BuildPiste(*m_Scene, "Round", pair.East.Top, pair.East.Bottom, { { 18000, 20000 }, { 21000, 20500 }, { 23000, 12000 }, { 21000, 3500 }, { 18000, 4000 } });
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, pair.East.Record, { round }));
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, pair.West.Record, { pair.FromWest }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ pair.West.Record }));
+        EXPECT_EQ(RecordOf(*m_Scene, pair.FromWest).Status, C::Lifecycle::Red);
+        EXPECT_EQ(RecordOf(*m_Scene, round).Status, C::Lifecycle::Green);
+        EXPECT_EQ(RecordOf(*m_Scene, pair.East.Record).Status, C::Lifecycle::Green);
+    }
+
+    TEST_F(KestrelTakingAway, APisteWithPeopleOnItClosesAndGoesWhenTheyAreDown)
+    {
+        StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, tow.Record, { piste }));
+        const N::Id segment = RecordOf(*m_Scene, piste).Trail.FirstSegment;
+        auto& guests = Guests::Ensure(*m_Scene);
+        guests.Occupancy[segment] = 1;
+        const auto cash = Cash(*m_Scene);
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ piste }));
+        ASSERT_TRUE(Stands(*m_Scene, piste));
+        EXPECT_TRUE(RecordOf(*m_Scene, piste).Leaving);
+        EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Red) << "nobody new starts down it";
+        EXPECT_EQ(Cash(*m_Scene), cash) << "paid when it goes";
+        ExpectRefusal(*m_Scene, C::kDemolish, piste, "going already");
+
+        // Undo takes the newest step back: it opens again as it was.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_FALSE(RecordOf(*m_Scene, piste).Leaving);
+        EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Green);
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ piste }));
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 300);
+        EXPECT_TRUE(Stands(*m_Scene, piste)) << "one is still on the way down";
+
+        // Saved while it waits, and it still goes after loading.
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        EXPECT_TRUE(RecordOf(*copy, piste).Leaving);
+        EXPECT_TRUE(RecordOf(*copy, piste).WasOpen);
+
+        for (auto scene : { m_Scene, copy })
+        {
+            Guests::Ensure(*scene).Occupancy.erase(segment);
+            AdvanceTo(*scene, Clock::Now(*scene) + 120);
+            EXPECT_FALSE(Stands(*scene, piste));
+            EXPECT_TRUE(Stands(*scene, tow.Record));
+            EXPECT_TRUE(N::Find(*scene)->GetPistes().empty());
+            EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*scene)), "");
+        }
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+    }
+
+    // A piste another one branches off and comes back to: each goes without the other, in both orders.
+    TEST_F(KestrelTakingAway, APisteGoesAndTheOneThatBranchesOffItStays)
+    {
+        for (const bool mainFirst : { true, false })
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartResort(*scene);
+            const u64 main = BuildPiste(*scene, "Main", 0, 0, { { 4000, 10000 }, { 9000, 10000 }, { 17000, 10000 }, { 22000, 10000 } });
+            const auto& nodes = RecordOf(*scene, main).Trail;
+            const u64 branch = BuildPiste(*scene, "Branch", nodes.FirstNode + 1, nodes.FirstNode + 2, { { 9000, 10000 }, { 13000, 15000 }, { 17000, 10000 } });
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kDemolish, C::ObjectCommand{ mainFirst ? main : branch }));
+            EXPECT_TRUE(Stands(*scene, mainFirst ? branch : main));
+            EXPECT_EQ(N::Find(*scene)->GetPistes().size(), 1u);
+            EXPECT_EQ(N::Find(*scene)->GetGraph(), N::Find(*scene)->BuildGraph());
+            const auto saved = SaveGameSerializer::CaptureSceneState(*scene);
+            auto copy = Scene::Create();
+            copy->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+            ASSERT_NO_FATAL_FAILURE(Apply(*copy, C::kDemolish, C::ObjectCommand{ mainFirst ? branch : main }));
+            EXPECT_TRUE(C::Find(*copy)->Records.IsEmpty());
+            EXPECT_TRUE(N::Find(*copy)->GetGraph().Segments.empty());
+        }
+    }
+
+    TEST_F(KestrelTakingAway, UndoTakesALiftBackAlthoughAPisteJoinsIt)
+    {
+        StartResort(*m_Scene);
+        const auto start = Cash(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const auto withTow = Cash(*m_Scene);
+        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        const auto withBoth = Cash(*m_Scene);
+
+        // In the order they were built, newest first, both come back as they were.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
+        EXPECT_EQ(Cash(*m_Scene), start);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{}));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{}));
+        EXPECT_EQ(Cash(*m_Scene), withBoth);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(tow.Top).Outgoing.size(), 1u);
+
+        // The lift first: all its money comes back and the piste stays.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ tow.Record }));
+        EXPECT_EQ(Cash(*m_Scene), withBoth + (start - withTow));
+        EXPECT_TRUE(Stands(*m_Scene, piste));
+        EXPECT_FALSE(Submit(*m_Scene, C::kRedo, C::ObjectCommand{}).Accepted) << "nothing to do again: it was taken away";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ piste }));
+        EXPECT_EQ(Cash(*m_Scene), start);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ piste }));
+        EXPECT_TRUE(Stands(*m_Scene, piste));
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+        // A lift on the ends of the piste that came back.
+        EXPECT_TRUE(BuildTow(*m_Scene, { 60, 40 }, { 60, 200 }).Record);
+    }
+} // namespace Kestrel::Tests

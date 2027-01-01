@@ -3,6 +3,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Construction/KestrelTrailLine.h"
+#include "Kestrel/Network/KestrelPisteGrade.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 
@@ -91,7 +92,9 @@ namespace Kestrel::PisteNetwork
         std::string Assessed;
         std::string AssessedId;
         i64 AssessedRank = 0;
-        // The steepest stretch in percent, its section (from 1) and where it is.
+        // The line's samples, and how steep it is for the grade it was measured as (KestrelPisteGrade.h): the
+        // percent, the section (from 1) and the place.
+        std::vector<GradePoint> Run;
         f64 Gradient = 0.0;
         i32 SteepestSection = 0;
         glm::dvec2 SteepestAt{ 0.0 };
@@ -127,6 +130,14 @@ namespace Kestrel::PisteNetwork
         const LiftLine::BandCeiling& Ceiling;
     };
 
+    // An end of a present piste that stood on a record on its way out, as it stands without it.
+    struct FreedJoin
+    {
+        u64 Trail = 0;
+        bool Start = false;
+        Id Join = 0; // zero: the end is the piste's own
+    };
+
     // The construction transaction drops this copy on any failure, including
     // a ledger refusal after all nodes, segments and the piste were validated.
     struct TrailDraft
@@ -142,11 +153,19 @@ namespace Kestrel::PisteNetwork
                                                         TrailQuote& quote, Mode mode);
         [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record,
                                                            bool checkJunctions = true);
+        // Takes a lift or a piste out of the network and leaves everything that joins it where it is: an end
+        // that stood on it stands on its own from now on. False while skiers are still on the piste.
+        [[nodiscard]] bool TakeOut(const OloEngine::Scene& scene, const Construction::Record& record, OloEngine::TArray<FreedJoin>& freed);
         // Lays the record's line on State and checks all of it: the first problem, or none. What it added
         // stays on State until TakeBack.
         [[nodiscard]] TrailProblem Lay(const OloEngine::Scene& scene, Construction::Record& record, const TrailSurroundings& around,
                                        const TrailGround& ground, TrailQuote& quote, bool redo);
         void TakeBack(const OloEngine::Scene& scene, const Construction::Record& record);
+        // Lays a present piste in the place of its old line, with the points and widths of `moved`, its ends and its
+        // segments as they were (YieldTo). False, with State half changed, when a check fails.
+        [[nodiscard]] bool LayYield(const OloEngine::Scene& scene, const Construction::Record& trail, const Construction::Record& moved,
+                                    const TrailSurroundings& around, const LiftLine::CrossingLine& lift, const Construction::Record& placed,
+                                    const TrailGround& ground);
 
       private:
         [[nodiscard]] TrailProblem LayOut(const OloEngine::Scene& scene, Construction::Record& record, const Construction::TrailLine& line,
@@ -155,6 +174,9 @@ namespace Kestrel::PisteNetwork
                                                  Id nextSegmentFloor, Id& targetOwner, bool redo);
         [[nodiscard]] std::string HealSplit(const OloEngine::Scene& scene, Id junctionKey, u64 recordId, bool strict);
     };
+
+    // Whether a present piste starts or ends on a place of this lift or piste.
+    [[nodiscard]] bool JoinedByAPiste(const OloEngine::Scene& scene, u64 record);
 
     // The first conflict between a trail and one lift. With the network and the lift's record,
     // the first and last section may touch the station they join.
@@ -172,6 +194,20 @@ namespace Kestrel::PisteNetwork
     [[nodiscard]] OloEngine::GameCommandVerdict FitPiste(const OloEngine::Scene& scene, const Construction::Record& trail, u64 without,
                                                          const Construction::GroundHeightQuery& height, const LiftLine::Breaks& cells,
                                                          const LiftLine::BandCeiling& ceiling, PisteFit& fit);
+
+    // A present piste that makes room for a lift somebody builds beside the lift it starts or ends at: the
+    // same piste, with the same ends and segments, led round the new station.
+    struct PisteYield
+    {
+        u64 Record = 0;
+        Construction::Footprint Shape;
+        OloEngine::TArray<u32> WidthsCm;
+    };
+    // Empty when it is not such a place, or no way round it passes the checks of a drawn piste. Otherwise
+    // `state` has the piste on its new line. It never becomes harder than it was. `lift` is the line being
+    // placed, with `placed` for its record.
+    [[nodiscard]] std::optional<PisteYield> YieldTo(const OloEngine::Scene& scene, const Construction::Record& trail, const LiftLine::CrossingLine& lift,
+                                                    const Construction::Record& placed, const TrailGround& ground, Network& state);
 
     // An edited piste can join only unowned nodes and older constructions. A lift station is caught
     // from farther away than a point of a piste.

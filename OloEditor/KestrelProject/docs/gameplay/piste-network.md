@@ -40,9 +40,24 @@ It stops at the first line that passes, after at most 40 tries a side. What none
 
 `KestrelTrailFit.AFewClicksLeadFromStationToStationOnEverySlopeAndInEveryDirection` draws one for every 1950s lift type on 20 slopes in 8 directions.
 
-The tool samples the pinned ground at most five metres apart, within the 128-sample limit per section. It selects the lowest rank whose gradient limit covers the steepest sampled interval in the advertised convention. The first current rating equals the assessment. The tool signs a new piste with that assessment; **R** chooses another. A harder rating is allowed. An easier rating whose limit the profile exceeds gets a refusal with the measured gradient and the rating that fits. The network checks widths, intersections and dangling junctions on the proposed graph before publication.
+The tool samples the pinned ground at most five metres apart, within the 128-sample limit per section. It selects the lowest rank in the advertised convention that the line [is not too steep for](#how-steep-a-piste-is). The first current rating equals the assessment. The tool signs a new piste with that assessment; **R** chooses another. A harder rating is allowed. An easier rating whose limit the profile exceeds gets a refusal with the measured gradient and the rating that fits. The network checks widths, intersections and dangling junctions on the proposed graph before publication.
 
 These are EXP-05 proposals. The preview catches a station from 18 m and a point of a piste from 12 m. It uses a 12 m initial width, a 4 m minimum or the rule's minimum if larger, 6 m/s travel and 50 square metres per skier at the narrower end. The sampling interval, override policy and regional thresholds are experimental too. Visibility, conditions, incidents and grooming are separate work. The sample project uses the European set. `KestrelTrails.RegionalRulesAssessTheSameThirtyPercentDescentDifferently` loads a second convention alongside it.
+
+### How steep a piste is
+
+**A piste is as steep as it is to ski: along its own line, not across it and not by the slope it crosses** (owner's playtest
+of 1 January 2027: "It seems to be pretty impossible to build blue or red pistes down a steep terrain, even if you do zig
+zag"). `ReadGrade` (`Network/KestrelPisteGrade.h`) measures the line from end to end twice, over its whole length, also where another
+piste joins it:
+
+- the steepest mean over `SustainedMetres` (100 m) has to keep the colour's limit: 25 % blue, 40 % red;
+- the steepest mean over `ShortMetres` (25 m) may reach the limit of the next harder colour: 40 % blue, 60 % red.
+
+The norms allow "short stretches" to be steeper without saying how long or how steep; the source and the numbers are in
+`PisteRules.olocontent`. Before, one interval of five metres decided, so the bend of a zigzag, which points straight down
+for a moment, made every one on steep ground black. The tool while drawing, the colour, the piste's panel, the overlay, and with the colour
+the guests' choice and their falls all use this one reading. The slope across the piste is not rated and nothing levels it.
 
 ## How a built piste is marked
 
@@ -124,7 +139,7 @@ Register nodes before submitting commands that depend on them, and process those
 
 Use `SampleHeight` with an authoritative CPU `TerrainData` field, its world-space rectangle and its height scale to record samples at edit time. Surface geometry and route queries need no camera, stream tile or render LOD. Re-evaluate the profile by command after a terrain edit.
 
-`PreviewCorridor` checks a proposed corridor against the graph. `ValidatePiste` checks the existing segments against the named piste's assessed rule and the larger of the content and supplied width thresholds. Results identify a reason, segment, sample and, where applicable, the other segment or disconnected node. The checks cover width at each sample, absolute gradient between consecutive samples, ribbon overlaps outside the join apron (the sum of the two widths at the join), and directed dangling junctions. The caller chooses dense enough samples to capture terrain changes. Validation reports support construction preview policies. The run-difficulty map overlay shows each named piste's assessed and advertised ratings and these reasons ([game UI](../../../../docs/guides/kestrel-game-ui.md#build-menu-and-map-overlays)). It passes no width of its own, so until the rules carry `MinimumWidthCm` it reports the width as not checked rather than every run as invalid.
+`PreviewCorridor` checks a proposed corridor against the graph. `ValidatePiste` checks the existing segments against the named piste's assessed rule and the larger of the content and supplied width thresholds. Results identify a reason, segment, sample and, where applicable, the other segment or disconnected node. The checks cover width at each sample, [how steep the line is](#how-steep-a-piste-is) for the rule (one place a piste), ribbon overlaps outside the join apron (the sum of the two widths at the join), and directed dangling junctions. The caller chooses dense enough samples to capture terrain changes. Validation reports support construction preview policies. The run-difficulty map overlay shows each named piste's assessed and advertised ratings and these reasons ([game UI](../../../../docs/guides/kestrel-game-ui.md#build-menu-and-map-overlays)). It passes no width of its own, so until the rules carry `MinimumWidthCm` it reports the width as not checked rather than every run as invalid.
 
 Rating IDs resolve through the loaded [PisteRule content](../validation/content-definitions.md#pisterule). All three ratings use the same convention identifier. Content can add regional conventions. The shipped European placeholder maxima are blue 25%, red 40% and black 100%. The rules can carry `MinimumWidthCm`. The shipped rules omit it, so their default of zero delegates the threshold to the caller. Previewing requires a positive effective width. Width and gradient remain EXP-05 tunables. Advertised rating, baseline assessment and current conditions can change through piste edits. The eventual visibility and snow/weather assessment policies supply their ratings independently.
 
