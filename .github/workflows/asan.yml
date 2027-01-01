@@ -1524,7 +1524,7 @@ jobs:
       # to read for forks). Skip the reporter there; same-repo PRs and
       # push/workflow_dispatch runs retain full permissions.
       if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: ASan (Windows)
         path: test_results/**/*.xml
@@ -2092,7 +2092,7 @@ jobs:
       # push/workflow_dispatch runs retain full permissions.
       if: always() && needs.detect-changes.outputs.asan-lsan-shards == '1'
         && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: ASan + LSan (Linux)
         path: test_results/*.xml
@@ -2633,7 +2633,7 @@ jobs:
       # push/workflow_dispatch runs retain full permissions.
       if: always() && needs.detect-changes.outputs.ubsan-shards == '1'
         && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: UBSan (Linux)
         path: test_results/*.xml
@@ -3211,7 +3211,7 @@ jobs:
       # push/workflow_dispatch runs retain full permissions.
       if: always() && needs.detect-changes.outputs.tsan-shards == '1'
         && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: TSan (Linux)
         path: test_results/*.xml
@@ -3483,7 +3483,7 @@ jobs:
       # Fork PRs can't write checks (job-level `checks: write` is downgraded to
       # read for forks). Skip the reporter there.
       if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: ASan + LSan (Linux)
         path: test_results/**/*.xml
@@ -3754,7 +3754,7 @@ jobs:
       # Fork PRs can't write checks (job-level `checks: write` is downgraded to
       # read for forks). Skip the reporter there.
       if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: UBSan (Linux)
         path: test_results/**/*.xml
@@ -4034,7 +4034,7 @@ jobs:
       # Fork PRs can't write checks (job-level `checks: write` is downgraded to
       # read for forks). Skip the reporter there.
       if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-      uses: dorny/test-reporter@d1b5dff021aa968b288b02285a8bf47471c5928a # v3.2.0
+      uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
       with:
         name: TSan (Linux)
         path: test_results/**/*.xml
