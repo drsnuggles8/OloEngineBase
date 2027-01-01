@@ -506,6 +506,14 @@ float oloAmbientVisibility(float materialAO, float screenAO)
     return min(materialAO, screenAO);
 }
 
+// The same for snow under a closed sky (`closed` of it, #2359). Its material AO is the ridges round the valley,
+// which hide another part of the sky than the house beside it does: with the lower of the two, a valley
+// that has seven tenths of the sky would not show any shade lighter than that.
+float oloAmbientVisibilityOnSnow(float materialAO, float screenAO, float closed)
+{
+    return mix(oloAmbientVisibility(materialAO, screenAO), materialAO * screenAO, closed);
+}
+
 // The share of the DIFFUSE ambient light that still arrives at that visibility
 // (#2215). What hides the sky is not black: it is lit and throws light back, and
 // near a crease it has about the surface's own colour. The cubic is the fit of

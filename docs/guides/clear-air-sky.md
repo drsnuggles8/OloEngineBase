@@ -108,6 +108,8 @@ drawn as if none of it existed. `Renderer3D::SetClosedSkyShade(0)` switches it o
 | Snow does not wash the shade out | the light that bounces back into it is that of dark trees and walls, not of snow (`bounceAlbedo` in `Terrain_PBR.glsl` and `DeferredLightingShared.glsl`), and a little blue |
 
 GTAO and the boxes both see the foot of a wall, so the darker of the two holds; they are not multiplied.
+The ridges round the valley are another matter: they hide another part of the sky, so on snow their share
+(the terrain's own AO) is multiplied with that (`oloAmbientVisibilityOnSnow`).
 
 ## Evening and night
 

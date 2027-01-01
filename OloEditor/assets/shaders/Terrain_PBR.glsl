@@ -869,7 +869,7 @@ void main()
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    float ambientVisibility = oloAmbientVisibilityOnSnow(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy), snowWeight * u_AtmoParams0.w);
     // Snow has high albedo (~0.9), but what hides the sky over it — spruces, wooden walls,
     // lift towers and rock — is much darker and does not bounce 90% of the sky back (#2359).
     // Open snow (ambientVisibility == 1.0) is unchanged, and so is a day without a closed sky.

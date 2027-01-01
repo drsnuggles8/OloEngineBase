@@ -32,8 +32,8 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 #define OLO_SPA_REACH       1.25
 // What is hidden counts for more than its share, or a wall would hardly show on snow this bright:
 // the tone curve is flat up there. And however many stand together, some light comes in.
-#define OLO_SPA_BOX_DEPTH   3.4
-#define OLO_SPA_BOX_FLOOR   0.30
+#define OLO_SPA_BOX_DEPTH   1.8
+#define OLO_SPA_BOX_FLOOR   0.40
 #define OLO_SPA_PI          3.14159265358979
 // Mirrors SphereProxyAO::kSelfOcclusionFadeWidth.
 #define OLO_SPA_SELF_FADE   0.15
