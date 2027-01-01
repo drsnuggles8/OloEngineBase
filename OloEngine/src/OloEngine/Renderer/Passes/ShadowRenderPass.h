@@ -759,6 +759,7 @@ namespace OloEngine
         bool m_AnyDeformingMesh = false;
         u64 m_StillFoliageSignature = 0;
         bool m_StillFoliageAvailable = false;
+        bool m_CsmCacheSavings = true;    // the savings lever, last frame
         TArray64<u64> m_FoliageRevisions; // per foliage caster, this frame
         std::array<CachedCascade, ShadowMap::MAX_CSM_CASCADES> m_CachedCascades{};
         u64 m_CsmCacheFrame = 0;

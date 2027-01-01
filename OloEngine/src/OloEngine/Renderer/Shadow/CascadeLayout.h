@@ -59,6 +59,26 @@ namespace OloEngine
             return ends;
         }
 
+        // The depths a cascade is sampled at, as factors of the split before it
+        // and of its own. PBRCommon.glsl cross-fades into the next cascade over
+        // the last 10 % before a split, so cascade c+1 is read from 0.9 of
+        // cascade c's split on; the rest is slack for rounding.
+        inline constexpr f32 kVisibleSliceNear = 0.89f;
+        inline constexpr f32 kVisibleSliceFar = 1.02f;
+
+        // How far from a receiver's own texel the shaders sample: the PCSS disk
+        // (radius up to 4 * the light's size of 4 * softness texels, else the
+        // 3x3 filter), and the receiver's offset along its normal.
+        [[nodiscard]] inline f32 ReceiverPadTexels(bool softShadows, f32 softness, f32 normalBiasTexels,
+                                                   f32 normalBiasMetres, f32 texelWorldSize)
+        {
+            constexpr f32 kSlack = 8.0f;
+            const f32 filter = softShadows ? 16.0f * std::max(softness, 0.05f) : 2.0f;
+            const f32 metres = texelWorldSize > 0.0f ? std::abs(normalBiasMetres) / texelWorldSize : 0.0f;
+            const f32 pad = kSlack + filter + std::abs(normalBiasTexels) + metres;
+            return std::isfinite(pad) ? std::max(pad, 24.0f) : 24.0f;
+        }
+
         // Tightens an orthographic cascade view-projection to the light-space XY
         // footprint of the main camera's perspective sub-frustum slice
         // `[nearSplit, farSplit]`, padded by `padTexels` shadow-map texels.

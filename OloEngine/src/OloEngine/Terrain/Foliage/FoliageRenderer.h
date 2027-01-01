@@ -1091,6 +1091,10 @@ namespace OloEngine
             m_PrevTime = m_WindHistory.PreviousTime;
         }
 
+        // The size of one casting plant, wind and push included, in world
+        // metres: the radius the shadow cull tests around its root.
+        [[nodiscard]] f32 GetShadowPlantReach() const;
+
         [[nodiscard]] f32 GetTime() const
         {
             return m_Time;

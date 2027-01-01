@@ -702,19 +702,29 @@ namespace OloEngine
             const bool savingsEnabled = FoliageShadowInvalidation::ShadowSavingsEnabled();
             const bool cullingFrozen =
                 !Math::BitwiseEqual(Renderer3D::GetCullViewPosition(), CommandDispatch::GetViewPosition());
-            const bool useVisibleCull = savingsEnabled && !cullingFrozen;
+            // Water mirrors and realtime probes sample the cascades at places
+            // the camera does not see: their casters must all be there.
+            const bool useVisibleCull = savingsEnabled && !cullingFrozen && !Renderer3D::HasOffscreenShadowReceivers();
             const glm::mat4& camView = Renderer3D::GetViewMatrix();
             const glm::mat4& camProj = Renderer3D::GetProjectionMatrix();
             const glm::vec4 splitDistances = m_ShadowMap->GetCascadePlaneDistances();
+            const ShadowSettings& sampling = m_ShadowMap->GetSettings();
+            const auto receiverPad = [&](const u32 cascade)
+            {
+                return CascadeLayout::ReceiverPadTexels(sampling.SoftShadows, sampling.Softness, sampling.NormalBiasTexels,
+                                                        sampling.NormalBias, m_ShadowMap->GetCascadeTexelWorldSize(cascade));
+            };
             m_ActiveViews.Reset();
             for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
             {
                 const glm::mat4& lightVP = m_ShadowMap->GetCSMMatrix(cascade);
-                const f32 nearSplit = (cascade == 0u) ? 0.0f : splitDistances[static_cast<i32>(cascade - 1u)] * 0.95f;
-                const f32 farSplit = splitDistances[static_cast<i32>(cascade)] * 1.02f;
+                const f32 nearSplit = (cascade == 0u) ? 0.0f
+                                                      : splitDistances[static_cast<i32>(cascade - 1u)] * CascadeLayout::kVisibleSliceNear;
+                const f32 farSplit = splitDistances[static_cast<i32>(cascade)] * CascadeLayout::kVisibleSliceFar;
                 const glm::mat4 cullVP =
                     useVisibleCull
-                        ? CascadeLayout::BuildVisibleCascadeCullVP(lightVP, camView, camProj, nearSplit, farSplit, resolution)
+                        ? CascadeLayout::BuildVisibleCascadeCullVP(lightVP, camView, camProj, nearSplit, farSplit, resolution,
+                                                                   receiverPad(cascade))
                         : lightVP;
                 const Frustum cascadeFrustum(cullVP);
 
@@ -3541,9 +3551,34 @@ namespace OloEngine
 
     bool ShadowRenderPass::DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const
     {
+        // `box`: casters the CPU culls one by one. Each is drawn whole, so all
+        // of it is restored, also what hangs over the visible slice's edge.
+        // `field`: plants and guests, which the GPU culls one by one: only
+        // those reaching the slice are drawn, so the slice plus the size of
+        // one of them (`overhang`, metres) holds every texel they wrote.
         BoundingBox box = NoBounds;
+        BoundingBox field = NoBounds;
         bool any = false;
+        bool anyField = false;
         bool whole = false;
+        bool wholeField = false;
+        f32 overhang = 0.0f;
+        const auto addField = [&](const BoundingBox& bounds, const f32 reach)
+        {
+            // Twice: the cull tests a sphere of this radius, the plant may
+            // stand at its far side.
+            overhang = std::max(overhang, 2.0f * reach);
+            if (bounds.Min.x >= std::numeric_limits<f32>::max())
+            {
+                wholeField = true;
+                anyField = true;
+                return;
+            }
+            if (ShouldCull(bounds, view.CullFrustum))
+                return;
+            field = anyField && !wholeField ? field.Union(bounds) : bounds;
+            anyField = true;
+        };
         const auto add = [&](const BoundingBox& bounds, const bool terrain = false)
         {
             if (bounds.Min.x >= std::numeric_limits<f32>::max())
@@ -3583,7 +3618,7 @@ namespace OloEngine
         for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
         {
             if (m_FoliageCasters[i].renderer != nullptr && !FoliageStaticIn(static_cast<u32>(i), view.Index))
-                add(m_FoliageCasters[i].renderer->GetShadowBounds());
+                addField(m_FoliageCasters[i].renderer->GetShadowBounds(), m_FoliageCasters[i].renderer->GetShadowPlantReach());
         }
         for (const auto& caster : m_GroomCasters)
             add(caster.WorldBounds);
@@ -3592,24 +3627,23 @@ namespace OloEngine
         for (const auto& caster : m_CrowdCasters)
         {
             if (caster.caster && (caster.cascadeMask & cascadeBit) != 0u)
-                add(caster.WorldBounds);
+                addField(caster.WorldBounds, caster.caster->GetGuestReach());
         }
-        if (!any)
+        if (!any && !anyField)
             return false;
         const u32 side = m_ShadowMap->GetResolution();
+        // The casters drawn whole.
+        u32 bx = 0;
+        u32 by = 0;
+        u32 bw = side;
+        u32 bh = side;
+        const bool boxed = any && (whole || ShadowReceiverTexelRect(box, view.LightVP, 0u, 0u, side, bx, by, bw, bh));
         u32 rx = 0;
         u32 ry = 0;
         u32 rw = side;
         u32 rh = side;
-        if (!whole)
-        {
-            if (!ShadowReceiverTexelRect(box, view.LightVP, 0u, 0u, side, rx, ry, rw, rh))
-                return false;
-        }
-        // When culling was tightened to the visible XY slice, dynamic casters
-        // were never drawn outside view.CullVP, so the restore rect only needs
-        // to cover their intersection with view.CullVP's footprint in LightVP.
-        if (!Math::BitwiseEqual(view.CullVP, view.LightVP))
+        bool fielded = anyField && (wholeField || ShadowReceiverTexelRect(field, view.LightVP, 0u, 0u, side, rx, ry, rw, rh));
+        if (fielded && !Math::BitwiseEqual(view.CullVP, view.LightVP))
         {
             const glm::mat4 invCull = glm::inverse(view.CullVP);
             const glm::mat4 sampleVP = RHI::AdjustProjectionForShaderReconstruction(view.LightVP);
@@ -3646,26 +3680,48 @@ namespace OloEngine
             if (ok && uMax > uMin && vMax > vMin)
             {
                 const auto fSide = static_cast<f32>(side);
-                const u32 vx0 = static_cast<u32>(std::clamp(std::floor(uMin * fSide) - 2.0f, 0.0f, fSide));
-                const u32 vy0 = static_cast<u32>(std::clamp(std::floor(vMin * fSide) - 2.0f, 0.0f, fSide));
-                const u32 vx1 = static_cast<u32>(std::clamp(std::ceil(uMax * fSide) + 2.0f, 0.0f, fSide));
-                const u32 vy1 = static_cast<u32>(std::clamp(std::ceil(vMax * fSide) + 2.0f, 0.0f, fSide));
+                const f32 texel = m_ShadowMap->GetCascadeTexelWorldSize(view.Index);
+                const f32 pad = 2.0f + (texel > 0.0f ? std::ceil(overhang / texel) : fSide);
+                const u32 vx0 = static_cast<u32>(std::clamp(std::floor(uMin * fSide) - pad, 0.0f, fSide));
+                const u32 vy0 = static_cast<u32>(std::clamp(std::floor(vMin * fSide) - pad, 0.0f, fSide));
+                const u32 vx1 = static_cast<u32>(std::clamp(std::ceil(uMax * fSide) + pad, 0.0f, fSide));
+                const u32 vy1 = static_cast<u32>(std::clamp(std::ceil(vMax * fSide) + pad, 0.0f, fSide));
                 const u32 ix0 = std::max(rx, vx0);
                 const u32 iy0 = std::max(ry, vy0);
                 const u32 ix1 = std::min(rx + rw, vx1);
                 const u32 iy1 = std::min(ry + rh, vy1);
-                if (ix1 <= ix0 || iy1 <= iy0)
-                    return false;
-                rx = ix0;
-                ry = iy0;
-                rw = ix1 - ix0;
-                rh = iy1 - iy0;
+                fielded = ix1 > ix0 && iy1 > iy0;
+                if (fielded)
+                {
+                    rx = ix0;
+                    ry = iy0;
+                    rw = ix1 - ix0;
+                    rh = iy1 - iy0;
+                }
             }
         }
-        x = rx;
-        y = ry;
-        width = rw;
-        height = rh;
+        if (!boxed && !fielded)
+            return false;
+        if (!boxed)
+        {
+            bx = rx;
+            by = ry;
+            bw = rw;
+            bh = rh;
+        }
+        else if (fielded)
+        {
+            const u32 right = std::max(bx + bw, rx + rw);
+            const u32 bottom = std::max(by + bh, ry + rh);
+            bx = std::min(bx, rx);
+            by = std::min(by, ry);
+            bw = right - bx;
+            bh = bottom - by;
+        }
+        x = bx;
+        y = by;
+        width = bw;
+        height = bh;
         return true;
     }
 
@@ -3702,6 +3758,10 @@ namespace OloEngine
         const bool programsReloaded = StaticLayerProgramsReloaded(shaders);
         const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation() || FoliageShadowInvalidation::IgnoreEditsForTesting();
         const bool rebuildAll = Levers::CsmStaticCacheRebuildEveryFrame();
+        // The two arms draw the static layers' plants at other levels.
+        const bool savings = FoliageShadowInvalidation::ShadowSavingsEnabled();
+        const bool savingsSwitched = savings != m_CsmCacheSavings;
+        m_CsmCacheSavings = savings;
         const i32 refresh = CSC::RefreshCascade(cachedMask, frame, settings.RefreshPeriodFrames);
         const bool holdFar = CSC::HoldsFarCascade(frame, settings.FarCascadeUpdatePeriod);
 
@@ -3727,7 +3787,7 @@ namespace OloEngine
             };
             StillCascadeState& stillState = m_StillCascades[view.Index];
             const bool canReuseStill =
-                FoliageShadowInvalidation::ShadowSavingsEnabled() &&
+                savings &&
                 CSC::CanReuseStillCascade({
                     .PreviouslyValid = stillState.Valid,
                     .ConsecutiveFrame = stillState.LastFrame + 1u == frame,
@@ -3740,7 +3800,7 @@ namespace OloEngine
                     .MeshesUnchanged = ignoreEdits || (!m_AnyDeformingMesh && m_AllMeshSignature == stillState.MeshSignature),
                     .NoMovingFamilies = !HasMovingFamiliesInCascade(view),
                     .FoliageUnchanged = ignoreEdits || (m_StillFoliageAvailable && m_StillFoliageSignature == stillState.FoliageSignature),
-                    .NotForced = !rebuildAll && !keepEmptyViews && refresh != static_cast<i32>(view.Index),
+                    .NotForced = !rebuildAll && !savingsSwitched && !keepEmptyViews && refresh != static_cast<i32>(view.Index),
                 });
 
             if (((cachedMask >> view.Index) & 1u) == 0u)
@@ -3774,6 +3834,8 @@ namespace OloEngine
                 reason = "static foliage changed";
             else if (rebuildAll)
                 reason = "rebuild every frame (lever)";
+            else if (savingsSwitched)
+                reason = "shadow savings switched (lever)";
             else if (refresh == static_cast<i32>(view.Index))
                 reason = "periodic refresh";
             // Never held while the groom split runs (keepEmptyViews): the
@@ -3971,7 +4033,11 @@ namespace OloEngine
             const bool stillReused = ((m_StillReusedMask >> view.Index) & 1u) != 0u;
             const bool stillLost = ((stillLostMask >> view.Index) & 1u) != 0u ||
                                    ((m_CascadeCacheStats.RebuildFailedMask >> view.Index) & 1u) != 0u ||
-                                   !m_StillFoliageAvailable;
+                                   !m_StillFoliageAvailable ||
+                                   // It holds a guest, an animal or a deforming mesh: should
+                                   // they be gone next frame, no signature would say that it
+                                   // must be redrawn.
+                                   m_AnyDeformingMesh || HasMovingFamiliesInCascade(view);
             if (view.Layer != ShadowCacheLayer::DynamicOnly)
             {
                 if (!stillReused)

@@ -131,6 +131,14 @@ namespace OloEngine
         }
     }
 
+    bool Renderer3D::HasOffscreenShadowReceivers()
+    {
+        if (s_Data.Frame.PlanarReflectionEnabled)
+            return true;
+        const auto ddgiPass = s_Data.Pipeline ? s_Data.Pipeline->FrameCorePasses.DDGIProbeUpdate : nullptr;
+        return ddgiPass && ddgiPass->HasVolume();
+    }
+
     bool Renderer3D::IsDDGICollectingCasters()
     {
         if (s_Data.Frame.AuxCasterSink != nullptr)

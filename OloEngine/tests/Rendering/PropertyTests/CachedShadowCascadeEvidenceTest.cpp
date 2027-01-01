@@ -23,6 +23,10 @@
 //     matching, and rebuild on the next instead of keeping the lost layer.
 //   * Masked: a resting caster that draws into the uncached cascade only is in
 //     no static layer, so neither its rest nor its departure redraws one.
+//   * Leaves: the moving cube disappears from a picture that is otherwise
+//     still: no cascade may be kept whole with its shadow in it.
+//   * Turned: a moving caster reached over the edge of the visible slice, then
+//     the camera turns to where its far end was drawn.
 //
 // THE NEGATIVE CONTROL, OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION, keeps the
 // static layers through the edit: the old tower and the destroyed block stay
@@ -282,7 +286,7 @@ namespace OloEngine::Tests
         {
             EditorCamera camera(50.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
             camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-            camera.SetPose({ 0.0f, 18.0f, 20.0f }, 0.0f, 0.42f);
+            camera.SetPose(m_Eye, 0.0f, 0.42f);
             return camera;
         }
 
@@ -308,7 +312,7 @@ namespace OloEngine::Tests
             Renderer3D::GetShadowMap().SetSettings(settings);
             m_Sun.GetComponent<DirectionalLightComponent>().m_CastShadows = arm != Arm::NoShadows;
 
-            const EditorCamera camera = MakeCamera();
+            EditorCamera camera = MakeCamera();
             Levers::SetCsmStaticCache(Levers::Tristate::Off);
             RunEditorFrames(camera, 1);
             Levers::SetCsmStaticCache(arm == Arm::Uncached ? Levers::Tristate::Off : Levers::Tristate::Unset);
@@ -317,7 +321,7 @@ namespace OloEngine::Tests
             Renderer3D::ResetFrameSequences();
             for (u32 frame = 0; frame < kFrames; ++frame)
             {
-                m_Mover.GetComponent<TransformComponent>().Translation = (frame % 2u == 0u) ? kMoverA : kMoverB;
+                m_Mover.GetComponent<TransformComponent>().Translation = (m_MoverRests || frame % 2u == 0u) ? kMoverA : kMoverB;
                 if (frame + 1u == kFrames)
                 {
                     // The negative control drops only the edit's invalidation:
@@ -328,6 +332,8 @@ namespace OloEngine::Tests
                 }
                 if (m_SubmitExtraCasters)
                     m_SubmitExtraCasters(frame);
+                if (frame + 1u == kFrames && m_LastYaw != 0.0f)
+                    camera.SetPose(m_Eye, m_LastYaw, 0.42f);
                 RunEditorFrames(camera, 1);
                 if (frame + 2u == kFrames)
                     m_StatsBeforeLast = Renderer3D::GetCascadeCacheStats();
@@ -418,6 +424,9 @@ namespace OloEngine::Tests
         Arm m_Arm = Arm::Cached;
         // Casters no entity submits, added before frame `frame` of an arm.
         std::function<void(u32 frame)> m_SubmitExtraCasters;
+        bool m_MoverRests = false; // the cube stands at kMoverA: nothing moves
+        glm::vec3 m_Eye{ 0.0f, 18.0f, 20.0f };
+        f32 m_LastYaw = 0.0f; // the camera turns to this before the last frame
         const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
         const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
         const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
@@ -539,6 +548,104 @@ namespace OloEngine::Tests
                         EXPECT_EQ(stats.Rebuilt, 0u) << "the departure of a caster no static layer holds redrew one";
                     });
         m_SubmitExtraCasters = {};
+        Time::ClearMockTime();
+    }
+
+    // In a still picture the cascades are reused whole. A guest, an animal or a
+    // deforming mesh is in no signature, so when it leaves such a picture its
+    // shadow must not stay behind: not in the uncached cascade (the caster 8 m
+    // before the camera) and not in a cached one.
+    TEST_F(CachedShadowCascadeEvidenceTest, AMovingCasterThatLeavesAStillPictureTakesItsShadowAlong)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        Ref<Mesh> const cube = MeshPrimitives::CreateCube();
+        ASSERT_TRUE(cube && cube->GetVertexArray());
+        m_MoverRests = true;
+        for (const bool deforming : { true, false })
+        {
+            m_SubmitExtraCasters = [&](const u32 frame)
+            {
+                if (frame + 1u == kFrames)
+                    return;
+                for (const glm::vec3 at : { glm::vec3(-3.0f, 8.0f, 6.0f), glm::vec3(-1.0f, 3.0f, -30.0f) })
+                {
+                    const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), at), glm::vec3(3.0f));
+                    if (deforming)
+                        Renderer3D::AddMeshShadowCaster(cube->GetVertexArray()->GetRHIHandle(), cube->GetIndexCount(), cube->GetBaseIndex(),
+                                                        world, {}, cube->GetBoundingBox().Transform(world), false, 0xFFu, true);
+                    else // no bounds: a voxel mesh that counts as moving
+                        Renderer3D::AddVoxelShadowCaster(cube->GetVertexArray()->GetRHIHandle(), cube->GetIndexCount(), world);
+                }
+            };
+            ForEachPath(deforming ? "DeformingLeaves" : "MovingLeaves", {},
+                        [&](const std::string& tag, const std::vector<u8>& cached, const CascadeShadowCache::Stats& stats,
+                            const CascadeShadowCache::Stats& beforeLast)
+                        {
+                            EXPECT_EQ(beforeLast.StillReusedMask, 0u) << "a cascade with a moving caster was reused whole";
+                            EXPECT_EQ(stats.StillReusedMask, 0u) << "the frame in which it left was reused";
+                            // The caster was seen: with it, the frame is another one.
+                            const auto submit = m_SubmitExtraCasters;
+                            m_SubmitExtraCasters = [&](const u32)
+                            { submit(0); };
+                            std::vector<u8> with;
+                            CascadeShadowCache::Stats unused;
+                            RunArm(tag, Arm::Uncached, {}, with, unused);
+                            m_SubmitExtraCasters = submit;
+                            std::vector<u8> without;
+                            RunArm(tag, Arm::Uncached, {}, without, unused);
+                            EXPECT_GT(Compare(with, without).Differing, 150u) << "the caster left no shadow in the picture";
+                            EXPECT_FALSE(cached.empty());
+                        });
+        }
+        m_SubmitExtraCasters = {};
+        m_MoverRests = false;
+        Time::ClearMockTime();
+    }
+
+    // The moving casters are culled to what the camera sees, but one that
+    // reaches over that edge is drawn whole. The next frame must take all of it
+    // back, or a camera that turns there finds the shadow of a caster that left.
+    // The wall runs past the camera, from before it to behind it.
+    TEST_F(CachedShadowCascadeEvidenceTest, ATurnedCameraFindsNoShadowOfACasterThatReachedOverTheEdge)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        Time::SetMockTime(5.0f);
+        Ref<Mesh> const cube = MeshPrimitives::CreateCube();
+        ASSERT_TRUE(cube && cube->GetVertexArray());
+        const auto submitWall = [&](const u32 frame)
+        {
+            const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(8.0f, (frame % 2u == 0u) ? 6.0f : 7.0f, -40.0f)),
+                                               glm::vec3(2.0f, 5.0f, 110.0f));
+            Renderer3D::AddMeshShadowCaster(cube->GetVertexArray()->GetRHIHandle(), cube->GetIndexCount(), cube->GetBaseIndex(), world, {},
+                                            cube->GetBoundingBox().Transform(world));
+        };
+        m_Eye = { 0.0f, 18.0f, -40.0f }; // the middle of the ground
+        m_LastYaw = 2.9f;
+        m_SubmitExtraCasters = [&](const u32 frame)
+        {
+            if (frame + 1u < kFrames)
+                submitWall(frame);
+        };
+        ForEachPath("WallOverTheEdge", {},
+                    [&](const std::string& tag, const std::vector<u8>&, const CascadeShadowCache::Stats& stats,
+                        const CascadeShadowCache::Stats&)
+                    {
+                        EXPECT_EQ(stats.Rebuilt, 0u) << "turning redrew the static layers, so nothing stale could show";
+                        // The turned view holds the wall's shadow while it stands.
+                        const auto submit = m_SubmitExtraCasters;
+                        std::vector<u8> without;
+                        CascadeShadowCache::Stats unused;
+                        RunArm(tag, Arm::Uncached, {}, without, unused);
+                        m_SubmitExtraCasters = submitWall;
+                        std::vector<u8> with;
+                        RunArm(tag, Arm::Uncached, {}, with, unused);
+                        m_SubmitExtraCasters = submit;
+                        EXPECT_GT(Compare(with, without).Differing, 500u) << "the turned view does not see the wall's shadow";
+                    });
+        m_SubmitExtraCasters = {};
+        m_LastYaw = 0.0f;
+        m_Eye = { 0.0f, 18.0f, 20.0f };
         Time::ClearMockTime();
     }
 

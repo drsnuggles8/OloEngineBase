@@ -5099,6 +5099,17 @@ namespace OloEngine
         return bounds;
     }
 
+    f32 FoliageRenderer::GetShadowPlantReach() const
+    {
+        f32 reach = 0.0f;
+        for (const auto& layer : m_Layers)
+        {
+            if (layer.InstanceCount != 0 && layer.CastShadows)
+                reach = std::max(reach, layer.PlantReach);
+        }
+        return reach * FoliageShadowInvalidation::StretchBound(m_TerrainTransform) + GetShadowMaximumDisplacement();
+    }
+
     u64 FoliageRenderer::GetShadowRevision() const
     {
         // FNV-1a over everything that changes what the shadow draw or its cull
