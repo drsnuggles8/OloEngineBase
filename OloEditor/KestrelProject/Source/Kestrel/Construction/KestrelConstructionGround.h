@@ -233,6 +233,18 @@ namespace Kestrel::Construction
     // clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
 
+    // A tree that stands: where its foot is (absolute), how tall it is and how far its crown reaches at the foot, metres.
+    struct StandingTree
+    {
+        glm::vec3 Foot{ 0.0f };
+        f32 Height = 0.0f;
+        f32 Crown = 0.0f;
+    };
+    // The trees within `reach` metres, the very ones the forest draws, except that ground levelled since has none
+    // that did not stand there before. None without a forest.
+    void ReadStandingTrees(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 centre, f32 reach,
+                           OloEngine::TArray<StandingTree>& trees);
+
     // Give the terrain the ground that present named trails, clearings and lift
     // stations have cleared, so its trees and the distant forest leave it (#1855).
     // A clearing's trees follow its drawn footprint, not the samples it is priced by.

@@ -7,6 +7,7 @@
 #include "OloEngine/Scene/ComponentReflection.h"
 
 #include <array>
+#include <bit>
 #include <unordered_map>
 
 namespace Kestrel::Guests
@@ -113,7 +114,7 @@ namespace Kestrel::Guests
         u8 MissedToday = 0; // 1: it is counted in FoodPlace::Missed
     };
 
-    // A restaurant or hut that somebody sits in, or found full today (#2318).
+    // A restaurant or hut that somebody sits in, ate in or found full today (#2318).
     struct FoodPlace
     {
         u64 Building = 0;
@@ -121,6 +122,37 @@ namespace Kestrel::Guests
         u32 AtNoon = 0;  // state: how many of them between 11:00 and 14:00
         u32 Inside = 0;  // derived: who sits there now
         u32 Terrace = 0; // derived
+        u32 Meals = 0;   // state: what it served today
+    };
+
+    // How often guests came to a stop: off a lift, off a run or from the valley (#2318).
+    struct StopPasses
+    {
+        u64 Node = 0;
+        u32 Today = 0;
+        u32 Yesterday = 0;
+    };
+
+    // The hours a spot's sun is looked at: those of the lifts.
+    inline constexpr u32 kSpotFrom = 9;
+    inline constexpr u32 kSpotUntil = 16;
+
+    // What the ground gives a food stop on one day (Guests::LookAtSpot).
+    struct FoodSpot
+    {
+        u32 ShadedHours = 0; // bit h: mountain or trees hide the sun at hour h
+        u32 View = 0;        // 0 (walls or trees all round) to 100 (open over most of it)
+
+        [[nodiscard]] u32 SunHours() const
+        {
+            return kSpotUntil - kSpotFrom - static_cast<u32>(std::popcount(ShadedHours));
+        }
+    };
+
+    struct KnownSpot
+    {
+        u64 Building = 0;
+        FoodSpot Spot;
     };
 
     struct DayReport
@@ -297,6 +329,10 @@ namespace Kestrel::Guests
         // the way to the nearest by safe runs only, and the way over safe runs and running
         // lifts, [tier][node]. All empty without an open food stop.
         OloEngine::TArray<SeatStop> SeatStops;
+        // What the ground gives each of them, for one day and one state of the mountain.
+        OloEngine::TArray<KnownSpot> Spots;
+        u64 SpotsRevision = ~0ull;
+        u64 SpotsDay = ~0ull;
         OloEngine::TArray<ServiceRoute> Service;
         OloEngine::TArray<ServiceRoute> ServiceAny;
         // The ski schools that can teach and a guest can walk to, and the way to the
@@ -351,9 +387,12 @@ namespace Kestrel
         i64 UnpostedFood = 0;
         OLO_SERIALIZE(Skip)
         Guests::DayReport Day;
-        // Sorted by Building. Only Missed and AtNoon are state.
+        // Sorted by Building. Only Missed, AtNoon and Meals are state.
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Guests::FoodPlace> FoodPlaces;
+        // Sorted by Node: the stops guests came to today or yesterday.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Guests::StopPasses> Passes;
 
         // The runs of the valley's coaches that guests come or go with, in the order they stop.
         OLO_SERIALIZE(Skip)

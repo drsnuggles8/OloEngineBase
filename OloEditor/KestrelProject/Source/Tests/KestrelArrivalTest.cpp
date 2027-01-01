@@ -35,6 +35,8 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -300,6 +302,97 @@ namespace Kestrel::Tests
         site.TerrainFingerprint = known;
         A::Prepare(scene);
         EXPECT_TRUE(A::Of(std::as_const(scene))) << "and read when it can be";
+    }
+
+    // What the build preview says about a spot for a hut (#2318), on the mountain the game is played on.
+    TEST(KestrelArrival, ASpotHasLessSunAndViewInTheForestUntilItIsCleared)
+    {
+        auto scene = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        scene->SetRenderingEnabled(false);
+        scene->PinGameContent();
+        scene->PrepareNewGameWorld(BareJanuary());
+        Clock::Ensure(*scene).Pacing.Speed = 0;
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto& site = *Construction::Find(std::as_const(*scene));
+
+        u32 sunny = 0, dark = 0, wide = 0, narrow = 0;
+        TArray<Construction::StandingTree> trees;
+        glm::vec2 wood{ 0.0f };
+        sizet densest = 0;
+        u32 looked = 0;
+        const auto begin = std::chrono::steady_clock::now();
+        for (f32 x = 1'500.0f; x <= 4'500.0f; x += 250.0f)
+        {
+            for (f32 z = -4'500.0f; z <= -1'000.0f; z += 250.0f)
+            {
+                const auto spot = Guests::LookAtSpot(*scene, x, z);
+                if (!spot)
+                    continue;
+                ++looked;
+                sunny += spot->SunHours() >= 6;
+                dark += spot->SunHours() <= 2;
+                wide += spot->View >= 70;
+                narrow += spot->View < 40;
+                Construction::ReadStandingTrees(*scene, site, { x, z }, 40.0f, trees);
+                if (static_cast<sizet>(trees.Num()) > densest && spot->SunHours() <= 3)
+                {
+                    densest = static_cast<sizet>(trees.Num());
+                    wood = { x, z };
+                }
+            }
+        }
+        const f64 each = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count() / std::max(looked, 1u);
+        std::cout << std::format("spots {}: sunny {} dark {} wide {} narrow {}, {:.3f} ms each, wood {} {} with {} trees\n", looked, sunny, dark, wide, narrow, each,
+                                 wood.x, wood.y, densest);
+        EXPECT_GT(looked, 100u);
+        EXPECT_GT(sunny, 0u);
+        EXPECT_GT(dark, 0u);
+        EXPECT_GT(wide, 0u);
+        EXPECT_GT(narrow, 0u);
+        ASSERT_GT(densest, 10u);
+
+        // What the preview says is what the hut or restaurant then has, though the ground under it is levelled.
+        u32 built = 0;
+        for (f32 x = 1'900.0f; x <= 4'500.0f; x += 130.0f)
+        {
+            for (f32 z = -4'000.0f; z <= -1'500.0f; z += 190.0f)
+            {
+                const bool restaurant = (built & 1u) != 0;
+                auto house = Construction::BuildingAt(ContentRef::FromId(restaurant ? "kestrel.building.restaurant" : "kestrel.building.hut"), 0, x, z);
+                const auto quote = Construction::QuotePlacement(*scene, house);
+                if (!quote.Verdict.Accepted || quote.Pads.IsEmpty())
+                    continue;
+                house.QuotedCost = quote.Cost;
+                house.Uses = quote.Required;
+                const auto promised = Guests::LookAtSpot(*scene, x, z, quote.Pads[0].Level);
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, house));
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                const auto standing = Guests::LookAtSpot(*scene, x, z);
+                ASSERT_TRUE(promised && standing);
+                EXPECT_EQ(promised->ShadedHours, standing->ShadedHours) << x << " " << z;
+                EXPECT_EQ(promised->View, standing->View) << x << " " << z;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kUndo, Construction::ObjectCommand{ site.Records.Last().Id }));
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+                ++built;
+            }
+        }
+        EXPECT_GT(built, 20u);
+        const auto before = Guests::LookAtSpot(*scene, wood.x, wood.y);
+        const std::array square{ wood + glm::vec2(-25, -25), wood + glm::vec2(25, -25), wood + glm::vec2(25, 25), wood + glm::vec2(-25, 25) };
+        auto clearing = Construction::ShapeAt(Construction::Kind::Clear, ContentRef::FromId("kestrel.work.clear"), 0, square, 0.0f);
+        clearing.QuotedCost = Construction::QuotePlacement(*scene, clearing).Cost;
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Construction::kPlace, clearing));
+        const auto after = Guests::LookAtSpot(*scene, wood.x, wood.y);
+        ASSERT_TRUE(before && after);
+        std::cout << std::format("sun {} -> {}, view {} -> {}\n", before->SunHours(), after->SunHours(), before->View, after->View);
+        EXPECT_GT(after->SunHours() * 100 + after->View, before->SunHours() * 100 + before->View) << "the trees hid it";
+        // The same whether the clearing has reached the drawn forest yet or not.
+        scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto drawn = Guests::LookAtSpot(*scene, wood.x, wood.y);
+        ASSERT_TRUE(drawn);
+        EXPECT_EQ(drawn->ShadedHours, after->ShadedHours);
+        EXPECT_EQ(drawn->View, after->View);
     }
 
     TEST(KestrelArrival, TheRoadIsThereBeforeAnythingIsBuilt)

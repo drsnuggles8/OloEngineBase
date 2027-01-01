@@ -153,9 +153,6 @@ namespace Kestrel.UI
                 ++Revision;
         }
 
-        /// <summary>Meals sold today and what they brought in, at every kitchen; null without guests.</summary>
-        internal ulong? MealsToday { get; private set; }
-
         private readonly KestrelOutlook m_Outlook = new KestrelOutlook();
         // What the HUD shows of it.
         private (bool, ulong, ulong, ulong, ulong, ulong, uint) Outlooked() =>
@@ -164,7 +161,6 @@ namespace Kestrel.UI
         internal string GuestsToExpect => m_DemandToday.HasValue && m_Outlook.Version != 0 && ClockAvailable
             ? HudFormat.GuestsToExpect(Date, (m_Outlook.TomorrowLow, m_Outlook.TomorrowHigh), (m_Outlook.SaturdayLow, m_Outlook.SaturdayHigh))
             : null;
-        internal long? FoodIncomeToday { get; private set; }
         public float? Rating { get; private set; }
         private uint? m_RatingScore; // what Rating was read from
         /// <summary>The views behind the rating (#1860), which the rating panel shows.</summary>
@@ -360,13 +356,10 @@ namespace Kestrel.UI
                 int? guests = ReadGuests();
                 bool food = guests.HasValue && GameState.ReadColumn(GuestsView, "MealsToday", ref m_GuestTotal) == 1 &&
                             GameState.ReadColumn(GuestsView, "FoodRevenueToday", ref m_FoodIncome) == 1;
-                ulong? meals = food ? m_GuestTotal[0] : (ulong?)null;
                 long? income = food ? m_FoodIncome[0] : (long?)null;
                 GuestDay today = guests.HasValue ? ReadToday(income) : null;
-                if (Guests != guests || !Equals(Today, today) || MealsToday != meals || FoodIncomeToday != income)
+                if (Guests != guests || !Equals(Today, today))
                 {
-                    MealsToday = meals;
-                    FoodIncomeToday = income;
                     Guests = guests;
                     Today = today;
                     ++Revision;

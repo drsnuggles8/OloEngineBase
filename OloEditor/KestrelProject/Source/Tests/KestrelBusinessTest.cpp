@@ -579,7 +579,7 @@ namespace Kestrel::Tests
             Steps(1);
         const u64 meals = Guests::Find(*m_Scene)->Day.Meals;
         EXPECT_GT(meals, 0u);
-        EXPECT_NE(Text("Lift Summary").find(std::format("Meals in the resort today {}", meals)), std::string::npos) << Text("Lift Summary");
+        EXPECT_NE(Text("Lift Summary").find(std::format("Meals today {}", meals)), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("m from an open stop"), std::string::npos) << Text("Lift Summary");
         EXPECT_NE(Text("Lift Summary").find("of 120 seats taken"), std::string::npos) << Text("Lift Summary");
     }

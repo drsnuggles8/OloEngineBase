@@ -15,6 +15,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Terrain/CorridorMask.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainMaterial.h"
@@ -1655,20 +1656,12 @@ namespace Kestrel::Construction
         }
     } // namespace
 
-    void ProjectForest(Scene& scene, KestrelConstructionComponent& site)
+    namespace
     {
-        auto entity = FindTerrain(scene, site);
-        if (!entity)
-            return;
-        auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
-        const ForestProjection projection{ field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp, Arrival::Of(&site) != nullptr };
-        if (!field || site.ProjectedForest == projection)
-            return;
-        TArray<ForestCorridor> corridors;
-        const auto read = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache&)
-                                     {
-            const auto& terrain = entity->GetComponent<TerrainComponent>();
-            const glm::dvec2 size(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
+        // The ground without trees, as corridors in terrain metres.
+        void CollectClearings(const Parcel& parcel, const KestrelConstructionComponent& site, TArray<ForestCorridor>& corridors)
+        {
+            const glm::dvec2 size(parcel.Terrain->m_WorldSizeX, parcel.Terrain->m_WorldSizeZ);
             const auto local = [&](glm::vec2 point)
             { return glm::dvec2(parcel.LocalUv(point)) * size; };
             // Local metres per world metre, 1 unless the terrain is scaled.
@@ -1706,7 +1699,7 @@ namespace Kestrel::Construction
                     AddStretch(local(shape.Points[i - 1]), local(shape.Points[i]), shape.HalfWidth, shape.HalfWidth, scale, corridors);
             };
             // No trees on the start valley's road, at its coach stop and in its village (#2209).
-            if (projection.Valley)
+            if (Arrival::Of(&site))
             {
                 Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
                                         {
@@ -1730,6 +1723,27 @@ namespace Kestrel::Construction
                 if (added == 0 || corridors.Num() - first != added)
                     OLO_ERROR("[Kestrel.Construction] Record {} has ground that cannot be cleared: trees stay on it.", record.Id);
             }
+        }
+
+        ForestProjection ProjectionOf(const KestrelConstructionComponent& site, const TerrainData* field)
+        {
+            return { field ? field->GetRuntimeId() : u64{ 0 }, site.EffectStamp, Arrival::Of(&site) != nullptr };
+        }
+    } // namespace
+
+    void ProjectForest(Scene& scene, KestrelConstructionComponent& site)
+    {
+        auto entity = FindTerrain(scene, site);
+        if (!entity)
+            return;
+        auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
+        const ForestProjection projection = ProjectionOf(site, field.get());
+        if (!field || site.ProjectedForest == projection)
+            return;
+        TArray<ForestCorridor> corridors;
+        const auto read = WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache&)
+                                     {
+            CollectClearings(parcel, site, corridors);
             return Verdict::Accept(); });
         if (!read.Accepted)
             return; // The terrain is not readable yet: the next step asks again.
@@ -2015,6 +2029,55 @@ namespace Kestrel::Construction
                 cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv);
             return Verdict::Accept(); });
         return cleared;
+    }
+
+    void ReadStandingTrees(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 centre, f32 reach, TArray<StandingTree>& trees)
+    {
+        // Below this a plant hides neither the sun nor the view.
+        constexpr f32 kTreeMetres = 3.0f;
+        // A spruce's crown at its foot, as a share of its height.
+        constexpr f32 kCrown = 0.14f;
+        trees.Reset();
+        const auto entity = FindTerrain(scene, site);
+        if (!entity || !entity->HasComponent<FoliageComponent>())
+            return;
+        const auto& foliage = entity->GetComponent<FoliageComponent>();
+        const auto& field = entity->GetComponent<TerrainComponent>().m_TerrainData;
+        if (!field || !foliage.m_Enabled || field->GetResolution() < 2)
+            return;
+        (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
+                         {
+            const auto& terrain = *parcel.Terrain;
+            FoliagePlacement::MaskSnapshot masks = FoliagePlacement::BorrowMasks(terrain.m_Material.get(), field.get());
+            // The same trees whether the newest clearing has reached the terrain yet or not.
+            if (site.ProjectedForest != ProjectionOf(site, field.get()))
+            {
+                masks.Clearings.Reset();
+                CollectClearings(parcel, site, masks.Clearings);
+            }
+            const glm::vec2 middle = parcel.LocalUv(centre) * parcel.Extent, around = parcel.UvReach(reach) * parcel.Extent;
+            // On the ground as nature made it: a building's levelled ground is flat enough for trees that did not
+            // stand on the slope, and they must not take the sun its preview promised.
+            TArray<FoliagePlacement::Placement> plants;
+            for (i32 layer = 0; layer < foliage.m_Layers.Num(); ++layer)
+            {
+                const FoliageLayer& species = foliage.m_Layers[layer];
+                if (!species.FollowsForest || !(species.Density > 0.0f) || species.MaxHeight < kTreeMetres)
+                    continue;
+                const f32 spacing = FoliagePlacement::SpacingForDensity(species.Density);
+                const TArray<FoliagePlacement::CellWindow> window{ { glm::uvec2(glm::max(glm::floor((middle - around) / spacing), 0.0f)),
+                                                                     glm::uvec2(glm::max(glm::ceil((middle + around) / spacing), 0.0f)) } };
+                FoliagePlacement::GenerateCells(species, static_cast<u32>(layer), ground.Heights, parcel.Resolution, masks,
+                                                parcel.Extent.x, parcel.Extent.y, terrain.m_HeightScale, window, plants);
+            }
+            for (const auto& plant : plants)
+            {
+                const f32 height = plant.m_Row.RotationHeight.y * plant.m_Row.PositionScale.w;
+                const glm::vec3 foot(parcel.Frame.Model * glm::vec4(glm::vec3(plant.m_Row.PositionScale), 1.0f));
+                if (height >= kTreeMetres && glm::distance(glm::vec2(foot.x, foot.z), centre) <= reach)
+                    trees.Add({ foot, height, kCrown * height });
+            }
+            return Verdict::Accept(); });
     }
 
     u64 ReadHeightFingerprint(const Scene& scene, const KestrelConstructionComponent& site)

@@ -399,6 +399,52 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*loaded)), "");
     }
 
+    TEST_F(KestrelConstruction, AHutIsExtendedOnItsSpotAndThatCanBeUndoneForAShortWhile)
+    {
+        const auto& site = SetupConstructionSite(*m_Scene);
+        const auto inService = [&](u64 asset)
+        { return Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, asset)->FirstDepreciationMonth != Ledger::kNoMonth; };
+        Apply(*m_Scene, C::kPlace, Request(30));
+        Apply(*m_Scene, C::kPlace, Request(100, "kestrel.building.ticket_office"));
+        ExpectRefusal(*m_Scene, C::kExtend, 2, "cannot be extended");
+        AdvanceTo(*m_Scene, 7'200);
+        EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 0u);
+        const i64 cash = Cash(*m_Scene);
+        const auto built = site.Records[0];
+
+        Apply(*m_Scene, C::kExtend, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), cash - 35'000);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green) << "it stays open";
+        EXPECT_EQ(site.Records[0].Asset, built.Asset) << "and its books go on";
+        EXPECT_EQ(site.Records[0].Center, built.Center);
+        ExpectRefusal(*m_Scene, C::kExtend, 1, "extended already");
+        EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 1u);
+
+        // The default undo takes the extension, the newest step, and leaves the hut.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{});
+        EXPECT_EQ(Cash(*m_Scene), cash);
+        EXPECT_FALSE(site.Records[0].Extended);
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 0u);
+
+        Apply(*m_Scene, C::kExtend, C::ObjectCommand{ 1 });
+        const auto digest = StateDigest::Compute(*m_Scene);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        EXPECT_EQ(StateDigest::Compute(*loaded), digest);
+        EXPECT_TRUE(C::Find(*loaded)->Records[0].Extended);
+
+        AdvanceTo(*m_Scene, 7'200 + C::kUndoSeconds);
+        EXPECT_TRUE(inService(site.Records[0].ExtensionAsset)) << "it wears from now on";
+        EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 0u);
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "has been open");
+        Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
     TEST_F(KestrelConstruction, ABuildingCanBeUndoneForAShortWhileThoughItIsOpen)
     {
         const auto& site = SetupConstructionSite(*m_Scene);

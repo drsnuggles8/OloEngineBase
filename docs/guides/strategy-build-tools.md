@@ -98,9 +98,9 @@ replacement. Undo clears it. The HUD's info panel shows it as the build date, wi
 in words (`Closed`, `Test run`, `Open`, `Closed for now`) and why it does not work.
 
 The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
-`Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
+`Lifecycle`, `Closures`, `BuiltAt`, `Extended`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 9 (version 5 introduced generic records); any other
+block is version 10 (version 5 introduced generic records); any other
 version fails the load. Buildings are one kind of [construction record](../../OloEditor/KestrelProject/docs/gameplay/construction-transactions.md#records);
 lifts, trails, grading and clearing use the same commands.
 

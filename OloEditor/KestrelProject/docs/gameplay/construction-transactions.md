@@ -159,6 +159,7 @@ The [trail tool](piste-network.md#building-a-named-trail) stages its network edi
 | `Kestrel.OpenConstruction` | `ObjectCommand` | lifts: yellow to green once the test run is complete; buildings and other kinds: red to green immediately; nothing changes for an open one; places the asset in service, which starts depreciation |
 | `Kestrel.CloseConstruction` | `ObjectCommand` | back to red; never resets the ever-opened flag |
 | `Kestrel.SetConstructionClosures` | `ClosuresCommand`: a mask of daily, weather and safety closures | temporary closures; the lifecycle stays as it is |
+| `Kestrel.ExtendConstruction` | `ObjectCommand` | a building whose content has an extension, once: capitalizes it as a second asset and gives the building its seats |
 | `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it |
 
 Unused payload fields must be zero: a building sends one point and no half width, and only a grading sends a
@@ -178,12 +179,14 @@ target height.
   during the first 15 simulated minutes, if the player has not closed it; then its asset goes into service
   (`Construction::ClockListener`). Loading a save changes no state: what was closed stays closed, and a lift whose test
   had ended before still waits for **Open**.
+- **An extension is an asset of its own** (#2318): it is paid at once, can be undone alone for its full price during the first 15 minutes,
+  and wears from then on. It becomes the newest step on the undo stack. Demolishing or replacing the building takes it along.
 - `BuiltAt` records the simulated second the record was last placed, redone or replaced; it is 0 while the
   record is undone.
 
 ## Undo is dependency-safe
 
-A step is **undoable** when it has never opened (a building: when it was built less than 15 minutes ago) and no present record relies on it. `Kestrel.UndoConstruction`
+A step is **undoable** when it has never opened (a building or an extension: when it was built less than 15 minutes ago) and no present record relies on it. `Kestrel.UndoConstruction`
 with no target undoes the newest undoable step, passing over opened steps and steps something relies on; with
 nothing undoable it is refused with the reason. A named step is undone or refused on its own. The history view
 publishes the undo stack's depth and the undoable count, and the build mode shows the undoable count.
@@ -253,7 +256,7 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 ## State views
 
 - `Kestrel.ConstructionRecords`: one row per present record with `Id`, `Kind`, `DefinitionKey`, `Center`, `Size`,
-  `Paid`, `Lifecycle`, `Closures` and `BuiltAt`. For a building, `Center` and `Size` are its box; for the other
+  `Paid`, `Lifecycle`, `Closures`, `BuiltAt` and `Extended`. For a building, `Center` and `Size` are its box; for the other
   kinds, the ground under the first point and the footprint's horizontal extent.
 - `Kestrel.ConstructionHistory`: `Undo` (the undo stack's depth), `Undoable` and `Redo`.
 - `Kestrel.ConstructionSite`: the ledger book the site pays from.

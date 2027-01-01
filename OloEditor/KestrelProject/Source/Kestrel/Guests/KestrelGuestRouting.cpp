@@ -4,6 +4,8 @@
 
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Lifts/KestrelLiftWind.h"
@@ -15,7 +17,9 @@
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
 
+#include "OloEngine/Atmosphere/Ephemeris.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
@@ -195,7 +199,7 @@ namespace Kestrel::Guests
                     const u32 stop = NodeIndex(cache, id);
                     if (stop == kUnreachable)
                         continue;
-                    cache.SeatStops.Add({ record.Id, stop, seats("SeatsInside"), seats("SeatsTerrace") });
+                    cache.SeatStops.Add({ record.Id, stop, seats(record.Extended ? "ExtendedSeatsInside" : "SeatsInside"), seats("SeatsTerrace") });
                     if (cache.Service.IsEmpty())
                     {
                         cache.Service.SetNum(nodes * static_cast<i32>(kTiers));
@@ -776,6 +780,156 @@ namespace Kestrel::Guests
         return {};
     }
 
+    std::optional<FoodSpot> LookAtSpot(const Scene& scene, f32 x, f32 z, std::optional<f32> floor)
+    {
+        // Metres: where somebody sitting there has their eyes, how far a tree still hides the sun or the view
+        // from them, and how close one would stand in the building.
+        constexpr f32 kEyes = 1.5f, kTrees = 100.0f, kOwnGround = 9.0f;
+        constexpr f32 kViewTrees = 60.0f;
+        constexpr std::array<f32, 12> kAway{ 30, 60, 100, 160, 250, 400, 600, 850, 1'200, 1'700, 2'400, 3'400 };
+        // Where on the terrace its sun is looked for.
+        constexpr std::array<glm::vec2, 5> kSeats{ { { 0, 0 }, { 4, 0 }, { -4, 0 }, { 0, 4 }, { 0, -4 } } };
+        constexpr u32 kLooks = 16;      // directions of the view
+        constexpr f32 kFullView = 0.7f; // the part of them that is all a slope can give
+
+        const auto* site = Construction::Find(scene);
+        if (!site || !std::isfinite(x) || !std::isfinite(z))
+            return std::nullopt;
+        const glm::vec2 here(x, z);
+        TArray<Construction::StandingTree> trees;
+        Construction::ReadStandingTrees(scene, *site, here, kTrees, trees);
+
+        const auto geo = GeoReference::Find(scene);
+        const auto* clock = Clock::Find(scene);
+        EphemerisInputs solar;
+        if (clock)
+            solar.DayOfYear = static_cast<i32>(std::min(Calendar::DateOf(clock->State.Now, Clock::ConfigOf(*clock)).DayOfYear, 365u));
+        if (geo)
+        {
+            solar.LatitudeDegrees = geo->Reference.LatitudeDegrees;
+            solar.NorthOffsetDegrees = geo->Reference.NorthOffsetDegrees;
+            solar.MirrorAzimuth = geo->Reference.MirrorAzimuth;
+        }
+
+        FoodSpot spot;
+        bool known = false;
+        (void)Construction::WithGroundHeights(
+            scene, *site, Construction::TerrainRead::Preview,
+            [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+            {
+                const auto ground = height(here);
+                if (!ground)
+                    return;
+                known = true;
+                const f32 eyes = floor.value_or(*ground) + kEyes;
+                // The steepest the ground rises towards `way`, metres a metre.
+                const auto horizon = [&](glm::vec2 way)
+                {
+                    f32 steepest = -1.0f;
+                    for (const f32 away : kAway)
+                    {
+                        if (const auto there = height(here + way * away))
+                            steepest = std::max(steepest, (*there - eyes) / away);
+                    }
+                    return steepest;
+                };
+                // Whether a line from `from`, rising `slope` metres a metre towards `way`, meets a tree within `reach`.
+                const auto meetsTree = [&](glm::vec2 from, glm::vec2 way, f32 slope, f32 reach)
+                {
+                    return std::ranges::any_of(trees, [&](const Construction::StandingTree& tree)
+                                               {
+                        const glm::vec2 foot(tree.Foot.x, tree.Foot.z);
+                        const glm::vec2 to = foot - from;
+                        const f32 along = glm::dot(to, way);
+                        if (!(along > 0.0f) || along > reach || glm::distance(foot, here) < kOwnGround)
+                            return false;
+                        // A crown narrows from its foot to its top.
+                        const f32 up = (eyes + along * slope - tree.Foot.y) / tree.Height;
+                        return up < 1.0f && std::abs(to.x * way.y - to.y * way.x) < tree.Crown * (1.0f - std::max(up, 0.0f)); });
+                };
+                for (u32 hour = kSpotFrom; hour < kSpotUntil; ++hour)
+                {
+                    solar.TimeOfDayHours = static_cast<f32>(hour) + 0.5f;
+                    const glm::vec3 sun = Ephemeris::ComputeSunMoon(solar).SunDirection;
+                    const f32 flat = glm::length(glm::vec2(sun.x, sun.z));
+                    bool shaded = !(sun.y > 0.0f);
+                    if (!shaded && flat > 1.0e-3f)
+                    {
+                        const glm::vec2 way = glm::vec2(sun.x, sun.z) / flat;
+                        const f32 slope = sun.y / flat;
+                        shaded = horizon(way) > slope ||
+                                 std::ranges::count_if(kSeats, [&](glm::vec2 seat)
+                                                       { return meetsTree(here + seat, way, slope, kTrees); }) > static_cast<std::ptrdiff_t>(kSeats.size() / 2);
+                    }
+                    if (shaded)
+                        spot.ShadedHours |= 1u << hour;
+                }
+                // Nothing of a direction in which the ground rises more than a third, all of it where it falls away.
+                f32 seen = 0.0f;
+                for (u32 look = 0; look < kLooks; ++look)
+                {
+                    const f32 angle = static_cast<f32>(look) * (glm::two_pi<f32>() / static_cast<f32>(kLooks));
+                    const glm::vec2 way(std::cos(angle), std::sin(angle));
+                    if (!meetsTree(here, way, 0.0f, kViewTrees))
+                        seen += std::clamp((0.35f - horizon(way)) / 0.5f, 0.0f, 1.0f);
+                }
+                spot.View = static_cast<u32>(std::lround(100.0f * std::min(1.0f, seen / (kFullView * static_cast<f32>(kLooks)))));
+            });
+        return known ? std::optional(spot) : std::nullopt;
+    }
+
+    const FoodSpot* SpotOf(const RoutingCache& cache, u64 building)
+    {
+        const auto found = std::ranges::find(cache.Spots, building, &KnownSpot::Building);
+        return found != cache.Spots.end() ? &found->Spot : nullptr;
+    }
+
+    u64 PassesNear(const Scene& scene, f32 x, f32 z)
+    {
+        const auto* guests = Find(scene);
+        const auto* network = PisteNetwork::Find(scene);
+        if (!guests || !network || guests->Passes.IsEmpty())
+            return 0;
+        u64 today = 0, yesterday = 0;
+        for (const auto& [id, squared] : StopsAround(*network, x, z, [](PisteNetwork::ElementKind, u64)
+                                                     { return true; }))
+        {
+            const auto passes = std::ranges::find(guests->Passes, id, &StopPasses::Node);
+            if (passes == guests->Passes.end())
+                continue;
+            today += passes->Today;
+            yesterday += passes->Yesterday;
+        }
+        return std::max(today, yesterday);
+    }
+
+    namespace
+    {
+        // What the ground gives the open food stops today. Once a day and after every change on the
+        // mountain: a clearing lets the sun in. Ground that cannot be read yet is asked again.
+        void RefreshSpots(const Scene& scene, RoutingCache& cache, u64 construction, u64 at)
+        {
+            const u64 day = at / 86'400;
+            if (cache.SpotsRevision != construction || cache.SpotsDay != day)
+            {
+                cache.Spots.Reset();
+                cache.SpotsRevision = construction;
+                cache.SpotsDay = day;
+            }
+            const auto* site = Construction::Find(scene);
+            for (const SeatStop& stop : cache.SeatStops)
+            {
+                if (!site || SpotOf(cache, stop.Building))
+                    continue;
+                const auto record = std::ranges::find(site->Records, stop.Building, &Construction::Record::Id);
+                if (record == site->Records.end())
+                    continue;
+                if (const auto spot = LookAtSpot(scene, record->Center.x, record->Center.z))
+                    cache.Spots.Add({ stop.Building, *spot });
+            }
+        }
+    } // namespace
+
     void RefreshRouting(const Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen)
     {
         const u64 network = PisteNetwork::RevisionOf(scene);
@@ -816,11 +970,15 @@ namespace Kestrel::Guests
         cache.Phase = static_cast<u8>(Calendar::PhaseAt(at, clock ? Clock::ConfigOf(*clock) : CalendarConfig{}));
         if (cache.Valid && cache.NetworkRevision == network && cache.ConstructionRevision == construction && cache.Content == fingerprint &&
             cache.LiftKey == liftKey)
+        {
+            RefreshSpots(scene, cache, construction, at);
             return;
+        }
         Build(scene, cache, at, patrol);
         cache.NetworkRevision = network;
         cache.ConstructionRevision = construction;
         cache.Content = fingerprint;
         cache.LiftKey = liftKey;
+        RefreshSpots(scene, cache, construction, at);
     }
 } // namespace Kestrel::Guests

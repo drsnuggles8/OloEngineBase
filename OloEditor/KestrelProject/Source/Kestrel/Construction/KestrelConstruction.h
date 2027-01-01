@@ -44,9 +44,10 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kClose = "Kestrel.CloseConstruction";
     inline constexpr std::string_view kSetClosures = "Kestrel.SetConstructionClosures";
     inline constexpr std::string_view kModify = "Kestrel.ModifyConstruction";
+    inline constexpr std::string_view kExtend = "Kestrel.ExtendConstruction";
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
     // One row per present record: Id, Kind, DefinitionKey, Center, Size, Paid,
-    // Lifecycle, Closures, BuiltAt.
+    // Lifecycle, Closures, BuiltAt, Extended.
     inline constexpr std::string_view kRecordsView = "Kestrel.ConstructionRecords";
     // One row: Undo (entries on the undo stack), Undoable (those an undo could
     // still reverse: never opened or, for a building, built less than kUndoSeconds ago,
@@ -214,6 +215,8 @@ namespace Kestrel::Construction
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
+    // Whether its extension can still be undone for its full price (kUndoSeconds). An undo then takes that, not the building.
+    [[nodiscard]] bool CanStillUndoExtension(const OloEngine::Scene& scene, const Record& record);
     // Whether taking it away is an undo, for its full price: it never opened, or it is a building of the last kUndoSeconds.
     [[nodiscard]] bool GivesMoneyBack(const OloEngine::Scene& scene, const Record& record);
     // Opens a lift when its test ends, and puts a building into service once it can no longer be undone.

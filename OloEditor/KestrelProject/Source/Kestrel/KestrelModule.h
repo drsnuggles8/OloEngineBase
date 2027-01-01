@@ -52,5 +52,6 @@ namespace Kestrel
     // 23: lifts 4 (a lift's speed in wind, and when each rider on its line got on, #1864).
     // 25: names 1 (the player's names for lifts, pistes and buildings, #2286). 24 is
     //     another branch's.
-    inline constexpr u32 kSaveVersion = 25;
+    // 26: construction 10 and guests 6 (a hut's extension, its own meals, who came past a stop, #2318).
+    inline constexpr u32 kSaveVersion = 26;
 } // namespace Kestrel
