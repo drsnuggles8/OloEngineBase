@@ -754,7 +754,7 @@ namespace Kestrel
             ulong caught = 0;
             if (open)
             {
-                caught = Catch(ref pointer, m_Line.Count > 0 ? m_Line[0].Join : 0);
+                caught = Catch(ref pointer, m_Line.Count > 0 ? m_Line[0] : null);
                 if (!click && handle < 0 && m_Line.Count > 0 && TrailDrawing.Distance(pointer, Last.Position) > 3)
                     live = pointer;
             }
@@ -770,18 +770,26 @@ namespace Kestrel
         {
             ulong caught = 0;
             if (m_Selected == 0 || m_Selected == m_Line.Count - 1)
-                caught = Catch(ref pointer, m_Line.Count > 1 ? m_Line[m_Line.Count - 1 - m_Selected].Join : 0);
+                caught = Catch(ref pointer, m_Line.Count > 1 ? m_Line[m_Line.Count - 1 - m_Selected] : null);
             if (TrailDrawing.Distance(pointer, Selected.Position) > 0.05f || caught != Selected.Join)
                 Place(pointer, caught, true);
             return 0;
         }
 
-        // The station or point beside the pointer, but not the one the other end already holds.
-        private ulong Catch(ref Vector3 pointer, ulong other)
+        // A join with this bit is a place along an existing piste (kCorridorSnapFlag), not a station or point.
+        private const ulong AlongPiste = 1ul << 63;
+        // Two ends on the same piste stand at least this far apart.
+        private const float ApartOnPiste = 25;
+
+        // The station, point or piste beside the pointer, but not what the other end already holds. Both ends may be on one
+        // piste, a loop beside it, when they are not at the same place.
+        private ulong Catch(ref Vector3 pointer, Point other)
         {
             Vector3 place = pointer;
             ulong caught = InternalCalls.Trail_GetSnap(ref place, m_Edit);
-            if (caught == 0 || caught == other)
+            bool samePlace = other != null && caught == other.Join &&
+                             ((caught & AlongPiste) == 0 || TrailDrawing.Distance(place, other.Position) < ApartOnPiste);
+            if (caught == 0 || samePlace)
                 return 0;
             pointer = m_CaughtPlace = place;
             return caught;

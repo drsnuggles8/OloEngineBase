@@ -429,6 +429,22 @@ namespace Kestrel::Arrival
         return seconds && *seconds <= Tuning::kWalkLimitSeconds;
     }
 
+    Point DoorOf(const Construction::Record& record)
+    {
+        const f64 x = record.Center.x * 100.0, z = record.Center.z * 100.0;
+        // Turned by the player: before its front (+Z at heading 0). Otherwise on the side of the coach stop.
+        if (!OloEngine::Math::BitwiseEqual(record.TargetHeight, 0.0f))
+        {
+            const f64 out = 50.0 * record.Size.z + 150.0, heading = record.TargetHeight;
+            return { static_cast<i32>(std::lround(x + std::sin(heading) * out)), static_cast<i32>(std::lround(z + std::cos(heading) * out)) };
+        }
+        const f64 dx = Places::kStop.X - x, dz = Places::kStop.Z - z;
+        const f64 away = std::sqrt(dx * dx + dz * dz);
+        const f64 reach = 50.0 * std::max(record.Size.x, record.Size.z) + 150.0;
+        const f64 share = away > reach ? reach / away : 0.0;
+        return { static_cast<i32>(std::lround(x + dx * share)), static_cast<i32>(std::lround(z + dz * share)) };
+    }
+
     std::optional<Point> OfficeOnTheWay(const Scene& scene, const Valley& valley, Point from, Point station)
     {
         const auto* site = Construction::Find(scene);
@@ -444,23 +460,7 @@ namespace Kestrel::Arrival
             const auto gate = Construction::QueryAvailability(scene, record.Id);
             if (!gate || !gate->AcceptsOrdinaryGuests())
                 continue;
-            // One door: on the side of the coach stop at default heading, or on the rotated front (+Z) face when turned.
-            const f64 x = record.Center.x * 100.0, z = record.Center.z * 100.0;
-            Point door;
-            if (!OloEngine::Math::BitwiseEqual(record.TargetHeight, 0.0f))
-            {
-                const f64 reach = 50.0 * record.Size.z + 150.0;
-                const f64 h = static_cast<f64>(record.TargetHeight);
-                door = { static_cast<i32>(std::lround(x + std::sin(h) * reach)), static_cast<i32>(std::lround(z + std::cos(h) * reach)) };
-            }
-            else
-            {
-                const f64 dx = Places::kStop.X - x, dz = Places::kStop.Z - z;
-                const f64 away = std::sqrt(dx * dx + dz * dz);
-                const f64 reach = 50.0 * std::max(record.Size.x, record.Size.z) + 150.0;
-                const f64 share = away > reach ? reach / away : 0.0;
-                door = { static_cast<i32>(std::lround(x + dx * share)), static_cast<i32>(std::lround(z + dz * share)) };
-            }
+            const Point door = DoorOf(record);
             const auto there = WalkSeconds(valley, from, door);
             const auto on = there && *there <= least ? WalkSeconds(valley, door, station) : std::nullopt;
             if (on && *there + *on <= least && (!best || *there + *on < least))

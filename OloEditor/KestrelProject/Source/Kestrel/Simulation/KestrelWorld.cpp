@@ -318,6 +318,12 @@ namespace Kestrel::World
             return site ? site->TestDurationSeconds : 0u;
         }
 
+        f32 ReadTestProgress(u64 id)
+        {
+            const auto* scene = ScriptEngine::GetSceneContext();
+            return scene ? TestProgress(*scene, id) : 0.0f;
+        }
+
         // The size UIRenderer draws an authored font size at, after the player's UI
         // text scale and minimum size, so a script can lay labels out at that size.
         f32 ResolveUiFontSize(f32 authoredFontSize)
@@ -404,6 +410,28 @@ namespace Kestrel::World
             return { { "world_seed", std::to_string(simulation.WorldSeed) }, { "rng_seeded", simulation.RngSeeded }, { "domains", domains } };
         }
     } // namespace
+
+    f32 TestProgress(const Scene& scene, u64 recordId)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site || !recordId)
+            return 0.0f;
+        const auto found = std::ranges::find(site->Records, recordId, &Construction::Record::Id);
+        if (found == site->Records.end() || !found->Present || found->Status != Construction::Lifecycle::Yellow)
+            return 0.0f;
+        const auto* clock = Clock::Find(scene);
+        f64 now = static_cast<f64>(Clock::Now(scene));
+        if (clock)
+        {
+            const u64 tickMicros = static_cast<u64>(Clock::ConfigOf(*clock).TickSeconds) * 1'000'000ull;
+            const f64 owed = static_cast<f64>(std::min(clock->Pacing.OwedMicroseconds, tickMicros)) / 1'000'000.0;
+            now += owed;
+        }
+        const f64 remaining = std::max(0.0, static_cast<f64>(found->TestReadyAt) - now);
+        if (site->TestDurationSeconds == 0)
+            return remaining <= 0.0 ? 1.0f : 0.0f;
+        return static_cast<f32>(std::clamp(1.0 - remaining / static_cast<f64>(site->TestDurationSeconds), 0.0, 1.0));
+    }
 
     static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
     static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
@@ -554,6 +582,7 @@ namespace Kestrel::World
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetWalk", reinterpret_cast<const void*>(&ReadWalk));
         registry.AddScriptBinding("Kestrel.InternalCalls::Guests_GetToleratedWaitMinutes", reinterpret_cast<const void*>(&ReadToleratedWaitMinutes));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestDuration", reinterpret_cast<const void*>(&ReadTestDuration));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetTestProgress", reinterpret_cast<const void*>(&ReadTestProgress));
         registry.AddScriptBinding("Kestrel.InternalCalls::Ui_GetRenderedFontSize", reinterpret_cast<const void*>(&ResolveUiFontSize));
 #endif
         GameReplayHooks hooks;

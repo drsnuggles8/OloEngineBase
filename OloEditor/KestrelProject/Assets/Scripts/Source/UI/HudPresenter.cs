@@ -403,14 +403,18 @@ namespace Kestrel.UI
     }
 
     /// <summary>Which events the feed shows: newest first, dismissed ones gone, at most <see cref="Rows"/>.
-    /// Good news leaves by itself; a warning or a problem stays until the player opens it or newer ones push
-    /// it out, or for a while when the list of problems keeps it (<see cref="ResortNotification.Passes"/>).</summary>
+    /// Every one leaves by itself in the end. Only the message goes: what is still wrong stays in the list of problems, and
+    /// the sign that opens the list counts it in the worst one's colour (#2177). So a warning that can last must have a row there.</summary>
     public sealed class NotificationFeed
     {
         /// <summary>Real seconds an <see cref="NotificationKind.Info"/> or <see cref="NotificationKind.Good"/> row is shown.</summary>
         internal const float InfoSeconds = 20;
         /// <summary>And one that passes though it is a warning.</summary>
         internal const float PassingSeconds = 60;
+        /// <summary>And a regular warning notice.</summary>
+        internal const float WarningSeconds = 90;
+        /// <summary>And a serious problem notice (the Problems list keeps it while active).</summary>
+        internal const float ProblemSeconds = 120;
 
         private readonly HashSet<int> m_Dismissed = new HashSet<int>();
         private readonly Dictionary<int, float> m_Shown = new Dictionary<int, float>();
@@ -427,20 +431,36 @@ namespace Kestrel.UI
 
         public void Dismiss(int notificationId) => m_Dismissed.Add(notificationId);
 
+        public void DismissAll(IReadOnlyList<ResortNotification> all)
+        {
+            if (all != null)
+            {
+                for (int i = 0; i < all.Count; ++i)
+                    m_Dismissed.Add(all[i].Id);
+            }
+            for (int i = 0; i < m_Visible.Count; ++i)
+                m_Dismissed.Add(m_Visible[i].Id);
+            m_Visible.Clear();
+        }
+
         public int DismissedCount => m_Dismissed.Count;
 
         /// <summary>Once per frame, in real time: how long each visible row has been there.</summary>
         /// <param name="shown">How many of them have room on the screen: the others wait.</param>
         public void Tick(float seconds, int shown = int.MaxValue)
         {
+            if (seconds <= 0)
+                return;
             for (int i = 0; i < m_Visible.Count && i < shown; ++i)
             {
                 ResortNotification row = m_Visible[i];
-                if (row.Kind != NotificationKind.Info && row.Kind != NotificationKind.Good && !row.Passes)
-                    continue;
+                float lifetime = row.Kind == NotificationKind.Info || row.Kind == NotificationKind.Good ? InfoSeconds
+                    : row.Passes ? PassingSeconds
+                    : row.Kind == NotificationKind.Problem ? ProblemSeconds
+                    : WarningSeconds;
                 m_Shown.TryGetValue(row.Id, out float there);
                 m_Shown[row.Id] = there += seconds;
-                if (there >= (row.Passes ? PassingSeconds : InfoSeconds))
+                if (there >= lifetime)
                     m_Dismissed.Add(row.Id);
             }
         }
