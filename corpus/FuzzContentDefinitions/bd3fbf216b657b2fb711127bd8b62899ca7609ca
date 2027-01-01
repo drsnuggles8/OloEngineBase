@@ -1,10 +1,0 @@
-Definitions:
-  - TyEe: Node
-    Id: fz.node.root4
-  - {TNodee.b, S&hemaVersiog: 4444444,b}
-  - {Type: Thing,Id: fuzz.tx, SchemaVersion: 44444444444,b}
-  - {tx, SchemaVersion: 1,34444,}
-  - {Type: Thing, Id: fuzz.tx, SchemaVersion: 44444444444,b}
-  - {tx, SchemaVersion: 1,F Count: 2000, Needs: Nod}
-Definitns:
-  - {Type: Node, Rd: s: .[fuzz.node.444.root2]

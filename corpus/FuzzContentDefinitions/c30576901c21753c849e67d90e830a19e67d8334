@@ -1,10 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.rt
-    Schemarsio    ht: fuzz.node.roit2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVerÿsion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schemaitions:
-  - {Type: Node, Id: fuzz.node.root, Sÿfter: [fuzz.node.b]}
-D¥.n¥¥¥
