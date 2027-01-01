@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelFootLinks.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Names/KestrelNames.h"
@@ -336,6 +337,7 @@ namespace Kestrel::Problems
                 const auto* lift = reading.Machines ? Lifts::FindLift(*reading.Machines, id) : nullptr;
                 return lift && Lifts::StatusAt(reading.World, *lift, reading.Now).Cause == Lifts::StopCause::None;
             };
+            const auto onFoot = Guests::FootLinksOf(reading.World, *reading.Ways);
             TArray<PisteNetwork::Id> arrivals;
             const auto walk = [&](bool onward)
             {
@@ -350,6 +352,13 @@ namespace Kestrel::Problems
                         const PisteNetwork::Id next = onward ? segment.To : segment.From;
                         // A piste to a closed station is closed to guests too.
                         if (passable(id, segment) && usable(segment.ConstructionObject) && usable(nodes.at(next).ConstructionObject) && seen.insert(next).second)
+                            pending.Add(next);
+                    }
+                    for (const auto& link : onFoot)
+                    {
+                        const PisteNetwork::Id next = onward ? link.To : link.From;
+                        if ((onward ? link.From : link.To) == pending[i] && usable(nodes.at(next).ConstructionObject) &&
+                            (through == Through::Built || through == Through::Opened || !Guests::IsTooDeep(reading.World, link)) && seen.insert(next).second)
                             pending.Add(next);
                     }
                 }
@@ -374,6 +383,15 @@ namespace Kestrel::Problems
                 const auto& segment = entry.second;
                 return segment.ConstructionObject == record && std::ranges::any_of(stations, [&](const auto& station)
                                                                                     { return station.second.There.contains(segment.From) && (!home || station.second.Home.contains(segment.To)); }); });
+        }
+
+        // Whether guests ride any lift now and get home from it.
+        bool HasRound(const Reading& reading)
+        {
+            const auto& stations = StationsOf(reading, Through::Usable);
+            return !stations.empty() && std::ranges::any_of(reading.Ways->GetGraph().Segments, [&](const auto& entry)
+                                                            { return entry.second.Kind == PisteNetwork::SegmentKind::Lift && stations.begin()->second.There.contains(entry.second.From) &&
+                                                                     stations.begin()->second.Home.contains(entry.second.To); });
         }
 
         // What the place of a lift or piste in the network lacks.
@@ -417,6 +435,7 @@ namespace Kestrel::Problems
             FoodReach& food = reading.Food.emplace();
             const auto& graph = reading.Ways->GetGraph();
             const auto& nodes = reading.Ways->GetNodes();
+            const auto onFoot = Guests::FootLinksOf(reading.World, *reading.Ways);
             std::map<u64, bool> ownerUsable;
             const auto usable = [&](u64 owner)
             {
@@ -453,6 +472,11 @@ namespace Kestrel::Problems
                         const auto& segment = graph.Segments.at(into);
                         if (usable(segment.ConstructionObject) && take(segment.From))
                             pending.Add(segment.From);
+                    }
+                    for (const auto& link : onFoot)
+                    {
+                        if (link.To == pending[i] && !Guests::IsTooDeep(reading.World, link) && take(link.From))
+                            pending.Add(link.From);
                     }
                 }
             };
@@ -496,12 +520,20 @@ namespace Kestrel::Problems
                 stopped->Why = FString(Lifts::Describe(status, record.Closures));
                 Add(out, std::move(stopped));
             }
+            // An open lift that carries nobody while the others do: the list says so and why. Before the first
+            // snow every lift waits, and that is said once.
+            if (place.Shut && place.Lacks && place.Lacks->Level == Level::Expected && HasRound(reading))
+            {
+                place.Lacks->Level = Level::Note;
+                place.Lacks->What = FString("carries nobody: its pistes lack snow");
+            }
+            const bool lacks = place.Lacks.has_value();
             if (place.Shut)
                 Add(out, std::move(place.Lacks));
             if (!lift)
                 return;
             // Whether guests in this lift's area can reach any open food building over open lifts and pistes.
-            if (reading.Phase != OperatingPhase::OffSeason && reading.Site && reading.Ways && !place.Lacks)
+            if (reading.Phase != OperatingPhase::OffSeason && reading.Site && reading.Ways && !lacks)
             {
                 const auto& segments = reading.Ways->GetGraph().Segments;
                 const FoodReach& food = FoodReachOf(reading);
@@ -947,6 +979,55 @@ namespace Kestrel::Problems
         return Unnamed();
     }
 
+    std::string OnFootFrom(const Scene& scene, u64 record)
+    {
+        const auto* site = Construction::Find(scene);
+        const auto* network = PisteNetwork::Find(scene);
+        if (!site || !network)
+            return {};
+        const auto* guests = Guests::Find(scene);
+        const bool known = guests && guests->Routing.FootNetwork == PisteNetwork::RevisionOf(scene) && guests->Routing.FootConstruction == site->Revision;
+        const auto links = known ? guests->Routing.FootLinks : Guests::FootLinksOf(scene, *network);
+        const auto& graph = network->GetGraph();
+        // Either station of a lift, or where a piste leads to.
+        const auto belongs = [&](PisteNetwork::Id node)
+        {
+            const auto& edges = graph.Nodes.at(node);
+            return std::ranges::any_of(edges.Incoming, [&](PisteNetwork::Id id)
+                                       { return graph.Segments.at(id).ConstructionObject == record; }) ||
+                   std::ranges::any_of(edges.Outgoing, [&](PisteNetwork::Id id)
+                                       { return graph.Segments.at(id).Kind == PisteNetwork::SegmentKind::Lift && graph.Segments.at(id).ConstructionObject == record; });
+        };
+        // What a way ends at: the lift that starts there, else the pistes that do.
+        std::vector<u64> there;
+        for (const auto& link : links)
+        {
+            if (!belongs(link.From))
+                continue;
+            const auto& begins = graph.Nodes.at(link.To).Outgoing;
+            const bool lift = std::ranges::any_of(begins, [&](PisteNetwork::Id id)
+                                                  { return graph.Segments.at(id).Kind == PisteNetwork::SegmentKind::Lift; });
+            for (const PisteNetwork::Id id : begins)
+            {
+                const auto& segment = graph.Segments.at(id);
+                if ((segment.Kind == PisteNetwork::SegmentKind::Lift) == lift && segment.ConstructionObject != 0 && segment.ConstructionObject != record &&
+                    !std::ranges::contains(there, segment.ConstructionObject))
+                    there.push_back(segment.ConstructionObject);
+            }
+        }
+        std::string names;
+        for (sizet i = 0; i < there.size(); ++i)
+        {
+            const auto found = std::ranges::find(site->Records, there[i], &Construction::Record::Id);
+            if (found == site->Records.end() || !found->Present)
+                continue;
+            names += names.empty() ? "" : i + 1 == there.size() ? " and "
+                                                               : ", ";
+            names += Names::Of(scene, *found);
+        }
+        return names.empty() ? names : std::format("Guests walk from here to {}", names);
+    }
+
     std::optional<Problem> Of(World::Link link, bool lift, bool lacksSnow, bool guns)
     {
         switch (link)
@@ -1296,6 +1377,12 @@ namespace Kestrel::Problems
             return scene ? Rows(About(*scene, record)) : nullptr;
         }
 
+        MonoString* ScriptGetOnFoot(u64 record)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            return scene ? ScriptText::ToMono(OnFootFrom(*scene, record)) : nullptr;
+        }
+
         // Mirrored by ProblemText in Assets/Scripts/Source/UI/ProblemList.cs.
         enum class Text : u32
         {
@@ -1346,6 +1433,7 @@ namespace Kestrel::Problems
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Problems_GetList", reinterpret_cast<const void*>(&ScriptGetList));
         registry.AddScriptBinding("Kestrel.InternalCalls::Problems_GetAbout", reinterpret_cast<const void*>(&ScriptGetAbout));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Problems_GetOnFoot", reinterpret_cast<const void*>(&ScriptGetOnFoot));
         registry.AddScriptBinding("Kestrel.InternalCalls::Problems_GetWords", reinterpret_cast<const void*>(&ScriptGetWords));
 #endif
     }

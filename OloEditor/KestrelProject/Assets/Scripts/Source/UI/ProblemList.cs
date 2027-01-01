@@ -13,6 +13,9 @@ namespace Kestrel
         // What one construction record does not do, in the same rows.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Problems_GetAbout(ulong record);
+        // The lifts and pistes guests walk to from this one (Problems::OnFootFrom), or empty.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Problems_GetOnFoot(ulong record);
         // A published state value in the module's words (ProblemText).
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Problems_GetWords(uint text, uint value, float metres);

@@ -175,6 +175,9 @@ namespace Kestrel::Problems
     // Everything a construction record does not do, why it is so first. Empty for one that
     // works, or that is not there.
     [[nodiscard]] OloEngine::TArray<Problem> About(const OloEngine::Scene& scene, u64 record);
+    // The lifts and pistes guests walk to from this one, skis on the shoulder (Guests::FootLinksOf), in one
+    // sentence for its panel. Empty where there are none.
+    [[nodiscard]] std::string OnFootFrom(const OloEngine::Scene& scene, u64 record);
     // The list: nothing Expected, equal causes in one row, the worst first.
     [[nodiscard]] OloEngine::TArray<Problem> Collect(const OloEngine::Scene& scene);
 
