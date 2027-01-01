@@ -263,7 +263,7 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 
 ## State views
 
-- `Kestrel.ConstructionRecords`: one row per present record with `Id`, `Kind`, `DefinitionKey`, `Center`, `Size`,
+- `Kestrel.ConstructionRecords`: one row per present record with `Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Heading` (radians, a turned building),
   `Paid`, `Lifecycle`, `Closures` and `BuiltAt`. For a building, `Center` and `Size` are its box; for the other
   kinds, the ground under the first point and the footprint's horizontal extent.
 - `Kestrel.ConstructionHistory`: `Undo` (the undo stack's depth), `Undoable` and `Redo`.

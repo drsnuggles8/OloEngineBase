@@ -97,7 +97,7 @@ Each building records `BuiltAt`, the simulated second of its last build: placeme
 replacement. Undo clears it. The HUD's info panel shows it as the build date, with the lifecycle
 in words (`Closed`, `Test run`, `Open`, `Closed for now`) and why it does not work.
 
-The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Paid`,
+The module publishes `Kestrel.ConstructionRecords` (`Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Heading`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Undoable`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
 block is version 9 (version 5 introduced generic records); any other
