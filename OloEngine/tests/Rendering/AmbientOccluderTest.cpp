@@ -13,9 +13,11 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <numbers>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace OloEngine;
@@ -99,14 +101,14 @@ TEST(AmbientOccluder, ARoofAndAWallKeepTheirOwnLight)
     const glm::vec3 half(4.0f, 3.5f, 3.0f);
     EXPECT_NEAR(AmbientOccluders::BoxOcclusion({ 0.0f, 3.6f, 0.0f }, { 0, 1, 0 }, half), 0.0f, 1e-3f);
     EXPECT_NEAR(AmbientOccluders::BoxOcclusion({ 4.05f, 0.0f, 0.0f }, { 1, 0, 0 }, half), 0.0f, 1e-3f);
-    EXPECT_EQ(AmbientOccluders::BoxOcclusion({ 1.0f, 0.0f, 0.0f }, { 0, 1, 0 }, half), 0.0f); // inside
+    EXPECT_FLOAT_EQ(AmbientOccluders::BoxOcclusion({ 1.0f, 0.0f, 0.0f }, { 0, 1, 0 }, half), 0.0f); // inside
 }
 
 TEST(AmbientOccluder, AShadeEndsWithoutAnEdge)
 {
     const f32 half = 3.5f;
     const f32 reach = 2.0f * half * AmbientOccluders::kReachPerHeight;
-    EXPECT_EQ(AmbientOccluders::Reach(0.0f, half), 1.0f);
+    EXPECT_FLOAT_EQ(AmbientOccluders::Reach(0.0f, half), 1.0f);
     EXPECT_NEAR(AmbientOccluders::Reach(reach, half), 0.0f, 1e-6f);
     for (f32 at = 0.0f; at < reach; at += 0.05f)
         EXPECT_LT(AmbientOccluders::Reach(at, half) - AmbientOccluders::Reach(at + 0.05f, half), 0.02f) << at;
@@ -146,6 +148,53 @@ TEST(AmbientOccluder, TheLargestInThePictureAreKeptAndNobodyPops)
     }
 }
 
+// One box more than there is room for takes a little shade from the smallest, not all shade from everybody.
+TEST(AmbientOccluder, OneBoxTooManyIsNoJump)
+{
+    constexpr u32 kRoom = AmbientOccluders::kMaxBoxes;
+    constexpr u32 kFull = kRoom - AmbientOccluders::kFadingBoxes;
+    // The density of each box of `boxes`, 0 for one that is left out.
+    const auto densities = [](const std::vector<AmbientOccluder>& boxes)
+    {
+        std::vector<AmbientOccluders::Packed> packed;
+        AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), glm::mat4(1.0f), glm::vec3(0.0f), kRoom, packed);
+        std::vector<f32> shown(boxes.size(), 0.0f);
+        for (const auto& box : packed)
+        {
+            for (sizet i = 0; i < boxes.size(); ++i)
+            {
+                if (glm::distance(glm::vec3(box.CenterDensity), boxes[i].Center) < 1e-3f)
+                    shown[i] = box.CenterDensity.w;
+            }
+        }
+        return shown;
+    };
+    // On a circle round the eye all look equally large. In the crowd whoever comes next stands nearer than all before.
+    const auto onCircle = [](u32 i)
+    { return glm::vec3(50.0f * std::cos(static_cast<f32>(i) * 0.018f), 0.0f, 50.0f * std::sin(static_cast<f32>(i) * 0.018f)); };
+    const auto inCrowd = [](u32 i)
+    { return glm::vec3(static_cast<f32>(i % 16) * 0.1f, 0.0f, -90.0f + 0.1f * static_cast<f32>(i)); };
+    for (const auto& place : { std::function<glm::vec3(u32)>(onCircle), std::function<glm::vec3(u32)>(inCrowd) })
+    {
+        std::vector<AmbientOccluder> boxes{ { { 0.0f, 20.0f, -60.0f }, { 5.0f, 4.0f, 5.0f } } }; // a house
+        std::vector<f32> before = densities(boxes);
+        for (u32 people = 1; people < kRoom + 80; ++people)
+        {
+            boxes.push_back({ place(people), { 0.27f, 0.86f, 0.24f } });
+            const std::vector<f32> now = densities(boxes);
+            EXPECT_NEAR(now[0], 1.0f, 1e-5f) << "the house keeps its shade among " << people;
+            f32 all = 0.0f;
+            for (sizet i = 0; i < before.size(); ++i)
+            {
+                EXPECT_LE(std::abs(now[i] - before[i]), 1.01f / AmbientOccluders::kFadingBoxes) << people << " people, number " << i;
+                all += now[i];
+            }
+            EXPECT_GE(all, static_cast<f32>(std::min(people, kFull)) - 0.01f) << people;
+            before = now;
+        }
+    }
+}
+
 // A crowd behind the camera is near, and large by its distance, but takes no house's place.
 TEST(AmbientOccluder, NobodyOutOfThePictureTakesAPlaceInIt)
 {
@@ -166,8 +215,13 @@ TEST(AmbientOccluder, NobodyOutOfThePictureTakesAPlaceInIt)
         std::vector<AmbientOccluders::Packed> packed;
         AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), drawn, glm::vec3(0.0f), AmbientOccluders::kMaxBoxes, packed);
         ASSERT_EQ(packed.size(), 2u);
-        EXPECT_EQ(packed[0].CenterDensity, glm::vec4(0.0f, 0.0f, -150.0f, 1.0f));
-        EXPECT_EQ(packed[1].CenterDensity, glm::vec4(0.0f, 0.0f, 4.0f, 1.0f));
+        for (const auto& [box, z] : { std::pair{ packed[0], -150.0f }, std::pair{ packed[1], 4.0f } })
+        {
+            EXPECT_NEAR(box.CenterDensity.x, 0.0f, 1e-5f);
+            EXPECT_NEAR(box.CenterDensity.y, 0.0f, 1e-5f);
+            EXPECT_NEAR(box.CenterDensity.z, z, 1e-4f);
+            EXPECT_NEAR(box.CenterDensity.w, 1.0f, 1e-5f);
+        }
     }
 }
 

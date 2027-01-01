@@ -29,6 +29,9 @@ namespace OloEngine
     {
         // The pass's uniform block holds this many (SphereProxyAOUBO).
         inline constexpr u32 kMaxBoxes = 256u;
+        // The smallest of them fade by their place in the order, the last to nearly nothing: one box more
+        // takes this fraction of one box's shade from each of these, and nothing from the larger ones.
+        inline constexpr u32 kFadingBoxes = 64u;
         // A box works as far as this times its height, measured from its sides.
         inline constexpr f32 kReachPerHeight = 1.25f;
         // Smaller than this (half diagonal over distance) a box fades out, and is gone at half of it.

@@ -119,6 +119,7 @@ layout(location = 0) in vec2 v_TexCoord;
 #define u_IrradianceMap OLO_HEAP_TEX_CUBE(10) // TEX_USER_0 (#1336)
 #define u_ScreenSpaceAO OLO_HEAP_TEX_2D(20)  // TEX_SSAO (#1336)
 #define u_GBufferEmissive OLO_HEAP_TEX_2D(45) // TEX_GBUFFER_EMISSIVE (#1336)
+#define u_GBufferVelocity OLO_HEAP_TEX_2D(46) // TEX_GBUFFER_VELOCITY (#2359)
 #else
 layout(binding = 0) uniform sampler2D u_SceneColor;     // lit upstream HDR colour (indirect light source)
 layout(binding = 19) uniform sampler2D u_DepthTexture;  // scene depth (nonlinear, [0,1])
@@ -133,6 +134,8 @@ layout(binding = 10) uniform samplerCube u_IrradianceMap;
 layout(binding = 20) uniform sampler2D u_ScreenSpaceAO;
 // RT2's flag lane: an unlit pixel was given no ladder (issue #1336).
 layout(binding = 45) uniform sampler2D u_GBufferEmissive;
+// RT3.a: the snow on the pixel, whose ambient light a closed sky shades its own way (#2359).
+layout(binding = 46) uniform sampler2D u_GBufferVelocity;
 #endif
 
 // The shared blue-noise tile at TEX_BLUE_NOISE (17) plus the sample sequence
@@ -150,7 +153,7 @@ layout(std140, binding = 40) uniform SSGIParams
     vec4 u_ShadeParams;    // x = Intensity, y = RayCount, z = EdgeFade (UV), w = unused
     vec4 u_ScreenParams;   // x = FULL-res width, y = height, z = 1/width, w = 1/height
     vec4 u_Flags;          // x = DebugView (0/1), y = FrameIndex, zw = pad
-    vec4 u_TemporalParams; // #902; read by the resolve/composite draws, not here
+    vec4 u_TemporalParams; // #902; for the resolve/composite draws. Here only y: 1 = RT3 is bound (#2359)
     // #708 denoiser chain. TraceParams is the band the trace / pre-blur /
     // resolve / post-blur actually run at — half of ScreenParams when the
     // half-resolution trace is on, equal to it otherwise. Every stage that
@@ -319,9 +322,13 @@ void main()
     OloAmbientDiffuseRung rung = oloSelectAmbientDiffuseRung(
         lightmapSample, worldPos, Nworld, Vworld, u_IrradianceMap,
         u_LadderParams.x > 0.5, u_LadderParams.y > 0.5, u_LadderParams.z);
+    float closedOnSnow = 0.0;
+    if (u_AtmoParams0.w > 0.0 && u_TemporalParams.y > 0.5) // y: RT3 is there
+        closedOnSnow = clamp(texelFetch(u_GBufferVelocity, centerTexel, 0).a, 0.0, 1.0) * u_AtmoParams0.w;
     vec3 ladderDiffuse =
         oloAmbientDiffuseFromRung(rung, albedo, metallic, roughness, Nworld, Vworld) *
-        oloBouncedVisibility(oloAmbientVisibility(gN.w, screenAO), albedo * (1.0 - metallic));
+        oloBouncedVisibility(oloAmbientVisibilityOnSnow(gN.w, screenAO, closedOnSnow),
+                             oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow));
     // The weight a resolved ray's radiance is reflected with: the SAME weight the
     // rung applies to its own irradiance — the (1 - F)(1 - metallic) body-lobe
     // split on every physical rung, so a metal takes no diffuse bounce (the old

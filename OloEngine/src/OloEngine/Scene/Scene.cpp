@@ -600,6 +600,8 @@ namespace OloEngine
         newScene->m_SnowEjectaSettings = other->m_SnowEjectaSettings;
         newScene->m_SkinDiffusionSettings = other->m_SkinDiffusionSettings;
         newScene->m_PrecipitationSettings = other->m_PrecipitationSettings;
+        // Asked for in code (#2359), perhaps once. What stands on the ground is handed over anew each frame.
+        newScene->m_ClosedSkyShade = other->m_ClosedSkyShade;
         // Floating-origin config must survive into the Play/Simulate copy (same
         // scene-level-settings contract as WindSettings above — issue #429). The
         // runtime m_WorldOrigin accumulator is deliberately NOT copied: a fresh

@@ -81,8 +81,9 @@ float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
 // brightest round the sun behind the cloud, and the baked irradiance has lost that: snow that turns away
 // from there loses light. So that every slope shows its rolls and hollows, whichever way it faces, most
 // of it goes by how a place turns away from the slope it is part of; level snow keeps its light.
-// `normal` in world space, `uv` and its gradients as in oloTerrainOpenSky.
-float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, float snowWeight)
+// `normal` in world space, `uv` and its gradients as in oloTerrainOpenSky, `normalMatrix` from the terrain's own
+// axes to the world's: the terrain may be turned.
+float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, mat3 normalMatrix, float snowWeight)
 {
     const float kWhole = 0.5;     // light lost per unit of turning away, all of the slope
     const float kPart = 7.5;      // the same, a part of it from the rest
@@ -96,7 +97,8 @@ float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, float 
     float pixel = max(max(length(uvDx), length(uvDy)) * u_WorldSizeAndHeightScale.x, 0.00001);
     float part = max(kPartRun / pixel, 1.0);
     float rest = max(kRestRun / pixel, 1.0);
-    vec3 turned = oloTerrainPixelNormalLocal(uv, uvDx * rest, uvDy * rest) - oloTerrainPixelNormalLocal(uv, uvDx * part, uvDy * part);
+    vec3 turned = normalize(normalMatrix * oloTerrainPixelNormalLocal(uv, uvDx * rest, uvDy * rest)) -
+                  normalize(normalMatrix * oloTerrainPixelNormalLocal(uv, uvDx * part, uvDy * part));
     vec2 bright = u_TerrainOvercast.xz / max(length(u_TerrainOvercast.xz), 0.0001);
     float away = max(kWhole * (u_TerrainOvercast.y - dot(normal, u_TerrainOvercast.xyz)), 0.0) + kPart * dot(turned.xz, bright);
     float lost = 0.5 * (away + sqrt(away * away + kSoft * kSoft));

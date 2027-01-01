@@ -302,6 +302,7 @@ TEST_F(SceneRenderSettingsActivationTest, ManifestTierBlockRoundTrips)
     written.Preset = QualityPreset::Custom;
     written.BloomEnabled = true;
     written.SSAORadius = 1.25f;
+    written.GTAOWideRadius = 0.0f;
     written.ShadowResolution = 2048;
     written.DDGIEnabled = true;
     written.DDGIBudgetScale = 0.75f;
@@ -321,6 +322,7 @@ TEST_F(SceneRenderSettingsActivationTest, ManifestTierBlockRoundTrips)
     EXPECT_EQ(read.Preset, QualityPreset::Custom);
     EXPECT_TRUE(read.BloomEnabled);
     EXPECT_FLOAT_EQ(read.SSAORadius, 1.25f);
+    EXPECT_FLOAT_EQ(read.GTAOWideRadius, 0.0f) << "the wide steps (#2359) came back on";
     EXPECT_EQ(read.ShadowResolution, 2048u);
     EXPECT_TRUE(read.DDGIEnabled) << "Low seeds DDGI off; the written Custom value must win";
     EXPECT_FLOAT_EQ(read.DDGIBudgetScale, 0.75f);
@@ -504,6 +506,9 @@ TEST_F(SceneRenderSettingsActivationTest, PathSurvivesEveryOtherSceneForm)
     EXPECT_EQ(fromPack->GetRenderingPath(), RenderingPath::ForwardPlus);
 
     EXPECT_EQ(Scene::Copy(authored)->GetRenderingPath(), RenderingPath::ForwardPlus);
+    EXPECT_FALSE(Scene::Copy(authored)->HasClosedSkyShade());
+    authored->SetClosedSkyShade(true);
+    EXPECT_TRUE(Scene::Copy(authored)->HasClosedSkyShade()) << "asked for once (#2359), and lost on Play";
 
     const Ref<Scene> first = RoundTrip(authored, "Sidecar");
     ASSERT_TRUE(first);

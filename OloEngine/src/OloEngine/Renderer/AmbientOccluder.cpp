@@ -42,24 +42,27 @@ namespace OloEngine::AmbientOccluders
                 inPicture(glm::vec3(viewRelative * glm::vec4(box.Center - renderOrigin, 1.0f)), radius + 2.0f * box.HalfExtents.y * kReachPerHeight))
                 sizes.emplace_back(size, i);
         }
-        f32 smallest = 0.5f * kSmallestSize;
-        if (sizes.size() > limit)
+        // The largest first; of two alike the earlier, so that a tie has an answer.
+        const auto kept = sizes.begin() + static_cast<std::ptrdiff_t>(std::min<sizet>(sizes.size(), limit));
+        std::partial_sort(sizes.begin(), kept, sizes.end(), [](const auto& a, const auto& b)
+                          { return a.first > b.first || (a.first >= b.first && a.second < b.second); });
+        sizes.erase(kept, sizes.end());
+        // By place and not by size: in a crowd of people alike, a fade by size takes all of them at once.
+        const u32 fading = std::clamp(limit / 4u, 1u, kFadingBoxes);
+        for (sizet place = 0; place < sizes.size(); ++place)
         {
-            const auto first = sizes.begin() + static_cast<std::ptrdiff_t>(limit);
-            std::nth_element(sizes.begin(), first, sizes.end(), [](const auto& a, const auto& b)
-                             { return a.first > b.first; });
-            smallest = std::max(smallest, first->first);
-            sizes.resize(limit);
+            auto& shown = sizes[place].first;
+            shown = glm::smoothstep(0.5f * kSmallestSize, kSmallestSize, shown) *
+                    std::min(static_cast<f32>(limit - place) / static_cast<f32>(fading), 1.0f);
         }
         // A fixed order: the shade is a product, and the same picture must come out the same.
         std::sort(sizes.begin(), sizes.end(), [](const auto& a, const auto& b)
                   { return a.second < b.second; });
 
         const glm::mat3 turn(viewRelative);
-        for (const auto& [size, index] : sizes)
+        for (const auto& [shown, index] : sizes)
         {
             const auto& box = boxes[index];
-            const f32 shown = glm::smoothstep(smallest, std::max(2.0f * smallest, kSmallestSize), size);
             if (shown <= 0.0f)
                 continue;
             const glm::vec2 x = glm::normalize(box.AxisX);

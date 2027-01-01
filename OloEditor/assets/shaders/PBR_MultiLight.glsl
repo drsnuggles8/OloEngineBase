@@ -996,8 +996,10 @@ void main()
     // A BLENDED surface is not in the forward depth-normal prepass, so the AO
     // buffer holds the occlusion of what is behind it: it takes none (#1452).
     float screenAO = (u_AlphaMode == 2) ? 1.0 : oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, oloAmbientVisibility(ao, screenAO),
-                                                              albedo * (1.0 - metallic), vec3(0.0));
+    // Snow lying on the mesh is shaded as the ground's is under a closed sky (#2359), as on the deferred path.
+    float closedOnSnow = snowWeight * u_AtmoParams0.w;
+    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, oloAmbientVisibilityOnSnow(ao, screenAO, closedOnSnow),
+                                                              oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow), vec3(0.0));
     lighting = oloApplySkinProfile(lighting, u_MaterialKind, u_SkinEvaluationModel,
                                    vec3(u_SkinSpecularTintR, u_SkinSpecularTintG, u_SkinSpecularTintB));
     // `transmitted` joins OUTSIDE the diffuse/specular split (issue #1242),

@@ -96,17 +96,17 @@ under a closed cover take the mean of clouds and land, not the strip of sky behi
 ### The soft shade under a closed sky
 
 Under closed clouds only this light reaches the ground, so only what hides the sky shades it (#2359).
-`Renderer3D::GetOvercast` says how closed the sky is, 0 below a cover of 0.2 and 1 from 0.8
-(`TimeOfDaySystem::Apply` sets it every frame). Everything below is multiplied by it: a sunny day is
+`Renderer3D::GetOvercast().w` says how closed the sky is, 0 below a cover of 0.2 and 1 from 0.8; `xyz` is the way to its
+brightest part (`TimeOfDaySystem::Apply` sets both every frame). Everything below is multiplied by it: a sunny day is
 drawn as if none of it existed. `Renderer3D::SetClosedSkyShade(0)` switches it off for a comparison.
-A scene has to ask for it, in code: `Scene::SetClosedSkyShade(true)`, as KESTREL does. Without that `GetOvercast` is 0.
+A scene has to ask for it, in code: `Scene::SetClosedSkyShade(true)`, as KESTREL does. Without that `GetOvercast().w` is 0.
 
 | What | Where |
 |---|---|
-| Houses, masts and people take their part of the sky from the ground round them, as boxes integrated in closed form | `Scene::SetAmbientOccluders`, `AmbientOccluder.h`, drawn by `SphereProxyAORenderPass`. A game hands them over each frame; the 256 largest in the picture count, and each fades before it is left out. No depth buffer, so the shade is smooth and stays when the camera moves. It falls on what lies flat only, and is deeper than the share of sky (`OLO_SPA_BOX_DEPTH`), because the tone curve is flat where snow is |
-| Trees, and everything nobody handed over | `GTAO.comp`'s wide steps, 9 m (`GTAOWideRadius`, quality tier Medium and up), again on what lies flat only, and the forest's own shade on its ground (`oloTerrainApplyStandShade`) |
+| Houses, masts and people take their part of the sky from the ground round them, as boxes integrated in closed form | `Scene::SetAmbientOccluders`, `AmbientOccluder.h`, drawn by `SphereProxyAORenderPass`. A game hands them over each frame; the 256 largest in the picture count, and the last 64 of those fade by their place in that order, so one more in a crowd changes little. What shades is worked out from the boxes, not from the depth buffer, which only says where the shaded ground is: the shade is smooth and stays when the camera moves. It falls on what lies flat only, and is deeper than the share of sky (`OLO_SPA_BOX_DEPTH`), because the tone curve is flat where snow is |
+| Trees, and everything nobody handed over | `GTAO.comp`'s wide steps, 9 m (`GTAOWideRadius`, quality tiers High and Ultra; Medium uses SSAO, which has none, and 6 m if GTAO is chosen there), again on what lies flat only, and the forest's own shade on its ground (`oloTerrainApplyStandShade`) |
 | The shape of a snow slope | `oloTerrainOvercastShape`: a closed sky is brightest round the sun behind it, which the baked irradiance leaves out. Level snow keeps its light. Most of the shade goes by how 20 m of a slope turn away from the 160 m round them, so a slope shows its rolls and hollows whichever way it faces |
-| Snow does not wash the shade out | the light that bounces back into it is that of dark trees and walls, not of snow (`bounceAlbedo` in `Terrain_PBR.glsl` and `DeferredLightingShared.glsl`), and a little blue |
+| Snow does not wash the shade out | the light that bounces back into it is that of dark trees and walls, not of snow (`oloBounceAlbedoOnSnow`, for the ground and for snow lying on a mesh), and a little blue |
 
 GTAO and the boxes both see the foot of a wall, so the darker of the two holds; they are not multiplied.
 The ridges round the valley are another matter: they hide another part of the sky, so on snow their share

@@ -517,6 +517,13 @@ float oloAmbientVisibilityOnSnow(float materialAO, float screenAO, float closed)
     return mix(oloAmbientVisibility(materialAO, screenAO), both, closed);
 }
 
+// What the hollow of such snow is taken to be made of: what hides the sky over snow (spruces, wooden walls,
+// lift towers, rock) is far darker than the snow and a little blue, and does not throw nine tenths back.
+vec3 oloBounceAlbedoOnSnow(vec3 diffuseAlbedo, float closed)
+{
+    return mix(diffuseAlbedo, min(diffuseAlbedo, vec3(0.18, 0.22, 0.30)), closed);
+}
+
 // The share of the DIFFUSE ambient light that still arrives at that visibility
 // (#2215). What hides the sky is not black: it is lit and throws light back, and
 // near a crease it has about the surface's own colour. The cubic is the fit of

@@ -677,7 +677,7 @@ void main()
         o_ViewNormal = octEncode(normalize(mat3(u_View) * snowFilledN));
         return;
     }
-    ao *= oloTerrainOvercastShape(snowFilledN, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, snowWeight);
+    ao *= oloTerrainOvercastShape(snowFilledN, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, terrainNormalMatrix, snowWeight);
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
@@ -870,11 +870,8 @@ void main()
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
     float ambientVisibility = oloAmbientVisibilityOnSnow(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy), snowWeight * u_AtmoParams0.w);
-    // Snow has high albedo (~0.9), but what hides the sky over it — spruces, wooden walls,
-    // lift towers and rock — is much darker and does not bounce 90% of the sky back (#2359).
-    // Open snow (ambientVisibility == 1.0) is unchanged, and so is a day without a closed sky.
-    vec3 diffuseAlbedo = albedo * (1.0 - metallic);
-    vec3 bounceAlbedo = mix(diffuseAlbedo, min(diffuseAlbedo, vec3(0.18, 0.22, 0.30)), snowWeight * u_AtmoParams0.w);
+    // Open snow (ambientVisibility == 1.0) is unchanged, and so is a day without a closed sky (#2359).
+    vec3 bounceAlbedo = oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), snowWeight * u_AtmoParams0.w);
     OloSurfaceLighting seenAmbient =
         OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, bounceAlbedo),
                            ambientSplit.Specular * ambientVisibility);
