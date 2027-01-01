@@ -15,6 +15,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Playtest/FrameTrace.h"
 #include "Kestrel/Presentation/BuildPreview.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -34,6 +35,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Snow/SnowSurfaceMap.h"
 #include "OloEngine/Terrain/Foliage/FoliageInstanceRegistry.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/TerrainData.h"
@@ -572,7 +574,7 @@ namespace Kestrel::Tests
         SteppedTime time;
         Kestrel::LiftVisuals::World liftWorld;
         u32 shownSpeed = 0;
-        // The same instant again (repeat): the lift stays as it was placed, for the clock before the
+        // The same instant again (repeat): the lift stays as it was placed, for the time before the
         // frame's step, and a running clock must stay running, because a pause drops the part of a
         // tick it still owes and with that moves the sun back.
         const auto presentAndTick = [&](u32 frames, u32 speed = 0, f32 dt = 1.0f / 60.0f, bool repeat = false)
@@ -589,12 +591,52 @@ namespace Kestrel::Tests
                              {
                                  if (!repeat)
                                  {
-                                     Kestrel::LiftVisuals::Present(*scene, liftWorld, static_cast<f64>(clock->State.Now), true);
+                                     Kestrel::LiftVisuals::Present(*scene, liftWorld, GuestCrowd::PresentationSeconds(*scene), true);
                                      Kestrel::WinterLook::Present(*scene, dt);
                                  }
                                  scene->OnUpdateRuntime(Timestep{ dt }); });
             }
             clock->Pacing.Speed = 0;
+        };
+        // A minute of the running resort, and some frames more: the compared one lies between two
+        // ticks (a tick is that minute). The sun and the chairs must have moved, or the comparison
+        // after it says nothing about them.
+        const auto sunDirection = [&]
+        {
+            const auto suns = scene->GetAllEntitiesWith<DirectionalLightComponent>();
+            return suns.get<DirectionalLightComponent>(*suns.begin()).m_Direction;
+        };
+        const auto firstGrip = [&]
+        {
+            for (const auto& [record, line] : liftWorld.Lines)
+            {
+                if (!line.Grips.IsEmpty())
+                    return glm::vec3(line.Grips[0][3]);
+            }
+            return glm::vec3(0.0f);
+        };
+        const auto runAMinute = [&](f32 dt)
+        {
+            constexpr u32 kSpeed = 1;
+            constexpr u64 kMinute = 60;
+            const u64 start = Clock::Now(*scene);
+            const f64 rate = static_cast<f64>(Clock::RateOf(*clock, kSpeed));
+            ASSERT_GT(rate, 0.0) << "speed " << kSpeed << " is a pause";
+            const glm::vec3 sunBefore = sunDirection();
+            const auto frames = static_cast<u32>(std::ceil(static_cast<f64>(kMinute) / (rate * static_cast<f64>(dt)))) + 2u;
+            presentAndTick(frames - 1u, kSpeed, dt);
+            const glm::vec3 gripBefore = firstGrip();
+            presentAndTick(1, kSpeed, dt);
+            const auto stats = Renderer3D::GetCascadeCacheStats();
+            const f32 chair = glm::distance(gripBefore, firstGrip());
+            const f32 sun = glm::distance(sunBefore, sunDirection());
+            std::cout << std::format("[ShadowProof] a minute in {} frames: clock +{} s, sun moved {:.5f}, a chair {:.3f} m in the last frame, "
+                                     "{} moving mesh casters, cascades kept whole {:#x}\n",
+                                     frames, Clock::Now(*scene) - start, sun, chair, stats.DynamicMeshCasters, stats.StillReusedMask);
+            ASSERT_EQ(Clock::Now(*scene) - start, kMinute);
+            EXPECT_GT(sun, 1.0e-4f) << "the sun stood still";
+            EXPECT_GT(chair, 0.01f) << "the lift stood still";
+            EXPECT_NE(stats.StillReusedMask, 0xfu) << "every cascade was kept whole while the resort ran";
         };
         // Freeze wall-clock dt = 0 so sky interpolation, auto-exposure, and cabins stay
         // bit-identical between the Old and New captures of the same instant.
@@ -795,7 +837,13 @@ namespace Kestrel::Tests
         runDynamicPair("SunMove60s", [&]
                        {
                            look(liftBottom + glm::vec2(-20.0f, -25.0f), 0.35f, 130.0f, 0.40f);
-                           presentAndTick(12, 10, 0.5f); });
+                           ASSERT_NO_FATAL_FAILURE(runAMinute(0.5f)); });
+
+        // A minute of the running chairlift at the frame rate of the game, seen from beside it.
+        runDynamicPair("MovingLift60s", [&]
+                       {
+                           look(0.5f * (liftBottom + liftTop), 0.9f, 110.0f, 0.38f);
+                           ASSERT_NO_FATAL_FAILURE(runAMinute(1.0f / 60.0f)); });
 
         runDynamicPair("OriginRebase", [&]
                        {
@@ -809,8 +857,7 @@ namespace Kestrel::Tests
 
     // The first frame after an edit is the picture of a full redraw, to the bit (#2091, #2426):
     // pistes cut through meadow and forest and undone, a lift corridor, a building placed, undone and
-    // torn down, a building preview, a turning camera, snow on the trees and a minute of a running
-    // lift, in full sun. Paused edits start from four cascades kept whole. With the edits ignored
+    // torn down, a building preview, a turning camera and an hour's snow on the trees, in full sun. Paused edits start from four cascades kept whole. With the edits ignored
     // (the negative control at the end) the old shadow stays, and the comparison sees it.
     TEST(KestrelFrameTrace, ForestEditAndDynamicShadowsMatchFullRedraw)
     {
@@ -915,7 +962,7 @@ namespace Kestrel::Tests
         SteppedTime time;
         Kestrel::LiftVisuals::World liftWorld;
         u32 shownSpeed = 0;
-        // The same instant again (repeat): the lift stays as it was placed, for the clock before the
+        // The same instant again (repeat): the lift stays as it was placed, for the time before the
         // frame's step, and a running clock must stay running, because a pause drops the part of a
         // tick it still owes and with that moves the sun back.
         const auto renderFrame = [&](u32 speed, f32 dt, bool repeat = false)
@@ -930,7 +977,7 @@ namespace Kestrel::Tests
                          {
                              if (!repeat)
                              {
-                                 Kestrel::LiftVisuals::Present(*scene, liftWorld, static_cast<f64>(clock->State.Now), true);
+                                 Kestrel::LiftVisuals::Present(*scene, liftWorld, GuestCrowd::PresentationSeconds(*scene), true);
                                  Kestrel::WinterLook::Present(*scene, dt);
                              }
                              scene->OnUpdateRuntime(Timestep{ dt }); });
@@ -1350,35 +1397,43 @@ namespace Kestrel::Tests
             EXPECT_EQ(d.MaxDelta, 0u) << "pan stop " << stop;
         }
 
-        // 6. Snow falling on trees (RUNNING): matches full redraw.
-        setWeather(0.35f, 8.0f, -6.0f);
+        // 6. An hour of snow on the trees: it lies in them when the hour's snowpack is worked out, and
+        //    the picture takes it up over the frames after that.
+        const auto snowInTheTrees = [&]
+        {
+            const auto map = scene->GetSnowSurface();
+            f64 total = 0.0;
+            if (map)
+            {
+                for (const auto& cell : map->GetPresented())
+                    total += static_cast<f64>(SnowSurfaceMap::Decode(cell).Canopy);
+            }
+            return total;
+        };
+        setWeather(0.35f, 60.0f, -6.0f);
+        auto* const weather = Weather::Find(*scene);
+        ASSERT_NE(weather, nullptr);
+        weather->Today.PrecipitationStartHour = 0;
+        weather->Today.PrecipitationHours = 24;
+        const f64 treesBare = snowInTheTrees();
+        scene->SetRenderingEnabled(false);
+        ASSERT_NO_FATAL_FAILURE(Film::AdvanceTo(*scene, Clock::Now(*scene) + 3600u, 0));
         for (u32 i = 0; i < 20; ++i)
             renderFrame(1, 1.0f / 60.0f);
+        const f64 treesSnowed = snowInTheTrees();
+        std::cout << "[ShadowForestEdit] snow in the trees: " << treesBare << " -> " << treesSnowed << "\n";
+        EXPECT_GT(treesSnowed, treesBare) << "no snow fell on the trees";
         Levers::SetShadowSavings(Levers::Tristate::On);
-        renderFrame(0, 0.0f);
+        renderFrame(1, 1.0f / 60.0f);
         const auto snowNew = CaptureUIComposite({}, kW, kH);
         const auto snowFull = fullRedraw();
         const auto snowM = compare(snowFull, snowNew);
         std::cout << "[ShadowForestEdit] SnowOnTrees: maxDelta=" << snowM.MaxDelta
                   << " meanDelta=" << snowM.MeanDelta << "\n";
         EXPECT_EQ(snowM.MaxDelta, 0u);
-
-        // 7. 60 s of moving lift (clear sun, speed 10): after advancing 60 simulated
-        //    seconds, freeze at t=60 s and verify savings ON matches full redraw.
         setWeather(0.05f, 0.0f, -8.0f);
-        look(focus, 0.25f, 130.0f, 0.42f);
-        Levers::SetShadowSavings(Levers::Tristate::On);
-        for (u32 i = 0; i < 360; ++i)
-            renderFrame(10, 1.0f / 60.0f); // 6 s real * 10 = 60 simulated seconds
-        renderFrame(0, 0.0f);
-        const auto lift60New = CaptureUIComposite({}, kW, kH);
-        const auto lift60Full = fullRedraw();
-        const auto lift60M = compare(lift60Full, lift60New);
-        std::cout << "[ShadowForestEdit] MovingLift60s: maxDelta=" << lift60M.MaxDelta
-                  << " meanDelta=" << lift60M.MeanDelta << "\n";
-        EXPECT_EQ(lift60M.MaxDelta, 0u);
 
-        // 8. NEGATIVE CONTROL: prove the test FAILS when edit invalidation is removed.
+        // 7. NEGATIVE CONTROL: prove the test FAILS when edit invalidation is removed.
         //    Place a building in sunlight, warm still-reuse to 0xf, disable invalidation,
         //    undo the building while paused, and verify the stale shadow stays behind!
         look(base + glm::vec2(45.0f, 35.0f), 0.25f, 95.0f, 0.42f);
