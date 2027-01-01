@@ -436,20 +436,24 @@ namespace Kestrel::PisteNetwork
             if (!site || !id)
                 return false;
             // A junction that came later gives a piste segments and a node outside its first range.
-            u64 owner = 0;
-            if (const auto* network = Find(scene))
+            const auto* network = Find(scene);
+            const auto isPartOf = [&](Id key)
             {
-                if (const auto corridor = network->GetCorridors().find(id); kind == ElementKind::Segment && corridor != network->GetCorridors().end())
-                    owner = corridor->second.Edge.ConstructionObject;
-                if (const auto node = network->GetNodes().find(id); kind == ElementKind::Node && node != network->GetNodes().end())
-                    owner = node->second.ConstructionObject;
-            }
+                return network && network->GetPistes().contains(key) &&
+                       std::ranges::any_of(network->GetPistes().at(key).Segments, [&](Id segment)
+                                           {
+                    if (kind == ElementKind::Segment)
+                        return segment == id;
+                    const auto corridor = network->GetCorridors().find(segment);
+                    return kind == ElementKind::Node && corridor != network->GetCorridors().end() &&
+                           (corridor->second.Edge.From == id || corridor->second.Edge.To == id); });
+            };
             for (const auto& record : site->Records)
             {
                 const auto& trail = record.Trail;
                 if (!record.Present || !trail.Piste)
                     continue;
-                if (owner && owner == record.Id)
+                if (isPartOf(trail.Piste))
                     return true;
                 const auto last = static_cast<Id>(record.Shape.Points.Num() - 1);
                 if (kind == ElementKind::Piste && id == trail.Piste)

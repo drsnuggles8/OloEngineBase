@@ -1225,7 +1225,9 @@ namespace Kestrel::LiftLine
                         minB = std::min(minB, v);
                         maxB = std::max(maxB, v);
                     }
-                    if (maxA <= minB + 1e-6 || maxB <= minA + 1e-6)
+                    // A centimetre, so that the distance a refusal names passes in the command's single precision.
+                    const f64 slack = 0.01 * glm::length(axis);
+                    if (maxA <= minB + slack || maxB <= minA + slack)
                         return true;
                 }
                 return false;
@@ -1285,7 +1287,7 @@ namespace Kestrel::LiftLine
             }
         }
 
-        if (SegmentsDistance(a.Bottom, a.Top, b.Bottom, b.Top) >= reach)
+        if (SegmentsDistance(a.Bottom, a.Top, b.Bottom, b.Top) >= reach - 0.01)
             return std::nullopt;
         if (!line.Type->Aerial && !other.Type->Aerial)
         {

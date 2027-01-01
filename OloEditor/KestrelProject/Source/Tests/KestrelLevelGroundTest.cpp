@@ -636,6 +636,8 @@ namespace Kestrel::Tests
             return area;
         };
         EXPECT_GT(asked(), 100.0);
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 2 });
+        AdvanceTo(*m_Scene, 120);
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
         EXPECT_NEAR(asked(), 0.0, 1e-6);
     }

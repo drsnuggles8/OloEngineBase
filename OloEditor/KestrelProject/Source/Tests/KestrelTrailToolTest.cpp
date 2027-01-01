@@ -795,10 +795,10 @@ namespace Kestrel::Tests
         auto& site = SetupConstructionSite(*m_Scene);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
         const auto alone = Lines(*m_Scene);
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 100.0f, 125.0f, 13000, "Left")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 103.0f, 125.0f, 12500, "Left")));
         const u64 left = site.Records.Last().Id;
         const auto one = Lines(*m_Scene);
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 135.0f, 160.0f, 7000, "Right")));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 138.0f, 157.0f, 7800, "Right")));
         const u64 right = site.Records.Last().Id;
         const auto both = Lines(*m_Scene);
 
@@ -824,7 +824,7 @@ namespace Kestrel::Tests
         auto& site = SetupConstructionSite(*m_Scene);
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, DrawRun(*m_Scene)));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ site.Records[0].Id }));
-        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, 1000));
+        ASSERT_NO_FATAL_FAILURE(AdvanceTo(*m_Scene, 1200));
         const auto loop = Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop");
         ASSERT_TRUE(C::GetTrailPreview(*m_Scene, loop).Verdict.Accepted) << C::GetTrailPreview(*m_Scene, loop).Verdict.Reason;
 
@@ -840,7 +840,7 @@ namespace Kestrel::Tests
             guest.Act = Guests::Activity::Skiing;
             guest.Where = middle;
             guest.Destination = Trails::Find(*m_Scene)->GetCorridors().at(middle).Edge.To;
-            guest.Since = 1000 - gone;
+            guest.Since = 1200 - gone;
             guest.WakeAt = guest.Since + 80;
             guests.Present.Add(guest);
         }
@@ -859,7 +859,7 @@ namespace Kestrel::Tests
             const auto& corridor = Trails::Find(*m_Scene)->GetCorridors().at(guest.Where);
             EXPECT_EQ(guest.Where, parts[kPart[static_cast<sizet>(i)]]);
             EXPECT_EQ(guest.Destination, corridor.Edge.To);
-            EXPECT_NEAR(SkiedTo(*m_Scene, guest, 1000), 90.0 + static_cast<f64>(kGone[static_cast<sizet>(i)]), 1.01);
+            EXPECT_NEAR(SkiedTo(*m_Scene, guest, 1200), 90.0 + static_cast<f64>(kGone[static_cast<sizet>(i)]), 1.01);
             const f64 metres = 0.01 * (corridor.Samples.Last().Position.X - corridor.Samples[0].Position.X);
             EXPECT_NEAR(static_cast<f64>(guest.WakeAt - guest.Since), metres, 1.01) << "a metre a second, as before";
             EXPECT_EQ(guests.Occupancy.at(guest.Where), kPart[static_cast<sizet>(i)] == 2 ? 2u : 1u);
