@@ -9,6 +9,7 @@
 //     set "OLO_CLOUDY_SHADE_VISUAL=vulkan"   (or gl)
 //     set "OLO_CLOUDY_SHADE_PATH=Forward"    (or ForwardPlus, Deferred)
 //     set "OLO_CLOUDY_SHADE_SHOTS=Near,Far"  (a part of the shots; then only pictures, no assertions)
+//     set "OLO_CLOUDY_SHADE_TIMING=1"        (also the card's time, old, new, new, old)
 //     set "OLO_CLOUDY_SHADE_STRIP=1"         (also a slow camera move, for what flickers or crawls)
 //     Kestrel-Tests.exe --gtest_filter=KestrelCloudyShade.*
 //
@@ -224,7 +225,7 @@ namespace Kestrel::Tests
             Aim(*scene, camera, shots[0].Eye, shots[0].Target);
             frames(kWarmupFrames);
 
-            if (wanted.empty())
+            if (Env::Get("OLO_CLOUDY_SHADE_TIMING"))
             {
                 // GPU time at 1080p: old, new, new, old.
                 std::array<std::vector<f64>, 2> ao;
