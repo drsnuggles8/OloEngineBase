@@ -3,6 +3,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
@@ -928,7 +929,9 @@ namespace Kestrel::Tests
 
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, Loop(*m_Scene, 110.0f, 150.0f, 14000, "Loop")));
         ASSERT_EQ(guests.Present.Num(), 24);
-        i32 takenBack = 0;
+        i32 takenBack = 0, counted = 0;
+        Guests::RoutingCache routing;
+        Guests::RefreshRouting(*m_Scene, routing, 1200);
         for (i32 i = 0; i < guests.Present.Num(); ++i)
         {
             SCOPED_TRACE(i);
@@ -944,6 +947,15 @@ namespace Kestrel::Tests
             if (i % 3 == 1)
                 continue;
             EXPECT_EQ(guest.Day.Fatigue + 5 * (1200 - guest.Since), 5 * (kHunger + 10));
+            const auto part = std::ranges::find(routing.Segments, guest.Where, &Guests::RoutingSegment::Id);
+            ASSERT_NE(part, routing.Segments.end());
+            const u32 rank = part->AssessedRank;
+            ASSERT_LT(rank, 3u) << "control: easier than an unrated one";
+            if (guest.Since > 1190)
+            {
+                EXPECT_EQ(guest.Day.Spent, Guests::Energy::Load(kSpent, Guests::Energy::RunLevel(guest.Skill, Guests::Tuning::kRankChallenge[rank]), guest.Since - 1190));
+                ++counted;
+            }
             if (guest.Since < 1185)
             {
                 EXPECT_LT(guest.Day.Spent, kSpent) << "it skis that part, and tires on it, again";
@@ -951,6 +963,7 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GT(takenBack, 0);
+        EXPECT_GT(counted, 0);
     }
 
     TEST_F(KestrelTrails, APartOfACheckedRunIsCheckedAndTheWholeOnlyWhenAllPartsAre)
@@ -983,6 +996,8 @@ namespace Kestrel::Tests
         const auto* whole = Patrol::FindRun(patrol, middle);
         ASSERT_NE(whole, nullptr);
         EXPECT_EQ(whole->State, Patrol::SweepState::Pending);
+        for (const i32 i : { 2, 3 })
+            EXPECT_EQ(Patrol::FindRun(patrol, parts[i]), nullptr) << "the next piste can take this ID, and nobody has checked it";
     }
 
     TEST_F(KestrelTrails, APatrollerOnARunKeepsItsPlaceAndChecksOnlyWhatItSkis)
@@ -1060,6 +1075,21 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(standsAt(100.0));
         EXPECT_EQ(state(middle), Patrol::SweepState::Sweeping);
         EXPECT_EQ(Patrol::FindRun(patrol, middle)->At, patrol.Crew[0].Until) << "not checked before it is at the new end";
+
+        // Two on it, and the one below has unchecked snow above it: the sweep is the upper one's.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 0 }));
+        const auto both = parts();
+        patrol.Runs.Reset();
+        patrol.Runs.Add({ both[1], 1210, Patrol::SweepOrder::Normal, Patrol::SweepState::Sweeping });
+        patrol.Runs.Add({ both[2], 1230, Patrol::SweepOrder::Normal, Patrol::SweepState::Sweeping });
+        patrol.Runs.Add({ both[3], 0, Patrol::SweepOrder::Normal, Patrol::SweepState::Pending });
+        std::ranges::sort(patrol.Runs, {}, &Patrol::RunSweep::Segment);
+        patrol.Crew.Reset();
+        patrol.Crew.Add({ network.GetCorridors().at(both[2]).Edge.To, 1190, 1230, both[2], Patrol::Duty::Sweeping });
+        patrol.Crew.Add({ network.GetCorridors().at(both[1]).Edge.To, 1190, 1210, both[1], Patrol::Duty::Sweeping });
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ site.Records.Last().Id }));
+        EXPECT_EQ(state(middle), Patrol::SweepState::Sweeping);
+        EXPECT_EQ(Patrol::FindRun(patrol, middle)->At, patrol.Crew[1].Until);
     }
 
     TEST_F(KestrelTrails, AJoinBesideAPointOfThePisteLeavesItsLineAsItWas)

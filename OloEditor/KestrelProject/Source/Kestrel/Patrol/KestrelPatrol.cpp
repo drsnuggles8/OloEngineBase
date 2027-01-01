@@ -929,13 +929,19 @@ namespace Kestrel::Patrol
             run.Segment = part.Segment;
             if (run.State != SweepState::Closed)
             {
-                const auto way = std::ranges::find(ways, part.Segment, &Way::Segment);
+                // Of several on it, the first one down that leaves nothing above it unchecked.
+                const Way* way = nullptr;
+                for (const Way& each : ways)
+                {
+                    if (each.Segment == part.Segment && isChecked(part.From, each.At) && (!way || each.Until < way->Until))
+                        way = &each;
+                }
                 if (isChecked(part.From, part.To))
                 {
                     run.At = run.State == SweepState::Swept ? run.At : now;
                     run.State = SweepState::Swept;
                 }
-                else if (way != ways.end() && isChecked(part.From, way->At))
+                else if (way)
                 {
                     run.State = SweepState::Sweeping;
                     run.At = way->Until;
@@ -949,6 +955,10 @@ namespace Kestrel::Patrol
             EnsureRun(*patrol, part.Segment) = run;
             changed = true;
         }
+        // A part that is gone: the next piste can take its ID, and nobody has checked that one.
+        changed |= patrol->Runs.RemoveAll([&](const RunSweep& run)
+                                          { return std::ranges::find(before, run.Segment, &Stretch::Segment) != before.end() &&
+                                                   std::ranges::find(after, run.Segment, &Stretch::Segment) == after.end(); }) > 0;
         if (changed)
         {
             ++patrol->SweepRevision;

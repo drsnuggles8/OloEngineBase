@@ -555,10 +555,6 @@ namespace Kestrel::Construction
                 };
                 if (auto verdict = WithGroundHeights(scene, site, read, visit, change); !verdict.Accepted)
                     return verdict;
-                // The lift stood there before what leaves now: with its towers where they were built, it has the ground it
-                // was built on again, and the fault in it is none of the removal's.
-                if (givesBack && shifted.empty() && record.Kind == Kind::Lift && record.Id < change.Record)
-                    broken.reset();
                 if ((broken || !shifted.empty()) && record.Kind == Kind::Lift)
                 {
                     // A new build is not to blame for a fault the lift had before it (from an older save, or
@@ -589,6 +585,21 @@ namespace Kestrel::Construction
                         };
                         if (WithGroundHeights(scene, site, read, checkBefore, GroundChange{}).Accepted && !risen && (!tooSteep || wasTooSteep) && (!hangsWrong || hungWrong))
                             broken.reset();
+                        // A lift that stood there before what leaves now, with its towers where they were built: a fault it had on
+                        // the ground it was built on is none of the removal's. One that a later record makes is.
+                        if (broken && givesBack && shifted.empty() && record.Id < change.Record)
+                        {
+                            bool builtSteep = false, builtWrong = false;
+                            const auto asBuilt = [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling&)
+                            {
+                                std::tie(builtSteep, builtWrong) = FaultsOf(line, *type, [&](glm::dvec2 point) -> std::optional<f64>
+                                                                            {
+                                    const auto value = height(glm::vec2(point));
+                                    return value ? std::optional<f64>(*value) : std::nullopt; }, cells);
+                            };
+                            if (WithGroundHeights(scene, site, read, asBuilt, GroundChange{ .Until = record.Id }).Accepted && (!tooSteep || builtSteep) && (!hangsWrong || builtWrong))
+                                broken.reset();
+                        }
                         if (supportMoved)
                             broken = std::format("a support of the {} stands on it", type->Name.ToView());
                     }

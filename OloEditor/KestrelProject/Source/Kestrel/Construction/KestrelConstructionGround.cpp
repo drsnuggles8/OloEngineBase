@@ -506,15 +506,16 @@ namespace Kestrel::Construction
             key.WriteU64(set.Key);
             key.WriteU64(change.Record);
             key.WriteU64(change.Without);
+            key.WriteU64(change.Until);
             if (change.Deltas)
             {
                 for (const TerrainDelta& delta : *change.Deltas)
                     HashDelta(key, delta);
             }
             // Asked only when a query names a record: every plain height read comes here.
-            const bool replaces = (change.Record || change.Without) &&
+            const bool replaces = (change.Record || change.Without || change.Until) &&
                                   std::ranges::any_of(set.Moved, [&](const MovedGround& moved)
-                                                      { return moved.Record == change.Record || moved.Record == change.Without; });
+                                                      { return moved.Record == change.Record || moved.Record == change.Without || (change.Until && moved.Record > change.Until); });
             return { &set, change, replaces || (change.Deltas && !change.Deltas->IsEmpty()), key.Finish() };
         }
 
@@ -542,7 +543,7 @@ namespace Kestrel::Construction
                 {
                     if (!added && moved.Record > change.Record)
                         add();
-                    if (moved.Record != change.Record && moved.Record != change.Without && (moved.Grading || !gradings))
+                    if (moved.Record != change.Record && moved.Record != change.Without && (!change.Until || moved.Record <= change.Until) && (moved.Grading || !gradings))
                         height += OffsetAt(*moved.Delta, x, z);
                 }
             }
