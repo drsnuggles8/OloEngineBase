@@ -13,6 +13,7 @@
 #include "OloEngine/Task/NamedThreads.h"
 #include "Platform/Steam/SteamManager.h"
 
+#include <algorithm>
 #include <cctype>
 #include <format>
 #include <optional>
@@ -110,7 +111,10 @@ namespace OloEngine
             // The content the world was pinned to must be what the project offers
             // (#1755): the payload refuses other content, so the header says so too,
             // and a save about to replace such a file keeps a copy.
-            if (header.GameContentHash != ActiveContentHash())
+            // Older content the module still loads from passes, by name (AddLoadedContent).
+            const bool older = module && std::ranges::any_of(module->GetLoadedContent(), [&](const std::string& fingerprint)
+                                                             { return Hash::FNV1a64(fingerprint) == header.GameContentHash; });
+            if (header.GameContentHash != ActiveContentHash() && !older)
             {
                 return Incompatibility{ "made with game content this project does not have",
                                         "This save was made with game content this project does not have." };

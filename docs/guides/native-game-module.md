@@ -259,6 +259,9 @@ with the module's state digest. Loading:
 
 - **Another module, or another save version, is refused before anything is restored.** There are no
   migrations ([binary-format-versioning.md](../agent-rules/binary-format-versioning.md)).
+- **A save pinned to other content is refused** unless the module names that content's fingerprint
+  (`registry.AddLoadedContent`): then the world goes on with today's content, and the log says so. Name
+  one only when every ID it had is still there and means the same.
 - **The restored state must reproduce the saved digest, when the module registers one.** A module
   without a state digest saves none, and its loads skip this check. It is computed on the staged world before
   the commit, so a mismatch is refused with the scene untouched and both digests in the log.

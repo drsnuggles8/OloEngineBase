@@ -17,6 +17,8 @@
 #include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/FileStream.h"
 
 #include <algorithm>
@@ -883,6 +885,63 @@ TEST(ContentDefinitionsAssetTest, CookingRefusesAnEmptyFileAndKeepsEveryPackedRe
     runtimeAssets.Reset();
     Project::Unload();
     fs::remove_all(root, ec);
+}
+
+// A save goes on with changed content only where the module names the content it was made with
+// (GameModuleRegistry::AddLoadedContent); any other older content is refused as before.
+TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatContent)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir() / "ContentHostOlderSave";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Assets" / "Content", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    WriteProject(dir, "ContentHostOlderSave");
+    WriteText(dir / "Assets" / "Content" / "All.olocontent", OneFile()[0].Text.ToView());
+    const ProjectStateGuard restoreProject;
+    ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
+
+    static std::string s_Named;
+    s_Named.clear();
+    const auto registerGame = [](GameModuleRegistry& registry)
+    {
+        registry.SetContentScheme(std::string(kScheme));
+        for (ContentTypeSchema& schema : TestSchemas())
+            registry.AddContentType(std::move(schema));
+        if (!s_Named.empty())
+            registry.AddLoadedContent(s_Named);
+    };
+    const auto scene = Scene::Create();
+    scene->SetRenderingEnabled(false);
+    std::vector<u8> save;
+    std::string saved;
+    {
+        GameModuleHost::ScopedModuleForTesting module("ContentHostOlderSaveGame", registerGame);
+        ASSERT_TRUE(module.IsInstalled());
+        save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        saved = GameModuleHost::GetActiveContent()->Database->GetFingerprint().ToString();
+    }
+    WriteText(dir / "Assets" / "Content" / "Radio.olocontent", File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n"));
+    const auto restore = [&](const std::string& named)
+    {
+        s_Named = named;
+        GameModuleHost::ScopedModuleForTesting module("ContentHostOlderSaveGame", registerGame);
+        EXPECT_TRUE(module.IsInstalled());
+        const auto into = Scene::Create();
+        into->SetRenderingEnabled(false);
+        const auto result = SaveGameSerializer::Restore(*into, save);
+        if (result == SaveGameRestoreResult::Restored)
+        {
+            EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*into)->ToString(), GameModuleHost::GetActiveContent()->Database->GetFingerprint().ToString())
+                << "the world goes on with the content there is";
+        }
+        return result;
+    };
+    EXPECT_EQ(restore({}), SaveGameRestoreResult::Refused) << "no older content named";
+    EXPECT_EQ(restore("testgame-content-v1:0123456789abcdef"), SaveGameRestoreResult::Refused) << "another one named";
+    EXPECT_EQ(restore(saved), SaveGameRestoreResult::Restored);
 }
 
 TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
