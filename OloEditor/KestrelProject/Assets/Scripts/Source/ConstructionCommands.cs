@@ -10,7 +10,7 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Construction_GetPlacementQuote(ulong definition, ulong replacement, float x, float z, out long cost, out long earthworks,
+        internal static extern string Construction_GetPlacementQuote(ulong definition, ulong replacement, float x, float z, float heading, out long cost, out long earthworks,
                                                                      out float centerY, out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetPreviewPad(int index, out Vector3 center, out Vector2 size, out float heading);
@@ -85,10 +85,10 @@ namespace Kestrel
             public Uses Uses;
         }
 
-        public static BuildingQuote QuoteBuilding(BuildingDefinition building, Vector3 hit, ulong replacement = 0)
+        public static BuildingQuote QuoteBuilding(BuildingDefinition building, Vector3 hit, ulong replacement = 0, float heading = 0.0f)
         {
             var quote = new BuildingQuote();
-            quote.Refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, replacement, hit.X, hit.Z, out quote.Cost,
+            quote.Refusal = InternalCalls.Construction_GetPlacementQuote(building.Reference, replacement, hit.X, hit.Z, heading, out quote.Cost,
                                                                          out quote.Earthworks, out quote.CenterY, out quote.Uses.TerrainSource, out quote.Uses.ForestSource);
             return quote;
         }
@@ -106,12 +106,13 @@ namespace Kestrel
 
         /// <summary>Places a building at the hit point, or replaces `replacement` with it, at the quoted price
         /// and on the quoted sources, so the module checks both against the ground as it is then.</summary>
-        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, BuildingQuote quote, ulong replacement = 0)
+        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, BuildingQuote quote, ulong replacement = 0, float heading = 0.0f)
         {
             var placement = new Placement
             {
                 Definition = building.Reference, Object = replacement, Support = quote.Uses.Support,
                 TerrainSource = quote.Uses.TerrainSource, ForestSource = quote.Uses.ForestSource, QuotedCost = quote.Cost, Kind = (uint)Kind.Building, PointCount = 1,
+                TargetHeight = heading,
                 Points = new float[MaxShapePoints * 2]
             };
             placement.Points[0] = hit.X;
@@ -133,6 +134,7 @@ namespace Kestrel
         private const string History = "Kestrel.ConstructionHistory";
         private ulong[] m_Ids, m_Definitions, m_BuiltAt;
         private Vector3[] m_Centers, m_Sizes;
+        private float[] m_Headings;
         private long[] m_Paid;
         private uint[] m_Kinds, m_Lifecycle, m_Closures;
         private uint[] m_Undo, m_Undoable, m_Redo;
@@ -172,6 +174,7 @@ namespace Kestrel
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "DefinitionKey", ref m_Definitions));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Center", ref m_Centers));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Size", ref m_Sizes));
+                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Heading", ref m_Headings));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Paid", ref m_Paid));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Lifecycle", ref m_Lifecycle));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Closures", ref m_Closures));
@@ -252,6 +255,15 @@ namespace Kestrel
                 if (m_Ids[i] == id)
                     return (ConstructionCommands.Kind)m_Kinds[i];
             return null;
+        }
+
+        /// <summary>How far a building is turned about the vertical axis, in radians.</summary>
+        public float HeadingOf(ulong id)
+        {
+            for (int i = 0; i < m_Count; ++i)
+                if (m_Ids[i] == id)
+                    return m_Headings[i];
+            return 0;
         }
 
         /// <summary>The content ID a record was built from, or null.</summary>

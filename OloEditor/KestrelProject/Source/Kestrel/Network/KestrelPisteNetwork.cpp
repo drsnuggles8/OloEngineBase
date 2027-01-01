@@ -6,18 +6,22 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::PisteNetwork
 {
@@ -94,11 +98,70 @@ namespace Kestrel::PisteNetwork
         return component ? component->Revision : 0;
     }
 
+    namespace
+    {
+        TArray<Stretch> StretchesOf(const Network& network, const NamedPiste& piste)
+        {
+            TArray<Stretch> parts;
+            f64 length = 0.0;
+            for (const Id id : piste.Segments)
+            {
+                const auto& corridor = network.GetCorridors().at(id);
+                Stretch part{ id, corridor.Edge.To, length, 0.0 };
+                for (i32 i = 1; i < corridor.Samples.Num(); ++i)
+                {
+                    const auto& a = corridor.Samples[i - 1].Position;
+                    const auto& b = corridor.Samples[i].Position;
+                    length += glm::length(glm::dvec2(b.X, b.Z) - glm::dvec2(a.X, a.Z));
+                }
+                part.To = length;
+                parts.Add(part);
+            }
+            for (Stretch& part : parts)
+            {
+                part.From /= std::max(length, 1.0);
+                part.To /= std::max(length, 1.0);
+            }
+            return parts;
+        }
+    } // namespace
+
+    bool SameStretch(const Stretch& a, const Stretch& b)
+    {
+        return a.Segment == b.Segment && a.End == b.End && std::abs(a.From - b.From) < kSameShare && std::abs(a.To - b.To) < kSameShare;
+    }
+
+    const Stretch& StretchAt(const TArray<Stretch>& parts, f64 share)
+    {
+        i32 i = 0;
+        while (i + 1 < parts.Num() && parts[i].To <= share)
+            ++i;
+        return parts[i];
+    }
+
     void CommitTrail(Scene& scene, Network&& network)
     {
         auto& component = Ensure(scene);
+        // A piste drawn anew has other segments from the first on, and nobody is on it.
+        std::vector<std::pair<TArray<Stretch>, TArray<Stretch>>> split;
+        for (const auto& [key, piste] : network.GetPistes())
+        {
+            const auto before = component.State.GetPistes().find(key);
+            if (before == component.State.GetPistes().end() || piste.Segments.IsEmpty() || before->second.Segments.IsEmpty() ||
+                before->second.Segments[0] != piste.Segments[0])
+                continue;
+            // A branch that is changed can take its old IDs again and join the piste somewhere else.
+            auto was = StretchesOf(component.State, before->second), is = StretchesOf(network, piste);
+            if (!std::ranges::equal(was, is, SameStretch))
+                split.emplace_back(std::move(was), std::move(is));
+        }
         component.State = std::move(network);
         ++component.Revision;
+        // The patrol first: only the runs it has checked are open to guests.
+        for (const auto& [before, after] : split)
+            Patrol::FollowPiste(scene, before, after);
+        for (const auto& [before, after] : split)
+            Guests::FollowPiste(scene, before, after);
     }
 
     void CommitFits(Scene& scene, const TArray<PisteFit>& fits)
@@ -170,7 +233,7 @@ namespace Kestrel::PisteNetwork
 
     std::string_view Network::Check(const Node& node) const
     {
-        if (node.Key == 0 || node.Kind > NodeKind::Access)
+        if (node.Key == 0 || node.Kind > NodeKind::Inserted)
             return "A junction, lift station or access node needs a nonzero ID.";
         if (const auto current = m_Nodes.find(node.Key); current != m_Nodes.end() &&
                                                          (current->second.Position != node.Position || current->second.Kind != node.Kind))
@@ -382,11 +445,26 @@ namespace Kestrel::PisteNetwork
             const auto* site = Construction::Find(scene);
             if (!site || !id)
                 return false;
+            // A junction that came later gives a piste segments and a node outside its first range.
+            const auto* network = Find(scene);
+            const auto isPartOf = [&](Id key)
+            {
+                return network && network->GetPistes().contains(key) &&
+                       std::ranges::any_of(network->GetPistes().at(key).Segments, [&](Id segment)
+                                           {
+                    if (kind == ElementKind::Segment)
+                        return segment == id;
+                    const auto corridor = network->GetCorridors().find(segment);
+                    return kind == ElementKind::Node && corridor != network->GetCorridors().end() &&
+                           (corridor->second.Edge.From == id || corridor->second.Edge.To == id); });
+            };
             for (const auto& record : site->Records)
             {
                 const auto& trail = record.Trail;
                 if (!record.Present || !trail.Piste)
                     continue;
+                if (isPartOf(trail.Piste))
+                    return true;
                 const auto last = static_cast<Id>(record.Shape.Points.Num() - 1);
                 if (kind == ElementKind::Piste && id == trail.Piste)
                     return true;
@@ -462,7 +540,8 @@ namespace Kestrel::PisteNetwork
     {
         const auto dangling = [&](Id node, bool incoming)
         {
-            if (!node || network.GetNodes().at(node).Kind != NodeKind::Junction)
+            const auto it = node ? network.GetNodes().find(node) : network.GetNodes().end();
+            if (it == network.GetNodes().end() || (it->second.Kind != NodeKind::Junction && it->second.Kind != NodeKind::Inserted))
                 return false;
             const auto& links = network.GetGraph().Nodes.at(node);
             if (std::ranges::any_of(incoming ? links.Incoming : links.Outgoing, [removing](Id id)

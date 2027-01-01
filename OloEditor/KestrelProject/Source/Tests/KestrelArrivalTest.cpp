@@ -1751,8 +1751,15 @@ namespace Kestrel::Tests
         EXPECT_LT(inEachOther, 40u);
     }
 
+    // From an office's middle to a place before its front, turned with it, and back with the other sign.
+    static glm::vec2 TurnedBy(f32 heading, glm::vec2 at)
+    {
+        const f32 c = std::cos(heading), s = std::sin(heading);
+        return { c * at.x + s * at.y, c * at.y - s * at.x };
+    }
+
     // On clear ground between the coach stop and the lift; `away`: where the road and its banks do not reach.
-    static void OpenTicketOffice(Scene& scene, A::Point station, bool away)
+    static void OpenTicketOffice(Scene& scene, A::Point station, bool away, f32 heading)
     {
         const auto metres = [](A::Point at)
         { return glm::vec2(static_cast<f32>(at.X), static_cast<f32>(at.Z)) * 0.01f; };
@@ -1763,9 +1770,10 @@ namespace Kestrel::Tests
             for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
             {
                 const glm::vec2 at = glm::mix(metres(A::Places::kStop), metres(station), share) + off;
-                auto command = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, at.x, at.y);
+                auto command = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, at.x, at.y, heading);
                 const auto quote = Construction::QuotePlacement(scene, command);
-                if (!quote.Verdict.Accepted || (away && ValleyVisuals::OffRoad(road, { at.x, 0.0f, at.y + 3.25f }) < 1.0f))
+                const glm::vec2 window = at + TurnedBy(heading, { 0.0f, 3.25f });
+                if (!quote.Verdict.Accepted || (away && ValleyVisuals::OffRoad(road, { window.x, 0.0f, window.y }) < 1.0f))
                     continue;
                 command.QuotedCost = quote.Cost;
                 ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
@@ -1777,13 +1785,13 @@ namespace Kestrel::Tests
     }
 
     // As the crowd draws them, whose feet follow the ground near the camera: not through the boards at the windows.
-    TEST(KestrelArrival, AwayFromTheRoadBuyersStandOnTheTicketOfficesBoards)
+    static void ExpectBuyersOnTheBoards(f32 heading)
     {
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         Scene& scene = *resort.World;
         const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
-        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, true));
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, true, heading));
         const auto& record = Construction::Find(scene)->Records.Last();
         const f32 boards = record.Center.y - 0.5f * record.Size.y + 0.07f;
 
@@ -1821,8 +1829,9 @@ namespace Kestrel::Tests
             {
                 for (const auto& member : body)
                 {
-                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3])), local = at - record.Center;
-                    if (std::abs(local.x) > 1.5f || local.z < 2.35f || local.z > 3.6f)
+                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3]));
+                    const glm::vec2 local = TurnedBy(-heading, { at.x - record.Center.x, at.z - record.Center.z });
+                    if (std::abs(local.x) > 1.5f || local.y < 2.35f || local.y > 3.6f)
                         continue;
                     ++stood;
                     EXPECT_NEAR(at.y, boards, 0.01f) << second;
@@ -1834,14 +1843,28 @@ namespace Kestrel::Tests
         EXPECT_EQ(stood, 10u) << "both, in each of the five seconds";
     }
 
-    TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
+    TEST(KestrelArrival, AwayFromTheRoadBuyersStandOnTheTicketOfficesBoards)
+    {
+        ExpectBuyersOnTheBoards(0.0f);
+    }
+
+    TEST(KestrelArrival, ATurnedTicketOfficeHasItsBuyersOnItsBoards)
+    {
+        for (const f32 degrees : { 75.0f, 180.0f, 285.0f })
+        {
+            SCOPED_TRACE(degrees);
+            ExpectBuyersOnTheBoards(glm::radians(degrees));
+        }
+    }
+
+    static void ExpectOneBuyerAfterAnother(f32 heading)
     {
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         Scene& scene = *resort.World;
 
         const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
-        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, false));
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, false, heading));
         const auto* site = Construction::Find(scene);
 
         const auto* valley = A::Of(scene);
@@ -1918,7 +1941,9 @@ namespace Kestrel::Tests
                     before[i].reset();
                     continue;
                 }
-                const glm::vec3 at = figure->At.Position, local = at - middle;
+                const glm::vec3 at = figure->At.Position;
+                const glm::vec2 flat = TurnedBy(-heading, { at.x - middle.x, at.z - middle.z });
+                const glm::vec3 local(flat.x, at.y - middle.y, flat.y);
                 if (before[i])
                     farthest = std::max(farthest, glm::distance(glm::vec2(before[i]->x, before[i]->z), glm::vec2(at.x, at.z)));
                 before[i] = at;
@@ -1935,7 +1960,7 @@ namespace Kestrel::Tests
                 {
                     ++atWindow[i];
                     ++served;
-                    EXPECT_LT(std::cos(figure->At.Yaw), -0.99f) << "it looks at the window";
+                    EXPECT_LT(std::cos(figure->At.Yaw - heading), -0.99f) << "it looks at the window";
                 }
             }
             mostAtOnce = std::max(mostAtOnce, served);
@@ -1957,6 +1982,8 @@ namespace Kestrel::Tests
         EXPECT_LE(bought, 3 + 16);
         EXPECT_EQ(bought + std::ranges::count(atWindow, 0), static_cast<std::ptrdiff_t>(buyers.size()));
 
+        if (std::abs(heading) > 0.0f)
+            return;
         // What the queue costs a frame among 5,000 guests: nobody at the office, and ten coachloads there at once.
         // As GuestCrowdCost: only on request, and no assertion on a time.
         if (!OloEngine::Env::Get("OLO_KESTREL_GUEST_CROWD_COST"))
@@ -1990,6 +2017,21 @@ namespace Kestrel::Tests
             }
             std::ranges::sort(samples);
             std::printf("5000 guests, %d at the ticket office: median %.4f ms, p95 %.4f ms, most %.4f ms\n", atOffice, samples[200], samples[380], samples.back());
+        }
+    }
+
+    TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
+    {
+        ExpectOneBuyerAfterAnother(0.0f);
+    }
+
+    // Windows, line, rails and the way aside turn with it, and nobody walks through its walls.
+    TEST(KestrelArrival, ATurnedTicketOfficeServesItsLineAtItsWindows)
+    {
+        for (const f32 degrees : { 75.0f, 180.0f, 285.0f })
+        {
+            SCOPED_TRACE(degrees);
+            ExpectOneBuyerAfterAnother(glm::radians(degrees));
         }
     }
 } // namespace Kestrel::Tests

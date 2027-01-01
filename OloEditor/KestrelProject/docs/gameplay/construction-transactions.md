@@ -39,8 +39,8 @@ replacement and demolition are the same for every kind.
 
 | kind | definition | footprint | price | effect |
 |---|---|---|---|---|
-| building | `Building` | the definition's `Size` as a rectangle around one anchor point | `Cost` + [earthworks](#level-ground) | a level pad under it |
-| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers + [earthworks](#level-ground) + [clearing](#station-clearing) | a level pad under each station; the trees around each station; the line's engineered supports ([lift tool](lift-tool.md)) |
+| building | `Building` | the definition's `Size` as a rectangle around one anchor point, [turned](#turned-buildings) by `TargetHeight` | `Cost` + [earthworks](#level-ground) | a level pad under it |
+| lift | `LiftType` | a corridor along a straight line from its bottom station to its top station, with any pinned towers on it (2 to 16 points) | `BaseCost` + `CostPerMetre` × metres of line (station to station on the ground) + `CostPerTower` × towers + [earthworks](#level-ground) + [clearing](#station-clearing) | a level pad under each station; the trees around each station and along the line; the line's engineered supports ([lift tool](lift-tool.md)) |
 | trail | `Work` (`Kind: Trail`) | a corridor along a centre line | `BaseCost` + `UnitCost` × metres of centre line | named designs add a network route and mask trees |
 | grade | `Work` (`Kind: Grade`) | a convex polygon or a corridor, and a target height | `BaseCost` + `UnitCost` × cubic metres moved (cut plus fill) | a terrain delta |
 | clear | `Work` (`Kind: Clear`) | a convex polygon or a corridor | `BaseCost` + `UnitCost` × square metres cleared | a forest delta |
@@ -70,18 +70,19 @@ X/Z coordinates, as authored.
 ### Station clearing
 
 Building a lift clears the trees on the ground its two stations use, including where guests queue, board and leave, and
-the clearing is a part of the lift's price (owner decision of 2026-12-23,
-[#2157](https://github.com/drsnuggles8/OloEngineBase/issues/2157)). The line between the stations stays the player's own order.
+those along its line. The clearing is a part of the lift's price, and only real forest costs anything (owner's playtest of
+2026-12-31; the stations since [#2157](https://github.com/drsnuggles8/OloEngineBase/issues/2157)).
 
-- **The ground** is one rectangle per station. `LiftType` gives its four edges as metres from the station, looking up the
+- **The ground** is one rectangle per station and one along the line between them, as wide as its swinging chairs or its
+  riders need (`LiftLine::SweptHalfWidth`). `LiftType` gives its four edges as metres from the station, looking up the
   line (`BottomClearLeftMetres` and so on), because the queue and the way out make it uneven. It covers the station's level
   ground and margin. A line of guests longer than about 7 m reaches past it.
-- **The price** is the `UnitCost` of the `Clear` work the `Pad` definition names, per square metre of both
-  rectangles, so it is the same wherever a lift of that type stands. There is no `BaseCost`. Whether trees stand there is not
-  asked: an open meadow costs the same, as it does for an ordered clearing, and so does ground a trail, a clearing or another
-  lift has cleared. A lower price there would rest on a record that can be undone for a full refund or demolished, while the
-  lift kept the ground cleared for nothing. The part of a rectangle past the edge of the parcel counts too.
-- **The record** keeps both rectangles in its forest delta, so undo, demolition, a save and the digest treat them like any
+- **The price** is the `UnitCost` of the `Clear` work the `Pad` definition names, per square metre where trees grow
+  (`MeasureLiftClearing`: the mountain's forest mask, and a tree layer that grows at that height and slope, asked every 2 m; grass does not count). There is
+  no `BaseCost`. Open snow is free, and so is ground that a piste or another lift has cleared **once that one has been open**.
+  Before that it can be undone for a full refund, and the lift would keep the ground cleared for nothing. The preview, the
+  price paid and the refund of an undo are the same number.
+- **The record** keeps all three rectangles in its forest delta, so undo, demolition, a save and the digest treat them like any
   other clearing, and `Construction::IsForestCleared` knows them. They are exact shapes, not samples: a station is smaller
   than the space between two samples of the mountain.
 - **The trees** may go up to 2 m past the rectangle: it reaches the terrain as strips up to 4 m wide with round ends.
@@ -125,6 +126,23 @@ playtest.
   demolishing the other one takes it off the redo stack. Nothing has to be named in the command. A trail lists none: it follows the ground.
 
 Lift towers get no pad: they stand on footings of at most 2.6 m, which reach below the ground.
+
+### Turned buildings
+
+**R** turns a building by 15° before it is placed and **Shift+R** turns it back. The heading is `TargetHeight` of the
+building's record, in radians about the vertical axis, 0 to one full turn. Every building had 0 there, so the save format
+did not change. The footprint, its level pad, the model, the camera's obstacle, the box signs keep clear of and the walls guests walk
+round turn with it. A turned ticket office has its door before its windows, and its line, its boards and the way aside turn
+too. With heading 0 its door is on the side of the coach stop, as before.
+
+### Beside another lift
+
+Two lifts may stand as close as their queues and crews allow. The refusal names that distance in metres, or for lines that
+are not parallel how much farther aside the new one has to go, and that is enough for both ends. The
+level ground of the new stations may settle the ground under the other line by 15 cm, which a tower's footing hides, but
+not under its stations. A fault the other lift already had is not blamed on the new build as long as the ground under that
+line stays as it was. A rope that hung wrong does not excuse a track that gets too steep. Taking a lift back may settle as
+much under its neighbours, and an older one is never in its way for a fault on the ground it was built on.
 
 ### What may share ground
 
@@ -247,7 +265,7 @@ Anything that runs on a construction binds to its record ID and reads `QueryAvai
 
 ## State views
 
-- `Kestrel.ConstructionRecords`: one row per present record with `Id`, `Kind`, `DefinitionKey`, `Center`, `Size`,
+- `Kestrel.ConstructionRecords`: one row per present record with `Id`, `Kind`, `DefinitionKey`, `Center`, `Size`, `Heading` (radians, a turned building),
   `Paid`, `Lifecycle`, `Closures` and `BuiltAt`. For a building, `Center` and `Size` are its box; for the other
   kinds, the ground under the first point and the footprint's horizontal extent.
 - `Kestrel.ConstructionHistory`: `Undo` (the undo stack's depth), `Undoable` and `Redo`.

@@ -68,7 +68,8 @@ namespace Kestrel::Construction
     // Places (Object 0) or replaces (Object set) one record of any kind. The
     // quoted price is checked against the definition named by the stable handle;
     // persistent history stores the stable ID and resolves it afresh on redo.
-    //   Building: one point, the anchor; the definition's Size gives the rectangle.
+    //   Building: one point, the anchor; the definition's Size gives the rectangle,
+    //     which TargetHeight turns about the vertical axis, in radians.
     //   Lift: a corridor of HalfWidth from its bottom station (the first point) to
     //     its top station (the last), with any towers the player pinned on that line
     //     between them; TargetHeight is the metres every tower is raised above
@@ -94,7 +95,7 @@ namespace Kestrel::Construction
     static_assert(sizeof(PlacementCommand) == 192);
 
     // A building placement at one anchor point: the build mode's command.
-    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z);
+    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z, f32 heading = 0.0f);
     // A placement of `kind` along or around `points` (at most kMaxShapePoints):
     // a corridor when halfWidth is above zero, a convex polygon otherwise.
     [[nodiscard]] PlacementCommand ShapeAt(Kind kind, OloEngine::ContentRef definition, Ledger::Money quotedCost,
@@ -152,9 +153,11 @@ namespace Kestrel::Construction
         // the ground they move; 0 where it is level already.
         OloEngine::TArray<GroundPad> Pads;
         Ledger::Money Earthworks = 0;
-        // Lift: the price of the forest cleared at its two stations, in Cost too;
-        // 0 where other constructions have cleared it already.
+        // Lift: the price and area (m²) of natural, not-yet-cleared forest cleared
+        // at its stations and along its line, in Cost too; 0 on open snow or where
+        // other constructions have cleared it already.
         Ledger::Money Clearing = 0;
+        f64 ClearedArea = 0.0;
         // Lift: the engineered line (stations, towers, length, rise, least
         // clearance) once the engineering accepted it, and which of its checks
         // refused it, if one did (#1741).

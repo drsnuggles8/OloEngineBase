@@ -907,7 +907,7 @@ namespace Kestrel
             Require(tool.Select("kestrel.lift.t_bar") && tool.IsActive, "the T-bar can be selected");
             ulong tBar = tool.Selected.Reference;
 
-            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out long earthworks, out long clearing, out float halfWidth,
+            string refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 220, 0, 0, 0, 0, 0, 0, out long cost, out long earthworks, out long clearing, out float clearedArea, out float halfWidth,
                                                                      out float length, out float rise, out int capacity, out int towers,
                                                                      out float least, out int kind, out _, out _);
             Require(refusal == null, refusal ?? "");
@@ -922,11 +922,11 @@ namespace Kestrel
             }
             Require(supports == towers + 2, "the preview lists both stations and every tower");
 
-            Require(clearing > 0 && clearing < cost, $"the price includes the forest cleared at both stations: {clearing} of {cost}");
+            Require(clearing > 0 && clearedArea > 0 && clearing < cost, $"the price includes the forest cleared: {clearing} of {cost} ({clearedArea} m2)");
             Require(earthworks == 0 && InternalCalls.Construction_GetPreviewPad(1, out _, out _, out _) &&
                         !InternalCalls.Construction_GetPreviewPad(2, out _, out _, out _),
                     "both stations have a pad, and level ground costs nothing");
-            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _, out _, out _,
+            refusal = InternalCalls.Construction_GetLiftQuote(tBar, 60, 20, 60, 400, 0, 0, 0, 0, 0, 0, out _, out _, out _, out _, out _, out _, out _, out _, out _,
                                                               out _, out _, out _, out _);
             Require(refusal != null && refusal.Contains("over the edge"), refusal ?? "a line off the parcel was accepted");
 

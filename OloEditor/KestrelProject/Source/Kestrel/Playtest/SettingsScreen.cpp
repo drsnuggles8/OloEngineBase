@@ -40,7 +40,7 @@ namespace Kestrel
             { "X", "Select the next piste point" },
             { "Shift+click", "Move the selected piste point; fix a lift's top station, then pin towers" },
             { "Delete", "Remove the selected piste point" },
-            { "R", "Sign the piste with its own difficulty, or with one you choose" },
+            { "R", "Turn a building (Shift+R the other way); sign the piste with its own difficulty, or with one you choose" },
             { "Enter", "Build the piste" },
             { "F2", "Name the piste" },
             { "L", "Lift tool: the next lift type, put away after the last" },
