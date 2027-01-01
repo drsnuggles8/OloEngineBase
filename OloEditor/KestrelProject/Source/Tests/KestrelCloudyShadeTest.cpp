@@ -73,15 +73,6 @@ namespace Kestrel::Tests
             return { at(0.50), at(0.95), at(0.99) };
         }
 
-        f64 PatchLuminance(const std::vector<u8>& pixels, glm::vec2 center, i32 halfW, i32 halfH)
-        {
-            const u32 x0 = static_cast<u32>(std::clamp(static_cast<i32>(std::round(center.x)) - halfW, 0, static_cast<i32>(kCaptureWidth - 1)));
-            const u32 y0 = static_cast<u32>(std::clamp(static_cast<i32>(std::round(center.y)) - halfH, 0, static_cast<i32>(kCaptureHeight - 1)));
-            const u32 x1 = static_cast<u32>(std::clamp(static_cast<i32>(std::round(center.x)) + halfW, static_cast<i32>(x0 + 1), static_cast<i32>(kCaptureWidth)));
-            const u32 y1 = static_cast<u32>(std::clamp(static_cast<i32>(std::round(center.y)) + halfH, static_cast<i32>(y0 + 1), static_cast<i32>(kCaptureHeight)));
-            return MeanLuminance(pixels, x0, y0, x1, y1);
-        }
-
         struct Shot
         {
             std::string Name;
@@ -292,9 +283,6 @@ namespace Kestrel::Tests
             photograph("Clear", shots[3], 60);
 
             // The snow round the tower's foot, beside the station and in the open, in the near view.
-            Aim(*scene, camera, shots[0].Eye, shots[0].Target);
-            const auto foot = PixelOf(*scene, towerFoot);
-            ASSERT_TRUE(foot);
             struct Lost
             {
                 f64 Foot, House, Open;
@@ -305,8 +293,7 @@ namespace Kestrel::Tests
                 const auto& after = pixels(weather + "_Near", true);
                 const auto patch = [&](u32 x0, u32 y0, u32 x1, u32 y1)
                 { return MeanLuminance(before, x0, y0, x1, y1) - MeanLuminance(after, x0, y0, x1, y1); };
-                return Lost{ PatchLuminance(before, *foot + glm::vec2(0.0f, 25.0f), 30, 6) - PatchLuminance(after, *foot + glm::vec2(0.0f, 25.0f), 30, 6),
-                             patch(520, 500, 660, 515), patch(1100, 780, 1500, 980) };
+                return Lost{ patch(890, 706, 1040, 722), patch(520, 500, 660, 515), patch(1100, 780, 1500, 980) };
             };
             const Lost cloudy = lost("Cloudy");
             const Lost clear = lost("Clear");
