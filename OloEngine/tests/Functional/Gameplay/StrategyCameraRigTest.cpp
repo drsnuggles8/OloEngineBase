@@ -328,6 +328,60 @@ namespace OloEngine::Functional
         EXPECT_GT(moved(Key::PageDown, true), 0.1f) << "control";
     }
 
+    // Something else shows the scene and is moved by the same hands.
+    TEST_F(StrategyCameraDriverTest, LentItStandsStillAndSaysWhatTheHandsAskForUntilItIsTakenBack)
+    {
+        ASSERT_TRUE(StrategyCameraDriver::LookFrom(GetScene(), m_Camera, kLimits, glm::vec3(0.0f), 0.0f, 1.0f, 200.0f));
+        auto* driver = StrategyCameraDriver::Find(GetScene());
+        ASSERT_NE(driver, nullptr);
+        driver->Allow(true, true, true);
+        SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+        Frame();
+        const glm::vec3 stood = Eye().Translation;
+        driver->Lend();
+        EXPECT_TRUE(driver->IsLent());
+        SyntheticInput::SetKey(Key::D, true);
+        Frame();
+        EXPECT_GT(driver->GetIntent().PanRate.x, 0.5f);
+        EXPECT_LT(glm::distance(Eye().Translation, stood), 1e-4f);
+
+        // It looks from elsewhere now, and the key that is still down moves it at once.
+        ASSERT_FALSE(driver->TakeBack(glm::vec3(0.0f), 0.0f, 1.0f, -1.0f));
+        EXPECT_TRUE(driver->IsLent());
+        ASSERT_TRUE(driver->TakeBack({ 100.0f, 0.0f, 50.0f }, 0.5f, 0.8f, 120.0f));
+        EXPECT_FALSE(driver->IsLent());
+        for (u32 frame = 0; frame < 48; ++frame)
+            Frame();
+        EXPECT_GT(glm::distance(Eye().Translation, stood), 20.0f);
+        const glm::vec3 moving = Eye().Translation;
+        Frame();
+        EXPECT_GT(glm::distance(Eye().Translation, moving), 1e-3f);
+        SyntheticInput::SetKey(Key::D, false);
+        for (u32 frame = 0; frame < 480; ++frame)
+            Frame();
+
+        // A pointer at rest at the screen's edge means nothing meanwhile; otherwise it moves the camera.
+        const auto edge = [&]
+        {
+            SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+            Frame();
+            SyntheticInput::SetMousePosition({ 1'919.0f, 540.0f });
+            f32 most = 0.0f;
+            for (u32 frame = 0; frame < 240; ++frame)
+            {
+                Frame();
+                most = std::max(most, std::abs(driver->GetIntent().PanRate.x));
+            }
+            return most;
+        };
+        EXPECT_GT(edge(), 0.0f) << "the control";
+        driver->Lend();
+        EXPECT_EQ(edge(), 0.0f);
+        // Looking somewhere ends the loan.
+        ASSERT_TRUE(StrategyCameraDriver::LookFrom(GetScene(), m_Camera, kLimits, glm::vec3(0.0f), 0.0f, 1.0f, 200.0f));
+        EXPECT_FALSE(driver->IsLent());
+    }
+
     TEST_F(StrategyCameraDriverTest, APauseLetsGoAndTheRuntimesEndDropsIt)
     {
         ASSERT_TRUE(StrategyCameraDriver::LookFrom(GetScene(), m_Camera, kLimits, glm::vec3(0.0f), 0.0f, 1.0f, 200.0f));

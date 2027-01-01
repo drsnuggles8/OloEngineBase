@@ -53,7 +53,7 @@ namespace OloEngine
         const bool atEdge = std::abs(edge.x) > 0.0f || std::abs(edge.y) > 0.0f;
         if (!atEdge)
             m_EdgeArmed = true;
-        return m_EdgeArmed && sample.OverWorld && sample.Keyboard ? edge : glm::vec2(0.0f);
+        return m_EdgeArmed && sample.EdgeMoves && sample.OverWorld && sample.Keyboard ? edge : glm::vec2(0.0f);
     }
 
     StrategyCameraIntent StrategyCameraControls::Read(const StrategyCameraSample& sample, const StrategyCameraOptions& options)

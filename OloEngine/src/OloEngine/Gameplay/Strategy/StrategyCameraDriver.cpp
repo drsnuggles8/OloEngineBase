@@ -79,6 +79,25 @@ namespace OloEngine
         // A turn or a drag that was going on belongs to the old view.
         driver->m_Controls.Release();
         driver->LetPointerGo();
+        driver->m_IsLent = false;
+        driver->m_Intent = {};
+        return true;
+    }
+
+    void StrategyCameraDriver::Lend()
+    {
+        m_IsLent = true;
+        m_Intent = {};
+    }
+
+    bool StrategyCameraDriver::TakeBack(const glm::vec3& focus, const f32 yaw, const f32 pitch, const f32 distance)
+    {
+        if (!Math::IsFinite(focus) || !std::isfinite(yaw) || !std::isfinite(pitch) || !std::isfinite(distance) || distance <= 0.0f)
+            return false;
+        const StrategyCameraSettings settings = m_Rig.GetSettings();
+        m_Rig.LookFrom(settings, focus, yaw, pitch, distance);
+        m_IsLent = false;
+        m_Intent = {};
         return true;
     }
 
@@ -131,6 +150,7 @@ namespace OloEngine
         sample.WheelTaken = !m_Wheel;
         // In the editor the keys belong to the panel under the pointer.
         sample.Keyboard = m_Keyboard && (inside || holding);
+        sample.EdgeMoves = !m_IsLent;
         sample.WheelTotal = Input::GetMouseScrollYTotal();
         sample.Right = Held(m_Bindings.Right) - Held(m_Bindings.Left);
         sample.Forward = Held(m_Bindings.Forward) - Held(m_Bindings.Back);
@@ -146,6 +166,7 @@ namespace OloEngine
         {
             m_Controls.Release();
             m_IsTurning = false;
+            m_Intent = {};
             LetPointerGo();
             return;
         }
@@ -155,6 +176,7 @@ namespace OloEngine
 
     void StrategyCameraDriver::Step(Scene& scene, const f32 frameSeconds, const StrategyCameraSample& sample, const StrategyCameraOptions& options)
     {
+        m_Intent = {};
         auto entity = UsableCamera(scene, m_Camera);
         auto* physics = scene.GetPhysicsScene();
         if (!entity || !physics || !std::isfinite(frameSeconds) || frameSeconds <= 0.0f)
@@ -168,6 +190,7 @@ namespace OloEngine
             return;
 
         const auto intent = m_Controls.Read(sample, options);
+        m_Intent = intent;
         m_IsTurning = m_Controls.GetGesture() == StrategyCameraGesture::Turn || std::abs(intent.TurnRate) > 0.0f;
         if (m_Controls.HoldsPointer())
             HoldPointer(scene, m_Controls.GetPressed());
@@ -176,6 +199,8 @@ namespace OloEngine
 
         const glm::vec3 origin = scene.GetWorldOrigin();
         m_Rig.FollowOrigin(origin);
+        if (m_IsLent)
+            return;
         m_LocalObstacles.Reset(m_Obstacles.Num());
         for (const auto& obstacle : m_Obstacles)
             m_LocalObstacles.Add({ obstacle.Center - origin, obstacle.HalfSize });

@@ -37,6 +37,25 @@ namespace OloEngine
         // What belongs to the camera until the next call: the keys and the screen's edge, the
         // pointer (it is on the world and on no panel), and the wheel.
         void Allow(bool keyboard, bool pointerOnWorld, bool wheel, bool zoomKeys = true);
+        // Lends the player's hands to something else that shows the scene (a view that follows
+        // somebody): they are read as before and GetIntent says what they ask for, but this camera
+        // stays where it is. The screen's edge asks for nothing meanwhile. Ends with TakeBack, and
+        // with the next LookFrom, which puts the camera somewhere else.
+        void Lend();
+        [[nodiscard]] bool IsLent() const
+        {
+            return m_IsLent;
+        }
+        // What the player asked for on the last displayed frame; nothing in a pause.
+        [[nodiscard]] const StrategyCameraIntent& GetIntent() const
+        {
+            return m_Intent;
+        }
+        // The camera is the player's own again and looks from there (LookFrom's values, in the
+        // scene's frame). A button or key held down goes on working. False, changing nothing, when a
+        // value is not finite.
+        bool TakeBack(const glm::vec3& focus, f32 yaw, f32 pitch, f32 distance);
+
         // What the camera stays out of besides the physics bodies, in absolute positions. The
         // caller's `revision` says which state of its world they are, so it need not send them again.
         void SetObstacles(std::span<const StrategyCameraObstacle> obstacles, u64 revision);
@@ -87,6 +106,8 @@ namespace OloEngine
         TArray<StrategyCameraObstacle> m_Obstacles;
         TArray<StrategyCameraObstacle> m_LocalObstacles;
         u64 m_ObstacleRevision = ~0ull;
+        StrategyCameraIntent m_Intent;
+        bool m_IsLent = false;
         bool m_Keyboard = false;
         bool m_ZoomKeys = true;
         bool m_PointerOnWorld = false;
