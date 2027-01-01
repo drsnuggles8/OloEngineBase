@@ -186,8 +186,9 @@ and caster lists they already change. No separate invalidation call exists.
   `CachedShadowCascadeEvidenceTest` (cached against rebuild-every-frame, byte for byte, on every
   path and both backends, with the negative control; a moving caster that leaves a still picture;
   one that reached over the edge of the visible slice, guests, and plants drawn without a GPU cull,
-  each gone before a turn of the camera; the light shaft of a caster beyond the last split), and
-  `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`.
+  each gone before a turn of the camera), and
+  `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`. No test covers the
+  light shaft of a caster beyond the last split.
 
 ## Limits
 
