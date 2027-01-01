@@ -50,6 +50,9 @@ namespace Kestrel.UI
             m_IsHeld = new bool[rows];
         }
 
+        /// <summary>Whether a press that began on the row still lasts.</summary>
+        public bool IsHeld(int row) => m_IsHeld[row];
+
         /// <summary>Call once per frame and row with what the row shows. The item that was pressed, on the
         /// frame the click completes; else null.</summary>
         public T? Poll(int row, ButtonClick click, T? shown)
