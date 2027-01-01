@@ -257,7 +257,8 @@ TEST(TerrainForm, BothTerrainProgramsProjectTheLayersAsTheTilesWereBaked)
         EXPECT_EQ(count("oloTerrainBlendLayersNear(vtFiner, layerCoords, layerN,"), 1) << name;
         EXPECT_EQ(count("oloTerrainApplyFarDetail(layerCoords, layerN,"), 1) << name;
         EXPECT_EQ(count("layerCoords, N,"), 0) << name;
-        EXPECT_EQ(count("roughness, metallic, ao, snowPlace.Footing, snowPlace.Stand);"), 1) << name;
+        EXPECT_EQ(count("roughness, metallic, ao);"), 1) << name;
+        EXPECT_EQ(count("OloSnowPlace snowPlace = OloSnowPlace(layerN,"), 1) << name;
         EXPECT_EQ(count("geometricN, snowPlace, canopyCover,"), 1) << name;
         EXPECT_EQ(count("ao = min(ao, openSky);"), 1) << name;
     }

@@ -58,15 +58,13 @@ struct OloSnowGround
 // and no rib or gully. It spreads that depth and never adds to a bare place.
 struct OloSnowPlace
 {
-    vec3 Footing; // the finest normal there is of the ground: snow slides off by it
+    vec3 Footing; // the height map's normal: snow slides off by it. Nothing that changes with the camera's distance
     float Drift;  // 0 blown bare, 0.5 as much as fell, 1 filled
-    float Stand;  // how far turf, heath, stones and blocks stand out of the ground, in metres
 };
 
 // Doublings of the depth from a bare rib to a full gully. Python twin: snow_cover in
-// tools/kestrel-terrain/preview_form.py, for this and the next.
+// tools/kestrel-terrain/preview_form.py.
 const float OLO_SNOW_DRIFT_DOUBLINGS = 4.6;
-const float OLO_SNOW_STAND_SHARE = 0.8; // of its height that hides a thing by half
 
 struct OloSnowSurface
 {
@@ -183,7 +181,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
         return result;
     // A machine spreads what the wind piled up: on a groomed run lies what the simulation says.
     ground.Depth *= exp2(OLO_SNOW_DRIFT_DOUBLINGS * (place.Drift - 0.5) * (1.0 - smoothstep(0.23, 0.46, ground.Groomed)));
-    float halfCover = u_SnowSurfaceShape.z + OLO_SNOW_STAND_SHARE * place.Stand;
+    float halfCover = u_SnowSurfaceShape.z;
 
     vec2 p = absPos.xz;
     vec2 dx = posDx.xz;
