@@ -24,10 +24,13 @@ namespace OloEngine::Snowpack
             const bool wet = snow.Liquid > 0;
             if (snow.Fresh > 0)
             {
-                const i32 rate = wet ? 6 : 32;
+                const i32 rate = wet ? 6 : model.FreshSettlingHours;
                 snow.FreshDensity += std::max(0, model.ColdDensity - snow.FreshDensity) / rate;
                 const i32 aged = wet || snow.DryHours >= 72 ? snow.Fresh : snow.Fresh / 48;
                 snow.Fresh -= aged;
+                // What settles lies on top of the crust and hides it for good, as it did while
+                // it was loose: as much snow as the crust weighs, and the crust is gone.
+                snow.Crust = std::max(0, snow.Crust - aged);
                 Mix(snow.Old, snow.OldDensity, aged, snow.FreshDensity);
             }
             if (snow.Old > 0)
@@ -35,7 +38,7 @@ namespace OloEngine::Snowpack
                 // A trace of surface melt does not compact the entire base.
                 const bool soaked = snow.Liquid > snow.Old / 50;
                 const i32 target = soaked ? model.WetDensity : model.ColdDensity;
-                const i32 period = soaked ? 36 : 144;
+                const i32 period = soaked ? 36 : model.BaseSettlingHours;
                 if (snow.OldDensity < target)
                     snow.OldDensity += (target - snow.OldDensity + period - 1) / period;
             }

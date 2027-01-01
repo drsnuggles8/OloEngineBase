@@ -53,6 +53,9 @@ namespace OloEngine::Snowpack
         i32 ClearSkyLoss = 110;
         i32 RetentionPermille = 55;
         i32 DriftThreshold = 55;
+        // Hours in which dry snow closes most of its gap to ColdDensity: the loose layer, and the base under it.
+        i32 FreshSettlingHours = 32;
+        i32 BaseSettlingHours = 144;
     };
 
     // Returns drainage. A positive energy balance first warms the pack, then

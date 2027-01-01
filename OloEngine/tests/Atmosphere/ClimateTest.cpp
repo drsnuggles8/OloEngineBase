@@ -364,7 +364,7 @@ namespace OloEngine
     {
         WeatherStateComponent director;
         Climate::Conditions sample;
-        sample.TemperatureC = 0.0f;
+        sample.TemperatureC = 1.0f;
         sample.CloudFraction = 0.87f;
         sample.PrecipitationMm = 10.0f;
         sample.WindMetresPerSecond = 3.0f;

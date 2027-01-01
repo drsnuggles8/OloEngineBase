@@ -17,6 +17,7 @@ namespace OloEngine::Climate
         constexpr f32 kSeasonalPrecipitationAmplitude = 0.48f;
         constexpr f32 kTemperatureAnomalyRange = 1.0f / (1.0f - kTemperatureMemory);
         constexpr f32 kMaxTemperatureAnomaly = kTemperatureAnomalyRange + 0.001f;
+        // The normals scale the amount of a wet day by whether it is colder than this.
         constexpr f32 kSnowTemperatureC = -1.0f;
 
         bool InRange(f32 value, f32 low, f32 high)
@@ -400,9 +401,9 @@ namespace OloEngine::Climate
     {
         if (conditions.PrecipitationMm <= 0.0f)
             return Precipitation::None;
-        if (conditions.TemperatureC <= kSnowTemperatureC)
+        if (conditions.TemperatureC <= kAllSnowC)
             return Precipitation::Snow;
-        return conditions.TemperatureC < 2.0f ? Precipitation::Sleet : Precipitation::Rain;
+        return conditions.TemperatureC < kAllRainC ? Precipitation::Sleet : Precipitation::Rain;
     }
 
     bool IsValid(const Day& day)
