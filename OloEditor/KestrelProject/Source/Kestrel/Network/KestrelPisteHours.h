@@ -35,7 +35,7 @@ namespace Kestrel
 namespace Kestrel::PisteHours
 {
     inline constexpr std::string_view kSetCommand = "Kestrel.SetPisteHours";
-    inline constexpr u32 kStepMinutes = 15;      // what a grip of the bar moves by
+    inline constexpr u32 kStepMinutes = 15; // what a grip of the bar moves by
     inline constexpr u32 kMinutesPerDay = 1'440;
     inline constexpr u32 kFollowsLifts = 0xFFFF; // an end the player did not set: it moves with the lifts' hours
     inline constexpr u32 kNever = ~0u;
@@ -70,7 +70,7 @@ namespace Kestrel::PisteHours
     enum class State : u8
     {
         Open,
-        OpensLater,     // today
+        OpensLater, // today
         ClosedForToday,
     };
 

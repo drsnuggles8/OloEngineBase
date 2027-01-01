@@ -2,7 +2,7 @@
 
 Status: implemented by [#1755](https://github.com/drsnuggles8/OloEngineBase/issues/1755), the CP3 basic save, on the engine's save-game system ([native-game-module.md](../../../../docs/guides/native-game-module.md#save-version)). This is a technical contract, not a design decision. Full-resort saves (integrated snowpack, terrain and forest deltas, 20 000+ guests), the size and time budgets, and save migrations belong to [#1862](https://github.com/drsnuggles8/OloEngineBase/issues/1862). Nothing here is human-playtested.
 
-**A save holds every authoritative system the module registers, under one KESTREL save version. A save of any other version is refused before anything is restored, its file is backed up, and the player is told why ([AUD-27](../gameplay/time-and-history.md#aud-27), narrowed by [D-6](../gameplay/time-and-history.md#d-6): no migrations until release).**
+**A save holds every authoritative system the module registers, under one KESTREL save version. A save of a version the build does not read is refused before anything is restored, its file is backed up, and the player is told why ([AUD-27](../gameplay/time-and-history.md#aud-27), narrowed by [D-6](../gameplay/time-and-history.md#d-6): no migrations until release).**
 
 ## What a save holds
 
@@ -61,7 +61,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 25 | Names block 1 holds the names the player gave lifts, pistes and buildings, and the steps undo and redo take (#2286). A world without it has the game's own names. 24 belongs to another branch |
 | 26 | Guest block 6 adds a guest's strength (#2358) |
 | 27 | Construction block 10 adds a hut's extension; guest block 7 each kitchen's meals and how often guests came to each stop (#2318) |
-| 29 | Piste network block 3 begins with the opening hours of the pistes that have their own (#2294). 28 belongs to another branch |
+| 29 | Piste network block 3 begins with the opening hours of the pistes that have their own (#2294). 28 belongs to another branch. Saves 27 and 28 still load for now: their pistes follow the lifts |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

@@ -44,6 +44,7 @@ namespace Kestrel::PisteHours
         // Of the piste network's whole block, which these rows begin. Format 2 had none of them and was
         // the network's own, which still follows with its number.
         constexpr u32 kSaveBlockVersion = 3;
+        constexpr u32 kBlockWithoutHours = 2; // KESTREL saves 27 and 28, see kOldestSaveVersion
         // More pistes than any resort has.
         constexpr u32 kMaxRows = 1u << 16;
         // Civil twilight ends with the sun this far below the horizon: then one needs a lamp.
@@ -438,6 +439,13 @@ namespace Kestrel::PisteHours
     {
         u32 version = kSaveBlockVersion;
         ar << version;
+        if (ar.IsLoading() && version == kBlockWithoutHours)
+        {
+            // The number is the network's own, which reads it again.
+            rows.Reset();
+            ar.Seek(ar.Tell() - static_cast<i64>(sizeof(version)));
+            return;
+        }
         if (ar.IsLoading() && version != kSaveBlockVersion)
         {
             OLO_ERROR("[Kestrel.PisteHours] The save's pistes are format {}; this build reads format {}. Load a save made by this build.",

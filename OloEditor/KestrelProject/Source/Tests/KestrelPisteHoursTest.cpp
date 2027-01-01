@@ -8,17 +8,21 @@
 
 #include "KestrelConstructionTestSupport.h"
 
+#include "Kestrel/KestrelModule.h"
 #include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <initializer_list>
 #include <string_view>
 #include <vector>
@@ -195,6 +199,44 @@ namespace Kestrel::Tests
         ASSERT_EQ(H::RowsOf(*copy).Num(), 1);
         EXPECT_EQ(H::RowsOf(*copy)[0], (H::Row{ run, 9 * 60, H::kFollowsLifts }));
         EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(scene));
+    }
+
+    // Saves 27 and 28 have the network's own block alone: their pistes follow the lifts. This goes with that reading.
+    TEST_F(KestrelPisteHours, AnOlderSaveHasPistesThatFollowTheLifts)
+    {
+        const auto& site = SetupConstructionSite(*m_Scene);
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, N::kBuildTrail, Main(scene)));
+        ASSERT_NO_FATAL_FAILURE(Apply(scene, H::kSetCommand, Hours(site.Records[0].Id, 9 * 60, 15 * 60)));
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelPisteNetworkComponent");
+        ASSERT_TRUE(info && info->SerializeSaveGame);
+        KestrelPisteNetworkComponent written;
+        written.State = *N::Find(scene);
+        written.Hours = H::RowsOf(scene);
+        ASSERT_EQ(written.Hours.Num(), 1);
+        std::vector<u8> block;
+        FMemoryWriter writer(block);
+        writer.ArIsSaveGame = true;
+        info->SerializeSaveGame(writer, &written);
+        ASSERT_FALSE(writer.IsError());
+        // Without the hours in front: format, count and one row.
+        constexpr sizet kHours = 2 * sizeof(u32) + sizeof(u64) + 2 * sizeof(u32);
+        ASSERT_GT(block.size(), kHours + sizeof(u32));
+        const std::vector<u8> older(block.begin() + static_cast<std::ptrdiff_t>(kHours), block.end());
+        u32 format = 0;
+        std::memcpy(&format, older.data(), sizeof(format));
+        ASSERT_EQ(format, 2u);
+
+        KestrelPisteNetworkComponent loaded;
+        loaded.Hours = written.Hours; // what the world had before the load
+        FMemoryReader reader(older);
+        reader.ArIsSaveGame = true;
+        info->SerializeSaveGame(reader, &loaded);
+        EXPECT_FALSE(reader.IsError());
+        EXPECT_TRUE(loaded.Hours.IsEmpty());
+        EXPECT_EQ(loaded.State.GetGraph(), written.State.GetGraph());
+        EXPECT_EQ(loaded.State.GetPistes().size(), 1u);
+        EXPECT_EQ(kOldestSaveVersion, 27u) << "saves with such a block are let in";
     }
 
     // A piste keeps its hours while it is edited, and takes them along when it is undone and built again.

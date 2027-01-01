@@ -328,8 +328,8 @@ namespace Kestrel::Guests
         // Runs that only their opening hours close (#2294): nobody new starts down, but whoever has no
         // other way home does (KestrelGuestHours.h). By Id; no table knows them.
         OloEngine::TArray<RoutingSegment> AfterHours;
-        u64 HoursUntil = ~0ull; // the instant the next piste opens or closes by its hours
-        OloEngine::TArray<u32> Homes;               // access nodes, dense indices ascending
+        u64 HoursUntil = ~0ull;       // the instant the next piste opens or closes by its hours
+        OloEngine::TArray<u32> Homes; // access nodes, dense indices ascending
         // In the start valley every station guests walk to is a way home, whichever they came
         // by (#2209): the home tables have one row for all of them. Elsewhere, a row each.
         bool SharedHome = false;

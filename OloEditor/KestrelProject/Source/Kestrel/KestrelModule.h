@@ -57,7 +57,9 @@ namespace Kestrel
     // 29: piste network 3 (the pistes' opening hours, #2294). 28 is another branch's.
     inline constexpr u32 kSaveVersion = 29;
 
-    // The oldest version this build still reads. Older saves lack construction 10, and the content they were made
+    // The oldest version this build still reads. 27 and 28 have no opening hours: every piste follows the lifts. That
+    // old reading (here and in PisteHours::Serialize) goes when the saves of that time are no longer needed for tests.
+    // Still older saves lack construction 10, and the content they were made
     // with had no price for a hut's extension, so they would be refused for their content too.
-    inline constexpr u32 kOldestSaveVersion = kSaveVersion;
+    inline constexpr u32 kOldestSaveVersion = 27;
 } // namespace Kestrel

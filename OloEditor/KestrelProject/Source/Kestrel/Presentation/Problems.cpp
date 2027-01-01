@@ -201,11 +201,11 @@ namespace Kestrel::Problems
         // How much of the network a way may use.
         enum class Through
         {
-            Built,  // open or not
-            Opened, // what the player has opened, with or without snow
-            Usable, // open, with the snow it needs
-            Moving, // and only by lifts that run now
-            Swept,  // and off the pistes the patrol still keeps guests from
+            Built,   // open or not
+            Opened,  // what the player has opened, with or without snow
+            Usable,  // open, with the snow it needs
+            Moving,  // and only by lifts that run now
+            Swept,   // and off the pistes the patrol still keeps guests from
             InHours, // and off those that their hours close: what a guest can take now
             Count
         };
@@ -238,7 +238,7 @@ namespace Kestrel::Problems
             const Snow::Field* Mountain = nullptr;
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
-            std::map<PisteNetwork::Id, PisteHours::Window> Shut;                                                                  // by their hours
+            std::map<PisteNetwork::Id, PisteHours::Window> Shut;                                                                 // by their hours
             bool Guns = false;                                                                                                   // Snow::HasGunResearch
             mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
