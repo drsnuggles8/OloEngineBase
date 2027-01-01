@@ -111,6 +111,7 @@ namespace Kestrel::Problems
         FullAtNoon = 28, // a restaurant or hut with more guests than seats
         FullToday,       // the same, mostly at another time of the day
         NoFoodInReach,   // an open lift area from which hungry guests cannot reach any open food building
+        CrampedQueue,    // road or piste leaves too little room behind a valley station for its queue
         Count
     };
 

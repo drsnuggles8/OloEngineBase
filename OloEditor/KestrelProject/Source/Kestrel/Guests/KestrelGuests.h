@@ -63,6 +63,11 @@ namespace Kestrel::Arrival
     struct Run;
 }
 
+namespace Kestrel::PisteNetwork
+{
+    struct Corridor;
+} // namespace Kestrel::PisteNetwork
+
 namespace Kestrel::Clock
 {
     struct SceneListener;
@@ -132,12 +137,6 @@ namespace Kestrel::Guests
         // Diversion: at its target's bottom station a guest chooses again only when
         // the queue it sees is this much longer than the wait the lift posts.
         inline constexpr u32 kSurpriseSeconds = 5 * 60;
-        // A stop at the top after a ride: its mean lies between these, by how little stamina and how
-        // much patience the guest has, and each is drawn from nothing to twice that. One shorter
-        // than the last is none.
-        inline constexpr u32 kLookMin = 2 * 60;
-        inline constexpr u32 kLookMax = 7 * 60;
-        inline constexpr u32 kLookLeast = 20;
         // The longest queue a guest joins: the most impatient's and the most patient's.
         inline constexpr u32 kQueueLimitMin = 16 * 60;
         inline constexpr u32 kQueueLimitMax = 34 * 60;
@@ -150,10 +149,17 @@ namespace Kestrel::Guests
         inline constexpr i32 kQueueLeaveMood = 200;
         // What GuestsADay calls no long queue, and the metres of lift line a guest skis down a second.
         inline constexpr u32 kShortQueueSeconds = 2 * 60;
+        // And a guest's stops at the top, shared out over all of its rides (KestrelEnergy.h).
+        inline constexpr u32 kMeanStopSeconds = 60;
         inline constexpr u32 kLineMetresPerSecond = 5;
         // A guest plans to be home this long before the lifts close when a lift
         // is on its way home (queues on the way are not foreseen).
         inline constexpr u32 kReturnMarginSeconds = 10 * 60;
+        // A breather is beside a piece of its run this wide on either side of the middle, at most so far from
+        // BreatherPermille, and not in the first and last metres. Metres.
+        inline constexpr f32 kBreatherHalfWidth = 5.5f;
+        inline constexpr f32 kBreatherReach = 48.0f;
+        inline constexpr f32 kBreatherClearOfEnds = 15.0f;
         // Crowding: points on a run at or above its capacity.
         inline constexpr u32 kCrowdedPoints = 8;
         // Skiing speed: a guest takes TravelSeconds x (kSlowest - skill x kSpeedSlope / 1000) / 1000.
@@ -306,8 +312,7 @@ namespace Kestrel::Guests
     // Utility points of a run of `rank` for a guest (0 at a perfect fit, negative otherwise).
     [[nodiscard]] i32 FitPoints(const Guest& guest, u32 rank);
 
-    // The mean stop of this guest at the top after a ride, and the longest queue it joins, in seconds.
-    [[nodiscard]] u32 MeanLookSeconds(const Guest& guest);
+    // The longest queue this guest joins, in seconds.
     [[nodiscard]] u32 QueueLimitSeconds(const Guest& guest);
     // About how many guests a lift of this machine and length keeps moving in a day without a long
     // queue: the riders it carries of the given beginner, intermediate and expert shares (percent),
@@ -316,6 +321,10 @@ namespace Kestrel::Guests
 
     // How far down its run, per mille, an injured guest falls.
     [[nodiscard]] u32 FallPermille(const Guest& guest);
+    // How far down its run, per mille (250..750), a guest stops for a mid-run breather (#2358).
+    [[nodiscard]] u32 BreatherPermille(const Guest& guest);
+    // Whether the run is wide enough near there for somebody to stop.
+    [[nodiscard]] bool HasRoomToStop(const PisteNetwork::Corridor& corridor, u32 permille);
     // The ski patrol (#1857) has brought an injured guest (kDown) down, who lay
     // `waited` seconds before anybody came: from `at` on it goes home, unbilled (G-14),
     // in the start valley by sled to the coach stop. False when the guest is no longer there.

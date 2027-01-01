@@ -10,7 +10,7 @@ All ordinary play uses one continuous calendar with pause, five speeds and confi
 
 Preserve RNG state by default, support optional future reseeding and diagnostic save lineage. No Ironman mode or ordinary reload penalties. Replay from a versioned initial state and timestamped commands; same seed/actions must give equivalent authoritative results across camera, speed, presentation presets, save/load and headless execution. A change of regional ruleset, such as simplified or frozen inactive-region operation ([T-08](#t-08), [T-11](#t-11)), is a different ruleset and need not replay equivalently (owner clarification, 2026-11-27). Keyed independent streams are a candidate, not a mandated algorithm.
 
-Tester saves are generally preserved across ordinary playtest updates; a breaking change is versioned and announced, and an incompatible save is backed up and rejected without mutation, never silently overwritten ([AUD-27](#aud-27)). Until release there are no migrations: a save from another version is refused ([D-6](#d-6)).
+Tester saves are generally preserved across ordinary playtest updates; a breaking change is versioned and announced, and an incompatible save is backed up and rejected without mutation, never silently overwritten ([AUD-27](#aud-27)). Until release there are no migrations: a save from another version is refused, unless the newer build can read it as it is ([D-6](#d-6)).
 
 ## Decision records
 
@@ -148,7 +148,7 @@ Replay checkpoints are keyed by simulated time, never by engine steps or wall-cl
 
 **Disposition:** Accepted (owner decision, 2026-12-09); narrows [AUD-27](#aud-27) until release.
 
-Until release, a save written by another format version is refused, not migrated: there are no save migrations before release. This narrows AUD-27's migration of supported versions for the pre-release period; AUD-27's other rules (versioned, announced breaks; refusal without mutation; nothing silently overwritten) still apply. Every module save block already refuses any version but its own, for example [construction](construction-transactions.md#state-saves-and-the-digest). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 6.
+Until release, a save written by another format version is refused, not migrated: there are no save migrations before release. This narrows AUD-27's migration of supported versions for the pre-release period; AUD-27's other rules (versioned, announced breaks; refusal without mutation; nothing silently overwritten) still apply. A module may still name an older version its blocks can read (`GameModuleRegistry::SetSaveVersion`), where nothing has to be translated. KESTREL names none now: save version 27 refuses the older ones (#2318). Every save block refuses any version but its own, for example [construction](construction-transactions.md#state-saves-and-the-digest). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 6.
 
 <a id="d-13"></a>
 

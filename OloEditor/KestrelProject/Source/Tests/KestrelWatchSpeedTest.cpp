@@ -260,6 +260,9 @@ namespace Kestrel::Tests
                     // Over a run of a second beside a station it stands.
                     if (act.After.Act != Guests::Activity::Skiing || !pace.contains(id) || act.By.Rest != 0 || act.By.OffLift != 0)
                         continue;
+                    // Whoever stops for breath beside the run stands there, and starts from there (#2358).
+                    if (act.After.Day.Standing == Guests::Halt::Breather || act.After.Day.Standing == Guests::Halt::AfterBreather)
+                        continue;
                     ++onward;
                     stopped += pace[id] < 0.02f;
                 }
@@ -446,17 +449,21 @@ namespace Kestrel::Tests
 
         ASSERT_NO_FATAL_FAILURE(watched.Watch());
         std::map<u64, glm::vec3> before;
+        f64 then = GC::PresentationSeconds(scene);
         const auto run = [&](u32 frames)
         {
             for (u32 i = 0; i < frames; ++i)
             {
                 scene.OnUpdateRuntime(Timestep{ kFrame });
                 GC::Present(scene, kFrame, false);
+                // An order takes a moment of its own between two frames.
+                const f64 passed = GC::PresentationSeconds(scene) - std::exchange(then, GC::PresentationSeconds(scene));
+                const f32 most = GC::kWatchMetresPerSecond * static_cast<f32>(std::max<f64>(passed, kFrame)) + 0.03f; // and a step aside for somebody
                 auto places = Places(scene, GC::Members(scene));
                 for (const auto& [id, at] : places)
                 {
                     if (const auto last = before.find(id); last != before.end())
-                        ASSERT_LT(glm::distance(at, last->second), 0.3f) << "guest " << id << ", frame " << i;
+                        ASSERT_LT(glm::distance(at, last->second), most) << "guest " << id << ", frame " << i;
                 }
                 before = std::move(places);
             }
@@ -648,6 +655,14 @@ namespace Kestrel::Tests
             {
                 ++atTheStop;
                 EXPECT_LT(glm::distance(at, there.at(id)), 2.0f * Arrival::kStopReach) << DoesWhat(scene, id);
+                continue;
+            }
+            // Nor who came to whom at the top of a lift (#2358): after a load they stand in other company there, beside
+            // the same start of the run.
+            if (guest && guest->Act == Guests::Activity::Deciding && guest->Day.Standing != Guests::Halt::None && glm::distance(at, there.at(id)) > 0.05f)
+            {
+                ++atTheStop;
+                EXPECT_LT(glm::distance(at, there.at(id)), 45.0f) << DoesWhat(scene, id);
                 continue;
             }
             if (glm::distance(at, there.at(id)) > 0.05f)

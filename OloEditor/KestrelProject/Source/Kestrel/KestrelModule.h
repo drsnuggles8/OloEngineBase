@@ -18,9 +18,9 @@ namespace Kestrel
     inline constexpr std::string_view kModuleName = "Kestrel";
 
     // KESTREL's save version (#1755, GameModuleRegistry::SetSaveVersion): one
-    // number for the layout of every save block the module writes. A save of any
-    // other version is refused, backed up and reported; there are no migrations
-    // until release (decision D-6). Bump it once per PR that changes any block's
+    // number for the layout of every save block the module writes. A save older
+    // than kOldestSaveVersion or newer than this one is refused, backed up and
+    // reported; there are no migrations until release (decision D-6). Bump it once per PR that changes any block's
     // layout, in the same change as that block's own version.
     // 1: clock 3, simulation 2, probe 2, ledger 3, construction 4, research 1,
     //    piste network 2, weather 2, lifts 1 (#1755, #1743).
@@ -52,6 +52,11 @@ namespace Kestrel
     // 23: lifts 4 (a lift's speed in wind, and when each rider on its line got on, #1864).
     // 25: names 1 (the player's names for lifts, pistes and buildings, #2286). 24 is
     //     another branch's.
-    // 26: construction 10 and guests 6 (a hut's extension, its own meals, who came past a stop, #2318).
-    inline constexpr u32 kSaveVersion = 26;
+    // 26: guests 6 (a guest's strength, #2358).
+    // 27: construction 10 and guests 7 (a hut's extension, its own meals, who came past a stop, #2318).
+    inline constexpr u32 kSaveVersion = 27;
+
+    // The oldest version this build still reads. Older saves lack construction 10, and the content they were made
+    // with had no price for a hut's extension, so they would be refused for their content too.
+    inline constexpr u32 kOldestSaveVersion = kSaveVersion;
 } // namespace Kestrel

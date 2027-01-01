@@ -11,6 +11,7 @@
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/ScriptText.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
@@ -115,6 +116,8 @@ namespace Kestrel::Problems
                     return { "was full today", "were full today" };
                 case Cause::NoFoodInReach:
                     return { "has no open hut or restaurant", "have no open hut or restaurant" };
+                case Cause::CrampedQueue:
+                    return { "has little room for its queue", "have little room for their queues" };
                 case Cause::Count:
                     break;
             }
@@ -529,6 +532,16 @@ namespace Kestrel::Problems
                 }
                 wait.Weight = 1'000ull * (now ? queue.WaitSeconds : queue.BottleneckSeconds) / 3'600;
                 out.Add(std::move(wait));
+            }
+            // As its queue is drawn: without a picture there is none.
+            const auto* frame = GuestCrowd::LiftFrame(reading.World);
+            if (frame && frame->Lines.contains(record.Id) && frame->Lines.at(record.Id).Bottom.Cramped)
+            {
+                Problem tight = Make(Cause::CrampedQueue, Level::Note,
+                                     "A road, a piste or another lift leaves too little room behind the valley station, so the queue folds tightly.",
+                                     "Move one of them or leave more open snow behind the station.");
+                tight.Weight = 120;
+                out.Add(std::move(tight));
             }
         }
 
