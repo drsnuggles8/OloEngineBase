@@ -1052,12 +1052,12 @@ namespace Kestrel::Tests
         // 1. NotOpen -> cleared when tested & opened.
         EXPECT_TRUE(listed(Cause::NotOpen));
         ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
-        // 2. TestRun -> cleared when the test ends and the lift opens by itself.
-        EXPECT_TRUE(listed(Cause::TestRun));
+        // 2. TestRun -> said at the lift only, as it is expected, and cleared when the test ends and the lift opens by itself.
+        EXPECT_NE(FindCause(Problems::About(scene, mountain.Lift), Cause::TestRun), nullptr);
         RunUntil(scene, At(9));
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
         EXPECT_FALSE(listed(Cause::NotOpen));
-        EXPECT_FALSE(listed(Cause::TestRun));
+        EXPECT_EQ(FindCause(Problems::About(scene, mountain.Lift), Cause::TestRun), nullptr);
 
         // 3. NoOperator -> cleared when staffing is satisfied.
         ApplyNow(scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 0 });

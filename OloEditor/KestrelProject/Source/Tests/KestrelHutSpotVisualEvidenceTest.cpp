@@ -21,6 +21,7 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
@@ -165,8 +166,10 @@ namespace Kestrel::Tests
             scene->SetRenderingEnabled(true);
             for (int i = 0; i < 90; ++i)
             {
+                AssetManager::SyncWithAssetThread();
                 device.Frame([&]
                              {
+                    Construction::DrawBuildings(*scene); // the game does it itself, a capture has no Application
                     GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
                     WinterLook::Present(*scene, 1.0f / 60.0f);
                     frame(); });
