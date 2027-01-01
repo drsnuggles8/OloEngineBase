@@ -44,6 +44,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <utility>
 
@@ -484,4 +485,19 @@ TEST(FogMathTest, FogTakesTheSkysLightByTheAngleToTheSun)
     EXPECT_FLOAT_EQ(gpu.Flags.z, 1.0f);
     EXPECT_NEAR(FogColourToward(gpu, glm::vec3(1.0f, 0.0f, 0.0f)).r, sky.Fog[11].r, 1.0e-3f);
     EXPECT_FLOAT_EQ(gpu.ScatterParams.w, 0.5f * fog.SunIntensity) << "and it goes with the sun";
+}
+
+TEST(FogMathTest, TheFroxelVolumeEndsAtANumberWhateverTheSettingHolds)
+{
+    FogSettings fog;
+    const auto reach = [&fog](const f32 end)
+    {
+        fog.End = end;
+        return fog.GetFroxelReach();
+    };
+    EXPECT_FLOAT_EQ(reach(120.0f), 120.0f);
+    EXPECT_FLOAT_EQ(reach(5.0f), 20.0f);
+    EXPECT_FLOAT_EQ(reach(std::numeric_limits<f32>::infinity()), 500.0f);
+    EXPECT_FLOAT_EQ(reach(-std::numeric_limits<f32>::infinity()), 20.0f);
+    EXPECT_FLOAT_EQ(reach(std::numeric_limits<f32>::quiet_NaN()), FogSettings{}.End);
 }

@@ -1675,9 +1675,10 @@ namespace OloEngine
         static constexpr glm::vec3 kAirExtinction{ 0.51f, 1.0f, 2.23f };
 
         // The view depth the froxel volume ends at, before the camera's far plane limits it.
+        // An End that is no number counts as the default.
         [[nodiscard]] f32 GetFroxelReach() const
         {
-            return std::clamp(End, 20.0f, 500.0f);
+            return std::clamp(std::isnan(End) ? FogSettings{}.End : End, 20.0f, 500.0f);
         }
 
         // FogUBOData::AirParams: each colour's density over Density, and whether they differ.
