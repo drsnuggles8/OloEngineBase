@@ -125,7 +125,7 @@ namespace Kestrel::Tests
             StartPicture(*scene);
             ASSERT_TRUE(pathName == "Forward" || pathName == "ForwardPlus" || pathName == "Deferred") << pathName;
             scene->SetRenderingPath(pathName == "Forward" ? RenderingPath::Forward : pathName == "ForwardPlus" ? RenderingPath::ForwardPlus
-                                                                                                              : RenderingPath::Deferred);
+                                                                                                               : RenderingPath::Deferred);
             SceneTransition::ApplySceneRenderSettings(*scene);
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);

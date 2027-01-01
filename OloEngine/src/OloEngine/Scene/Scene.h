@@ -2036,7 +2036,7 @@ namespace OloEngine
         // uses (ADR 0026): latched by the frame's primary view, so a second view
         // does not read the first view's "now" as its "previous".
         f32 m_FramePrevAnimationTime = -1.0f;
-        TArray<AmbientOccluder> m_AmbientOccluders; // see SetAmbientOccluders
+        TArray<AmbientOccluder> m_AmbientOccluders;        // see SetAmbientOccluders
         TArray<SceneViewRequest> m_AdditionalViewRequests; // see RequestAdditionalView
         std::optional<glm::mat4> m_ShadowFitProjection;    // the drawing additional view's, see SceneViewRequest
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops

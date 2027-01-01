@@ -369,15 +369,15 @@ namespace OloEngine
 
         // GTAO
         bool GTAOEnabled = false;
-        f32 GTAORadius = 0.5f;              // World-space AO radius (near contact)
-        f32 GTAOWideRadius = 0.0f;          // World-space wide sky-occlusion radius (0 = disabled; #2359)
-        f32 GTAOWideStrength = 1.0f;        // Weight of wide sky-occlusion horizon samples
-        f32 GTAOWideThinCompensation = 0.0f;// Extra depth falloff for wide samples
-        f32 GTAOPower = 2.2f;               // AO contrast curve
-        f32 GTAOFalloffRange = 0.615f;     // Relative falloff distance
-        f32 GTAOSampleDistribution = 2.0f; // Sample distance distribution power
-        f32 GTAOThinCompensation = 0.0f;   // Thin occluder compensation
-        f32 GTAODepthMipOffset = 3.3f;     // HZB mip selection offset
+        f32 GTAORadius = 0.5f;               // World-space AO radius (near contact)
+        f32 GTAOWideRadius = 0.0f;           // World-space wide sky-occlusion radius (0 = disabled; #2359)
+        f32 GTAOWideStrength = 1.0f;         // Weight of wide sky-occlusion horizon samples
+        f32 GTAOWideThinCompensation = 0.0f; // Extra depth falloff for wide samples
+        f32 GTAOPower = 2.2f;                // AO contrast curve
+        f32 GTAOFalloffRange = 0.615f;       // Relative falloff distance
+        f32 GTAOSampleDistribution = 2.0f;   // Sample distance distribution power
+        f32 GTAOThinCompensation = 0.0f;     // Thin occluder compensation
+        f32 GTAODepthMipOffset = 3.3f;       // HZB mip selection offset
         bool GTAODenoiseEnabled = true;
         i32 GTAODenoisePasses = 4;  // Bilateral blur pass count
         f32 GTAODenoiseBeta = 1.2f; // Edge sensitivity
