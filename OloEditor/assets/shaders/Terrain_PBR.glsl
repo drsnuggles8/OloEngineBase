@@ -668,8 +668,8 @@ void main()
                                            v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
     ao = min(ao, openSky);
     oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, crownSnow, albedo, ao);
+    float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight, roughness);
     float sparkleRoughness = roughness;
-    float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight, sparkleRoughness);
     vec3 snowFilledN = N;
     // The prepass wants the normal of the finished surface and no light on it.
     if (u_TerrainPrepass == 1)
@@ -858,7 +858,7 @@ void main()
     OloSurfaceLighting ambientSplit = evaluateAmbientLadderSplitEx(
         vec4(0.0), v_WorldPos, N, V, albedo, metallic, roughness, u_IrradianceMap, u_BRDFLutMap,
         terrainPrefiltered, terrainEnableIBL, u_TerrainAmbientLadder.y > 0.5, u_TerrainAmbientLadder.z);
-    ambientSplit.Specular *= 1.0 - mix(0.5, 1.0, snowWeight) * matte;
+    ambientSplit.Specular *= 1.0 - 0.5 * matte;
 
     // AO is visibility for the AMBIENT term only (issue #1336), exactly as the
     // deferred path composes this surface (Terrain_GBuffer writes the same `ao`

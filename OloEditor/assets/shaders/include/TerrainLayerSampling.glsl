@@ -422,17 +422,18 @@ void oloTerrainApplyStandShade(OloTerrainLayerCoords c, float viewDistance, floa
     albedo *= mix(vec3(1.0), crowns, canopy);
 }
 
-// How much of its gloss a far forest or dry granular snow loses. A stand of trees hides
-// its own highlights; dry snow (powder, packed, groomed, tracked) reflects as diffuse plus
-// sparse crystal glints rather than a smooth plastic dielectric sheet, while ice (0.24)
-// and wet snow (0.46) keep their specular sheen.
+// How much of its gloss a far forest or snow loses. A stand of trees hides its own highlights:
+// without this every slope towards a low sun shines pale, like smooth ground. Snow has no smooth
+// skin to shine with: it is crystals, and oloSnowLayerSparkle lights those one by one. One even
+// highlight over all of it reads as plastic, and against a low sun it burns out. A crust or wet
+// snow keeps a trace of it.
 // The lights' specular half is multiplied by 1 minus this, the sky's by 1 minus half of it.
 // Terrain_GBuffer hands it on in RT5's blue lane.
 float oloTerrainMatte(float canopy, float crownSnow, float snowWeight, float snowRoughness)
 {
     float forest = 0.95 * canopy * (1.0 - clamp(1.4 * crownSnow, 0.0, 1.0)) * (1.0 - snowWeight);
-    float drySnow = oloSnowLayerMapped() ? 0.96 * snowWeight * smoothstep(0.48, 0.72, snowRoughness) : 0.0;
-    return max(forest, drySnow);
+    float snow = oloSnowLayerMapped() ? snowWeight * mix(0.93, 0.98, smoothstep(0.54, 0.72, snowRoughness)) : 0.0;
+    return max(forest, snow);
 }
 
 #endif // OLO_TERRAIN_LAYER_SAMPLING_GLSL

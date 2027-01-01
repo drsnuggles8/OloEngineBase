@@ -147,9 +147,12 @@ uvec3 oloSnowGlintHash(ivec3 cell, uint level)
     return q ^ (q >> 15);
 }
 
-// Single crystals catching the light: a few bright points, not a shimmer.
-// Crystals live in world cells whose size doubles with distance, so a cell stays
-// a pixel or two wide and the points neither crawl nor melt into noise.
+// Single crystals catching the light: many fine points towards the sun, none away from it.
+// Crystals live in world cells whose size doubles with distance, so a cell stays a pixel or
+// two wide and the points neither crawl nor melt into noise. The cells lie flat on the ground:
+// in cubes, a level snowfield cuts all of them at one height, and whole stretches hold no crystal.
+// Each one shines over several degrees, so that it swells and fades while the camera moves. At
+// three degrees half of them were gone from one frame to the next (#2204).
 float oloSnowGlints(vec3 N, vec3 V, vec3 L, vec3 absWorldPos, float viewDistance)
 {
     float fade = exp(-viewDistance / 90.0);
@@ -163,21 +166,18 @@ float oloSnowGlints(vec3 N, vec3 V, vec3 L, vec3 absWorldPos, float viewDistance
     int levels = u_SnowMapInfo.z > 1.5 ? 2 : 1;
     for (int i = 0; i < levels; ++i)
     {
-        float cellSize = exp2(first + float(i));
-        vec3 scaled = absWorldPos / cellSize;
-        ivec3 cell = ivec3(floor(scaled));
-        uvec3 h = oloSnowGlintHash(cell, uint(int(first) + i + 64));
+        vec2 scaled = absWorldPos.xz / exp2(first + float(i));
+        ivec2 cell = ivec2(floor(scaled));
+        uvec3 h = oloSnowGlintHash(ivec3(cell.x, 0, cell.y), uint(int(first) + i + 64));
         vec3 facing = vec3(h & 0xFFFFu) / 32767.5 - 1.0;
-        vec3 place = vec3(h >> 16) / 65535.0;
-        // Wider, smooth angular falloff (~8 degrees) so glints stay calm when the camera
-        // moves (#2204) instead of flashing on/off in one frame, while keeping crisp points.
-        float align = smoothstep(0.988, 0.9990, dot(normalize(N + 0.55 * facing), H));
-        float lit = align * align;
-        float spot = 1.0 - smoothstep(0.08, 0.32, length(fract(scaled) - mix(vec3(0.28), vec3(0.72), place)));
+        vec2 place = vec2(h.xz >> 16) / 65535.0;
+        float lit = smoothstep(0.985, 0.998, dot(normalize(N + 0.9 * facing * abs(facing)), H));
+        float spot = 1.0 - smoothstep(0.12, 0.45, length(fract(scaled) - mix(vec2(0.3), vec2(0.7), place)));
         float share = levels == 1 ? 1.0 : (i == 0 ? 1.0 - (level - first) : level - first);
-        sum += share * lit * spot;
+        float shine = float(h.y >> 16) / 65535.0; // most crystals are faint, a few are bright
+        sum += share * lit * lit * spot * (0.08 + shine * shine * shine);
     }
-    return min(sum, 1.25) * fade;
+    return sum * fade;
 }
 
 // The glint lobe for ONE directional light: radiance in, cosine and Fresnel
@@ -193,11 +193,11 @@ vec3 oloSnowLayerSparkle(vec3 N, vec3 V, vec3 L, vec3 radiance, vec3 absWorldPos
     {
         // Loose crystals glint. A crust or wet snow shines through its ordinary
         // highlight instead. Grazing low sun still lights crystal facets cleanly.
-        float loose = smoothstep(0.50, 0.80, roughness) * weight;
+        float loose = smoothstep(0.46, 0.76, roughness) * weight;
         float facing = smoothstep(0.02, 0.28, dot(N, L));
         if (loose <= 0.0 || facing <= 0.0)
             return vec3(0.0);
-        return radiance * (4.5 * u_SnowSparkleParams.x * loose * facing * oloSnowGlints(N, V, L, absWorldPos, viewDistance));
+        return radiance * (6.0 * u_SnowSparkleParams.x * loose * facing * oloSnowGlints(N, V, L, absWorldPos, viewDistance));
     }
     float sparkle = snowSparkle(V, N, L, absWorldPos, u_SnowSparkleParams.x, u_SnowSparkleParams.y,
                                 u_SnowSparkleParams.z);
@@ -216,12 +216,11 @@ vec3 oloSnowLayerSoftEdge(vec3 N, vec3 L, vec3 radiance, vec3 albedo, float weig
 {
     if (!oloSnowLayerMapped() || !oloSnowLayerActive(weight))
         return vec3(0.0);
-    const float reach = 0.16;
+    const float reach = 0.3;
     float facing = dot(N, L);
     float inner = clamp(facing + reach, 0.0, 2.0 * reach);
     float extra = max(inner * inner / (4.0 * reach) - max(facing, 0.0), 0.0) * step(facing, reach);
-    // Cool-tinted subsurface wrap keeps micro-relief shadows soft and readable in low sun.
-    return albedo * vec3(0.84, 0.91, 1.0) * radiance * (weight * extra * 0.31830989);
+    return albedo * radiance * (weight * extra * 0.31830989);
 }
 
 #endif // SNOW_LAYER_GLSL

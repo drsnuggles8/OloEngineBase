@@ -21,12 +21,15 @@
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
 #include <fstream>
 #include <iostream>
+#include <random>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -516,10 +519,9 @@ namespace Kestrel::Tests
         }
     }
 
-    // Dry snow in low sun must not show a flat plastic/wet specular sheet; only ice and wet snow
-    // keep a continuous specular lobe, while dry granular snow uses matte suppression plus calm
-    // single-grain glints and readable micro-relief shadows (#2165, #2204, playtest point 1).
-    TEST(KestrelWinterLook, DrySnowSuppressesPlasticSpecularAndKeepsCalmGlints)
+    // A low sun showed a smooth highlight over the whole slope, like plastic, and burnt out on a
+    // crust (playtest of 31 December, point 1). Snow is crystals: they light up one by one.
+    TEST(KestrelWinterLook, SnowGlintsInSteadyPointsInsteadOfShiningLikePlastic)
     {
         const auto readShader = [](const char* relative) -> std::string
         {
@@ -530,20 +532,73 @@ namespace Kestrel::Tests
             buffer << file.rdbuf();
             return buffer.str();
         };
-
-        const std::string sampling = readShader("include/TerrainLayerSampling.glsl");
-        EXPECT_NE(sampling.find("float oloTerrainMatte(float canopy, float crownSnow, float snowWeight, float snowRoughness)"), std::string::npos)
-            << "oloTerrainMatte must take snowRoughness so dry granular snow suppresses plastic specular while ice/wet snow keep it";
-
-        for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+        const auto numbersAfter = [](const std::string& source, std::string_view start)
         {
-            const std::string source = readShader(program);
-            EXPECT_NE(source.find("oloTerrainMatte(canopyCover, crownSnow, snowWeight, sparkleRoughness)"), std::string::npos)
-                << program << " must pass pre-wetting snow roughness into oloTerrainMatte";
-        }
+            std::vector<f32> numbers;
+            const auto at = source.find(start);
+            EXPECT_NE(at, std::string::npos) << start;
+            if (at == std::string::npos)
+                return numbers;
+            const std::string line = source.substr(at + start.size(), source.find('\n', at) - at - start.size());
+            for (sizet c = 0; c < line.size();)
+            {
+                if (!std::isdigit(static_cast<unsigned char>(line[c])))
+                {
+                    ++c;
+                    continue;
+                }
+                sizet used = 0;
+                numbers.push_back(std::stof(line.substr(c), &used));
+                c += used;
+            }
+            return numbers;
+        };
 
-        const std::string snowLayer = readShader("include/SnowLayer.glsl");
-        EXPECT_EQ(snowLayer.find("smoothstep(0.9982, 0.9997,"), std::string::npos)
-            << "razor-thin 0.9982..0.9997 glint cone flashes under camera motion; use a wider calm cone";
+        // Every kind of snow of the game loses nearly all of the smooth highlight, the crust too.
+        const auto gloss = numbersAfter(readShader("include/TerrainLayerSampling.glsl"), "float snow = oloSnowLayerMapped() ? snowWeight * mix(");
+        ASSERT_GE(gloss.size(), 4u);
+        const YAML::Node scene = YAML::LoadFile((ProjectDirectory() / "Assets/Scenes/KestrelStart.olo").string());
+        for (const char* kind : { "Powder", "Packed", "Groomed", "Tracked", "Ice", "Wet" })
+        {
+            const f32 roughness = scene["SnowSettings"]["Surface"][kind]["Roughness"].as<f32>();
+            EXPECT_GE(glm::mix(gloss[0], gloss[1], glm::smoothstep(gloss[2], gloss[3], roughness)), 0.9f) << kind;
+        }
+        for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+            EXPECT_NE(readShader(program).find("oloTerrainMatte(canopyCover, crownSnow, snowWeight, roughness)"), std::string::npos) << program;
+
+        // The glints' lobe with the shader's own numbers, on level snow 15 m in front of an eye that
+        // drifts sideways at a metre a second, towards a sun 12 degrees up.
+        const std::string layer = readShader("include/SnowLayer.glsl");
+        EXPECT_NE(layer.find("vec2 scaled = absWorldPos.xz / exp2(first + float(i));"), std::string::npos)
+            << "level snow cuts cubes at one height: whole stretches would hold no crystal";
+        const auto lobe = numbersAfter(layer, "float lit = smoothstep(");
+        ASSERT_EQ(lobe.size(), 3u);
+        const glm::vec3 sun = glm::normalize(glm::vec3(0.0f, std::tan(glm::radians(12.0f)), 1.0f));
+        std::mt19937 random(2204);
+        const auto uniform = [&random]()
+        {
+            return static_cast<f32>(random()) / 2147483648.0f - 1.0f; // [-1, 1)
+        };
+        u32 lit = 0;
+        u32 lost = 0;
+        constexpr u32 kCrystals = 200'000;
+        for (u32 crystal = 0; crystal < kCrystals; ++crystal)
+        {
+            const glm::vec3 facing(uniform(), uniform(), uniform());
+            const glm::vec3 mirror = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) + lobe[2] * facing * glm::abs(facing));
+            const auto seen = [&](f32 aside)
+            {
+                const glm::vec3 view = glm::normalize(glm::vec3(aside, 5.5f, -14.0f));
+                const f32 shine = glm::smoothstep(lobe[0], lobe[1], glm::dot(mirror, glm::normalize(view + sun)));
+                return shine * shine;
+            };
+            if (seen(0.0f) < 0.5f)
+                continue;
+            ++lit;
+            lost += seen(1.0f / 6.0f) < 0.1f; // ten frames on
+        }
+        EXPECT_GT(lit, kCrystals / 200) << "no glitter";
+        EXPECT_LT(lit, kCrystals / 6) << "a sheet of light, not points";
+        EXPECT_LT(lost, lit / 50) << lost << " of " << lit << " glints were gone within ten frames: they flash";
     }
 } // namespace Kestrel::Tests

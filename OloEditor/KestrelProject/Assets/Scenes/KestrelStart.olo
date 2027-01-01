@@ -48,7 +48,7 @@ SnowSettings:
     Groomed: { Albedo: [0.90, 0.91, 0.92], Roughness: 0.70, Relief: 1 }
     Tracked: { Albedo: [0.83, 0.85, 0.88], Roughness: 0.80, Relief: 1 }
     # Smoother than this, a low sun on ice and wet snow burns out in white blobs, in the first view too. Ice was 0.42
-    # until the sky got its true sun (#2190). From 0.50 snow begins to glitter, at 0.54 with 4 % of loose snow's glints.
+    # until the sky got its true sun (#2190). From 0.46 snow begins to glitter, at 0.54 with 17 % of loose snow's glints.
     Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.54, Relief: 1 }
     Wet: { Albedo: [0.74, 0.76, 0.78], Roughness: 0.54, Relief: 1 }
     SlopeStart: 0.66

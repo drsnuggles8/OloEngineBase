@@ -2,14 +2,18 @@
 // Visual evidence and frame-time benchmark for snow facing low sun (playtest point 1, #2165, #2204).
 //
 // Captures groomed + ungroomed winter snow at three times of day (LowMorning 08:45, Midday 12:30,
-// LowAfternoon 16:15) and three distances (Near 15 m, 60 m, Strategy 500 m), looking toward the
+// LowAfternoon 16:00) and three distances (Near 15 m, 60 m, Strategy 500 m), looking toward the
 // low sun so specular sheen, micro-relief shadows, and crystal glints are directly exposed.
 //
 // Off unless asked for, one process per backend:
 //   OLO_KESTREL_SNOW_SUN_VISUAL=vulkan|gl
 //   OLO_KESTREL_SNOW_SUN_PREFIX=SnowSunBefore
 //   OLO_KESTREL_SNOW_SUN_PATHS=Forward          (comma-separated: Forward,ForwardPlus,Deferred)
-//   OLO_KESTREL_SNOW_SUN_TIMING=1               (measure 120 frames median/p95/p99 at 1080p on LowMorning 60 m)
+//   OLO_KESTREL_SNOW_SUN_TIMES=LowMorning,...   (optional subset)
+//   OLO_KESTREL_SNOW_SUN_DISTS=Near15m,...      (optional subset; "Piste" looks straight down on the groomed run)
+//   OLO_KESTREL_SNOW_SUN_CLOUD=0.95             (share of the sky under cloud, default clear)
+//   OLO_KESTREL_SNOW_SUN_STRIP=12               (that many consecutive frames, the camera drifting 1 m/s sideways)
+//   OLO_KESTREL_SNOW_SUN_TIMING=1               (measure 600 frames median/p95/p99 at 1080p on LowMorning 15 m)
 //   Kestrel-Tests --gtest_filter=KestrelSnowSunVisualEvidence.*
 
 #include "OloEnginePCH.h"
@@ -98,7 +102,7 @@ namespace Kestrel::Tests
             ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << name << ": " << outcome.Reason;
         }
 
-        void ClearWinterDays(Scene& scene, u32 days, u32 hour, u32 minute)
+        void ColdWinterDays(Scene& scene, u32 days, u32 hour, u32 minute, f32 cloud)
         {
             for (u32 day = 0; day <= days; ++day)
             {
@@ -109,7 +113,7 @@ namespace Kestrel::Tests
                 for (auto* sky : { &today.Station, &today.Summit })
                 {
                     sky->PrecipitationMm = 0.0f;
-                    sky->CloudFraction = 0.02f;
+                    sky->CloudFraction = cloud;
                     sky->WindMetresPerSecond = 2.0f;
                 }
                 today.PrecipitationStartHour = 0;
@@ -160,6 +164,10 @@ namespace Kestrel::Tests
         const std::string backend = vulkan ? "Vulkan" : "OpenGL";
         const std::string prefix = Env::Get("OLO_KESTREL_SNOW_SUN_PREFIX").value_or("SnowSun");
         const auto wantedPaths = Env::Get("OLO_KESTREL_SNOW_SUN_PATHS");
+        const auto wantedTimes = Env::Get("OLO_KESTREL_SNOW_SUN_TIMES");
+        const auto wantedDists = Env::Get("OLO_KESTREL_SNOW_SUN_DISTS");
+        const f32 cloud = std::stof(Env::Get("OLO_KESTREL_SNOW_SUN_CLOUD").value_or("0.02"));
+        const u32 stripFrames = static_cast<u32>(std::stoul(Env::Get("OLO_KESTREL_SNOW_SUN_STRIP").value_or("0")));
         const bool timingMode = Env::Get("OLO_KESTREL_SNOW_SUN_TIMING").value_or("0") == "1";
 
         const std::filesystem::path editorRoot = ProjectDirectory().parent_path();
@@ -215,8 +223,8 @@ namespace Kestrel::Tests
         const u64 groomedId = Construction::Find(*scene)->Records.Last().Id;
         ASSERT_NO_FATAL_FAILURE(ApplyCmd(*scene, Construction::kOpen, Construction::ObjectCommand{ groomedId }));
 
-        // Two clear cold days (1 night shift) so the run is groomed and dry powder lies beside it.
-        ASSERT_NO_FATAL_FAILURE(ClearWinterDays(*scene, 2, 8, 45));
+        // Two cold days (1 night shift) so the run is groomed and dry powder lies beside it.
+        ASSERT_NO_FATAL_FAILURE(ColdWinterDays(*scene, 2, 8, 45, cloud));
 
         const TerrainGroundSampler ground(*scene);
         const auto toMetres = [](PisteNetwork::Point p) -> glm::vec2
@@ -227,10 +235,11 @@ namespace Kestrel::Tests
 
         // Camera behind/upslope looking down-slope toward the low winter sun (+z / +x) so specular
         // reflection on the snow faces the camera, just like playtest picture 2.png.
-        const std::array<DistShot, 3> dists{ {
+        const std::array<DistShot, 4> dists{ {
             { "Near15m", glm::vec3(-4.0f, 5.5f, -14.0f) },
             { "Mid60m", glm::vec3(-16.0f, 22.0f, -54.0f) },
             { "Strategy", glm::vec3(-160.0f, 260.0f, -400.0f) },
+            { "Piste", glm::vec3(3.0f, 9.0f, 6.0f) },
         } };
         const std::array<TimeShot, 3> times{ {
             { "LowMorning", 8, 45 },
@@ -262,9 +271,9 @@ namespace Kestrel::Tests
         {
             settings.Path = RenderingPath::Forward;
             Renderer3D::ApplyRendererSettings();
-            glm::vec3 eye = target + dists[1].EyeOffset;
+            glm::vec3 eye = target + dists[0].EyeOffset;
             if (const auto gy = ground.HeightAt(eye.x, eye.z))
-                eye.y = std::max(eye.y, *gy + 4.0f);
+                eye.y = std::max(eye.y, *gy + 3.0f);
             ASSERT_NO_FATAL_FAILURE(AimAt(*scene, eye, target));
             scene->SetRenderingEnabled(true);
             frames(2);
@@ -272,8 +281,8 @@ namespace Kestrel::Tests
                 frames(1);
             frames(90); // warm up
             std::vector<f64> ms;
-            ms.reserve(120);
-            for (u32 i = 0; i < 120; ++i)
+            ms.reserve(600);
+            for (u32 i = 0; i < 600; ++i)
             {
                 const auto t0 = std::chrono::steady_clock::now();
                 frames(1);
@@ -285,7 +294,7 @@ namespace Kestrel::Tests
             const f64 p95 = ms[static_cast<sizet>(ms.size() * 95 / 100)];
             const f64 p99 = ms[static_cast<sizet>(ms.size() * 99 / 100)];
             std::cout << "[SnowSunTiming] " << prefix << " " << backend
-                      << " Forward Mid60m 1080p: median=" << median << " ms, p95=" << p95 << " ms, p99=" << p99 << " ms\n";
+                      << " Forward Near15m 1080p: median=" << median << " ms, p95=" << p95 << " ms, p99=" << p99 << " ms\n";
             scene->SetRenderingEnabled(false);
             return;
         }
@@ -293,6 +302,8 @@ namespace Kestrel::Tests
         const u64 baseMidnight = Clock::Now(*scene) / kDay * kDay;
         for (const TimeShot& ts : times)
         {
+            if (!CsvAllows(wantedTimes, ts.Name))
+                continue;
             const u64 targetSec = baseMidnight + ts.Hour * 3'600ull + ts.Minute * 60ull;
             if (targetSec > Clock::Now(*scene))
                 ASSERT_NO_FATAL_FAILURE(AdvanceToTime(*scene, targetSec));
@@ -307,6 +318,8 @@ namespace Kestrel::Tests
 
                 for (const DistShot& ds : dists)
                 {
+                    if (!CsvAllows(wantedDists, ds.Name))
+                        continue;
                     glm::vec3 eye = target + ds.EyeOffset;
                     if (const auto gy = ground.HeightAt(eye.x, eye.z))
                         eye.y = std::max(eye.y, *gy + 3.0f);
@@ -330,6 +343,14 @@ namespace Kestrel::Tests
                                                    kCaptureWidth / 2 + 200, kCaptureHeight / 2 + 120);
                     std::cout << "[SnowSun] " << filename << " centerLuma=" << luma << '\n';
                     EXPECT_GT(luma, 5.0) << filename << " is black";
+                    const glm::vec3 right = glm::normalize(glm::cross(target - eye, glm::vec3(0.0f, 1.0f, 0.0f)));
+                    for (u32 step = 0; step < stripFrames; ++step)
+                    {
+                        const glm::vec3 drift = right * (static_cast<f32>(step + 1) / 60.0f);
+                        ASSERT_NO_FATAL_FAILURE(AimAt(*scene, eye + drift, target + drift));
+                        frames(1);
+                        (void)CaptureUIComposite(outDir / std::format("{}_{}_{}_{}_{}_Strip{:02}.png", prefix, backend, pathName, ts.Name, ds.Name, step));
+                    }
                     scene->SetRenderingEnabled(false);
                 }
             }
