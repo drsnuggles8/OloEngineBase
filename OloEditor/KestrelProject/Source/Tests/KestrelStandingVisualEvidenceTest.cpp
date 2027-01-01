@@ -101,6 +101,7 @@ namespace Kestrel::Tests
             auto& transform = camera.GetComponent<TransformComponent>();
             transform.Translation = scene->AbsoluteToRebased(eye);
             transform.SetRotation(glm::quatLookAt(glm::normalize(target - eye), glm::vec3(0, 1, 0)));
+            Construction::DrawBuildings(*scene); // the game does it itself, a capture has no Application
             GuestCrowd::Present(*scene, step, true);
             WinterLook::Present(*scene, step);
             if (const auto* lifts = GuestCrowd::LiftFrame(*scene))
