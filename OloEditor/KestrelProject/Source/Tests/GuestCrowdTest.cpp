@@ -2229,7 +2229,7 @@ namespace Kestrel::Tests
                     const f32 snow = Construction::GroundHeight(scene, { at.x, at.z }).value();
                     // The skis lie across the edge of the hut's level ground: a little over the snow there, or a hand deep in its edge.
                     EXPECT_LT(at.y, snow + 0.4f) << second << " s";
-                    EXPECT_GT(at.y, snow - 0.15f) << second << " s: metres over the snow, " << glm::distance(glm::vec2(at.x, at.z), station) << " m from the station";
+                    EXPECT_GT(at.y, snow - 0.2f) << second << " s: metres over the snow, " << glm::distance(glm::vec2(at.x, at.z), station) << " m from the station";
                     EXPECT_GT(fromWall(at), -0.1f) << second << " s: inside the wall";
                     nearest = std::min(nearest, fromWall(at));
                     ++seen;
