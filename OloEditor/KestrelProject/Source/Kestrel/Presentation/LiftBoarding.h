@@ -53,8 +53,8 @@ namespace Kestrel::LiftBoarding
     // A polyline whose corners are rounded and whose ends are exact.
     struct Way
     {
-        std::array<Waypoint, 10> Points{};
-        std::array<f32, 10> Along{};
+        std::array<Waypoint, 16> Points{};
+        std::array<f32, 16> Along{};
         u32 Count = 0;
 
         void Add(const Waypoint& point);
@@ -62,7 +62,24 @@ namespace Kestrel::LiftBoarding
         {
             return Count ? Along[Count - 1] : 0.0f;
         }
-        [[nodiscard]] Stance At(f32 distance) const;
+        // `radius`: metres before and after a corner in which it is rounded.
+        [[nodiscard]] Stance At(f32 distance, f32 radius = 0.6f) const;
+    };
+
+    // A 2D capsule (world XZ metres) that nobody waits, queues, rests or takes lessons on:
+    // a road segment, a turning circle (A == B), a piste corridor segment, or a building margin.
+    struct KeepOut
+    {
+        glm::vec2 A{ 0.0f };
+        glm::vec2 B{ 0.0f };
+        f32 HalfWidth = 0.0f;
+        // Where it ends square instead of round: a piste is not there past its last cross-section.
+        bool SquareA = false;
+        bool SquareB = false;
+        bool Road = false; // vehicles drive there, the land ends or another lift stands there: no queue goes over it, however little room there is
+
+        [[nodiscard]] bool Contains(glm::vec2 point, f32 margin = 0.0f) const;
+        [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 margin = 0.0f) const;
     };
 
     // ── The valley station ──────────────────────────────────────────────────
@@ -89,6 +106,13 @@ namespace Kestrel::LiftBoarding
         f32 AttendantYaw = 0.0f;
         glm::vec4 Footprint{ 0.0f }; // x0, z0, x1, z1 of what is built
         glm::vec4 Ramp{ 0.0f };      // the same of the snow heaped up for the way in, where it stands out of that; empty without one
+        // FitQueue: how close people stand (1: as usual), and whether there was too little room for that.
+        f32 Tightness = 1.0f;
+        bool Cramped = false;
+        u32 Head = 0; // of a folded Queue: the point its first lane ends at. 0: it goes straight back
+        // Where on a folded Queue few stand, metres along it: from where to where, round each corner.
+        std::array<glm::vec2, 16> Corners{};
+        u32 CornerCount = 0;
 
         // Metres the rope runs while a rider gets up to its speed, halved.
         [[nodiscard]] f32 TakeReach() const
@@ -103,6 +127,18 @@ namespace Kestrel::LiftBoarding
     };
 
     [[nodiscard]] Valley PlanValley(const Lifts::Machine& machine, f32 halfGauge);
+
+    // Metres of queue that are to fit off roads and pistes: some 250 people, more than ever wait before they leave.
+    inline constexpr f32 kQueueRoom = 100.0f;
+    // Where the ground straight behind the station is not free, folds `plan.Queue` into lanes beside what is in the
+    // way: one joined line, square to the station, no lane nearer to another than people need. With too little
+    // room for that people stand closer (Tightness) and Cramped is set; a queue that has no room even then goes on
+    // over the piste, never over the road.
+    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, f32 room = kQueueRoom);
+
+    // What the queue of a lift beside this one keeps off: what is built at the station, the line going up and the head of
+    // its queue, or with `laid` all of the queue that FitQueue makes room for.
+    void AddKeepOuts(const Valley& plan, glm::vec2 origin, glm::vec2 forward, bool laid, OloEngine::TArray<KeepOut>& out);
 
     // Metres behind the queue's head for the person with `ahead` others before
     // it (a fraction while it moves up).
@@ -311,6 +347,9 @@ namespace Kestrel::LiftBoarding
         [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 room = 0.0f) const;
     };
 
+    // At the top of a lift: what is built there and the line coming up, for the queue of a lift that begins beside it.
+    void AddKeepOuts(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<KeepOut>& out);
+
     // The queue, the tracks and the buildings of a lift, for people who wait by it.
     void AddAreas(const Valley& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
     void AddAreas(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<Area>& areas);
@@ -325,8 +364,9 @@ namespace Kestrel::LiftBoarding
     bool RoundAreas(std::span<const Area> areas, glm::vec2 from, glm::vec2 to, OloEngine::TArray<glm::vec2>& way);
 
     // Where people who come from `towards` (a direction in the world) stop beside a station: as near to `node` as is
-    // clear of `areas`, with nothing between there and where they come from. `look` in [0, 1)^2 spreads them.
-    [[nodiscard]] glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look);
+    // clear of `areas` and `keepOut`, with nothing between there and where they come from. `look` in [0, 1)^2 spreads them.
+    [[nodiscard]] glm::vec2 StopBefore(std::span<const Area> areas, glm::vec2 node, glm::vec2 towards, glm::vec2 look,
+                                       std::span<const KeepOut> keepOut = {});
 
     // The way over the snow from a place by a valley station to one in its queue (x, z in the
     // station's frame), round what is built there and its snow ramp: behind it, where the queue is, rather than
@@ -341,7 +381,8 @@ namespace Kestrel::LiftBoarding
         glm::vec2 Offset{ 0.0f };
         f32 Yaw = 0.0f;
     };
-    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {});
+    [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {},
+                                    std::span<const KeepOut> keepOut = {});
 
     // ── Small helpers the mapping shares ────────────────────────────────────
 

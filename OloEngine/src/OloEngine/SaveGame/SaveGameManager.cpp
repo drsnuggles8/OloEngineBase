@@ -101,11 +101,11 @@ namespace OloEngine
                 return Incompatibility{ "made by a game this project does not run",
                                         "This save was made by a game this project does not run." };
             }
-            if (module && header.GameModuleSaveVersion != module->GetSaveVersion())
+            if (module && !module->LoadsSaveVersion(header.GameModuleSaveVersion))
             {
-                return Incompatibility{ std::format("{} save version {}; this build loads {}", name, header.GameModuleSaveVersion, module->GetSaveVersion()),
+                return Incompatibility{ std::format("{} save version {}; this build loads {}", name, header.GameModuleSaveVersion, module->DescribeLoadedSaveVersions()),
                                         std::format("This save was made by another version of {} (save version {}; this build loads {}).",
-                                                    name, header.GameModuleSaveVersion, module->GetSaveVersion()) };
+                                                    name, header.GameModuleSaveVersion, module->DescribeLoadedSaveVersions()) };
             }
             // The content the world was pinned to must be what the project offers
             // (#1755): the payload refuses other content, so the header says so too,

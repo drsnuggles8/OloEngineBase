@@ -648,6 +648,63 @@ namespace Kestrel::Tests
         EXPECT_EQ(world.Instructors[1], (SkiClass::Teaching{ school, 2 * size / SkiClass::kLanes }));
     }
 
+    // A group that gives way to a road does not take the place of a later one.
+    TEST(KestrelSkiClass, EveryGroupHasAPlaceOfItsOwn)
+    {
+        S::School school;
+        school.Id = 7;
+        school.Center = { 0.0f, 3.5f, 0.0f };
+        school.Size = { 15.0f, 7.0f, 11.0f };
+        for (const f32 z : { -19.0f, 0.0f, 19.0f })
+        {
+            SCOPED_TRACE(z);
+            const std::array<LiftBoarding::KeepOut, 1> road{ { { { 12.0f, z }, { 31.0f, z }, 5.0f } } };
+            const auto meadow = SkiClass::LayOut(school, 48, { 0.0f, 40.0f }, [](glm::vec2) -> std::optional<f32>
+                                                 { return 0.0f; }, road);
+            ASSERT_EQ(meadow.Lanes.Num(), 48);
+            for (i32 i = 0; i < meadow.Lanes.Num(); ++i)
+            {
+                EXPECT_FALSE(road[0].Contains({ meadow.Lanes[i][1].x, meadow.Lanes[i][1].z })) << i;
+                for (i32 k = 0; k < i; ++k)
+                    EXPECT_GT(glm::distance(meadow.Lanes[i][1], meadow.Lanes[k][1]), 1.0f) << i << " and " << k;
+            }
+        }
+    }
+
+    // A piste laid over the meadow moves no ground, but the class moves off it.
+    TEST(KestrelSkiClass, TheMeadowMovesOutOfTheWayOfANewPiste)
+    {
+        auto scene = World(1, 3);
+        const u64 school = S::SchoolsOf(*scene)[0].Id;
+        GuestCrowd::ProxyWorld world;
+        GuestCrowd::Refresh(*scene, world);
+        const auto was = world.Classes.Meadows.at(school);
+        ASSERT_FALSE(was.Lanes.IsEmpty());
+        const glm::ivec2 middle = glm::ivec2(100.0f * glm::vec2(was.Lanes[0][0].x, was.Lanes[0][0].z));
+        namespace N = PisteNetwork;
+        N::CorridorEdit piste;
+        piste.Edge = { 900'003, 900'001, 900'002, 60, 200, 0 };
+        piste.SampleCount = 2;
+        for (const i32 end : { 0, 1 })
+        {
+            const N::Point at{ middle.x, middle.y + (end ? 15'000 : -15'000) };
+            Apply(*scene, N::kEditNode, N::Node{ 900'001ull + static_cast<u64>(end), at, N::NodeKind::Junction });
+            piste.Samples[static_cast<sizet>(end)] = { at, 100'000 - end * 10'000, 1'000 };
+        }
+        Apply(*scene, N::kEditCorridor, piste);
+        const auto crossed = [&](const SkiClass::Meadow& meadow)
+        {
+            return std::ranges::any_of(meadow.Lanes, [&](const auto& lane)
+                                       { return std::ranges::any_of(lane, [&](const glm::vec3& at)
+                                                                    { return std::abs(at.x - 0.01f * static_cast<f32>(middle.x)) < 4.0f; }); });
+        };
+        EXPECT_TRUE(crossed(was)) << "control";
+        const u64 ground = world.GroundKey;
+        GuestCrowd::Refresh(*scene, world);
+        EXPECT_EQ(world.GroundKey, ground) << "control: the ground is as it was";
+        EXPECT_FALSE(crossed(world.Classes.Meadows.at(school)));
+    }
+
 #if OLO_ENABLE_CSHARP_SCRIPTING
     using KestrelSkiSchoolScript = KestrelScriptTest;
 

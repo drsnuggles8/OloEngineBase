@@ -137,7 +137,9 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_GE(Median(workdays[1]), 8.0);
-        EXPECT_LE(Median(workdays[1]), 12.0);
+        // 12 until #2358: nearly everybody then stood at the top for four and a half minutes after every ride, and was not
+        // in the queue meanwhile. Now most ski on at once, and the longer queue stays (owner decision, 2027-01-01).
+        EXPECT_LE(Median(workdays[1]), 15.0);
         EXPECT_GE(Median(saturdays[1]), 15.0);
         EXPECT_LE(Median(saturdays[1]), 20.0);
         // The waits above say how much busier it feels. How many come varies more from winter to winter.

@@ -110,6 +110,7 @@ namespace Kestrel::Problems
         WindStop,        // too much wind across a lift's line
         FullAtNoon = 28, // a restaurant or hut with more guests than seats
         FullToday,       // the same, mostly at another time of the day
+        CrampedQueue,    // road or piste leaves too little room behind a valley station for its queue
         Count
     };
 

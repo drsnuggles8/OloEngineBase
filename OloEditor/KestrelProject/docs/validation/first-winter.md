@@ -36,13 +36,15 @@ Measured by `KestrelGuestNumbers` over five of the offered winters, the middle o
 
 | | One tow | Two tows |
 |---|---|---|
-| First open weekday: guests | 172 | 191 |
-| the wait at noon | 9 min | 4 min |
-| First Saturday: guests | 223 | 255 |
-| the wait at noon | 16 min | 8 min |
+| First open weekday: guests | 164 | 196 |
+| the wait at noon | 14 min | 7 min |
+| First Saturday: guests | 213 | 258 |
+| the wait at noon | 18 min | 12 min |
 | The next tow is paid for | after 6 open days | |
 
 A second tow halves the queue: guests choose their valley station, so they spread over both.
+
+The target for one tow at noon on the first weekday was 8 to 12 minutes. The queue of about 14 minutes stays (owner decision, 2027-01-01).
 
 Before #2293 the first open Friday brought 347 guests and a wait of 38 minutes at noon. What changed is not a limit by what the tow carries:
 

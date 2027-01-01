@@ -72,13 +72,20 @@ namespace Kestrel::ValleyVisuals
     struct Coach
     {
         u64 Run = 0;
+        u64 Leaves = 0;
         u32 Index = 0; // in its convoy, 0 in front
         Spot At;
         f32 Pitch = 0.0f;
         f32 Load = 0.0f;     // of the skis, on its roof: 1 all of them
+        u32 Of = 1;          // as many coaches has its run
         bool Hidden = false; // all of it inside the gallery
         f32 Along = 0.0f;    // how far it has driven, for its wheels
         f32 Door = 0.0f;     // 1 is open
+        // HoldCoachesForPeople:
+        bool Late = false;    // behind the timetable
+        bool Came = false;    // it has been at the stop
+        bool Inbound = false; // not at the stop yet, though by the timetable it has been
+        f64 Delay = 0.0;      // seconds after its time it came there
     };
 
     struct Sled
@@ -103,10 +110,21 @@ namespace Kestrel::ValleyVisuals
         const Arrival::Valley* Valley = nullptr;
         u64 GroundKey = ~0ull;
 
-        Track Road;        // its middle, from the valley's lower edge upwards
-        f32 StopAlong = 0; // where the coaches' part of it ends
-        Track Drive;       // a coach's way: in on the right, round the circle, out on the right
-        f32 StandsAt = 0;  // along Drive, at the stop
+        Track Road;                     // its middle, from the valley's lower edge upwards
+        f32 StopAlong = 0;              // where the coaches' part of it ends
+        OloEngine::TArray<bool> Banked; // by point of Road: whether snow banks are drawn along the stretch that ends there
+        glm::vec2 RoadMin{ 0.0f };      // XZ bounds of Road + Circle + Yard for fast rejection
+        glm::vec2 RoadMax{ 0.0f };
+        // Those bounds in squares: which stretches of Road reach into each. Everybody is asked for every frame.
+        struct RoadCell
+        {
+            i32 First = 0, Last = 0; // Road.Points [First, Last): the ends of those stretches
+            bool Reached = false;    // by one of them, the circle or the yard
+        };
+        OloEngine::TArray<RoadCell> RoadCells;
+        i32 RoadColumns = 0;
+        Track Drive;      // a coach's way: in on the right, round the circle, out on the right
+        f32 StandsAt = 0; // along Drive, at the stop
         glm::vec3 Circle{ 0.0f };
         Spot Platform;                   // the middle of the people waiting, looking at the coach
         glm::vec2 PlatformGrade{ 0.0f }; // its ground's rise per metre along world X and Z
@@ -182,11 +200,34 @@ namespace Kestrel::ValleyVisuals
         OloEngine::TArray<u64> Owners;
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
+
+        // HoldCoachesForPeople (the picture only, never saved or digested): the coaches as they were drawn last, and when.
+        mutable OloEngine::TArray<Coach> CoachesWere;
+        mutable f64 CoachAt = -1.0;
+        // Who came by a coach that was late: its run, and how long after its stop they get out.
+        mutable std::unordered_map<u64, std::pair<u64, f64>> Aboard;
+        mutable OloEngine::TArray<glm::vec3> OnRoad; // who was by the road then, kept for its memory
     };
 
     // The coaches on the map at `now`, whether anybody sits in them or not.
     void PlaceCoaches(const World& world, const KestrelGuestsComponent* guests, const CalendarConfig& config, f64 now,
                       OloEngine::TArray<Coach>& out, std::span<const Guests::CoachRun> ahead = {});
+
+    // Whether any of them drives, or was still driving when last drawn: only then does it matter who is on the road.
+    [[nodiscard]] bool CoachesMove(const World& world, std::span<const Coach> coaches);
+
+    // Last-safety check: holds moving coaches before any person standing on the road so a coach
+    // never drives through anybody. `people` are absolute XZ positions of drawn people on the snow.
+    // A coach that was held drives on from there, never back, and its passengers stay in it until it is at the stop.
+    void HoldCoachesForPeople(const World& world, f64 now, std::span<const glm::vec3> people, OloEngine::TArray<Coach>& coaches);
+
+    // Metres the drawn road bed, turning circle, yard and snow banks rise above the raw terrain
+    // height `rawHeight` at `point` (0 far from the road). Fast-skips outside the road's bounds.
+    [[nodiscard]] f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight);
+
+    // Appends where nobody waits, rests or has a lesson: the road with its banks, the turning circle and the yard as
+    // `valley` has laid them (null: by the line they follow), and every piste but its last metres at a station.
+    void CollectKeepOuts(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
 
     // How somebody on the way in or out is drawn.
     enum class Look : u8
