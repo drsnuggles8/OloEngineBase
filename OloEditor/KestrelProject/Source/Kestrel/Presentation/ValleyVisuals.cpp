@@ -1486,9 +1486,9 @@ namespace Kestrel::ValleyVisuals
             u32 Share = 0;
         };
 
-        TArray<MoverPiece> CutMover(sizet part)
+        std::vector<MoverPiece> CutMover(sizet part)
         {
-            TArray<MoverPiece> pieces;
+            std::vector<MoverPiece> pieces;
             const auto model = AssetManager::GetAsset<MeshSource>(AssetHandle(kMovers[part].Asset));
             if (!model)
             {
@@ -1527,7 +1527,7 @@ namespace Kestrel::ValleyVisuals
                     mesh->AddSubmesh(whole);
                     mesh->Build();
                     mesh->SetImportSettings(model->GetImportSettings());
-                    pieces.Add({ mesh, model->GetImportedMaterialForSubmesh(static_cast<u32>(piece)), share });
+                    pieces.push_back({ mesh, model->GetImportedMaterialForSubmesh(static_cast<u32>(piece)), share });
                 }
             }
             return pieces;
