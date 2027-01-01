@@ -1252,6 +1252,13 @@ namespace Kestrel::Tests
                 const auto tooClose = C::QuotePlacement(*scene, liftCmd(bottomTooClose, topTooClose));
                 EXPECT_FALSE(tooClose.Verdict.Accepted);
                 EXPECT_NE(tooClose.Verdict.Reason.find(" m"), std::string::npos) << "Refusal must state needed distance in metres: " << tooClose.Verdict.Reason;
+                // And what it says is enough.
+                constexpr std::string_view kSays = "at least ";
+                const auto says = tooClose.Verdict.Reason.find(kSays);
+                ASSERT_NE(says, std::string::npos) << tooClose.Verdict.Reason;
+                const f32 enough = std::stof(tooClose.Verdict.Reason.substr(says + kSays.size()));
+                const auto moved = C::QuotePlacement(*scene, liftCmd({ 100.0f - enough, 40.0f }, { 100.0f - enough, 200.0f }));
+                EXPECT_TRUE(moved.Verdict.Accepted) << enough << " m: " << moved.Verdict.Reason;
             }
         }
     }

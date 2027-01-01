@@ -542,9 +542,10 @@ namespace Kestrel::Tests
             ASSERT_TRUE(towGeom.has_value());
             const f32 towHalf = static_cast<f32>(towGeom->CorridorHalfWidth);
             const f32 towSpacing = static_cast<f32>(std::max(
-                2.0 * LiftLine::SweptHalfWidth(*towGeom, towHalf) + LiftLine::kSideBySideMargin,
-                std::max(towGeom->BottomStation.Left + towGeom->BottomStation.Right,
-                         towGeom->TopStation.Left + towGeom->TopStation.Right))) + 0.25f;
+                                       2.0 * LiftLine::SweptHalfWidth(*towGeom, towHalf) + LiftLine::kSideBySideMargin,
+                                       std::max(towGeom->BottomStation.Left + towGeom->BottomStation.Right,
+                                                towGeom->TopStation.Left + towGeom->TopStation.Right))) +
+                                   0.25f;
 
             glm::vec2 b1 = towSpecs[0].Bottom;
             glm::vec2 t1 = towSpecs[0].Top;

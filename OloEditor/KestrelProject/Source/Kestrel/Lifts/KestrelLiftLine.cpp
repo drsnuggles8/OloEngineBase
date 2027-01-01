@@ -1242,6 +1242,9 @@ namespace Kestrel::LiftLine
         const f64 bandA = SweptHalfWidth(*line.Type, line.HalfWidth);
         const f64 bandB = SweptHalfWidth(*other.Type, other.HalfWidth);
         const f64 reach = bandA + bandB + kSideBySideMargin;
+        // Rounded up: what the player is told is enough.
+        const auto shown = [](f64 metres)
+        { return std::ceil(metres * 10.0 - 1e-6) / 10.0; };
 
         // Check that station people/queue/crew zones do not overlap each other.
         const std::array<std::pair<bool, const Geometry::StationClear*>, 2> stationsA{ { { false, &line.Type->BottomStation }, { true, &line.Type->TopStation } } };
@@ -1261,14 +1264,23 @@ namespace Kestrel::LiftLine
                 const auto quadB = StationClearQuad(b, *clearB, topB);
                 if (QuadsOverlap(quadA, quadB))
                 {
+                    // Beside each other one distance settles it, at an angle none does.
+                    if (std::abs(glm::dot(upA, upB)) < 0.94)
+                        return std::format("The stations of this lift and {} are too close for their queues and crews. Move this one farther away.", otherName);
                     const glm::dvec2 posA = topA ? a.Top : a.Bottom;
                     const glm::dvec2 posB = topB ? b.Top : b.Bottom;
                     const bool onRightOfB = glm::dot(posA - posB, rightB) >= 0.0;
                     const bool sameDir = glm::dot(upA, upB) >= 0.0;
-                    const f64 extentB = onRightOfB ? clearB->Right : clearB->Left;
-                    const f64 extentA = (onRightOfB == sameDir) ? clearA->Left : clearA->Right;
-                    const f64 needed = std::max(reach, extentA + extentB);
-                    return std::format("The stations of this lift and {} are too close for their queues and crews: keep at least {:.1f} m between the two lines. Move it aside.", otherName, needed);
+                    // At both ends, or the player who moves it by this much is refused again for the other one.
+                    f64 needed = reach;
+                    for (const auto& [endA, placeA] : stationsA)
+                    {
+                        const auto& placeB = *stationsB[endA == sameDir ? 1 : 0].second;
+                        const f64 extentB = onRightOfB ? placeB.Right : placeB.Left;
+                        const f64 extentA = (onRightOfB == sameDir) ? placeA->Left : placeA->Right;
+                        needed = std::max(needed, extentA + extentB);
+                    }
+                    return std::format("The stations of this lift and {} are too close for their queues and crews: keep at least {:.1f} m between the two lines. Move it aside.", otherName, shown(needed));
                 }
             }
         }
@@ -1278,44 +1290,44 @@ namespace Kestrel::LiftLine
         if (!line.Type->Aerial && !other.Type->Aerial)
         {
             if (SegmentsIntersect(a.Bottom, a.Top, b.Bottom, b.Top))
-                return std::format("The line would cross {}. The riders of both stand on the snow, so keep at least {:.1f} m between the two lines.", otherName, reach);
-            return std::format("The line is too close to {}: keep at least {:.1f} m between the two lines. Move it farther aside.", otherName, reach);
+                return std::format("The line would cross {}. The riders of both stand on the snow, so keep at least {:.1f} m between the two lines.", otherName, shown(reach));
+            return std::format("The line is too close to {}: keep at least {:.1f} m between the two lines. Move it farther aside.", otherName, shown(reach));
         }
         for (const glm::dvec2 station : { a.Bottom, a.Top })
         {
             if (SegmentDistance(station, b.Bottom, b.Top) < reach)
-                return std::format("A station would stand too close to {}: keep at least {:.1f} m between the two lines. Move it aside.", otherName, reach);
+                return std::format("A station would stand too close to {}: keep at least {:.1f} m between the two lines. Move it aside.", otherName, shown(reach));
         }
         for (const glm::dvec2 station : { b.Bottom, b.Top })
         {
             if (SegmentDistance(station, a.Bottom, a.Top) < reach)
-                return std::format("The line would pass too close to a station of {}: keep at least {:.1f} m between the two lines. Move the line.", otherName, reach);
+                return std::format("The line would pass too close to a station of {}: keep at least {:.1f} m between the two lines. Move the line.", otherName, shown(reach));
         }
         for (i32 i = 1; i + 1 < a.Supports.Num(); ++i)
         {
             if (SegmentDistance(a.PointAt(a.Supports[i].Distance), b.Bottom, b.Top) < bandB + kSideBySideMargin)
-                return std::format("A tower would stand too close to {}: keep at least {:.1f} m from its line. Move the line, or place the towers yourself with Shift-click.", otherName, bandB + kSideBySideMargin);
+                return std::format("A tower would stand too close to {}: keep at least {:.1f} m from its line. Move the line, or place the towers yourself with Shift-click.", otherName, shown(bandB + kSideBySideMargin));
         }
         for (i32 i = 1; i + 1 < b.Supports.Num(); ++i)
         {
             if (SegmentDistance(b.PointAt(b.Supports[i].Distance), a.Bottom, a.Top) < bandA + kSideBySideMargin)
-                return std::format("The line would pass too close to a tower of {}: keep at least {:.1f} m from it. Move the line.", otherName, bandA + kSideBySideMargin);
+                return std::format("The line would pass too close to a tower of {}: keep at least {:.1f} m from it. Move the line.", otherName, shown(bandA + kSideBySideMargin));
         }
 
         // A surface lift's riders stand on the ground: without the height field's
         // cell lines the ground between two readings is not bounded, so the
         // crossing is not allowed.
         if ((!line.Type->Aerial || !other.Type->Aerial) && !breaks)
-            return std::format("How close the line comes to {} cannot be measured. Keep at least {:.1f} m between the two lines.", otherName, reach);
+            return std::format("How close the line comes to {} cannot be measured. Keep at least {:.1f} m between the two lines.", otherName, shown(reach));
         const f64 crossingReach = bandA + bandB;
         const Overlap overA = OverlapOf(line, other, crossingReach, ground, breaks);
         const Overlap overB = OverlapOf(other, line, crossingReach, ground, breaks);
         if (overA.Unreadable || overB.Unreadable)
-            return std::format("How close the line comes to {} cannot be measured. Keep at least {:.1f} m between the two lines.", otherName, reach);
+            return std::format("How close the line comes to {} cannot be measured. Keep at least {:.1f} m between the two lines.", otherName, shown(reach));
         // The bands come within reach, but no interval of one lies in the other's:
         // the gap cannot be checked, so the crossing is not allowed.
         if (!overA.Any || !overB.Any)
-            return std::format("The line passes {} too closely: keep at least {:.1f} m between the two lines. Move it farther away.", otherName, reach);
+            return std::format("The line passes {} too closely: keep at least {:.1f} m between the two lines. Move it farther away.", otherName, shown(reach));
         // The line whose loaded rope runs higher where they meet is the upper one.
         const bool lineAbove = overA.RopeSum / overA.Count >= overB.RopeSum / overB.Count;
         const Overlap& upper = lineAbove ? overA : overB;
