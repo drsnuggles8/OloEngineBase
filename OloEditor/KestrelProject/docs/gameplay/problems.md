@@ -77,7 +77,9 @@ except what costs today's rating.
   In season an open lift from which guests get to no open hut or restaurant, over any lifts and pistes, says so and
   names a built one that stands closed there.
 - **Pistes**: closed, closed for now, no lift, a closed way on, waiting for the opening sweep, never checked, a hurt
-  skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Before the season thin
+  skier, too little snow to open ([#2169](snowpack.md)), and what the last night shift left undone. Outside its
+  [hours](piste-network.md#opening-hours) a piste says `Opens at 08:30.` or `Closed for today.`, and one behind it that a closed piste
+  is on the way; both as the hour wants it. Hours longer than the lifts' or after dark are a note. Before the season thin
   snow is said at the piste only. A piste without snow that nobody can reach says both. A lift whose way down lacks snow says so at the lift; the piste has the row.
 - **Buildings**: closed, testing, closed for now; a kitchen or ski school no guest gets to; a restaurant or hut
   that was full when 10 or more guests looked for a seat today ([seats](guests.md#seats)); a school without

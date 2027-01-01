@@ -179,6 +179,21 @@ and a guest who joins halfway is as likely to judge it as the part it skis. The 
 A queue costs
 one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue costs 30.
 
+### A piste outside its hours
+
+`KestrelGuestHours` (#2294). The routing tables hold only pistes that are open, so no choice and no way home starts down a
+[closed one](piste-network.md#opening-hours). They are built again at each opening and closing.
+
+- A piste that closes before the lifts has to be entered a second before it does: the latest moment to start for home counts that,
+  so nobody takes a lift to a top from which the last way down will have closed.
+- A guest whom no open way takes home skis down the closed piste it is on or above, as far as the next place from which an open
+  way leads home. It takes a piste for its skill where there is one, otherwise a harder one. This is who sat on the lift or in
+  its queue at closing time.
+- A guest who finds nothing to ski waits up to an hour for a piste that opens (`Halt::Opening`, "Waits for a piste to open").
+- If a piste it can ski has closed for the day, it goes home because it is late (`LeftClosingToday`), not for want of a piste.
+
+Without opening hours nothing of this does anything.
+
 ## Needs and breaks
 
 These are EXP-05/06/07 proposals for [G-10](guests-and-networks.md#g-10). Guests accumulate needs at

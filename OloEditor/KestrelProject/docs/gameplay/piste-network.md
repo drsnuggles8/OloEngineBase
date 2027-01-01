@@ -101,6 +101,25 @@ their distances.
   in the same place, so a redrawn run, and a new one that gets an undone run's number, start with the game's places
   again. A piste or lift that is renamed in its panel has the new name on them at once. When something is built where the player put a sign, it stands in the game's place until that is gone.
 
+## Opening hours
+
+Every piste follows the lifts' hours until the player gives it its own (#2294): one bar with two grips in
+[its panel](../../../../docs/guides/kestrel-game-ui.md), or `Kestrel.SetPisteHours` (construction record, first and last minute of the
+day). `Source/Kestrel/Network/KestrelPisteHours.h` has the rules.
+
+- The ends move by 15 minutes. An end at the lifts' own hour follows the lifts; a piste with two such ends has no hours of its own.
+- Outside its hours nobody new starts down. Whoever is on it finishes ([guests](guests.md#a-piste-outside-its-hours)).
+- A piste that follows the lifts is not shut when they close: who is on the mountain then skis home on it.
+- Hours belong to the construction record. They stay with a piste that is edited, undone and built again, split by a junction
+  or joined by another piste. The joining piste starts out following the lifts. A demolished piste's hours go with it.
+- Where an open piste joins one that is closed for the day, the closed one stays open from there down, until the joining piste closes
+  too. A piste that begins at a junction is not kept open by the one above it.
+- While its own hours shut it, a piste has the marks and signs of a closed one. The panel, the run-difficulty map and
+  [the problems](problems.md) say `Opens at 08:30.` or `Closed for today.`
+- Hours longer than the lifts', or after dark (the end of civil twilight at the mountain's latitude), get a hint. They are allowed.
+
+The opening sweep and grooming do not look at these hours: they go by the lifts' day.
+
 ## Commands and queries
 
 Read the scene's network through `Kestrel::PisteNetwork::Find`. The result is a game-thread read view. Submit edits through the scene's native game command queue. The declarations and payloads are in `Source/Kestrel/Network/KestrelPisteNetwork.h`.
@@ -128,6 +147,6 @@ Use `SampleHeight` with an authoritative CPU `TerrainData` field, its world-spac
 
 Rating IDs resolve through the loaded [PisteRule content](../validation/content-definitions.md#pisterule). All three ratings use the same convention identifier. Content can add regional conventions. The shipped European placeholder maxima are blue 25%, red 40% and black 100%. The rules can carry `MinimumWidthCm`. The shipped rules omit it, so their default of zero delegates the threshold to the caller. Previewing requires a positive effective width. Width and gradient remain EXP-05 tunables. Advertised rating, baseline assessment and current conditions can change through piste edits. The eventual visibility and snow/weather assessment policies supply their ratings independently.
 
-The module registers a save-game block (version 2) and the [piste network digest section](../validation/deterministic-core.md#the-state-digest). Saves store node, corridor, lift, piste and occupancy records. A successful load rebuilds adjacency, and a save with no network block has no network. Scene YAML can carry an empty component marker. The authoritative network is in the save-game.
+The module registers a save-game block and the [piste network digest section](../validation/deterministic-core.md#the-state-digest). Saves store the opening hours of the pistes that have their own (version 3), then node, corridor, lift, piste and occupancy records (version 2). A successful load rebuilds adjacency, and a save with no network block has no network. Scene YAML can carry an empty component marker. The authoritative network is in the save-game.
 
 For correctness and scale fixtures, see the [headless fixture guide](../validation/headless-fixture.md#piste-network-workload).
