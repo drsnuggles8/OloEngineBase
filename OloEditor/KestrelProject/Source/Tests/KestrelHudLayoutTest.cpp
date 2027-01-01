@@ -303,6 +303,28 @@ namespace Kestrel::Tests
             std::optional<u32> m_Speed;
         };
 
+        // At the largest text the card of what is being built still keeps clear of the tools and the speeds.
+        TEST_F(KestrelHudLayout, TheBuildCardStandsInTheFreeRoomAtThreeTimesTheTextSize)
+        {
+            SetTextSize(3.0f);
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const i32 stage : { 41, 42 })
+                {
+                    SCOPED_TRACE(std::format("theme {}, stage {}", theme, stage));
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, stage));
+                    const auto card = BoxOf("Build Card");
+                    ASSERT_TRUE(card);
+                    ExpectOnScreen(*card);
+                    for (const char* name : { "Dock Build", "Dock Slope", "Dock Runs", "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button", "Advance Button", "Undo Button", "Redo Button" })
+                    {
+                        if (const auto box = BoxOf(name))
+                            ExpectApart(*card, *box);
+                    }
+                }
+            }
+        }
+
         // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
         // Glacier Instrument, and the build menu, research, resort and finance panels cover the speeds in the others.
         TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenUpToTwiceTheTextSize)

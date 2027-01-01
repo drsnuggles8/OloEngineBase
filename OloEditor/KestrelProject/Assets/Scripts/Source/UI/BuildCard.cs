@@ -37,6 +37,7 @@ namespace Kestrel.UI
         private readonly Entity m_Panel, m_Rule, m_Icon;
         private readonly UITextComponent m_Title, m_Price, m_Problem, m_Hint;
         private readonly UITextComponent[] m_Names = new UITextComponent[MostRows], m_Values = new UITextComponent[MostRows];
+        private readonly Dictionary<UITextComponent, float> m_Type = new Dictionary<UITextComponent, float>();
         private string m_Shown;
         private (float Growth, int Layout) m_Laid;
 
@@ -94,7 +95,26 @@ namespace Kestrel.UI
                 KestrelChrome.Small(m_Names[i]);
                 KestrelChrome.Small(m_Values[i], muted: false);
             }
+            m_Type.Clear();
+            foreach (UITextComponent text in Texts())
+                m_Type[text] = text.FontSize;
             m_Laid = default;
+        }
+
+        private IEnumerable<UITextComponent> Texts()
+        {
+            foreach (UITextComponent text in new[] { m_Title, m_Price, m_Problem, m_Hint })
+            {
+                if (text != null)
+                    yield return text;
+            }
+            for (int i = 0; i < MostRows; ++i)
+            {
+                if (m_Names[i] != null)
+                    yield return m_Names[i];
+                if (m_Values[i] != null)
+                    yield return m_Values[i];
+            }
         }
 
         public void Hide()
@@ -134,10 +154,34 @@ namespace Kestrel.UI
                 m_Visibility.SetShown(part, true);
 
             float pad = PanelFrame.Pad, gap = 5 * Math.Min(1.6f, UiText.Growth), column = 12;
-            float left = Math.Max(HudLayout.StripRight, HudLayout.RailRight) + KestrelStyle.PanelGap, bottom = HudLayout.CornerBand;
+            float left = Math.Max(HudLayout.StripRight, HudLayout.ToolsRight) + KestrelStyle.PanelGap, bottom = HudLayout.CornerBand;
             float width = Math.Max(160, Math.Min(HudLayout.Grow(310, 0.56f), HudLayout.FreeRight - left)), inner = width - 2 * pad;
 
-            // From the card's upper edge down; the scene anchors every part at the lower edge.
+            // The card keeps clear of the speeds over it. Where the largest text leaves too little room for every row,
+            // its own text is smaller.
+            float room = HudLayout.Canvas.Y - bottom - HudLayout.TopAtRight(width) - KestrelStyle.PanelGap, tall = 0;
+            List<(Entity Part, float X, float Y, float Width, float Height)> places = null;
+            for (float share = 1; share > 0.45f && (places == null || tall > room); share -= 0.1f)
+            {
+                foreach (var type in m_Type)
+                {
+                    if (Math.Abs(type.Key.FontSize - type.Value * share) > 0.001f)
+                        type.Key.FontSize = type.Value * share;
+                }
+                places = Lay(facts, rows, refused, inner, pad, gap, column, out tall);
+            }
+            m_Visibility.Place(m_Panel, new Vector2(left, -bottom), new Vector2(width, tall));
+            foreach (var (part, x, from, wide, height) in places)
+                m_Visibility.Place(part, new Vector2(left + x, -(bottom + tall - from - height)), new Vector2(wide, height));
+            HudLayout.Set(readoutTop: Math.Min(HudLayout.StripTop, HudLayout.Canvas.Y - bottom - tall), readoutRight: left + width);
+            m_Laid = (UiText.Growth, HudLayout.Revision);
+            return true;
+        }
+
+        // Every part from the card's upper edge down; the scene anchors them at the lower edge.
+        private List<(Entity Part, float X, float Y, float Width, float Height)> Lay(BuildFacts facts, int rows, bool refused, float inner, float pad, float gap, float column,
+                                                                                    out float tall)
+        {
             var places = new List<(Entity Part, float X, float Y, float Width, float Height)>();
             float y = pad;
             float price = facts.Price.Length > 0 ? UiText.Width(m_Price) : 0;
@@ -187,13 +231,9 @@ namespace Kestrel.UI
                 m_Visibility.SetShown(m_Names[i]?.Entity, false);
                 m_Visibility.SetShown(m_Values[i]?.Entity, false);
             }
-            float tall = y + pad * 0.8f;
-            m_Visibility.Place(m_Panel, new Vector2(left, -bottom), new Vector2(width, tall));
-            foreach (var (part, x, from, wide, height) in places)
-                m_Visibility.Place(part, new Vector2(left + x, -(bottom + tall - from - height)), new Vector2(wide, height));
-            HudLayout.Set(readoutTop: Math.Min(HudLayout.StripTop, HudLayout.Canvas.Y - bottom - tall), readoutRight: left + width);
-            m_Laid = (UiText.Growth, HudLayout.Revision);
-            return true;
+            // The enamel sign's lower corners are cut out.
+            tall = y + Math.Max(pad * 0.8f, KestrelChrome.HasForm ? KestrelChrome.Px(34) : 0);
+            return places;
         }
 
         private static void Set(UITextComponent text, string value)

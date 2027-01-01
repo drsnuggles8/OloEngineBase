@@ -165,9 +165,9 @@ namespace Kestrel::Tests
         glm::vec2 firstBottom(0.0f), firstTop(0.0f), secondBottom(0.0f);
         const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase), up = glm::normalize(FirstDescent::Metres(FirstDescent::kTowTop) - base);
         std::string last = "nothing was tried";
-        for (const f32 length : { 450.0f, 380.0f, 320.0f })
+        for (const f32 length : { 450.0f, 400.0f, 350.0f, 300.0f, 250.0f })
         {
-            for (const f32 turn : { 0.0f, 0.15f, -0.15f, 0.3f, -0.3f })
+            for (const f32 turn : { 0.0f, 0.15f, -0.15f, 0.3f, -0.3f, 0.5f, -0.5f })
             {
                 for (const f32 aside : { 0.0f, 60.0f, -60.0f, 120.0f, -120.0f, 200.0f, -200.0f })
                 {
@@ -192,7 +192,7 @@ namespace Kestrel::Tests
                     {
                         ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, run.first));
                         const auto snap = LiftTool::SnapStation(*scene, chair, bottom + glm::vec2(-way.y, way.x) * 14.0f);
-                        if (snap && snap->Top && snap->Beside == lifts.back())
+                        if (snap && snap->Top && snap->Beside == lifts.back() && glm::length(snap->At - bottom) < 15.0f)
                         {
                             const auto [second, allowed] = line(snap->At, *snap->Top);
                             last = allowed.Reason;
@@ -216,7 +216,7 @@ namespace Kestrel::Tests
                             }
                         }
                         else
-                            last = "no place beside it was offered";
+                            last = "no place close beside it was offered";
                     }
                     while (Construction::Find(*scene)->Records.Num() > before && Construction::Find(*scene)->Undo.Num() > 0)
                         ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{}));
@@ -229,6 +229,11 @@ namespace Kestrel::Tests
         for (const u64 lift : lifts)
             ASSERT_NO_FATAL_FAILURE(apply(Construction::kTest, Construction::ObjectCommand{ lift }));
         ASSERT_NO_FATAL_FAILURE(runUntil(FirstDescent::kMorning));
+        for (const auto records = Construction::Find(*scene)->Records; const auto& record : records)
+        {
+            if (record.Present && record.Status != Construction::Lifecycle::Green)
+                ASSERT_NO_FATAL_FAILURE(apply(Construction::kOpen, Construction::ObjectCommand{ record.Id }));
+        }
         for (sizet i = 0; i < 2; ++i)
         {
             Guests::DemandArrivalBatch crowd;
@@ -237,10 +242,10 @@ namespace Kestrel::Tests
             crowd.Count = 300;
             crowd.DayPassPrice = 1;
             crowd.WindowFrom = Clock::Now(*scene) + 600;
-            crowd.WindowTo = crowd.WindowFrom + 3'600;
-            (void)Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd);
+            crowd.WindowTo = crowd.WindowFrom + 2 * 3'600;
+            EXPECT_GT(Guests::AdmitDemandVisitors(*scene, Simulation::Rng(*scene, RngDomain::Guests), crowd).Admitted, 200u);
         }
-        ASSERT_NO_FATAL_FAILURE(runUntil(11 * 3'600));
+        ASSERT_NO_FATAL_FAILURE(runUntil(12 * 3'600));
         for (u32 i = 0; i < 1'000 && clock.Rate.SolarHandoff; ++i)
             frame();
 

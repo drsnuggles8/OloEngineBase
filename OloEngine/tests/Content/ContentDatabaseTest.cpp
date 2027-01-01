@@ -912,7 +912,7 @@ TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatConten
         if (!s_Named.empty())
             registry.AddLoadedContent(s_Named);
     };
-    const auto scene = Scene::Create();
+    auto scene = Scene::Create();
     scene->SetRenderingEnabled(false);
     std::vector<u8> save;
     std::string saved;
@@ -929,7 +929,7 @@ TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatConten
         s_Named = named;
         GameModuleHost::ScopedModuleForTesting module("ContentHostOlderSaveGame", registerGame);
         EXPECT_TRUE(module.IsInstalled());
-        const auto into = Scene::Create();
+        auto into = Scene::Create();
         into->SetRenderingEnabled(false);
         const auto result = SaveGameSerializer::Restore(*into, save);
         if (result == SaveGameRestoreResult::Restored)
