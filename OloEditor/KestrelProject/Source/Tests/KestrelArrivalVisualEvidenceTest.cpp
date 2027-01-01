@@ -239,6 +239,9 @@ namespace Kestrel::Tests
             const glm::vec2 stop2 = Metres(A::Places::kStop);
             const glm::vec2 station2 = Metres(station);
             bool placed = false;
+            // Away from the road, where their feet follow the snow.
+            ValleyVisuals::World road;
+            ValleyVisuals::Refresh(*scene, road);
             for (const f32 frac : { 0.75f, 0.85f, 0.65f, 0.90f })
             {
                 const glm::vec2 base = glm::mix(stop2, station2, frac);
@@ -246,7 +249,7 @@ namespace Kestrel::Tests
                 {
                     auto cmd = C::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
                     const auto quote = C::QuotePlacement(*scene, cmd);
-                    if (quote.Verdict.Accepted)
+                    if (quote.Verdict.Accepted && ValleyVisuals::OffRoad(road, { base.x + off.x, 0.0f, base.y + off.y + 3.25f }) >= 1.0f)
                     {
                         cmd.QuotedCost = quote.Cost;
                         ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kPlace, cmd));

@@ -89,6 +89,7 @@ namespace Kestrel::ValleyVisuals
         // Before its windows, in metres from its middle (build_ticket_office.py: two hatches in the wall at z = 2.35).
         constexpr std::array<f32, 2> kWindows{ -0.7f, 0.7f };
         constexpr f32 kAtTheWindow = 3.25f;
+        constexpr f32 kHalfBoards = 1.5f, kBoardsEnd = 3.9f; // the duckboards there, across and outwards
         // Rails keep the two apart, 1.5 m out from the wall. Who has paid turns aside behind them, and the next one waits further back.
         constexpr f32 kPastTheRails = 4.35f;
         constexpr f32 kFirstInLine = 5.3f;
@@ -1550,7 +1551,7 @@ namespace Kestrel::ValleyVisuals
             { return office.Ground[deep * World::Office::kAcross + across]; };
             const f32 right = x - static_cast<f32>(column), out = z - static_cast<f32>(row);
             const f32 y = glm::mix(glm::mix(at(column, row), at(column + 1, row), right), glm::mix(at(column, row + 1), at(column + 1, row + 1), right), out);
-            const f32 boards = std::abs(local.x) < 1.5f ? Ease((3.9f - local.y) / 0.2f) : 0.0f;
+            const f32 boards = std::abs(local.x) < kHalfBoards ? Ease((kBoardsEnd - local.y) / 0.2f) : 0.0f;
             return { office.Middle.x + local.x, glm::mix(y, std::max(y, office.Boards), boards), office.Middle.y + local.y };
         }
 
@@ -1628,7 +1629,7 @@ namespace Kestrel::ValleyVisuals
             const Spot aside = OfficeSpot(world, guest.Where, guest.Id);
             const auto office = world.Offices.find(guest.Where);
             const auto known = world.Turns.find(guest.Id);
-            // Faster than the watch speed its minute is known only when it is over.
+            // From speed 2 on its minute is known only when it is over.
             if (!atOnce || office == world.Offices.end() || known == world.Turns.end() || known->second.Window < 0)
                 return { aside, Look::Carry };
             const World::Turn& turn = known->second;
@@ -1953,6 +1954,13 @@ namespace Kestrel::ValleyVisuals
         // On the steps of a house the model says how high one stands.
         for (const auto& door : world.Doors)
             off = std::min(off, Ease((from(door.Threshold) - door.Steps - 0.5f) / 0.8f));
+        // On the boards at a ticket office's windows its own height holds (BeforeOffice), a hand above the ground.
+        for (const auto& known : world.Offices)
+        {
+            const glm::vec2 local = point - known.second.Middle;
+            if (local.y > 2.0f)
+                off = std::min(off, Ease(std::max(std::abs(local.x) - kHalfBoards, local.y - kBoardsEnd) / 0.5f));
+        }
         if (off <= 0.0f)
             return 0.0f;
         // Its points are kRoadStep apart: far from the road most of them need no look.

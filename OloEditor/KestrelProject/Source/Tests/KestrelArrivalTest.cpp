@@ -1745,42 +1745,98 @@ namespace Kestrel::Tests
         EXPECT_LT(inEachOther, 40u);
     }
 
+    // On clear ground between the coach stop and the lift; `away`: where the road and its banks do not reach.
+    static void OpenTicketOffice(Scene& scene, A::Point station, bool away)
+    {
+        const auto metres = [](A::Point at)
+        { return glm::vec2(static_cast<f32>(at.X), static_cast<f32>(at.Z)) * 0.01f; };
+        ValleyVisuals::World road;
+        ValleyVisuals::Refresh(scene, road);
+        for (const f32 share : { 0.75f, 0.85f, 0.65f, 0.90f })
+        {
+            for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
+            {
+                const glm::vec2 at = glm::mix(metres(A::Places::kStop), metres(station), share) + off;
+                auto command = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, at.x, at.y);
+                const auto quote = Construction::QuotePlacement(scene, command);
+                if (!quote.Verdict.Accepted || (away && ValleyVisuals::OffRoad(road, { at.x, 0.0f, at.y + 3.25f }) < 1.0f))
+                    continue;
+                command.QuotedCost = quote.Cost;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kOpen, Construction::ObjectCommand{ Construction::Find(scene)->Records.Last().Id }));
+                return;
+            }
+        }
+        FAIL() << "no valid site for the ticket office";
+    }
+
+    // As the crowd draws them, whose feet follow the ground near the camera: not through the boards at the windows.
+    TEST(KestrelArrival, AwayFromTheRoadBuyersStandOnTheTicketOfficesBoards)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        Scene& scene = *resort.World;
+        const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, true));
+        const auto& record = Construction::Find(scene)->Records.Last();
+        const f32 boards = record.Center.y - 0.5f * record.Size.y + 0.07f;
+
+        auto& clock = Clock::Ensure(scene);
+        const u64 arrives = (Clock::Now(scene) / 60 + 1) * 60;
+        auto& guests = G::Ensure(scene);
+        guests.Present.Reset();
+        for (u32 i = 0; i < 2; ++i)
+        {
+            G::Guest guest;
+            guest.Id = Lifts::kGuestRiderBit | (101 + i);
+            guest.Act = G::Activity::Waiting;
+            guest.About = G::Errand::Paying;
+            guest.Where = A::Pack(A::DoorOf(record));
+            guest.Since = arrives;
+            guest.WakeAt = arrives + A::Tuning::kPaySeconds;
+            guests.Present.Add(guest);
+        }
+        ++guests.Revision;
+
+        GC::ProxyWorld world;
+        world.Watching = true;
+        std::array<GC::BodyClips, GC::kMaxBodies> clips{};
+        for (auto& body : clips)
+            body.Duration.fill(1.0f);
+        GC::Frame previous, frame;
+        clock.State.Now = arrives;
+        u32 stood = 0;
+        for (u32 second = 3; second < 8; ++second)
+        {
+            clock.Pacing.OwedMicroseconds = second * 1'000'000ull;
+            GC::Refresh(scene, world);
+            (void)GC::BuildMembers(scene, world, GC::PresentationSeconds(scene), 0.0f, clips, previous, frame);
+            for (const auto& body : frame.Members)
+            {
+                for (const auto& member : body)
+                {
+                    const glm::vec3 at = scene.RebasedToAbsolute(glm::vec3(member.Transform[3])), local = at - record.Center;
+                    if (std::abs(local.x) > 1.5f || local.z < 2.35f || local.z > 3.6f)
+                        continue;
+                    ++stood;
+                    EXPECT_NEAR(at.y, boards, 0.01f) << second;
+                    EXPECT_LT(*Construction::ReadDrawnHeight(scene, *Construction::Find(scene), { at.x, at.z }), boards - 0.03f) << "control: the ground is lower";
+                }
+            }
+            std::swap(previous, frame);
+        }
+        EXPECT_EQ(stood, 10u) << "both, in each of the five seconds";
+    }
+
     TEST(KestrelArrival, TicketOfficeGuestsStepToWindowStopBuyAndGoOnOneAfterAnother)
     {
         Resort resort;
         ASSERT_NO_FATAL_FAILURE(resort.Open());
         Scene& scene = *resort.World;
 
-        // Place and open a ticket office on clear ground between the coach stop and the lift station.
         const auto station = PisteNetwork::Find(scene)->GetNodes().at(resort.Bottom).Position;
-        const glm::vec2 stop2(static_cast<f32>(A::Places::kStop.X) * 0.01f, static_cast<f32>(A::Places::kStop.Z) * 0.01f);
-        const glm::vec2 station2(static_cast<f32>(station.X) * 0.01f, static_cast<f32>(station.Z) * 0.01f);
+        ASSERT_NO_FATAL_FAILURE(OpenTicketOffice(scene, station, false));
         const auto* site = Construction::Find(scene);
-        ASSERT_NE(site, nullptr);
-        const u64 beforeCount = site->Records.Num();
-        bool placed = false;
-        for (const f32 frac : { 0.75f, 0.85f, 0.65f, 0.90f })
-        {
-            const glm::vec2 base = glm::mix(stop2, station2, frac);
-            for (const glm::vec2 off : { glm::vec2{ 0.0f, 0.0f }, glm::vec2{ 16.0f, 0.0f }, glm::vec2{ -16.0f, 0.0f }, glm::vec2{ 0.0f, 16.0f }, glm::vec2{ 0.0f, -16.0f } })
-            {
-                auto cmd = Construction::BuildingAt(ContentRef::FromId(A::kTicketOffice), 0, base.x + off.x, base.y + off.y);
-                const auto quote = Construction::QuotePlacement(scene, cmd);
-                if (quote.Verdict.Accepted)
-                {
-                    cmd.QuotedCost = quote.Cost;
-                    ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, cmd));
-                    placed = true;
-                    break;
-                }
-            }
-            if (placed)
-                break;
-        }
-        ASSERT_TRUE(placed) << "could not find a valid site for the ticket office";
-        ASSERT_GT(site->Records.Num(), beforeCount);
-        const u64 officeId = site->Records.Last().Id;
-        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kOpen, Construction::ObjectCommand{ officeId }));
 
         const auto* valley = A::Of(scene);
         ASSERT_NE(valley, nullptr);
