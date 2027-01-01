@@ -1800,6 +1800,21 @@ namespace Kestrel.UI
             Expect(rows.Note(0, false, false, true, 9) == 7, "leaving the button and coming back is still the same press");
             rows.Note(1, true, false, false, null);
             Expect(rows.Note(1, false, false, true, 9) == null, "a row that was empty when pressed gives nothing");
+
+            // A message's cross lies on its line. Message 7 is pressed on the cross and 9 moves into its place.
+            var lines = new RowClicks<int>(1);
+            var onCross = new bool[1];
+            (int? Dismissed, int? Opened) Press(bool cross, bool line, bool down, bool closes, bool opens, int shown) =>
+                MessagesPanel.Press(lines, onCross, 0, cross, line, down, closes, opens, shown);
+            Press(true, false, true, false, false, 7);
+            Press(true, true, true, false, false, 9);
+            Expect(Press(false, false, false, true, true, 9) == (7, null), "the cross clears the message it was pressed on and opens none");
+            Press(true, false, true, false, false, 7);
+            Press(false, true, true, false, false, 9);
+            Expect(Press(false, false, false, false, true, 9) == (null, null), "begun on the cross and let go beside it does nothing");
+            Press(false, true, true, false, false, 7);
+            Press(false, true, true, false, false, 9);
+            Expect(Press(false, false, false, false, true, 9) == (null, 7), "beside the cross it opens the message that was pressed");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()

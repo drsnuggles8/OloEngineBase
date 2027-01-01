@@ -184,7 +184,8 @@ namespace Kestrel.UI
                                            m_More = new UITextComponent[Rows], m_ShowLabel = new UITextComponent[Rows];
         private readonly ButtonClick[] m_RowClicks = new ButtonClick[Rows], m_ShowClicks = new ButtonClick[Rows], m_DismissClicks = new ButtonClick[Rows];
         // By message: a new one moves the rows down, also while the button is held on one.
-        private readonly RowClicks<int> m_Presses = new RowClicks<int>(Rows), m_ShowPresses = new RowClicks<int>(Rows), m_DismissPresses = new RowClicks<int>(Rows);
+        private readonly RowClicks<int> m_Presses = new RowClicks<int>(Rows);
+        private readonly bool[] m_OnCross = new bool[Rows];
 
         private readonly List<ResortNotification> m_Listed = new List<ResortNotification>();
         private readonly HashSet<int> m_Open = new HashSet<int>();
@@ -301,29 +302,36 @@ namespace Kestrel.UI
             for (int i = 0; i < Rows; ++i)
             {
                 int? shown = i < m_Shown && i < m_Listed.Count ? m_Listed[i].Id : (int?)null;
-                int? closed = m_DismissPresses.Poll(i, m_DismissClicks[i], shown);
-                if (closed.HasValue)
-                    dismissed = closed;
-                int? pressed = m_Presses.Poll(i, m_RowClicks[i], shown) ?? m_ShowPresses.Poll(i, m_ShowClicks[i], shown);
-                if (pressed.HasValue && pressed != closed)
-                    opened = pressed;
+                bool closes = m_DismissClicks[i].Poll(), opens = m_RowClicks[i].Poll() | m_ShowClicks[i].Poll();
+                var (gone, seen) = Press(m_Presses, m_OnCross, i, m_DismissClicks[i].IsPressed, m_RowClicks[i].IsPressed || m_ShowClicks[i].IsPressed,
+                                         Input.IsMouseButtonDown(0), closes, opens, shown);
+                dismissed = gone ?? dismissed;
+                opened = seen ?? opened;
                 bool overRow = m_RowButton[i] != null && (m_RowButton[i].State == 1 || m_RowButton[i].State == 2);
                 bool overDismiss = m_DismissButton[i] != null && (m_DismissButton[i].State == 1 || m_DismissButton[i].State == 2);
                 if (shown.HasValue && (overRow || overDismiss))
                     pointed = shown;
             }
             if (dismissed is int one)
-            {
                 Dismiss(one);
-                if (opened == one)
-                    opened = null;
-            }
             if (keyed && m_From == Latest && m_Listed.Count > 0)
                 opened = opened ?? m_Listed[0].Id;
             Point(dt, pointed);
             // One nobody could see has not been read.
             m_Feed.Tick(m_From == Latest && pointed == null ? dt : 0, m_Shown);
             return opened;
+        }
+
+        /// <summary>One press on a line is for one message, the one that stood there when it began, and for one thing: begun on
+        /// the cross it clears, begun beside it it opens.</summary>
+        internal static (int? Dismissed, int? Opened) Press(RowClicks<int> presses, bool[] onCross, int row, bool cross, bool line,
+                                                            bool mouseDown, bool closes, bool opens, int? shown)
+        {
+            if (!presses.IsHeld(row))
+                onCross[row] = cross;
+            bool pressed = cross || line;
+            int? message = presses.Note(row, pressed, presses.IsHeld(row) && !pressed && mouseDown, onCross[row] ? closes : opens, shown);
+            return onCross[row] ? (message, (int?)null) : ((int?)null, message);
         }
 
         internal void Point(float dt, int? pointed)
