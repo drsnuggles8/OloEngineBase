@@ -317,32 +317,7 @@ namespace Kestrel::World
             const auto* site = scene ? Construction::Find(*scene) : nullptr;
             return site ? site->TestDurationSeconds : 0u;
         }
-    } // namespace
 
-    f32 TestProgress(const Scene& scene, u64 recordId)
-    {
-        const auto* site = Construction::Find(scene);
-        if (!site || !recordId)
-            return 0.0f;
-        const auto found = std::ranges::find(site->Records, recordId, &Construction::Record::Id);
-        if (found == site->Records.end() || !found->Present || found->Status != Construction::Lifecycle::Yellow)
-            return 0.0f;
-        const auto* clock = Clock::Find(scene);
-        f64 now = static_cast<f64>(Clock::Now(scene));
-        if (clock)
-        {
-            const u64 tickMicros = static_cast<u64>(Clock::ConfigOf(*clock).TickSeconds) * 1'000'000ull;
-            const f64 owed = static_cast<f64>(std::min(clock->Pacing.OwedMicroseconds, tickMicros)) / 1'000'000.0;
-            now += owed;
-        }
-        const f64 remaining = std::max(0.0, static_cast<f64>(found->TestReadyAt) - now);
-        if (site->TestDurationSeconds == 0)
-            return remaining <= 0.0 ? 1.0f : 0.0f;
-        return static_cast<f32>(std::clamp(1.0 - remaining / static_cast<f64>(site->TestDurationSeconds), 0.0, 1.0));
-    }
-
-    namespace
-    {
         f32 ReadTestProgress(u64 id)
         {
             const auto* scene = ScriptEngine::GetSceneContext();
@@ -435,6 +410,28 @@ namespace Kestrel::World
             return { { "world_seed", std::to_string(simulation.WorldSeed) }, { "rng_seeded", simulation.RngSeeded }, { "domains", domains } };
         }
     } // namespace
+
+    f32 TestProgress(const Scene& scene, u64 recordId)
+    {
+        const auto* site = Construction::Find(scene);
+        if (!site || !recordId)
+            return 0.0f;
+        const auto found = std::ranges::find(site->Records, recordId, &Construction::Record::Id);
+        if (found == site->Records.end() || !found->Present || found->Status != Construction::Lifecycle::Yellow)
+            return 0.0f;
+        const auto* clock = Clock::Find(scene);
+        f64 now = static_cast<f64>(Clock::Now(scene));
+        if (clock)
+        {
+            const u64 tickMicros = static_cast<u64>(Clock::ConfigOf(*clock).TickSeconds) * 1'000'000ull;
+            const f64 owed = static_cast<f64>(std::min(clock->Pacing.OwedMicroseconds, tickMicros)) / 1'000'000.0;
+            now += owed;
+        }
+        const f64 remaining = std::max(0.0, static_cast<f64>(found->TestReadyAt) - now);
+        if (site->TestDurationSeconds == 0)
+            return remaining <= 0.0 ? 1.0f : 0.0f;
+        return static_cast<f32>(std::clamp(1.0 - remaining / static_cast<f64>(site->TestDurationSeconds), 0.0, 1.0));
+    }
 
     static_assert(ReturnStatus{ Link::Closed }.BetterThan({ Link::Closed, Lifts::StopCause::UnderConstruction }));
     static_assert(!ReturnStatus{ Link::Closed, Lifts::StopCause::UnderConstruction }.BetterThan({ Link::Closed }));
