@@ -6,7 +6,9 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Scene/Entity.h"
@@ -18,6 +20,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::PisteNetwork
 {
@@ -94,11 +97,61 @@ namespace Kestrel::PisteNetwork
         return component ? component->Revision : 0;
     }
 
+    namespace
+    {
+        TArray<Stretch> StretchesOf(const Network& network, const NamedPiste& piste)
+        {
+            TArray<Stretch> parts;
+            f64 length = 0.0;
+            for (const Id id : piste.Segments)
+            {
+                const auto& corridor = network.GetCorridors().at(id);
+                Stretch part{ id, corridor.Edge.To, length, 0.0 };
+                for (i32 i = 1; i < corridor.Samples.Num(); ++i)
+                {
+                    const auto& a = corridor.Samples[i - 1].Position;
+                    const auto& b = corridor.Samples[i].Position;
+                    length += glm::length(glm::dvec2(b.X, b.Z) - glm::dvec2(a.X, a.Z));
+                }
+                part.To = length;
+                parts.Add(part);
+            }
+            for (Stretch& part : parts)
+            {
+                part.From /= std::max(length, 1.0);
+                part.To /= std::max(length, 1.0);
+            }
+            return parts;
+        }
+    } // namespace
+
+    const Stretch& StretchAt(const TArray<Stretch>& parts, f64 share)
+    {
+        i32 i = 0;
+        while (i + 1 < parts.Num() && parts[i].To <= share)
+            ++i;
+        return parts[i];
+    }
+
     void CommitTrail(Scene& scene, Network&& network)
     {
         auto& component = Ensure(scene);
+        // A piste drawn anew has other segments from the first on, and nobody is on it.
+        std::vector<std::pair<TArray<Stretch>, TArray<Stretch>>> split;
+        for (const auto& [key, piste] : network.GetPistes())
+        {
+            const auto before = component.State.GetPistes().find(key);
+            if (before != component.State.GetPistes().end() && before->second.Segments != piste.Segments && !piste.Segments.IsEmpty() &&
+                !before->second.Segments.IsEmpty() && before->second.Segments[0] == piste.Segments[0])
+                split.emplace_back(StretchesOf(component.State, before->second), StretchesOf(network, piste));
+        }
         component.State = std::move(network);
         ++component.Revision;
+        for (const auto& [before, after] : split)
+        {
+            Guests::FollowPiste(scene, before, after);
+            Patrol::FollowPiste(scene, before, after);
+        }
     }
 
     void CommitFits(Scene& scene, const TArray<PisteFit>& fits)
@@ -382,11 +435,22 @@ namespace Kestrel::PisteNetwork
             const auto* site = Construction::Find(scene);
             if (!site || !id)
                 return false;
+            // A junction that came later gives a piste segments and a node outside its first range.
+            u64 owner = 0;
+            if (const auto* network = Find(scene))
+            {
+                if (const auto corridor = network->GetCorridors().find(id); kind == ElementKind::Segment && corridor != network->GetCorridors().end())
+                    owner = corridor->second.Edge.ConstructionObject;
+                if (const auto node = network->GetNodes().find(id); kind == ElementKind::Node && node != network->GetNodes().end())
+                    owner = node->second.ConstructionObject;
+            }
             for (const auto& record : site->Records)
             {
                 const auto& trail = record.Trail;
                 if (!record.Present || !trail.Piste)
                     continue;
+                if (owner && owner == record.Id)
+                    return true;
                 const auto last = static_cast<Id>(record.Shape.Points.Num() - 1);
                 if (kind == ElementKind::Piste && id == trail.Piste)
                     return true;

@@ -37,7 +37,9 @@
 #include <set>
 #include <span>
 #include <tuple>
+#include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::Construction
 {
@@ -104,6 +106,23 @@ namespace Kestrel::Construction
 
     // Scene copies may share these decoded inputs. The pinned fingerprint belongs
     // to the world, and the cache follows the current authored terrain source.
+    // What decides where the mountain has trees.
+    struct ForestKey
+    {
+        ForestMask Mask;
+        bool HasMask = false;
+        bool HasLimits = false;
+        f32 Lowest = 0.0f;
+        f32 Highest = 0.0f;
+        f32 MaxSlope = 0.0f;
+
+        [[nodiscard]] bool operator==(const ForestKey& other) const
+        {
+            return HasMask == other.HasMask && HasLimits == other.HasLimits && Mask == other.Mask && Math::BitwiseEqual(Lowest, other.Lowest) &&
+                   Math::BitwiseEqual(Highest, other.Highest) && Math::BitwiseEqual(MaxSlope, other.MaxSlope);
+        }
+    };
+
     struct GroundCache
     {
         EffectSet Effects;
@@ -120,6 +139,9 @@ namespace Kestrel::Construction
         u64 HeightFingerprint = 0;
         u32 Resolution = 0;
         std::optional<ForestMask> Forest;
+        // Where trees grow, by the whole metre, for the forest and limits of TreesKey (NaturalForest).
+        std::unordered_map<u64, bool> Trees;
+        std::optional<ForestKey> TreesKey;
         std::optional<CachedSample> LastSample;
         std::chrono::steady_clock::time_point NextPreviewCheck{};
         bool PreviewSourceAvailable = false;
@@ -218,6 +240,7 @@ namespace Kestrel::Construction
             cache.HeightFingerprint = hash.Finish();
             cache.Resolution = resolution;
             cache.Forest.reset();
+            cache.Trees.clear();
             if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Forest)
                 cache.Forest = terrain.m_TerrainData->GetRecipe()->Forest;
             else if (terrain.m_HeightmapPath.ends_with(".terrain.json"))
@@ -2037,46 +2060,163 @@ namespace Kestrel::Construction
 
     namespace
     {
-        // Whether a present record cleared the point, which lies on the parcel at `uv`.
-        bool IsCleared(const Parcel& parcel, const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 point, glm::vec2 uv, u64 exclude = 0)
+        // What the present records have cleared inside a rectangle. A lift's quote asks at thousands of
+        // points on every move of the mouse, so the pistes are traced once for all of them.
+        struct ClearedGround
         {
-            const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
-            const u32 index = parcel.Index(cell.x, cell.y);
-            for (const Record* clear : overlay.Set->Clears)
+            std::vector<const Record*> Samples;
+            std::vector<const Footprint*> Areas;
+            std::vector<std::pair<CorridorMask::Knot, CorridorMask::Knot>> Edges;
+
+            ClearedGround(const Overlay& overlay, const KestrelConstructionComponent& site, glm::vec2 low, glm::vec2 high, u64 exclude = 0)
             {
-                if (clear->Id != exclude && Clears(*clear, index))
-                    return true;
-            }
-            if (Arrival::Of(&site))
-            {
-                bool open = false;
-                Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
-                                        {
-                    for (sizet i = 1; !open && i < line.size(); ++i)
-                        open = CorridorMask::DistanceToEdge(point, { line[i - 1], halfWidth }, { line[i], halfWidth }) <= 0.0; });
-                if (open)
-                    return true;
-            }
-            for (const Record& row : site.Records)
-            {
-                if (!row.Present || row.Id == exclude)
-                    continue;
-                for (const Footprint& area : row.Forest.Areas)
+                const auto meets = [&](glm::vec2 from, glm::vec2 to)
+                { return glm::all(glm::lessThanEqual(from, high)) && glm::all(glm::greaterThanEqual(to, low)); };
+                const auto edge = [&](const CorridorMask::Knot& from, const CorridorMask::Knot& to)
                 {
-                    if (Shape::Contains(area, point))
-                        return true;
-                }
-                if (!row.Trail.Piste)
-                    continue;
-                const auto knots = TraceTrail(row).Knots;
-                for (i32 i = 1, n = knots.Num(); i < n; ++i)
+                    const f32 reach = std::max(from.HalfWidth, to.HalfWidth) + 0.1f;
+                    if (meets(glm::min(from.Position, to.Position) - reach, glm::max(from.Position, to.Position) + reach))
+                        Edges.emplace_back(from, to);
+                };
+                for (const Record* clear : overlay.Set->Clears)
                 {
-                    if (CorridorMask::DistanceToEdge(point, knots[i - 1], knots[i]) <= 0.0)
-                        return true;
+                    if (clear->Id != exclude)
+                        Samples.push_back(clear);
+                }
+                if (Arrival::Of(&site))
+                {
+                    Arrival::ForEachOpening([&](std::span<const glm::vec2> line, f32 halfWidth)
+                                            {
+                        for (sizet i = 1; i < line.size(); ++i)
+                            edge({ line[i - 1], halfWidth }, { line[i], halfWidth }); });
+                }
+                for (const Record& row : site.Records)
+                {
+                    if (!row.Present || row.Id == exclude)
+                        continue;
+                    for (const Footprint& area : row.Forest.Areas)
+                    {
+                        glm::vec2 from{ 0.0f }, to{ 0.0f };
+                        Shape::Bounds(area, from, to);
+                        if (meets(from, to))
+                            Areas.push_back(&area);
+                    }
+                    if (!row.Trail.Piste)
+                        continue;
+                    const auto knots = TraceTrail(row).Knots;
+                    for (i32 i = 1, n = knots.Num(); i < n; ++i)
+                        edge(knots[i - 1], knots[i]);
                 }
             }
-            return false;
-        }
+
+            // Whether the point, which lies on the parcel at `uv`, is among it.
+            [[nodiscard]] bool Has(const Parcel& parcel, glm::vec2 point, glm::vec2 uv) const
+            {
+                const auto cell = glm::uvec2(glm::round(uv * static_cast<f32>(parcel.Resolution - 1)));
+                const u32 index = parcel.Index(cell.x, cell.y);
+                return std::ranges::any_of(Samples, [&](const Record* clear)
+                                           { return Clears(*clear, index); }) ||
+                       std::ranges::any_of(Areas, [&](const Footprint* area)
+                                           { return Shape::Contains(*area, point); }) ||
+                       std::ranges::any_of(Edges, [&](const auto& edge)
+                                           { return CorridorMask::DistanceToEdge(point, edge.first, edge.second) <= 0.0; });
+            }
+        };
+
+        // Whether the mountain has trees at a place, whoever has cleared it since: the forest mask and
+        // the limits of height and slope of the tree layers. Without either, trees are everywhere.
+        class NaturalForest
+        {
+          public:
+            NaturalForest(Entity entity, const Parcel& parcel, GroundCache& ground)
+                : m_Parcel(parcel), m_Ground(ground), m_Terrain(entity.GetComponent<TerrainComponent>())
+            {
+                if (entity.HasComponent<FoliageComponent>())
+                {
+                    for (const auto& layer : entity.GetComponent<FoliageComponent>().m_Layers)
+                    {
+                        if (!layer.Enabled || !layer.FollowsForest)
+                            continue;
+                        m_HasLimits = true;
+                        m_MaxSlope = std::max(m_MaxSlope, layer.MaxSlopeAngle + layer.SlopeFeather);
+                        constexpr f32 kAnywhere = std::numeric_limits<f32>::infinity();
+                        m_Lowest = std::min(m_Lowest, layer.UseAltitudeBand ? layer.MinAltitude - layer.AltitudeFeather : -kAnywhere);
+                        m_Highest = std::max(m_Highest, layer.UseAltitudeBand ? layer.MaxAltitude + layer.AltitudeFeather : kAnywhere);
+                    }
+                }
+                const auto* data = m_Terrain.m_TerrainData.Raw();
+                if (data && data->GetRecipe() && data->GetRecipe()->Forest && data->GetRecipe()->Forest->IsValid())
+                    m_Mask = &*data->GetRecipe()->Forest;
+                else if (ground.Forest && ground.Forest->IsValid())
+                    m_Mask = &*ground.Forest;
+                // The mountain does not change under a game, but the editor can change its forest.
+                const ForestKey key{ m_Mask ? *m_Mask : ForestMask{}, m_Mask != nullptr, m_HasLimits, m_Lowest, m_Highest, m_MaxSlope };
+                if (!ground.TreesKey || !(*ground.TreesKey == key) || ground.Trees.size() > kMostRemembered)
+                {
+                    ground.Trees.clear();
+                    ground.TreesKey = key;
+                }
+            }
+
+            // Read at the nearest whole metre and remembered: a line that is being drawn sweeps over the
+            // same ground frame after frame, and the mask is dear to read.
+            [[nodiscard]] bool At(glm::vec2 point)
+            {
+                const auto x = static_cast<i32>(std::lround(point.x)), z = static_cast<i32>(std::lround(point.y));
+                const u64 key = static_cast<u64>(static_cast<u32>(x)) << 32u | static_cast<u32>(z);
+                const auto [it, unknown] = m_Ground.Trees.try_emplace(key, false);
+                if (unknown)
+                    it->second = Read(glm::vec2(x, z));
+                return it->second;
+            }
+
+          private:
+            static constexpr sizet kMostRemembered = 1u << 18;
+
+            [[nodiscard]] f32 Height(u32 x, u32 z) const
+            {
+                return m_Ground.Heights[static_cast<i32>(z * m_Ground.Resolution + x)];
+            }
+
+            [[nodiscard]] bool Read(glm::vec2 point) const
+            {
+                const glm::vec2 uv = m_Parcel.LocalUv(point);
+                if (m_Mask)
+                {
+                    ForestGround ground;
+                    ground.Heights = { m_Ground.Heights.GetData(), static_cast<sizet>(m_Ground.Heights.Num()) };
+                    ground.Resolution = m_Ground.Resolution;
+                    ground.Size = { m_Terrain.m_WorldSizeX, m_Terrain.m_WorldSizeZ, m_Terrain.m_HeightScale };
+                    if (m_Mask->Weight(uv * glm::vec2(m_Terrain.m_WorldSizeX, m_Terrain.m_WorldSizeZ), ground) <= 0.0f)
+                        return false;
+                }
+                if (!m_HasLimits)
+                    return true;
+                const f32 height = m_Parcel.WorldHeightOf([&](u32 x, u32 z)
+                                                          { return Height(x, z); }, point);
+                if (!std::isfinite(height) || height < m_Lowest || height > m_Highest)
+                    return false;
+                const u32 last = m_Ground.Resolution - 1;
+                const glm::vec2 cell = glm::round(glm::clamp(uv, 0.0f, 1.0f) * static_cast<f32>(last));
+                const auto x = static_cast<u32>(cell.x), z = static_cast<u32>(cell.y);
+                const u32 left = x > 0 ? x - 1 : x, right = std::min(x + 1, last);
+                const u32 up = z > 0 ? z - 1 : z, down = std::min(z + 1, last);
+                const f32 width = static_cast<f32>(right - left) * m_Terrain.m_WorldSizeX / static_cast<f32>(last);
+                const f32 depth = static_cast<f32>(down - up) * m_Terrain.m_WorldSizeZ / static_cast<f32>(last);
+                const glm::vec2 rise(Height(right, z) - Height(left, z), Height(x, down) - Height(x, up));
+                const glm::vec2 slope = rise * m_Terrain.m_HeightScale / glm::max(glm::vec2(width, depth), 1.0e-4f);
+                return glm::degrees(std::atan(glm::length(slope))) <= m_MaxSlope;
+            }
+
+            const Parcel& m_Parcel;
+            GroundCache& m_Ground;
+            const TerrainComponent& m_Terrain;
+            const ForestMask* m_Mask = nullptr;
+            bool m_HasLimits = false;
+            f32 m_Lowest = std::numeric_limits<f32>::max();
+            f32 m_Highest = std::numeric_limits<f32>::lowest();
+            f32 m_MaxSlope = 0.0f;
+        };
     } // namespace
 
     bool ReadForestCleared(const Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point)
@@ -2085,7 +2225,7 @@ namespace Kestrel::Construction
         (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
                          {
             if (const auto uv = parcel.Uv(point))
-                cleared = IsCleared(parcel, MakeOverlay(site, ground, {}), site, point, *uv);
+                cleared = ClearedGround(MakeOverlay(site, ground, {}), site, point, point).Has(parcel, point, *uv);
             return Verdict::Accept(); });
         return cleared;
     }
@@ -2101,56 +2241,19 @@ namespace Kestrel::Construction
             const auto entity = FindTerrain(scene, site);
             if (!entity)
                 return Verdict::Accept();
-            const auto& terrain = entity->GetComponent<TerrainComponent>();
-            const Overlay overlay = MakeOverlay(site, ground, { exclude, nullptr });
-
-            // Optional altitude/slope limits from the parcel's forested foliage layers.
-            bool hasTreeLimits = false;
-            f32 minTreeAlt = std::numeric_limits<f32>::max();
-            f32 maxTreeAlt = std::numeric_limits<f32>::lowest();
-            f32 maxTreeSlopeDeg = 0.0f;
-            if (entity->HasComponent<FoliageComponent>())
+            glm::vec2 low(std::numeric_limits<f32>::max()), high(std::numeric_limits<f32>::lowest());
+            for (const Footprint& area : areas)
             {
-                const auto& foliage = entity->GetComponent<FoliageComponent>();
-                for (const auto& layer : foliage.m_Layers)
-                {
-                    if (!layer.Enabled || !layer.FollowsForest)
-                        continue;
-                    hasTreeLimits = true;
-                    maxTreeSlopeDeg = std::max(maxTreeSlopeDeg, layer.MaxSlopeAngle + layer.SlopeFeather);
-                    if (layer.UseAltitudeBand)
-                    {
-                        minTreeAlt = std::min(minTreeAlt, layer.MinAltitude - layer.AltitudeFeather);
-                        maxTreeAlt = std::max(maxTreeAlt, layer.MaxAltitude + layer.AltitudeFeather);
-                    }
-                    else
-                    {
-                        minTreeAlt = -std::numeric_limits<f32>::infinity();
-                        maxTreeAlt = std::numeric_limits<f32>::infinity();
-                    }
-                }
+                glm::vec2 from{ 0.0f }, to{ 0.0f };
+                Shape::Bounds(area, from, to);
+                low = glm::min(low, from);
+                high = glm::max(high, to);
             }
-
-            const ForestMask* forestMask = nullptr;
-            if (terrain.m_TerrainData && terrain.m_TerrainData->GetRecipe() && terrain.m_TerrainData->GetRecipe()->Forest &&
-                terrain.m_TerrainData->GetRecipe()->Forest->IsValid())
-                forestMask = &*terrain.m_TerrainData->GetRecipe()->Forest;
-            else if (ground.Forest && ground.Forest->IsValid())
-                forestMask = &*ground.Forest;
-            const bool hasForestMask = forestMask != nullptr;
-            ForestGround forestGround;
-            if (hasForestMask)
+            const ClearedGround cleared(MakeOverlay(site, ground, { exclude, nullptr }), site, low, high, exclude);
+            NaturalForest forest(*entity, parcel, ground);
+            for (sizet index = 0; index < areas.size(); ++index)
             {
-                forestGround.Heights = { ground.Heights.GetData(), static_cast<sizet>(ground.Heights.Num()) };
-                forestGround.Resolution = ground.Resolution;
-                forestGround.Origin = { 0.0f, 0.0f };
-                forestGround.Size = { terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale };
-            }
-            const glm::vec2 terrainSize(terrain.m_WorldSizeX, terrain.m_WorldSizeZ);
-
-            for (sizet idx = 0; idx < areas.size(); ++idx)
-            {
-                const auto box = BoxOf(areas[idx], 0.0);
+                const auto box = BoxOf(areas[index], 0.0);
                 if (!box)
                     continue;
                 constexpr f64 kSampleStep = 2.0;
@@ -2158,63 +2261,21 @@ namespace Kestrel::Construction
                 const auto rows = static_cast<i32>(std::max(2.0, std::ceil(box->V / kSampleStep)));
                 const f64 du = box->U / columns;
                 const f64 dv = box->V / rows;
-                const f64 cellArea = du * dv;
+                i32 trees = 0;
                 for (i32 j = 0; j < rows; ++j)
                 {
                     for (i32 i = 0; i < columns; ++i)
                     {
-                        const glm::vec2 pt(box->At((i + 0.5) * du, (j + 0.5) * dv));
-                        bool earlier = false;
-                        for (sizet prev = 0; prev < idx; ++prev)
-                        {
-                            if (Shape::Contains(areas[prev], pt))
-                            {
-                                earlier = true;
-                                break;
-                            }
-                        }
-                        if (earlier)
-                            continue;
-                        const auto uv = parcel.Uv(pt);
-                        if (!uv)
-                            continue;
-                        if (IsCleared(parcel, overlay, site, pt, *uv, exclude))
-                            continue;
-                        if (hasForestMask)
-                        {
-                            const glm::vec2 localPt = parcel.LocalUv(pt) * terrainSize;
-                            if (forestMask->Weight(localPt, forestGround) <= 0.0f)
-                                continue;
-                        }
-                        if (hasTreeLimits)
-                        {
-                            const f32 h = parcel.WorldHeight(overlay, pt, CellShape::Bilinear);
-                            if (!std::isfinite(h) || h < minTreeAlt || h > maxTreeAlt)
-                                continue;
-                            const f32 fx = std::clamp(uv->x, 0.0f, 1.0f) * static_cast<f32>(ground.Resolution - 1);
-                            const f32 fz = std::clamp(uv->y, 0.0f, 1.0f) * static_cast<f32>(ground.Resolution - 1);
-                            const auto sx = static_cast<u32>(std::round(fx));
-                            const auto sz = static_cast<u32>(std::round(fz));
-                            const u32 xm = sx > 0 ? sx - 1 : sx;
-                            const u32 xp = sx + 1 < ground.Resolution ? sx + 1 : sx;
-                            const u32 zm = sz > 0 ? sz - 1 : sz;
-                            const u32 zp = sz + 1 < ground.Resolution ? sz + 1 : sz;
-                            const f32 dx = static_cast<f32>(xp - xm) * (terrain.m_WorldSizeX / static_cast<f32>(ground.Resolution - 1));
-                            const f32 dz = static_cast<f32>(zp - zm) * (terrain.m_WorldSizeZ / static_cast<f32>(ground.Resolution - 1));
-                            const f32 dhx = (ground.Heights[static_cast<i32>(sz * ground.Resolution + xp)] -
-                                             ground.Heights[static_cast<i32>(sz * ground.Resolution + xm)]) *
-                                            terrain.m_HeightScale / std::max(dx, 1.0e-4f);
-                            const f32 dhz = (ground.Heights[static_cast<i32>(zp * ground.Resolution + sx)] -
-                                             ground.Heights[static_cast<i32>(zm * ground.Resolution + sx)]) *
-                                            terrain.m_HeightScale / std::max(dz, 1.0e-4f);
-                            const f32 cosSlope = 1.0f / std::sqrt(1.0f + dhx * dhx + dhz * dhz);
-                            const f32 slopeDeg = glm::degrees(std::acos(std::clamp(cosSlope, -1.0f, 1.0f)));
-                            if (slopeDeg > maxTreeSlopeDeg)
-                                continue;
-                        }
-                        clearedArea += cellArea;
+                        const glm::vec2 point(box->At((i + 0.5) * du, (j + 0.5) * dv));
+                        const auto uv = parcel.Uv(point);
+                        // Ground two of the areas share is paid for once.
+                        if (uv && !std::ranges::any_of(areas.first(index), [&](const Footprint& earlier)
+                                                       { return Shape::Contains(earlier, point); }) &&
+                            forest.At(point) && !cleared.Has(parcel, point, *uv))
+                            ++trees;
                     }
                 }
+                clearedArea += trees * du * dv;
             }
             return Verdict::Accept(); });
     }

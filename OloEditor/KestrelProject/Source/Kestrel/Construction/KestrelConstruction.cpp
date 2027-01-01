@@ -50,6 +50,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::Construction
 {
@@ -452,7 +453,7 @@ namespace Kestrel::Construction
         // `change` makes of them, and what it needs committed with it. A building
         // keeps its ground, a lift the ground of its supports and its line's rules;
         // a named piste follows the ground and is rated again.
-        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around, bool allowTowerSettle = false)
+        Verdict CheckNeighbours(const Scene& scene, const Site& site, const GroundChange& change, const TArray<u32>& changed, Neighbours& around, bool besideLift = false)
         {
             // The command has verified the terrain source by the time it asks this.
             constexpr TerrainRead read = TerrainRead::Preview;
@@ -462,6 +463,9 @@ namespace Kestrel::Construction
             if (under.IsEmpty())
                 return Verdict::Accept();
             const auto content = Content::ForScene(scene);
+            // The mountain's posts are metres apart, so the level ground of a station beside another lift
+            // reaches a little under that lift's line.
+            const f64 settle = besideLift ? 0.15 : 0.0;
             for (const u64 other : under)
             {
                 const Record& record = *FindPresent(site, other);
@@ -483,6 +487,10 @@ namespace Kestrel::Construction
                     continue;
 
                 std::optional<std::string> broken;
+                // Supports that no longer stand on the ground they were built on, and that ground.
+                std::vector<std::pair<f64, f32>> shifted;
+                // Every metre, when the line's rules fail.
+                TArray<f32> underLine;
                 Verdict fits = Verdict::Accept();
                 PisteNetwork::PisteFit fit;
                 const auto visit = [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling& ceiling)
@@ -504,16 +512,12 @@ namespace Kestrel::Construction
                     {
                         const LiftLine::Support& support = line.Supports[si];
                         const bool station = si == 0 || si + 1 == line.Supports.Num();
-                        const f64 tol = (allowTowerSettle && !station) ? 0.50 : 0.01;
+                        // A centimetre: a tower's footing hides it. Of the bank of a lift right beside it, as
+                        // much as the footing is deep.
+                        const f64 tol = station ? 0.01 : 0.01 + settle;
                         const auto here = height(glm::vec2(line.PointAt(support.Distance)));
-                        // A centimetre on stations or beside buildings; beside another lift on a coarse
-                        // terrain grid, an intermediate tower's buried footing absorbs small bank shifts
-                        // as long as CheckGround still passes.
                         if (!here || std::abs(static_cast<f64>(*here) - support.Ground) > tol)
-                        {
-                            broken = std::format("a support of the {} stands on it", type->Name.ToView());
-                            return;
-                        }
+                            shifted.emplace_back(support.Distance, here.value_or(std::numeric_limits<f32>::max()));
                     }
                     const TerrainProfile::HeightQuery profile = [&](glm::dvec2 point) -> std::optional<f64>
                     {
@@ -521,28 +525,26 @@ namespace Kestrel::Construction
                         return value ? std::optional<f64>(*value) : std::nullopt;
                     };
                     LiftLine::Geometry checkType = *type;
-                    if (allowTowerSettle)
-                    {
-                        // Beside another lift on a coarse (~10 m) terrain grid, levelling an adjacent
-                        // station cell can shift the neighbour's edge height by a few cm; allow 0.15 m
-                        // slack on rope clearance while still refusing real bank collisions.
-                        checkType.MinClearance = std::max(0.4, checkType.MinClearance - 0.15);
-                        checkType.MaxClearance += 0.15;
-                    }
+                    // No rule reads the clearance again once a lift stands, and its riders' room is not
+                    // in it: this is the ground under them, a hand higher or lower.
+                    checkType.MinClearance -= settle;
+                    checkType.MaxClearance += settle;
                     broken = LiftLine::CheckGround(line, checkType, 0.0, line.Horizontal, profile, cells);
+                    for (f64 at = 0.0; broken && at < line.Horizontal + 1.0; at += 1.0)
+                        underLine.Add(height(glm::vec2(line.PointAt(std::min(at, line.Horizontal)))).value_or(std::numeric_limits<f32>::max()));
                 };
                 if (auto verdict = WithGroundHeights(scene, site, read, visit, change); !verdict.Accepted)
                     return verdict;
-                if (broken && record.Kind == Kind::Lift)
+                if ((broken || !shifted.empty()) && record.Kind == Kind::Lift)
                 {
-                    // Do not blame a new build for a pre-existing ground/clearance fault on an
-                    // already-built lift (e.g. from an older save): check whether the same
-                    // CheckGround failure already existed before `change`.
+                    // A new build is not to blame for a fault the lift had before it (from an older save, or
+                    // from the lift beside it), as long as it leaves the ground under that line as it was.
                     const auto* definition = content ? content->Find(record.Definition.ToView()) : nullptr;
                     if (const auto type = definition ? LiftLine::GeometryOf(*definition) : std::nullopt)
                     {
                         const LiftLine::Layout line = StoredLine(record);
                         std::optional<std::string> beforeBroken;
+                        bool risen = false, supportMoved = !shifted.empty();
                         const auto checkBefore = [&](const GroundHeightQuery& height, const GroundCellCrossings& cells, const LiftLine::BandCeiling&)
                         {
                             const TerrainProfile::HeightQuery profile = [&](glm::dvec2 point) -> std::optional<f64>
@@ -551,9 +553,20 @@ namespace Kestrel::Construction
                                 return value ? std::optional<f64>(*value) : std::nullopt;
                             };
                             beforeBroken = LiftLine::CheckGround(line, *type, 0.0, line.Horizontal, profile, cells);
+                            supportMoved = std::ranges::any_of(shifted, [&](const auto& support)
+                                                               {
+                                const auto here = height(glm::vec2(line.PointAt(support.first)));
+                                return !here || std::abs(*here - support.second) > 0.01; });
+                            for (i32 i = 0; i < underLine.Num(); ++i)
+                            {
+                                const auto here = height(glm::vec2(line.PointAt(std::min(static_cast<f64>(i), line.Horizontal))));
+                                risen |= !here || std::abs(*here - underLine[i]) > settle + 0.01;
+                            }
                         };
-                        if (WithGroundHeights(scene, site, read, checkBefore, GroundChange{}).Accepted && beforeBroken)
+                        if (WithGroundHeights(scene, site, read, checkBefore, GroundChange{}).Accepted && beforeBroken && !risen)
                             broken.reset();
+                        if (supportMoved)
+                            broken = std::format("a support of the {} stands on it", type->Name.ToView());
                     }
                 }
                 if (broken)

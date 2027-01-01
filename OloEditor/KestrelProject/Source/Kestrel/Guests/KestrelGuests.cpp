@@ -2480,6 +2480,49 @@ namespace Kestrel::Guests
         return 300 + static_cast<u32>((value ^ (value >> 31)) % 401);
     }
 
+    void FollowPiste(Scene& scene, const TArray<PisteNetwork::Stretch>& before, const TArray<PisteNetwork::Stretch>& after)
+    {
+        Component* guests = FindWritable(scene);
+        if (!guests || after.IsEmpty())
+            return;
+        const u64 now = Clock::Now(scene);
+        bool moved = false;
+        for (Guest& guest : guests->Present)
+        {
+            // One that lies there keeps its segment: nobody splits that one (TrailDraft).
+            if (guest.Act != Activity::Skiing || guest.Day.Injured == kDown)
+                continue;
+            const auto was = std::ranges::find(before, guest.Where, &PisteNetwork::Stretch::Segment);
+            if (was == before.end() || was->To <= was->From)
+                continue;
+            f64 seconds = static_cast<f64>(guest.WakeAt - guest.Since);
+            if (guest.Day.Injured == kFallsAtWake)
+                seconds = seconds * 1'000.0 / FallPermille(guest);
+            const f64 gone = now > guest.Since ? static_cast<f64>(now - guest.Since) : 0.0;
+            const f64 pace = (was->To - was->From) / std::max(seconds, 1.0);
+            const auto& is = PisteNetwork::StretchAt(after, std::min(was->From + pace * gone, was->To));
+            if (is.Segment == was->Segment && is.End == was->End)
+                continue; // the junction is on another part of the piste
+            const auto at = [&](f64 share)
+            { return std::llround((share - was->From) / pace); };
+            const i64 later = std::max<i64>(at(is.From), -static_cast<i64>(guest.Since));
+            guest.WakeAt = std::max<u64>(guest.Since + static_cast<u64>(std::max<i64>(at(is.To), 0)), now + 1);
+            guest.Since += static_cast<u64>(later);
+            // What it has skied of the first segment is not in the time of the second.
+            guest.SkiedSeconds = static_cast<u32>(std::max<i64>(static_cast<i64>(guest.SkiedSeconds) + later, 0));
+            guest.Where = is.Segment;
+            guest.Destination = is.End;
+            // The place of its fall was a share of the old segment: it is hurt at the end of this one.
+            if (guest.Day.Injured == kFallsAtWake)
+                guest.Day.Injured = kInjuredAtRunEnd;
+            moved = true;
+        }
+        if (!moved)
+            return;
+        Rebuild(*guests);
+        ++guests->Revision;
+    }
+
     bool EvacuateInjured(Scene& scene, u64 id, u64 waited, u64 at)
     {
         Component* guests = FindWritable(scene);
