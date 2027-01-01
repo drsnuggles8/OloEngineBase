@@ -19,6 +19,8 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern bool Construction_GetBase(out Vector2 center, out Vector2 stop);
         [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void Construction_GetDeparture(ulong id, out uint closing, out uint waits);
+        [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern uint Construction_GetOperation(ulong id, out ulong remaining, out uint cause, out uint committed, out long testCost);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern uint Construction_GetTestDuration();
