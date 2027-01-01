@@ -1627,6 +1627,18 @@ namespace Kestrel::ValleyVisuals
             return { spot.At, spot.Yaw };
         }
 
+        // From metres across and before a turned office to the world's, as a direction, and back.
+        [[nodiscard]] glm::vec2 FromOffice(f32 heading, glm::vec2 local)
+        {
+            const f32 c = std::cos(heading), s = std::sin(heading);
+            return { c * local.x + s * local.y, c * local.y - s * local.x };
+        }
+
+        [[nodiscard]] glm::vec2 ToOffice(const World::Office& office, glm::vec2 point)
+        {
+            return FromOffice(-office.Heading, point - office.Middle);
+        }
+
         // A place before a ticket office, in metres from its middle, on the ground or on the boards at its windows.
         [[nodiscard]] glm::vec3 BeforeOffice(const World::Office& office, glm::vec2 local)
         {
@@ -1638,7 +1650,8 @@ namespace Kestrel::ValleyVisuals
             const f32 right = x - static_cast<f32>(column), out = z - static_cast<f32>(row);
             const f32 y = glm::mix(glm::mix(at(column, row), at(column + 1, row), right), glm::mix(at(column, row + 1), at(column + 1, row + 1), right), out);
             const f32 boards = std::abs(local.x) < kHalfBoards ? Ease((kBoardsEnd - local.y) / 0.2f) : 0.0f;
-            return { office.Middle.x + local.x, glm::mix(y, std::max(y, office.Boards), boards), office.Middle.y + local.y };
+            const glm::vec2 place = office.Middle + FromOffice(office.Heading, local);
+            return { place.x, glm::mix(y, std::max(y, office.Boards), boards), place.y };
         }
 
         // In rows on both sides of the lines, those near the office first.
@@ -1680,7 +1693,7 @@ namespace Kestrel::ValleyVisuals
             const glm::vec2 local = BesideTheLine(turn.Beside, side, guest);
             // Who has paid looks where it goes on, the others at the windows.
             const glm::vec2 looks = turn.Window >= 0 ? glm::vec2(Unit(guest, 46) - 0.5f, 1.0f) : glm::vec2(kWindows[static_cast<sizet>(side)], kAtTheWindow) - local;
-            return { BeforeOffice(office->second, local), YawOf({ looks.x, 0.0f, looks.y }) };
+            return { BeforeOffice(office->second, local), YawOf({ looks.x, 0.0f, looks.y }) + office->second.Heading };
         }
 
         // In the line at its window at `now`: how many places from the window, less than one while it steps up.
@@ -1706,7 +1719,7 @@ namespace Kestrel::ValleyVisuals
 
         [[nodiscard]] Spot InLine(const World::Office& office, const World::Turn& turn, f32 places)
         {
-            return { BeforeOffice(office, { kWindows[static_cast<sizet>(turn.Window)], kAtTheWindow + std::min(places, 1.0f) * (kFirstInLine - kAtTheWindow) + std::max(places - 1.0f, 0.0f) * kInLine }), kPi };
+            return { BeforeOffice(office, { kWindows[static_cast<sizet>(turn.Window)], kAtTheWindow + std::min(places, 1.0f) * (kFirstInLine - kAtTheWindow) + std::max(places - 1.0f, 0.0f) * kInLine }), kPi + office.Heading };
         }
 
         // The minute at the ticket office: forward in the line, up to the window, and aside to wait for the others.
@@ -1750,7 +1763,7 @@ namespace Kestrel::ValleyVisuals
             const f32 cuts = std::min({ 0.5f, walked, length - walked });
             const glm::vec2 at = (along(walked - cuts) + along(walked) + along(walked + cuts)) / 3.0f;
             const glm::vec2 runs = along(std::min(walked + 0.5f, length)) - along(std::max(walked - 0.5f, 0.0f));
-            const f32 yaw = MixAngle(MixAngle(kPi, YawOf({ runs.x, 0.0f, runs.y }), Ease(walked / 0.8f)), aside.Yaw, Ease(1.0f - (length - walked) / 0.6f));
+            const f32 yaw = MixAngle(MixAngle(kPi, YawOf({ runs.x, 0.0f, runs.y }), Ease(walked / 0.8f)) + office->second.Heading, aside.Yaw, Ease(1.0f - (length - walked) / 0.6f));
             return { { BeforeOffice(office->second, at), yaw }, Look::Walk, walked };
         }
 
@@ -2326,7 +2339,7 @@ namespace Kestrel::ValleyVisuals
         // On the boards at a ticket office's windows its own height holds (BeforeOffice), a hand above the ground.
         for (const auto& known : world.Offices)
         {
-            const glm::vec2 local = point - known.second.Middle;
+            const glm::vec2 local = ToOffice(known.second, point);
             if (local.y > 2.0f)
                 off = std::min(off, Ease(std::max(std::abs(local.x) - kHalfBoards, local.y - kBoardsEnd) / 0.5f));
         }
@@ -2660,11 +2673,12 @@ namespace Kestrel::ValleyVisuals
                 if (const auto before = known.find(place); before != known.end())
                     office = std::move(before->second); // who queues there stays in its line
                 office.Middle = { record.Center.x, record.Center.z };
+                office.Heading = record.TargetHeight;
                 office.Boards = record.Center.y - 0.5f * record.Size.y + 0.07f;
                 for (i32 deep = 0; deep < World::Office::kDeep; ++deep)
                     for (i32 across = 0; across < World::Office::kAcross; ++across)
                     {
-                        const glm::vec2 point = office.Middle + glm::vec2(2.0f * static_cast<f32>(across) - 8.0f, 2.0f + 2.0f * static_cast<f32>(deep));
+                        const glm::vec2 point = office.Middle + FromOffice(office.Heading, { 2.0f * static_cast<f32>(across) - 8.0f, 2.0f + 2.0f * static_cast<f32>(deep) });
                         office.Ground[static_cast<sizet>(deep * World::Office::kAcross + across)] =
                             Construction::ReadDrawnHeight(scene, site, glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(record.Center.y);
                     }
@@ -2783,14 +2797,17 @@ namespace Kestrel::ValleyVisuals
                         continue;
                     const glm::vec2 middle(record.Center.x, record.Center.z);
                     const glm::vec2 half = 0.5f * glm::vec2(record.Size.x, record.Size.z) + kAbreast + 0.8f;
-                    const glm::vec2 offset = point - middle;
-                    const glm::vec2 inside = half - glm::abs(offset);
+                    const glm::vec2 worldOffset = point - middle;
+                    const f32 c = std::cos(record.TargetHeight), s = std::sin(record.TargetHeight);
+                    glm::vec2 localOffset(worldOffset.x * c - worldOffset.y * s, worldOffset.x * s + worldOffset.y * c);
+                    const glm::vec2 inside = half - glm::abs(localOffset);
                     if (inside.x <= 0.0f || inside.y <= 0.0f || glm::distance(point, from) < 2.0f || glm::distance(point, to) < 2.0f)
                         continue;
                     if (inside.x < inside.y)
-                        point.x += std::copysign(inside.x, offset.x);
+                        localOffset.x += std::copysign(inside.x, localOffset.x);
                     else
-                        point.y += std::copysign(inside.y, offset.y);
+                        localOffset.y += std::copysign(inside.y, localOffset.y);
+                    point = middle + glm::vec2(localOffset.x * c + localOffset.y * s, -localOffset.x * s + localOffset.y * c);
                 }
                 return point;
             };
@@ -2876,13 +2893,15 @@ namespace Kestrel::ValleyVisuals
                 {
                     while (line.Num() > 1 && glm::distance(line.Last(), office.Middle) < 10.0f)
                         line.RemoveAt(line.Num() - 1);
-                    const glm::vec2 comes = line.Last() - office.Middle;
+                    const auto before = [&](glm::vec2 local)
+                    { return office.Middle + FromOffice(office.Heading, local); };
+                    const glm::vec2 comes = ToOffice(office, line.Last());
                     const f32 side = std::copysign(kOfficeCorner.x, comes.x);
                     if (comes.y < -kOfficeCorner.y)
-                        line.Add(office.Middle + glm::vec2(side, -kOfficeCorner.y));
+                        line.Add(before({ side, -kOfficeCorner.y }));
                     if (comes.y < kOfficeCorner.y)
-                        line.Add(office.Middle + glm::vec2(side, kOfficeCorner.y));
-                    line.Add(office.Middle + kOfficeGate);
+                        line.Add(before({ side, kOfficeCorner.y }));
+                    line.Add(before(kOfficeGate));
                 };
                 if (const auto office = world.Offices.find(guest.Destination); office != world.Offices.end())
                 {

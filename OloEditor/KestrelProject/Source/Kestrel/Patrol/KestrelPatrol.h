@@ -174,6 +174,10 @@ namespace Kestrel::Patrol
     };
     bool ReportCrash(OloEngine::Scene& scene, const Casualty& casualty);
 
+    // A junction split a piste into other segments, or it is whole again: a part of a checked run is
+    // checked, and the whole is only when all of its parts are.
+    void FollowPiste(OloEngine::Scene& scene, const OloEngine::TArray<PisteNetwork::Stretch>& before, const OloEngine::TArray<PisteNetwork::Stretch>& after);
+
     // The avalanche rules' two duties (#1739). Both return the task's ID, or 0
     // without a patrol. Node is the network node nearest the place; help goes
     // there over the network and straight across from it, or all the way on foot.

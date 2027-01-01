@@ -24,9 +24,16 @@ namespace OloEngine
     class Scene;
 } // namespace OloEngine
 
+namespace Kestrel::Clock
+{
+    struct SceneListener;
+}
+
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
+    // How long after it was built an open building can still be undone for its full price, in simulated seconds.
+    inline constexpr u64 kUndoSeconds = 15 * 60;
     // The records a save can hold, undone ones included.
     inline constexpr u32 kMaxRecords = 1u << 20;
     inline constexpr std::string_view kPlace = "Kestrel.PlaceConstruction";
@@ -37,12 +44,14 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kClose = "Kestrel.CloseConstruction";
     inline constexpr std::string_view kSetClosures = "Kestrel.SetConstructionClosures";
     inline constexpr std::string_view kModify = "Kestrel.ModifyConstruction";
+    inline constexpr std::string_view kExtend = "Kestrel.ExtendConstruction";
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
     // One row per present record: Id, Kind, DefinitionKey, Center, Size, Paid,
-    // Lifecycle, Closures, BuiltAt.
+    // Lifecycle, Closures, BuiltAt, Extended.
     inline constexpr std::string_view kRecordsView = "Kestrel.ConstructionRecords";
     // One row: Undo (entries on the undo stack), Undoable (those an undo could
-    // still reverse: never opened, nothing present depends on them) and Redo.
+    // still reverse: never opened or, for a building, built less than kUndoSeconds ago,
+    // and nothing present depends on them) and Redo.
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
     // One row: ResortId and OwnerId of kBook, the ledger book the site pays from.
     inline constexpr std::string_view kSiteView = "Kestrel.ConstructionSite";
@@ -68,7 +77,8 @@ namespace Kestrel::Construction
     // Places (Object 0) or replaces (Object set) one record of any kind. The
     // quoted price is checked against the definition named by the stable handle;
     // persistent history stores the stable ID and resolves it afresh on redo.
-    //   Building: one point, the anchor; the definition's Size gives the rectangle.
+    //   Building: one point, the anchor; the definition's Size gives the rectangle,
+    //     which TargetHeight turns about the vertical axis, in radians.
     //   Lift: a corridor of HalfWidth from its bottom station (the first point) to
     //     its top station (the last), with any towers the player pinned on that line
     //     between them; TargetHeight is the metres every tower is raised above
@@ -94,7 +104,7 @@ namespace Kestrel::Construction
     static_assert(sizeof(PlacementCommand) == 192);
 
     // A building placement at one anchor point: the build mode's command.
-    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z);
+    [[nodiscard]] PlacementCommand BuildingAt(OloEngine::ContentRef definition, Ledger::Money quotedCost, f32 x, f32 z, f32 heading = 0.0f);
     // A placement of `kind` along or around `points` (at most kMaxShapePoints):
     // a corridor when halfWidth is above zero, a convex polygon otherwise.
     [[nodiscard]] PlacementCommand ShapeAt(Kind kind, OloEngine::ContentRef definition, Ledger::Money quotedCost,
@@ -152,9 +162,11 @@ namespace Kestrel::Construction
         // the ground they move; 0 where it is level already.
         OloEngine::TArray<GroundPad> Pads;
         Ledger::Money Earthworks = 0;
-        // Lift: the price of the forest cleared at its two stations, in Cost too;
-        // 0 where other constructions have cleared it already.
+        // Lift: the price and area (m²) of natural, not-yet-cleared forest cleared
+        // at its stations and along its line, in Cost too; 0 on open snow or where
+        // other constructions have cleared it already.
         Ledger::Money Clearing = 0;
+        f64 ClearedArea = 0.0;
         // Lift: the engineered line (stations, towers, length, rise, least
         // clearance) once the engineering accepted it, and which of its checks
         // refused it, if one did (#1741).
@@ -206,6 +218,12 @@ namespace Kestrel::Construction
     void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
+    // Whether its extension can still be undone for its full price (kUndoSeconds). An undo then takes that, not the building.
+    [[nodiscard]] bool CanStillUndoExtension(const OloEngine::Scene& scene, const Record& record);
+    // Whether taking it away is an undo, for its full price: it never opened, or it is a building of the last kUndoSeconds.
+    [[nodiscard]] bool GivesMoneyBack(const OloEngine::Scene& scene, const Record& record);
+    // Opens a lift when its test ends, and puts a building into service once it can no longer be undone.
+    [[nodiscard]] Clock::SceneListener ClockListener();
     void Register(OloEngine::GameModuleRegistry& registry);
 
     // ── The drawn buildings (#1930) ─────────────────────────────────────────

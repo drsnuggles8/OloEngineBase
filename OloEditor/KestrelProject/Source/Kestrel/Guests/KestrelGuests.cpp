@@ -91,16 +91,15 @@ namespace Kestrel::Guests
         // 3: the way in and out and the coaches' runs (#2209).
         // 4: why a guest stands about, and its breaks because of a queue (#2293).
         // 5: who sits on a terrace or found every place full, and which place was (#2318).
-        constexpr u32 kSaveVersion = 6;
-        // The oldest that is still read (KestrelModule.h). 5 knows no strength: its guests are rested.
-        constexpr u32 kOldestSaveVersion = 5;
+        // 6: a guest's strength (#2358).
+        // 7: what each of them served, and how often guests came to a stop (#2318).
+        constexpr u32 kSaveVersion = 7;
         // What SerializeGuest writes for one guest.
-        constexpr u64 GuestBytes(u32 version)
-        {
-            return 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 8 + 4 + (version >= 6 ? 2 : 0);
-        }
-        constexpr u32 kFoodPlaceBytes = 8 + 2 * 4;
+        constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 2 + 8 + 4;
+        constexpr u32 kFoodPlaceBytes = 8 + 3 * 4;
         constexpr u32 kMaxFoodPlaces = 1u << 16;
+        constexpr u32 kPassesBytes = 8 + 2 * 4;
+        constexpr u32 kMaxPasses = 1u << 20;
         constexpr u32 kSourceBytes = 8 + 3 * 4 + 8;
         constexpr u32 kCoachRunBytes = 8 + 3 * 4;
         // More runs than two days have: nobody waits for one farther ahead.
@@ -242,6 +241,25 @@ namespace Kestrel::Guests
             return place != guests.FoodPlaces.end() && place->Building == building ? &*place : nullptr;
         }
 
+        // Whether the day's figures of a place are worth keeping: who sits there now follows from the guests.
+        bool IsState(const FoodPlace& place)
+        {
+            return place.Missed > 0 || place.Meals > 0;
+        }
+
+        // A guest came to the stop `node`.
+        void CountPass(Component& guests, u64 node)
+        {
+            if (!node)
+                return;
+            const auto stop = std::lower_bound(guests.Passes.begin(), guests.Passes.end(), node, [](const StopPasses& known, u64 key)
+                                               { return known.Node < key; });
+            const auto index = static_cast<i32>(stop - guests.Passes.begin());
+            if (stop == guests.Passes.end() || stop->Node != node)
+                guests.Passes.Insert(StopPasses{ node }, index);
+            ++guests.Passes[index].Today;
+        }
+
         u32& TakenBy(Component& guests, const Guest& guest)
         {
             FoodPlace& place = PlaceIn(guests, guest.Day.Facility);
@@ -291,31 +309,61 @@ namespace Kestrel::Guests
             TArray<Outdoors> Terraces;
         };
 
-        // The weather on the terrace of `building`. Without weather it is always fine.
-        TerraceState TerraceOf(const Scene& scene, u64 building, u32 hour)
+        // The terrace of `building` now: the weather, and whether mountain or trees hide the sun.
+        // Without weather it is always fine.
+        TerraceState TerraceOf(const Scene& scene, u64 building, u32 hour, const FoodSpot* spot)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
                 return TerraceState::Open;
             const auto record = std::ranges::find(site->Records, building, &Construction::Record::Id);
             const auto sample = record != site->Records.end() ? Weather::AtHour(scene, scene.AbsoluteToRebased(record->Center), hour) : std::nullopt;
-            return sample ? TerraceIn(sample->Weather.TemperatureC, sample->Weather.WindMetresPerSecond, sample->Weather.PrecipitationMm,
-                                      sample->Weather.CloudFraction, sample->SolarRadiationFraction)
-                          : TerraceState::Open;
+            if (!sample)
+                return TerraceState::Open;
+            const auto weather = TerraceIn(sample->Weather.TemperatureC, sample->Weather.WindMetresPerSecond, sample->Weather.PrecipitationMm,
+                                           sample->Weather.CloudFraction, sample->SolarRadiationFraction);
+            return weather == TerraceState::Open && spot && (spot->ShadedHours >> hour & 1u) ? TerraceState::NoSun : weather;
+        }
+
+        // What the ground gives `building` today, for the panels: nobody has looked yet after a load, nor at a closed one.
+        const FoodSpot* ShownSpotOf(const Scene& scene, const Construction::Record& record)
+        {
+            const auto* guests = Find(scene);
+            if (!guests)
+                return nullptr;
+            const RoutingCache& cache = guests->Routing;
+            if (const FoodSpot* spot = SpotOf(cache, record.Id))
+                return spot;
+            const u64 day = Clock::Now(scene) / kSecondsPerDay, revision = Construction::Find(scene)->Revision;
+            if (cache.ShownSpotsRevision != revision || cache.ShownSpotsDay != day)
+            {
+                cache.ShownSpots.Reset();
+                cache.ShownSpotsRevision = revision;
+                cache.ShownSpotsDay = day;
+            }
+            if (const auto known = std::ranges::find(cache.ShownSpots, record.Id, &KnownSpot::Building); known != cache.ShownSpots.end())
+                return &known->Spot;
+            const auto spot = LookAtSpot(scene, record.Center.x, record.Center.z, record.TargetHeight);
+            if (!spot)
+                return nullptr;
+            cache.ShownSpots.Add({ record.Id, *spot });
+            return &cache.ShownSpots.Last().Spot;
         }
 
         TerraceState TerraceOf(Context& context, u64 building, u64 at)
         {
             const auto hour = static_cast<u32>(at % kSecondsPerDay / 3'600);
+            const auto look = [&]
+            { return TerraceOf(context.World, building, hour, SpotOf(context.Guests.Routing, building)); };
             for (auto& known : context.Terraces)
             {
                 if (known.Building != building)
                     continue;
                 if (known.Hour != hour)
-                    known = { building, hour, TerraceOf(context.World, building, hour) };
+                    known = { building, hour, look() };
                 return known.State;
             }
-            context.Terraces.Add({ building, hour, TerraceOf(context.World, building, hour) });
+            context.Terraces.Add({ building, hour, look() });
             return context.Terraces.Last().State;
         }
 
@@ -324,6 +372,17 @@ namespace Kestrel::Guests
             u64 Building = 0;
             bool Outside = false;
         };
+
+        // Whether `stop` has a free seat, on its terrace or inside. `idle`: see FreeSeat.
+        bool HasFree(Context& context, const SeatStop& stop, bool outside, u64 at, bool idle)
+        {
+            const FoodPlace* place = FindPlace(context.Guests, stop.Building);
+            const u32 seats = outside ? stop.Terrace : stop.Inside;
+            const u32 taken = !place ? 0u : outside ? place->Terrace
+                                                    : place->Inside;
+            return taken < (idle ? seats * (Tuning::kSeatsKept - 1) / Tuning::kSeatsKept : seats) &&
+                   (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open);
+        }
 
         // A free seat in a place guests at `node` walk to, the first built first. In good weather
         // people sit outside, but for the cold ones; when that is full, wherever there is room.
@@ -334,12 +393,7 @@ namespace Kestrel::Guests
             {
                 for (const SeatStop& stop : context.Guests.Routing.SeatStops)
                 {
-                    if (stop.Node != node)
-                        continue;
-                    const FoodPlace* place = FindPlace(context.Guests, stop.Building);
-                    const u32 seats = outside ? stop.Terrace : stop.Inside, taken = !place ? 0 : outside ? place->Terrace
-                                                                                                         : place->Inside;
-                    if (taken < (idle ? seats * (Tuning::kSeatsKept - 1) / Tuning::kSeatsKept : seats) && (!outside || TerraceOf(context, stop.Building, at) == TerraceState::Open))
+                    if (stop.Node == node && HasFree(context, stop, outside, at, idle))
                         return Seat{ stop.Building, outside };
                 }
             }
@@ -1240,6 +1294,30 @@ namespace Kestrel::Guests
             HeadHome(context, guest, at, node, home, homeNode);
         }
 
+        // What sun and view do for a guest who sits down (#2318): a better mood, and how many seconds longer it
+        // stays on the terrace, none when that would keep it from getting home. Inside nobody stays longer: one
+        // hut must be enough for the first weekend. The mood comes with a meal (`buy`), so once a day: a guest who
+        // sits down after every tiring lift (#2358) would else gather it all day.
+        u32 Enjoy(Context& context, Guest& guest, Seat seat, u64 at, bool buy)
+        {
+            const RoutingCache& cache = context.Guests.Routing;
+            const FoodSpot* spot = SpotOf(cache, seat.Building);
+            if (!spot)
+                return 0;
+            // Nobody sits outside without the sun (TerraceState::NoSun).
+            if (buy)
+                AddMood(context.Guests, guest, (seat.Outside ? Tuning::kSunMood : 0) + Tuning::kViewMood * static_cast<i32>(spot->View) / 100);
+            if (!seat.Outside)
+                return 0;
+            const u32 longer = Tuning::kSunBreak + Tuning::kViewBreak * spot->View / 100;
+            const u32 node = NodeIndex(cache, guest.Where), homeNode = NodeIndex(cache, guest.Home);
+            const u32 home = homeNode == kUnreachable && !cache.SharedHome ? kUnreachable : HomeSlot(cache, homeNode);
+            const u64 close = CloseOf(context.Config, at), until = at + Tuning::kBreak + longer;
+            const bool returns = until < close && node != kUnreachable && home != kUnreachable &&
+                                 GetsHome(cache, TierOf(guest.Skill), home, node, until, close, Tuning::kReturnMarginSeconds);
+            return returns ? longer : 0;
+        }
+
         void Serve(Context& context, Guest& guest, Seat seat, u64 at, bool buy)
         {
             // Service is delivered on entry. A closure during a break
@@ -1253,6 +1331,7 @@ namespace Kestrel::Guests
                 ++context.Guests.Day.Meals;
                 context.Guests.Day.FoodRevenue += Tuning::kMealPrice;
                 context.Guests.UnpostedFood += Tuning::kMealPrice;
+                ++PlaceIn(context.Guests, seat.Building).Meals;
                 AddMood(context.Guests, guest, 60);
             }
             day.Facility = seat.Building;
@@ -1262,22 +1341,89 @@ namespace Kestrel::Guests
             day.FullLooks = 0;
             day.SentOn = 0;
             day.Cold = 0;
+            const u32 stay = Tuning::kBreak + Enjoy(context, guest, seat, at, buy);
             // Without a meal a break brings less of the day back (an estimate): sitting alone does not fill anybody up.
             day.Fatigue = buy ? day.Fatigue / 2 : day.Fatigue * 3 / 4;
-            day.Spent = static_cast<u16>(Energy::Rest(day.Spent, Energy::Floor(day.Fatigue, guest.StaminaSeconds), Tuning::kBreak, Energy::kInsideHalf));
+            day.Spent = static_cast<u16>(Energy::Rest(day.Spent, Energy::Floor(day.Fatigue, guest.StaminaSeconds), stay, Energy::kInsideHalf));
             guest.Since = at;
-            guest.WakeAt = at + Tuning::kBreak;
+            guest.WakeAt = at + stay;
             SetActivity(context.Guests, guest, Activity::Resting);
             PushWake(context.Guests, guest);
         }
 
+        // When `guest`, at the start of `segment` at `when`, is at its end, and how long of that it queues; nothing when
+        // it cannot take it before `close`. Where it stands now (`first`) it sees the queue, elsewhere it expects the day's.
+        struct Leg
+        {
+            u64 Arrived = 0;
+            u64 Waited = 0;
+        };
+        std::optional<Leg> TakeLeg(const Context& context, const Guest& guest, const RoutingSegment& segment, u64 when, bool first, u64 close)
+        {
+            if (segment.Ski)
+                return Leg{ when + SpeedTravel(guest, segment.Travel), 0 };
+            const Lifts::Lift* lift = LiftRecord(context, segment.Id);
+            if (!lift || (first && lift->QueueLength() >= Lifts::kMaxQueue))
+                return std::nullopt;
+            const u64 wait = first ? Lifts::WaitEstimateSeconds(context.World, *lift) : Lifts::AverageWaitSecondsToday(*lift);
+            if (when + wait >= close)
+                return std::nullopt;
+            return Leg{ when + wait + segment.Travel, wait };
+        }
+
+        // The known shortest way of `routes` from `node` to its stop, checked leg by leg as AlternativeStop checks its own:
+        // nothing when this guest does not get there, and home after `stay` seconds, in time.
+        struct KnownWay
+        {
+            const RoutingSegment* First = nullptr;
+            u32 Stop = 0;
+            u64 Waited = 0;
+        };
+        std::optional<KnownWay> FollowKnownWay(const Context& context, const TArray<ServiceRoute>& routes, u32 stay, const Guest& guest, u32 node, u32 home,
+                                               u64 at, u64 close)
+        {
+            if (routes.IsEmpty())
+                return std::nullopt;
+            const RoutingCache& cache = context.Guests.Routing;
+            const u32 tier = TierOf(guest.Skill), nodes = static_cast<u32>(cache.NodeIds.Num());
+            KnownWay way;
+            u64 when = at;
+            u32 here = node;
+            // Every leg leads nearer to the stop, so there are fewer legs than nodes.
+            for (u32 legs = 0; legs < nodes; ++legs)
+            {
+                const ServiceRoute& route = routes[static_cast<i32>((tier - 1) * nodes + here)];
+                if (route.Building == 0)
+                    return std::nullopt;
+                if (route.Travel == 0)
+                {
+                    way.Stop = here;
+                    return way.First && GetsHome(cache, tier, home, here, when + stay, close, Tuning::kReturnMarginSeconds) ? std::optional(way) : std::nullopt;
+                }
+                const auto& segment = cache.Segments[static_cast<i32>(route.Next)];
+                const auto leg = TakeLeg(context, guest, segment, when, here == node, close);
+                if (!leg || leg->Arrived + stay >= close || !GetsHome(cache, tier, home, segment.To, leg->Arrived, close, Tuning::kReturnMarginSeconds))
+                    return std::nullopt;
+                if (!way.First)
+                    way.First = &segment;
+                way.Waited += leg->Waited;
+                when = leg->Arrived;
+                here = segment.To;
+            }
+            return std::nullopt;
+        }
+
         // The shared shortest route can end beyond this guest's last
         // lift home, or have no seat left. Only then search the other safe branches for a node
-        // `serves` admits, to spend `stay` seconds at. The first feasible stop popped is the
-        // earliest one at this skier's speed.
+        // `serves` admits, to spend `stay` seconds at. With `allowLifts`, guests may also ride
+        // running lifts to reach a food stop on another lift area. The first feasible stop popped
+        // is the earliest one at this skier's speed.
         template<typename Serves>
-        const RoutingSegment* AlternativeStop(const RoutingCache& cache, Serves&& serves, u32 stay, const Guest& guest, u32 node, u32 home, u64 at, u64 close)
+        const RoutingSegment* AlternativeStop(Context& context, Serves&& serves, u32 stay, const Guest& guest, u32 node, u32 home, u64 at, u64 close,
+                                              bool allowLifts = false)
         {
+            ++context.Guests.Routing.Searches;
+            const RoutingCache& cache = context.Guests.Routing;
             const u32 tier = TierOf(guest.Skill);
             TArray<u64> best(cache.NodeIds.Num(), close);
             using Visit = std::tuple<u64, u32, u32>; // arrival second, node, first segment
@@ -1296,9 +1442,12 @@ namespace Kestrel::Guests
                 {
                     const u32 index = cache.OutSegments[static_cast<i32>(i)];
                     const auto& segment = cache.Segments[static_cast<i32>(index)];
-                    if (!segment.Ski || segment.Rank > tier)
+                    if (segment.Ski ? segment.Rank > tier : !allowLifts)
                         continue;
-                    const u64 arrived = when + SpeedTravel(guest, segment.Travel);
+                    const auto leg = TakeLeg(context, guest, segment, when, here == node, close);
+                    if (!leg)
+                        continue;
+                    const u64 arrived = leg->Arrived;
                     auto& earliest = best[static_cast<i32>(segment.To)];
                     if (arrived >= earliest || arrived + stay >= close ||
                         !GetsHome(cache, tier, home, segment.To, arrived, close, Tuning::kReturnMarginSeconds))
@@ -1330,19 +1479,23 @@ namespace Kestrel::Guests
             }
         }
 
-        // To the nearest place with a free seat that the guest reaches and gets home from (#2318). The
+        // To the nearest place with a free seat that the guest reaches and gets home from (#2318),
+        // skiing directly when possible and riding lifts + pistes to another area otherwise. The
         // boards say where there is room, and it can be gone on arrival: then it goes on to one more
         // place, and not to a third. Nobody goes to and fro between full huts.
         bool SeekService(Context& context, Guest& guest, u64 at, u32 node, u32 home, bool buy)
         {
             const auto& cache = context.Guests.Routing;
             const u32 tier = TierOf(guest.Skill);
-            const auto& route = cache.Service[static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node)];
+            const i32 cell = static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num()) + node);
+            const auto& route = cache.Service[cell];
+            const auto& anyRoute = cache.ServiceAny.IsEmpty() ? route : cache.ServiceAny[cell];
             const u64 close = CloseOf(context.Config, at);
-            if (!route.Building || at + Tuning::kBreak >= close)
+            if ((!route.Building && !anyRoute.Building) || at + Tuning::kBreak >= close)
                 return false;
             const bool cold = guest.Day.Cold >= Tuning::kChilled;
-            const bool here = route.Travel == 0 && GetsHome(cache, tier, home, node, at + Tuning::kBreak, close, Tuning::kReturnMarginSeconds);
+            const bool here = route.Building != 0 && route.Travel == 0 &&
+                              GetsHome(cache, tier, home, node, at + Tuning::kBreak, close, Tuning::kReturnMarginSeconds);
             if (here)
             {
                 if (const auto seat = FreeSeat(context, node, at, cold))
@@ -1371,7 +1524,7 @@ namespace Kestrel::Guests
                 return false;
             };
             const RoutingSegment* way = nullptr;
-            if (route.Travel != 0)
+            if (route.Building != 0 && route.Travel != 0)
             {
                 // Rounding down per leg can save seconds, but the one-second
                 // minimum can cost a fast skier seconds on short connectors.
@@ -1384,14 +1537,43 @@ namespace Kestrel::Guests
                     GetsHome(cache, tier, home, next.To, at + SpeedTravel(guest, next.Travel), close, Tuning::kReturnMarginSeconds) && hasSeat(route.Stop))
                     way = &next;
             }
-            if (!way)
-                way = AlternativeStop(cache, hasSeat, Tuning::kBreak, guest, node, home, at, close);
+            const bool room = way || std::ranges::any_of(cache.SeatStops, [&](const SeatStop& stop)
+                                                         { return HasFree(context, stop, false, at, false) || HasFree(context, stop, true, at, false); });
+            if (!room)
+            {
+                // No seat is left on the mountain, so there is no way to look for: only which place it misses.
+                for (const auto* routes : { &cache.Service, &cache.ServiceAny })
+                {
+                    if (full != kUnreachable)
+                        break;
+                    if (const auto known = FollowKnownWay(context, *routes, Tuning::kBreak, guest, node, home, at, close))
+                        full = known->Stop;
+                }
+            }
+            else
+            {
+                if (!way && route.Building != 0)
+                    way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, false);
+                if (!way)
+                {
+                    const auto known = FollowKnownWay(context, cache.ServiceAny, Tuning::kBreak, guest, node, home, at, close);
+                    if (known && known->Waited <= Tuning::kQueueForFood && hasSeat(known->Stop))
+                        way = known->First;
+                }
+                if (!way && anyRoute.Building != 0 && anyRoute.Travel != 0)
+                    way = AlternativeStop(context, hasSeat, Tuning::kBreak, guest, node, home, at, close, true);
+            }
             if (way)
             {
                 if (here)
                     guest.Day.SentOn = 1;
-                StartSkiing(context, guest, *way, at);
-                return true;
+                if (way->Ski)
+                {
+                    StartSkiing(context, guest, *way, at);
+                    return true;
+                }
+                if (Join(context, guest, way->Id, at))
+                    return true;
             }
             if (full != kUnreachable)
                 FindNoSeat(context, guest, at, full);
@@ -1475,7 +1657,7 @@ namespace Kestrel::Guests
             // A closure on the way must still leave a way home.
             if (!endsInTime(route.Stop, at + std::max<u64>(route.Travel, SpeedTravel(guest, route.Travel))) ||
                 !GetsHome(cache, tier, home, next->To, at + SpeedTravel(guest, next->Travel), close, Tuning::kReturnMarginSeconds))
-                next = AlternativeStop(cache, [&](u32 where)
+                next = AlternativeStop(context, [&](u32 where)
                                        { return std::ranges::contains(cache.LessonStops, where, &LessonStop::Node); }, terms.Seconds, guest, node, home, at, close);
             if (!next)
                 return false;
@@ -1562,16 +1744,47 @@ namespace Kestrel::Guests
                 return onward && onward->Kind == PisteNetwork::SegmentKind::Ski && onward->ConstructionObject == segment->ConstructionObject; });
         }
 
-        // Seconds from where it takes a breather to the end of its run, at the pace it came down to there.
-        u64 AfterBreather(Context& context, const Guest& guest)
+        // Seconds down the whole of the segment it is on, without a stop.
+        u64 WholeRun(Context& context, const Guest& guest)
         {
             const auto* segment = SegmentOf(context, guest.Where);
             const auto open = std::ranges::find(context.Guests.Routing.Segments, guest.Where, &RoutingSegment::Id);
             const u64 slower = open != context.Guests.Routing.Segments.end()
                                    ? Tuning::kSurfaceTravel[static_cast<sizet>(SkiSurface(context, *open, guest.Id, false))]
                                    : 1'000;
-            const u64 whole = segment ? SpeedTravel(guest, segment->TravelSeconds) * slower / 1'000 : 30;
-            return std::max<u64>(1, whole * (1'000 - BreatherPermille(guest)) / 1'000);
+            return segment ? SpeedTravel(guest, segment->TravelSeconds) * slower / 1'000 : 30;
+        }
+
+        // Seconds from where it takes a breather to the end of its run, at the pace it came down to there.
+        u64 AfterBreather(Context& context, const Guest& guest)
+        {
+            return std::max<u64>(1, WholeRun(context, guest) * (1'000 - BreatherPermille(guest)) / 1'000);
+        }
+
+        // What AccrueNeeds counted from `since` to guest.Since while it skied, taken back: that part is in its run again.
+        void TakeBackNeeds(Context& context, Guest& guest, u64 since)
+        {
+            Guest again = guest;
+            again.Since = since;
+            again.Day.Complaints |= ReasonBit(Reason::Weather); // it only measures
+            AccrueNeeds(context, again, guest.Since);
+            auto& day = guest.Day;
+            const auto less = [](u32& value, u32 more)
+            { value -= std::min(value, more - value); };
+            less(day.Hunger, again.Day.Hunger);
+            less(day.Fatigue, again.Day.Fatigue);
+            less(day.Cold, again.Day.Cold);
+            // The load of a run is a curve (Energy::Load): the most it can have been before, to be where it is now.
+            const auto seconds = static_cast<u32>(std::min<u64>(guest.Since - since, kSecondsPerDay));
+            u32 low = 0, high = day.Spent;
+            while (low < high)
+            {
+                const u32 middle = (low + high + 1) / 2;
+                again.Day.Spent = static_cast<u16>(middle);
+                SpendEnergy(context, again, seconds);
+                (again.Day.Spent <= day.Spent ? low : high) = again.Day.Spent <= day.Spent ? middle : middle - 1;
+            }
+            day.Spent = static_cast<u16>(low);
         }
 
         // A run's end (or mid-run breather transition): the guest is on the segment and acts.
@@ -1634,6 +1847,7 @@ namespace Kestrel::Guests
                 ++context.Guests.RunsToday;
             SetActivity(context.Guests, guest, Activity::Deciding);
             guest.Where = guest.Destination;
+            CountPass(context.Guests, guest.Where);
             guest.Destination = 0;
             guest.Since = at;
             Decide(context, guest, at);
@@ -1665,6 +1879,7 @@ namespace Kestrel::Guests
                     case Lifts::HandoffKind::Delivered:
                     {
                         guest->Where = line ? line->To : 0;
+                        CountPass(context.Guests, guest->Where);
                         guest->Rides = static_cast<u16>(std::min<u32>(guest->Rides + 1u, 0xFFFF));
                         ++context.Guests.RidesToday;
                         guest->Recent = { handoff.Lift, guest->Recent[0] };
@@ -1760,6 +1975,7 @@ namespace Kestrel::Guests
                     guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
                     guest.Home = source.Node;
                     guest.Where = source.Node;
+                    CountPass(context.Guests, guest.Where);
                     guest.Since = at;
                     guest.WakeAt = at;
                     if (guest.Budget < guests.DayPassPrice)
@@ -1795,7 +2011,7 @@ namespace Kestrel::Guests
             guests.Wakes.Reset();
             guests.Occupancy.clear();
             guests.FoodPlaces.RemoveAll([](const FoodPlace& place)
-                                        { return place.Missed == 0; });
+                                        { return !IsState(place); });
             for (FoodPlace& place : guests.FoodPlaces)
                 place.Inside = place.Terrace = 0;
             for (const Guest& guest : guests.Present)
@@ -2048,6 +2264,10 @@ namespace Kestrel::Guests
             NotifyDayEnd(scene, state.Now, recoveredAtMidnight);
             guests->Day = {};
             guests->FoodPlaces.Reset();
+            guests->Passes.RemoveAll([](const StopPasses& stop)
+                                     { return stop.Today == 0; });
+            for (StopPasses& stop : guests->Passes)
+                stop = { stop.Node, 0, stop.Today };
             guests->ArrivedToday = 0;
             guests->DeclinedToday = 0;
             guests->LeftToday = {};
@@ -2172,7 +2392,7 @@ namespace Kestrel::Guests
 
         // ── Save ────────────────────────────────────────────────────────────
 
-        void SerializeGuest(FArchive& ar, Guest& guest, u32 version)
+        void SerializeGuest(FArchive& ar, Guest& guest)
         {
             u8 act = static_cast<u8>(guest.Act);
             u8 leaving = static_cast<u8>(guest.Leaving);
@@ -2183,9 +2403,7 @@ namespace Kestrel::Guests
             u8 about = static_cast<u8>(guest.About);
             ar << about << guest.FromVillage << guest.HoldsPass << guest.Spot;
             auto& day = guest.Day;
-            ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured;
-            if (version >= 6)
-                ar << day.Spent;
+            ar << day.QueueLift << day.PoorRun << day.Facility << day.Hunger << day.Cold << day.Fatigue << day.Complaints << day.Ate << day.Injured << day.Spent;
             u8 standing = static_cast<u8>(day.Standing);
             ar << standing << day.QueueBreaks << day.SeekSeatAt << day.Outside << day.FullLooks << day.SentOn << day.MissedToday;
             if (ar.IsLoading())
@@ -2232,7 +2450,8 @@ namespace Kestrel::Guests
                 return "a guest's search for a seat is out of range";
             const bool stopped = guest.Act == Activity::Resting || guest.Act == Activity::Learning;
             if ((day.Facility != 0) != stopped || (stopped && guest.WakeAt <= guest.Since) ||
-                (guest.Act == Activity::Resting && guest.WakeAt - guest.Since != Tuning::kBreak) ||
+                (guest.Act == Activity::Resting &&
+                 (guest.WakeAt - guest.Since < Tuning::kBreak || guest.WakeAt - guest.Since > Tuning::kBreak + Tuning::kSunBreak + Tuning::kViewBreak)) ||
                 (guest.Act == Activity::Learning && guest.WakeAt - guest.Since > kSecondsPerDay))
                 return "a guest's rest stop or lesson is inconsistent";
             if (guest.Committed > 1)
@@ -2275,11 +2494,11 @@ namespace Kestrel::Guests
         {
             u32 version = kSaveVersion;
             ar << version;
-            if (ar.IsLoading() && (version < kOldestSaveVersion || version > kSaveVersion))
+            if (ar.IsLoading() && version != kSaveVersion)
             {
-                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads formats {} to {}. The load is refused rather than "
+                OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads format {}. The load is refused rather than "
                           "misreading the guests on the mountain: load a save made by this build, or start a new game.",
-                          version, kOldestSaveVersion, kSaveVersion);
+                          version, kSaveVersion);
                 guests = {};
                 ar.SetError();
                 return;
@@ -2325,8 +2544,7 @@ namespace Kestrel::Guests
             }
             for (CoachRun& run : guests.Coaches)
                 ar << run.At << run.In << run.Out << run.Coaches;
-            u32 places = static_cast<u32>(std::ranges::count_if(guests.FoodPlaces, [](const FoodPlace& place)
-                                                                { return place.Missed > 0; }));
+            u32 places = static_cast<u32>(std::ranges::count_if(guests.FoodPlaces, IsState));
             ar << places;
             if (ar.IsLoading())
             {
@@ -2342,15 +2560,33 @@ namespace Kestrel::Guests
             }
             for (FoodPlace& place : guests.FoodPlaces)
             {
-                if (ar.IsLoading() || place.Missed > 0)
-                    ar << place.Building << place.Missed << place.AtNoon;
+                if (ar.IsLoading() || IsState(place))
+                {
+                    ar << place.Building << place.Missed << place.AtNoon << place.Meals;
+                }
             }
+            u32 passed = static_cast<u32>(guests.Passes.Num());
+            ar << passed;
+            if (ar.IsLoading())
+            {
+                if (ar.IsError() || passed > kMaxPasses || !CountFitsRemainingBytes(ar, static_cast<u64>(passed) * kPassesBytes))
+                {
+                    OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} stops guests came to); the load is refused.", passed);
+                    guests = {};
+                    ar.SetError();
+                    return;
+                }
+                guests.Passes.Reset();
+                guests.Passes.SetNum(static_cast<i32>(passed));
+            }
+            for (StopPasses& stop : guests.Passes)
+                ar << stop.Node << stop.Today << stop.Yesterday;
             // Departed records are not state: only the guests still out are written.
             u32 count = static_cast<u32>(guests.Present.Num()) - (ar.IsLoading() ? 0 : guests.Departed);
             ar << count;
             if (ar.IsLoading())
             {
-                if (ar.IsError() || count > kMaxGuests || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * GuestBytes(version)))
+                if (ar.IsError() || count > kMaxGuests || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * kGuestBytes))
                 {
                     OLO_ERROR("[Kestrel.Guests] The save's guest block is truncated or out of range ({} guests); the load is refused.", count);
                     guests = {};
@@ -2361,7 +2597,7 @@ namespace Kestrel::Guests
                 guests.Present.SetNum(static_cast<i32>(count));
                 for (Guest& guest : guests.Present)
                 {
-                    SerializeGuest(ar, guest, version);
+                    SerializeGuest(ar, guest);
                     if (ar.IsError())
                         break;
                 }
@@ -2372,12 +2608,12 @@ namespace Kestrel::Guests
                 for (Guest& guest : guests.Present)
                 {
                     if (guest.Act != Activity::Departed)
-                        SerializeGuest(ar, guest, version);
+                        SerializeGuest(ar, guest);
                 }
-                if (const i64 wrote = ar.Tell() - from; from != INDEX_NONE && static_cast<u64>(wrote) != count * GuestBytes(version))
+                if (const i64 wrote = ar.Tell() - from; from != INDEX_NONE && static_cast<u64>(wrote) != static_cast<u64>(count) * kGuestBytes)
                 {
-                    OLO_ERROR("[Kestrel.Guests] {} guests took {} bytes of the save and not {}: GuestBytes does not say what SerializeGuest writes. The save is refused.",
-                              count, wrote, count * GuestBytes(version));
+                    OLO_ERROR("[Kestrel.Guests] {} guests took {} bytes of the save and not {}: kGuestBytes does not say what SerializeGuest writes. The save is refused.",
+                              count, wrote, static_cast<u64>(count) * kGuestBytes);
                     ar.SetError();
                 }
             }
@@ -2415,9 +2651,15 @@ namespace Kestrel::Guests
             for (i32 i = 0; problem.empty() && i < guests.FoodPlaces.Num(); ++i)
             {
                 const FoodPlace& place = guests.FoodPlaces[i];
-                if (place.Building == 0 || (i > 0 && guests.FoodPlaces[i - 1].Building >= place.Building) || place.Missed == 0 || place.Missed > guests.ArrivedToday ||
-                    place.AtNoon > place.Missed)
-                    problem = std::format("full place {} is out of range", i);
+                if (place.Building == 0 || (i > 0 && guests.FoodPlaces[i - 1].Building >= place.Building) ||
+                    !IsState(place) || place.Missed > guests.ArrivedToday ||
+                    place.AtNoon > place.Missed || place.Meals > guests.Day.Meals)
+                    problem = std::format("food place {} is out of range", i);
+            }
+            for (i32 i = 0; problem.empty() && i < guests.Passes.Num(); ++i)
+            {
+                if (guests.Passes[i].Node == 0 || (i > 0 && guests.Passes[i - 1].Node >= guests.Passes[i].Node))
+                    problem = std::format("stop {} guests came to is out of order", i);
             }
             for (i32 i = 0; problem.empty() && i < guests.Present.Num(); ++i)
             {
@@ -2781,9 +3023,9 @@ namespace Kestrel::Guests
         if (!definition)
             return std::nullopt;
         Seating seating;
-        seating.Inside = static_cast<u32>(definition->GetInteger("SeatsInside").value_or(0));
+        seating.Inside = static_cast<u32>(definition->GetInteger(record->Extended ? "ExtendedSeatsInside" : "SeatsInside").value_or(0));
         seating.Terrace = static_cast<u32>(definition->GetInteger("SeatsTerrace").value_or(0));
-        seating.Outdoors = TerraceOf(scene, building, static_cast<u32>(Clock::Now(scene) % kSecondsPerDay / 3'600));
+        seating.Outdoors = TerraceOf(scene, building, static_cast<u32>(Clock::Now(scene) % kSecondsPerDay / 3'600), ShownSpotOf(scene, *record));
         const auto* guests = Find(scene);
         if (const FoodPlace* place = guests ? FindPlace(*guests, building) : nullptr)
         {
@@ -2791,6 +3033,7 @@ namespace Kestrel::Guests
             seating.TerraceTaken = place->Terrace;
             seating.Missed = place->Missed;
             seating.AtNoon = place->AtNoon;
+            seating.Meals = place->Meals;
         }
         return seating;
     }
@@ -3076,6 +3319,7 @@ namespace Kestrel::Guests
 
             guest.Home = batch.AccessNode;
             guest.Where = batch.AccessNode;
+            CountPass(guests, guest.Where);
             guest.Since = at;
             guest.WakeAt = at;
             pending.push_back(guest);
@@ -3262,15 +3506,22 @@ namespace Kestrel::Guests
             hasher.WriteU32(run.Out);
             hasher.WriteU32(run.Coaches);
         }
-        hasher.WriteU64(static_cast<u64>(std::ranges::count_if(guests.FoodPlaces, [](const FoodPlace& place)
-                                                               { return place.Missed > 0; })));
+        hasher.WriteU64(static_cast<u64>(std::ranges::count_if(guests.FoodPlaces, IsState)));
         for (const FoodPlace& place : guests.FoodPlaces)
         {
-            if (place.Missed == 0)
+            if (!IsState(place))
                 continue;
             hasher.WriteU64(place.Building);
             hasher.WriteU32(place.Missed);
             hasher.WriteU32(place.AtNoon);
+            hasher.WriteU32(place.Meals);
+        }
+        hasher.WriteU64(static_cast<u64>(guests.Passes.Num()));
+        for (const StopPasses& stop : guests.Passes)
+        {
+            hasher.WriteU64(stop.Node);
+            hasher.WriteU32(stop.Today);
+            hasher.WriteU32(stop.Yesterday);
         }
         hasher.WriteU64(static_cast<u64>(guests.Present.Num()) - guests.Departed);
         for (const Guest& guest : guests.Present)
@@ -3386,5 +3637,79 @@ namespace Kestrel::Guests
         std::lock_guard lock(s_DayEndMutex);
         std::erase_if(s_DayEndObservers, [handle](const DayEndEntry& entry)
                       { return entry.Handle == handle; });
+    }
+
+    void FollowPiste(Scene& scene, const TArray<PisteNetwork::Stretch>& before, const TArray<PisteNetwork::Stretch>& after)
+    {
+        Component* guests = FindWritable(scene);
+        if (!guests || after.IsEmpty())
+            return;
+        const u64 now = Clock::Now(scene);
+        const CalendarConfig config{}; // no need asks for it
+        Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests),
+                         guests->ScratchUtilities, guests->ScratchOptions };
+        bool moved = false, routed = false;
+        for (Guest& guest : guests->Present)
+        {
+            // One that lies there keeps its segment: nobody splits that one (TrailDraft).
+            if (guest.Act != Activity::Skiing || guest.Day.Injured == kDown)
+                continue;
+            const auto was = std::ranges::find(before, guest.Where, &PisteNetwork::Stretch::Segment);
+            if (was == before.end() || was->To <= was->From)
+                continue;
+            // The parts there are now, and after a load any at all.
+            if (!std::exchange(routed, true))
+                RefreshRouting(scene, guests->Routing, now);
+            // What of the run it does from Since to WakeAt: all of it, or a part of it before or after a breather.
+            const f64 breather = was->From + (was->To - was->From) * BreatherPermille(guest) / 1'000.0;
+            const Halt halt = guest.Day.Standing;
+            const f64 from = halt == Halt::Breather || halt == Halt::AfterBreather ? breather : was->From;
+            const f64 to = halt == Halt::Breather || halt == Halt::OffLift ? breather : was->To;
+            f64 seconds = static_cast<f64>(guest.WakeAt - guest.Since);
+            if (guest.Day.Injured == kFallsAtWake)
+                seconds = seconds * 1'000.0 / FallPermille(guest);
+            const f64 gone = now > guest.Since ? static_cast<f64>(now - guest.Since) : 0.0;
+            f64 pace = (to - from) / std::max(seconds, 1.0);
+            const auto& is = PisteNetwork::StretchAt(after, std::min(from + pace * gone, to));
+            if (PisteNetwork::SameStretch(is, *was))
+                continue; // the junction is on another part of the piste
+            // The place of its breather was a share of the old segment: it skis on from where it is, to the end of this one.
+            if (halt == Halt::Breather)
+            {
+                AccrueNeeds(context, guest, now);
+                guest.Since = now;
+                Guest onward = guest;
+                onward.Where = is.Segment;
+                pace = (is.To - is.From) / static_cast<f64>(std::max<u64>(WholeRun(context, onward), 1));
+            }
+            const auto at = [&](f64 share)
+            { return std::llround((share - from) / pace); };
+            const i64 later = std::max<i64>(at(is.From), -static_cast<i64>(guest.Since));
+            guest.WakeAt = std::max<u64>(guest.Since + static_cast<u64>(std::max<i64>(at(is.To), 0)), now + 1);
+            // Its needs are counted from Since when the run ends: what it skied of a first part is counted now, and what was
+            // counted of a part that is in its run again is taken back.
+            const u64 since = guest.Since + static_cast<u64>(later);
+            guest.Day.Standing = Halt::None;
+            guest.Where = is.Segment;
+            if (later > 0)
+                AccrueNeeds(context, guest, since);
+            else if (later < 0)
+                TakeBackNeeds(context, guest, since);
+            guest.Since = since;
+            // What it has skied of the first segment is not in the time of the second.
+            guest.SkiedSeconds = static_cast<u32>(std::max<i64>(static_cast<i64>(guest.SkiedSeconds) + later, 0));
+            guest.Destination = is.End;
+            // The place of its fall was a share of the old segment: it is hurt at the end of this one.
+            if (guest.Day.Injured == kFallsAtWake)
+                guest.Day.Injured = kInjuredAtRunEnd;
+            moved = true;
+        }
+        // The command that builds is not committed yet: the next tick reads its records.
+        if (routed)
+            guests->Routing.Valid = false;
+        if (!moved)
+            return;
+        Rebuild(*guests);
+        ++guests->Revision;
     }
 } // namespace Kestrel::Guests

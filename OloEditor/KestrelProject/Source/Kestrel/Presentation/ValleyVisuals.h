@@ -172,11 +172,12 @@ namespace Kestrel::ValleyVisuals
         std::map<u64, f32> Points; // the ground's height at those places
         u64 WaysKey = ~0ull;
 
-        // The ground before a ticket office's two windows, in metres from its middle. Buildings look along +Z.
+        // The ground before a ticket office's two windows, in metres from its middle. Buildings look along +Z, turned by Heading.
         struct Office
         {
             static constexpr i32 kAcross = 9, kDeep = 9; // samples, two metres apart
             glm::vec2 Middle{ 0.0f };
+            f32 Heading = 0.0f;
             f32 Boards = 0.0f; // the duckboards at the windows
             std::array<f32, static_cast<sizet>(kAcross* kDeep)> Ground{};
             std::array<std::vector<std::pair<f64, u64>>, 2> Lines; // per window: from when it is whose turn, in order

@@ -248,6 +248,11 @@ namespace Kestrel::Construction
         Lifecycle Status = Lifecycle::Red;
         bool EverOpened = false;
         bool Present = true;
+        // A hut with more room inside, on the same spot (#2318). The extension is an asset of its own.
+        bool Extended = false;
+        u64 ExtensionAsset = 0;
+        i64 ExtensionPaid = 0;
+        u64 ExtendedAt = 0;
     };
 } // namespace Kestrel::Construction
 
@@ -291,7 +296,9 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
             TIsTriviallyRelocatable_V<decltype(Row::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Row::Closures)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Status)> && TIsTriviallyRelocatable_V<decltype(Row::EverOpened)> &&
-            TIsTriviallyRelocatable_V<decltype(Row::Present)>;
+            TIsTriviallyRelocatable_V<decltype(Row::Present)> && TIsTriviallyRelocatable_V<decltype(Row::Extended)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::ExtensionAsset)> && TIsTriviallyRelocatable_V<decltype(Row::ExtensionPaid)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::ExtendedAt)>;
     };
 } // namespace OloEngine
 

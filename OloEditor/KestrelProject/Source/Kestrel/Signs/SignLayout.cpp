@@ -332,7 +332,9 @@ namespace Kestrel::Signs
                     else if (record.Kind == Construction::Kind::Building)
                     {
                         const glm::dvec2 centre(record.Center.x, record.Center.z);
-                        const glm::dvec2 half = glm::dvec2(record.Size.x, record.Size.z) * 0.5;
+                        // The box round a turned one.
+                        const f64 c = std::abs(std::cos(record.TargetHeight)), s = std::abs(std::sin(record.TargetHeight));
+                        const glm::dvec2 half = glm::dvec2(c * record.Size.x + s * record.Size.z, s * record.Size.x + c * record.Size.z) * 0.5;
                         m_Plan.Buildings.push_back({ centre - half, centre + half });
                     }
                 }

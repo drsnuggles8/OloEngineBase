@@ -9,6 +9,7 @@
 #include "OloEngine/Serialization/ArchiveExtensions.h"
 
 #include <algorithm>
+#include <numbers>
 #include <optional>
 #include <unordered_set>
 
@@ -25,7 +26,8 @@ namespace Kestrel::Construction
         // 7: trail design and join identities, including undone trails.
         // 9: a list of terrain deltas and the ground sources of level pads, and the
         //    ground cleared at lift stations; the pinned terrain's resolution (#2157).
-        constexpr u32 kSaveVersion = 9;
+        // 10: a hut's extension (#2318).
+        constexpr u32 kSaveVersion = 10;
         // A delta's samples: far above any parcel's height field.
         constexpr u32 kMaxDeltaSamples = 1u << 26;
         // Its square stays a sample index.
@@ -33,6 +35,8 @@ namespace Kestrel::Construction
         // A lift has one per station.
         constexpr u32 kMaxDeltas = 2;
         constexpr u32 kStationAreas = 2;
+        // Two stations plus the lift line corridor between them.
+        constexpr u32 kMaxLiftClearAreas = 3;
         // A lift line's supports: one per profile sample at most.
         constexpr u32 kMaxSupports = 1u << 14;
         // Fixed fields (including the piste ID) and length prefixes. A named
@@ -70,6 +74,7 @@ namespace Kestrel::Construction
             auto status = static_cast<u8>(record.Status);
             auto opened = static_cast<u8>(record.EverOpened);
             auto present = static_cast<u8>(record.Present);
+            auto extended = static_cast<u8>(record.Extended);
             ar << record.Id << record.Asset << kind << record.Definition;
             SerializeRows(ar, record.Shape.Points, kMaxShapePoints, 8, [&](glm::vec2& point)
                           { ar << point; });
@@ -85,7 +90,7 @@ namespace Kestrel::Construction
                           { ar << id; });
             SerializeRows(ar, record.Forest.Samples, kMaxDeltaSamples, 4, [&](u32& sample)
                           { ar << sample; });
-            SerializeRows(ar, record.Forest.Areas, kStationAreas, 4 + 4 * 8, [&](Footprint& area)
+            SerializeRows(ar, record.Forest.Areas, kMaxLiftClearAreas, 4 + 4 * 8, [&](Footprint& area)
                           { SerializeRows(ar, area.Points, 4, 8, [&](glm::vec2& point)
                                           { ar << point; }); });
             auto& trail = record.Trail;
@@ -100,14 +105,16 @@ namespace Kestrel::Construction
             SerializeRows(ar, record.Supports, kMaxSupports, 12, [&](LiftSupport& support)
                           { ar << support.Distance << support.Ground << support.Height; });
             ar << record.BuiltAt << record.TestReadyAt << record.Closures << status << opened << present;
+            ar << extended << record.ExtensionAsset << record.ExtensionPaid << record.ExtendedAt;
             if (ar.IsLoading())
             {
-                if (kind >= kKindCount || status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1)
+                if (kind >= kKindCount || status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1 || extended > 1)
                     ar.SetError();
                 record.Kind = static_cast<Kind>(kind);
                 record.Status = static_cast<Lifecycle>(status);
                 record.EverOpened = opened != 0;
                 record.Present = present != 0;
+                record.Extended = extended != 0;
             }
         }
 
@@ -162,9 +169,10 @@ namespace Kestrel::Construction
                     return false; // stored in normalised order
             }
             const bool corridor = record.Shape.IsCorridor();
-            if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4)) ||
+            constexpr f32 kMaxBuildingHeading = 2.0f * std::numbers::pi_v<f32> + 1.0e-3f;
+            if ((record.Kind == Kind::Building && (corridor || record.Shape.Points.Num() != 4 || std::abs(record.TargetHeight) > kMaxBuildingHeading)) ||
                 ((record.Kind == Kind::Lift || record.Kind == Kind::Trail) && !corridor) || !std::isfinite(record.TargetHeight) ||
-                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && !Math::BitwiseEqual(record.TargetHeight, 0.0f) &&
+                (record.Kind != Kind::Grade && record.Kind != Kind::Lift && record.Kind != Kind::Building && !Math::BitwiseEqual(record.TargetHeight, 0.0f) &&
                  !(record.Kind == Kind::Trail && record.Trail.Piste && Math::BitwiseEqual(record.TargetHeight, kSmoothSections))) ||
                 (record.Kind == Kind::Lift && (record.TargetHeight < 0.0f || record.TargetHeight > LiftLine::kMaxClearanceMargin)))
                 return false;
@@ -204,8 +212,9 @@ namespace Kestrel::Construction
             if (!std::is_sorted(record.Forest.Samples.begin(), record.Forest.Samples.end()) ||
                 std::adjacent_find(record.Forest.Samples.begin(), record.Forest.Samples.end()) != record.Forest.Samples.end())
                 return false;
-            // A present lift clears one rectangle at each station, and nothing else does.
-            if (record.Forest.Areas.Num() != (record.Present && record.Kind == Kind::Lift ? static_cast<i32>(kStationAreas) : 0))
+            // A present lift clears its two stations and (when they do not meet) the line between them.
+            const i32 clearAreas = record.Forest.Areas.Num();
+            if (record.Present && record.Kind == Kind::Lift ? (clearAreas < static_cast<i32>(kStationAreas) || clearAreas > static_cast<i32>(kMaxLiftClearAreas)) : clearAreas != 0)
                 return false;
             for (const Footprint& area : record.Forest.Areas)
             {
@@ -285,10 +294,17 @@ namespace Kestrel::Construction
                         return false;
                     if (record.Asset && !assets.insert(record.Asset).second)
                         return false;
+                    if (record.Extended && record.Kind != Kind::Building)
+                        return false;
+                    if (record.ExtensionPaid < 0 || (record.ExtensionPaid > 0) != record.Extended || (record.ExtensionAsset != 0) != record.Extended ||
+                        (record.Extended ? record.ExtendedAt < record.BuiltAt : record.ExtendedAt != 0))
+                        return false;
+                    if (record.ExtensionAsset && !assets.insert(record.ExtensionAsset).second)
+                        return false;
                     active.insert(record.Id);
                 }
                 else if (redo.erase(record.Id) != 1 || record.Asset || record.BuiltAt || record.EverOpened || record.Closures ||
-                         record.Status != Lifecycle::Red)
+                         record.Status != Lifecycle::Red || record.Extended || record.ExtensionAsset || record.ExtensionPaid || record.ExtendedAt)
                     return false;
             }
             if (!undo.empty() || !redo.empty())
@@ -470,6 +486,10 @@ namespace Kestrel::Construction
             hasher.WriteU8(static_cast<u8>(record.Status));
             hasher.WriteBool(record.EverOpened);
             hasher.WriteBool(record.Present);
+            hasher.WriteBool(record.Extended);
+            hasher.WriteU64(record.ExtensionAsset);
+            hasher.WriteI64(record.ExtensionPaid);
+            hasher.WriteU64(record.ExtendedAt);
         }
         for (const auto* history : { &site->Undo, &site->Redo })
         {

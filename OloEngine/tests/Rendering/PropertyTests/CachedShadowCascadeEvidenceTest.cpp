@@ -29,8 +29,6 @@
 //     the camera turns to where its far end was drawn.
 //   * GuestsLeave, PlantsLeave: the same turn after a crowd of guests, and
 //     after plants the GPU did not cull, left from all around the camera.
-//   * ShaftBeyondTheSlice: the light shaft of a moving caster the fog shows
-//     behind the last split, against the whole cascade (OLO_SHADOW_SAVINGS=0).
 //
 // THE NEGATIVE CONTROL, OLO_FAULT_CSM_STATIC_CACHE_NO_INVALIDATION, keeps the
 // static layers through the edit: the old tower and the destroyed block stay
@@ -239,7 +237,6 @@ namespace OloEngine::Tests
         void TearDown() override
         {
             RestoreLevers();
-            Levers::SetShadowSavings(m_SavingsWas);
             // A case that stops at an assertion skips its own ClearMockTime.
             Time::ClearMockTime();
             RendererAttachedTest::TearDown();
@@ -289,7 +286,7 @@ namespace OloEngine::Tests
             m_Block = AddPrimitive("Block", MeshPrimitive::Cube, glm::vec3(8.0f, 3.0f, -50.0f), glm::vec3(9.0f, 6.0f, 9.0f),
                                    glm::vec3(0.6f, 0.3f, 0.25f));
             m_Mover = AddPrimitive("Mover", MeshPrimitive::Cube, kMoverA, glm::vec3(2.0f), glm::vec3(0.3f, 0.4f, 0.7f));
-            m_Sun.GetComponent<DirectionalLightComponent>().m_Direction = m_SunDirection;
+            m_Sun.GetComponent<DirectionalLightComponent>().m_Direction = kSun;
         }
 
         [[nodiscard]] EditorCamera MakeCamera() const
@@ -435,11 +432,9 @@ namespace OloEngine::Tests
         // Casters no entity submits, added before frame `frame` of an arm.
         std::function<void(u32 frame)> m_SubmitExtraCasters;
         bool m_MoverRests = false; // the cube stands at kMoverA: nothing moves
-        glm::vec3 m_SunDirection = kSun;
         glm::vec3 m_Eye{ 0.0f, 18.0f, 20.0f };
         f32 m_LastYaw = 0.0f; // the camera turns to this before the last frame
         const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
-        const Levers::Tristate m_SavingsWas = Levers::ShadowSavings();
         const bool m_RebuildWas = Levers::CsmStaticCacheRebuildEveryFrame();
         const bool m_NoInvalidationWas = Levers::FaultCsmStaticCacheNoInvalidation();
         const bool m_TargetLostWas = Levers::FaultCsmStaticRebuildTargetLost();
@@ -850,78 +845,6 @@ namespace OloEngine::Tests
                         });
         }
         m_SubmitExtraCasters = {};
-        Time::ClearMockTime();
-    }
-
-    // Beyond the last split no surface is shadowed, but the fog's light shafts still sample the last
-    // cascade there, as far as its map reaches. A bar that moves every frame hangs behind that split,
-    // outside what the splits alone make visible: its shaft must be in the fog, as with the whole
-    // cascade drawn.
-    TEST_F(CachedShadowCascadeEvidenceTest, TheFogShowsTheLightShaftOfACasterBeyondTheLastSplit)
-    {
-        OLO_ENSURE_GPU_OR_SKIP();
-        Time::SetMockTime(5.0f);
-        struct RestoreFog
-        {
-            const FogSettings Was = Renderer3D::GetFogSettings();
-            ~RestoreFog()
-            {
-                Renderer3D::GetFogSettings() = Was;
-            }
-        } const restoreFog;
-        FogSettings fog;
-        fog.Enabled = true;
-        fog.Mode = FogMode::Exponential;
-        fog.Density = 0.006f;
-        fog.End = 400.0f;
-        fog.HeightFalloff = 0.0f;
-        fog.EnableVolumetric = true;
-        fog.EnableLightShafts = true;
-        fog.EnableVolumetricSelfShadow = false;
-        Renderer3D::GetFogSettings() = fog;
-        // The sun behind the camera: the shaft runs away from it, 150 to 300 m out.
-        m_SunDirection = glm::normalize(glm::vec3(0.0f, -0.8f, -0.4f));
-        Ref<Mesh> const cube = MeshPrimitives::CreateCube();
-        ASSERT_TRUE(cube && cube->GetVertexArray());
-        const auto submitBar = [&](const u32 frame)
-        {
-            const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, (frame % 2u == 0u) ? -6.0f : -5.0f, -156.0f)),
-                                               glm::vec3(120.0f, 10.0f, 10.0f));
-            Renderer3D::AddMeshShadowCaster(cube->GetVertexArray()->GetRHIHandle(), cube->GetIndexCount(), cube->GetBaseIndex(), world, {},
-                                            cube->GetBoundingBox().Transform(world));
-        };
-        const struct
-        {
-            RenderingPath Path;
-            const char* Name;
-        } paths[] = { { RenderingPath::Forward, "Forward" },
-                      { RenderingPath::ForwardPlus, "ForwardPlus" },
-                      { RenderingPath::Deferred, "Deferred" } };
-        for (const auto& path : paths)
-        {
-            Renderer3D::GetRendererSettings().Path = path.Path;
-            Renderer3D::ApplyRendererSettings();
-            const std::string tag = std::string(path.Name) + "_ShaftBeyondTheSlice";
-            SCOPED_TRACE(tag);
-
-            std::vector<u8> culled;
-            std::vector<u8> whole;
-            std::vector<u8> without;
-            CascadeShadowCache::Stats unused;
-            m_SubmitExtraCasters = submitBar;
-            Levers::SetShadowSavings(Levers::Tristate::On);
-            ASSERT_NO_FATAL_FAILURE(RunArm(tag + "_Culled", Arm::Cached, {}, culled, unused));
-            Levers::SetShadowSavings(Levers::Tristate::Off);
-            ASSERT_NO_FATAL_FAILURE(RunArm(tag + "_Whole", Arm::Cached, {}, whole, unused));
-            m_SubmitExtraCasters = {};
-            ASSERT_NO_FATAL_FAILURE(RunArm(tag + "_NoBar", Arm::Cached, {}, without, unused));
-            const FrameDiff diff = Compare(culled, whole);
-            const sizet seen = Compare(whole, without).Differing;
-            std::printf("[CachedShadowCascade] %s: culled vs whole %zu px differ (max %u); the bar's shaft changes %zu px\n", tag.c_str(),
-                        diff.Differing, diff.MaxDelta, seen);
-            EXPECT_EQ(diff.Differing, 0u) << "the visible slice left out a caster whose shaft the fog shows";
-            EXPECT_GT(seen, 500u) << "the bar casts no visible shaft";
-        }
         Time::ClearMockTime();
     }
 

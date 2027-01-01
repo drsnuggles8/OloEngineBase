@@ -1626,6 +1626,10 @@ namespace Kestrel::Tests
         const auto liftObjOpt = PlaceConstructionObject(*m_Scene, cmd);
         ASSERT_TRUE(liftObjOpt.has_value());
         const u64 liftObj = *liftObjOpt;
+        // Its test ends a minute after nine, and it opens by itself.
+        const u64 dayStart = Clock::Now(*m_Scene) - Clock::Now(*m_Scene) % kSecondsPerDay;
+        m_Scene->TryGetEntityWithUUID(OloEngine::UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().TestDurationSeconds =
+            static_cast<u32>(dayStart + 9 * kHour + 60 - Clock::Now(*m_Scene));
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ liftObj });
 
         Apply(*m_Scene, N::kEditLift, N::Link{ 501, 10, 11, 220, 200, liftObj });
@@ -1635,13 +1639,11 @@ namespace Kestrel::Tests
         Apply(*m_Scene, L::kRegisterCommand, L::RegisterLiftCommand{ 501, ContentRef::FromId("kestrel.lift.t_bar"), liftObj, 220, 0 });
 
         // Advance past 08:30 to 09:00 while lift is still not open.
-        const u64 dayStart = Clock::Now(*m_Scene) - Clock::Now(*m_Scene) % kSecondsPerDay;
         RunUntil(*m_Scene, dayStart + 9 * kHour);
         ASSERT_EQ(E::Find(*m_Scene)->EvaluatedDayStart, dayStart);
         ASSERT_EQ(E::Find(*m_Scene)->ActiveSeasonPassHolders, 0u);
 
-        // Open the lift at 09:00 and advance through the rest of the morning window.
-        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ liftObj });
+        // It opens after 09:00; on through the rest of the morning window.
         RunUntil(*m_Scene, dayStart + 10 * kHour);
         const u64 holdersAfterOpen = E::Find(*m_Scene)->ActiveSeasonPassHolders;
         EXPECT_GT(holdersAfterOpen, 0u) << "Opening the first viable lift after 08:30 must allow today's season-pass sales";

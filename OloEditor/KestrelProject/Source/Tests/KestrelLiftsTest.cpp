@@ -439,10 +439,12 @@ namespace Kestrel::Tests
 
     // Acceptance (#1850): a yellow lift takes no public riders. It runs its test
     // empty, nobody may join, and it costs nothing beyond the test expense; once
-    // opened it carries riders.
+    // the test ends it opens by itself and carries riders.
     TEST_F(KestrelLifts, AYellowLiftTakesNoPublicRiders)
     {
         StartWorld(*m_Scene, kStartYear, false);
+        // The test reaches into the opening hours: it ends a minute after ten.
+        m_Scene->TryGetEntityWithUUID(UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().TestDurationSeconds = static_cast<u32>(At(10, 1) - Clock::Now(*m_Scene));
         const u64 object = AddLift(*m_Scene, 30, "kestrel.lift.t_bar", 0, false);
         ASSERT_EQ(C::QueryAvailability(*m_Scene, object)->Status, C::Lifecycle::Yellow);
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 30, 2'000, 30, 30 });
@@ -463,8 +465,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy);
         EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Maintenance), maintenance);
 
-        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ object });
         RunUntil(*m_Scene, At(10, 30));
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, object)->Status, C::Lifecycle::Green) << "it opens by itself after its test";
         EXPECT_GT(LiftOf(*m_Scene, 30).BoardedToday, 0u);
         EXPECT_EQ(Published<u32>(*m_Scene, 30, "State"), static_cast<u32>(L::LiftState::Running));
         EXPECT_TRUE(L::Join(*m_Scene, 30, 7, L::Skill::Expert, &reason)) << reason;
@@ -505,8 +507,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(line->TowerCount(), 9u);
         EXPECT_EQ(month.Capex, ContentInteger("kestrel.lift.t_bar", "BaseCost") + 800 * ContentInteger("kestrel.lift.t_bar", "CostPerMetre") +
                                    9 * ContentInteger("kestrel.lift.t_bar", "CostPerTower") +
-                                   206 * ContentInteger("kestrel.work.clear", "UnitCost"))
-            << "the lift record's capex, BaseCost, 800 m of line, its towers and 206 square metres of forest at its stations; running cost is never capex";
+                                   (206 + 4746) * ContentInteger("kestrel.work.clear", "UnitCost"))
+            << "the lift record's capex, BaseCost, 800 m of line, its towers and forest at its stations (206 m2) and line (4746 m2); running cost is never capex";
 
         // A whole day: the lift stops at 16:30 and costs nothing after.
         RunUntil(*m_Scene, At(23));
@@ -1412,6 +1414,7 @@ namespace Kestrel::Tests
     {
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 120, "kestrel.lift.t_bar", 0);
+        m_Scene->TryGetEntityWithUUID(UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().TestDurationSeconds = static_cast<u32>(kSecondsPerDay); // the second one still tests
         AddLift(*m_Scene, 121, "kestrel.lift.rope_tow", 1, false);
         const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
         Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 120, rated * 2, 50, 0 });

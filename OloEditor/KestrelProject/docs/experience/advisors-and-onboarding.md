@@ -51,7 +51,7 @@ A new game shows goals instead of a text about its first steps ([#2285](https://
 | Step | Goals | Done when |
 |---|---|---|
 | 1 | Build a lift 0/1 | a lift stands |
-| 2 | Build a piste and open it 0/1, Test the lift and open it 0/1 | a piste and a lift are open |
+| 2 | Build a piste and open it 0/1, Test the lift 0/1 | a piste and a lift are open |
 | 3 | Build a ticket office 0/1 | an office stands. Its work comes with the [lift tickets](../gameplay/ticket-types.md); until then it is a lesson in building |
 | 4 | Advance to the start of the season | the first ski season has begun |
 | 5 | Give your guests something to eat 0/1 (owner, 2026-12-26) | guests come past an open hut or restaurant and get home |

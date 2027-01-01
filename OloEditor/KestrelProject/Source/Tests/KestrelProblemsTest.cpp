@@ -299,7 +299,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(Problems::Of(C::Lifecycle::Yellow, kind, false, true)->Level, Level::Note) << "tested and forgotten";
         }
         EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Building, false, false)->Helps.ToView(), "Open it.");
-        EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Lift, false, false)->Helps.ToView(), "Test it, then open it.");
+        EXPECT_EQ(Problems::Of(C::Lifecycle::Red, C::Kind::Lift, false, false)->Helps.ToView(), "Test it: it opens when the test is done.");
         EXPECT_EQ(Problems::Of(SkiSchool::Status::NotOpen, false)->Helps.ToView(), "Open it.");
         EXPECT_FALSE(Problems::OfClosures(0));
         for (u32 closures = 1; closures <= C::kClosureMask; ++closures)
@@ -461,9 +461,7 @@ namespace Kestrel::Tests
 
         ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
         ExpectSaid(scene, mountain.Lift, Cause::TestRun, Level::Expected, testing);
-        RunUntil(scene, At(0, 5));
-        ExpectSaid(scene, mountain.Lift, Cause::TestRun, Level::Note, testing);
-        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
+        RunUntil(scene, At(0, 5)); // it has opened by itself
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
         ExpectSaid(scene, mountain.Lift, Cause::OutOfHours, Level::Expected, L::Describe(L::StopCause::AfterHours));
 
@@ -1054,13 +1052,12 @@ namespace Kestrel::Tests
         // 1. NotOpen -> cleared when tested & opened.
         EXPECT_TRUE(listed(Cause::NotOpen));
         ApplyNow(scene, C::kTest, C::ObjectCommand{ mountain.Lift });
+        // 2. TestRun -> said at the lift only, as it is expected, and cleared when the test ends and the lift opens by itself.
+        EXPECT_NE(FindCause(Problems::About(scene, mountain.Lift), Cause::TestRun), nullptr);
         RunUntil(scene, At(9));
-        // 2. TestRun (finished test waiting to open) -> cleared when opened.
-        EXPECT_TRUE(listed(Cause::TestRun));
-        ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Lift });
         ApplyNow(scene, C::kOpen, C::ObjectCommand{ mountain.Run });
         EXPECT_FALSE(listed(Cause::NotOpen));
-        EXPECT_FALSE(listed(Cause::TestRun));
+        EXPECT_EQ(FindCause(Problems::About(scene, mountain.Lift), Cause::TestRun), nullptr);
 
         // 3. NoOperator -> cleared when staffing is satisfied.
         ApplyNow(scene, L::kSetOperatorLimitCommand, L::SetOperatorLimitCommand{ 0 });
@@ -1160,5 +1157,36 @@ namespace Kestrel::Tests
         other->PinGameContent();
         ResetWaterSystems();
         EXPECT_EQ(day(*other, false), open) << "the list open all day, or closed";
+    }
+
+    // Finding 6: if no open hut can be reached from a lift area, the problem list names the lift area
+    // and notes that a built hut stands closed there.
+    TEST_F(KestrelProblems, LiftAreaWithClosedHutAndNoOpenFoodIsNamedInProblemList)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene));
+        const Mountain mountain = Build(scene, 1);
+        Open(scene, mountain);
+        // Place a hut beside the lift's bottom station and leave it closed.
+        const auto& net = *N::Find(scene);
+        const auto& bottom = net.GetNodes().at(net.GetGraph().Segments.at(mountain.Line).From).Position;
+        auto place = C::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0,
+                                   static_cast<f32>(bottom.X) / 100.0f + 15.0f, static_cast<f32>(bottom.Z) / 100.0f);
+        place.QuotedCost = C::QuotePlacement(scene, place).Cost;
+        ApplyNow(scene, C::kPlace, place);
+        const u64 hut = C::Find(scene)->Records.Last().Id;
+        ApplyNow(scene, C::kClose, C::ObjectCommand{ hut }); // ensure closed even after Finding 13 auto-open
+
+        const auto list = Problems::Collect(scene);
+        const Problem* noFood = FindCause(list, Cause::NoFoodInReach);
+        ASSERT_NE(noFood, nullptr);
+        EXPECT_EQ(noFood->Level, Level::Warning);
+        EXPECT_NE(noFood->What.ToView().find("Lift"), std::string_view::npos) << noFood->What.ToView();
+        EXPECT_NE(noFood->Why.ToView().find("closed"), std::string_view::npos) << noFood->Why.ToView();
+        EXPECT_NE(noFood->Helps.ToView().find("Open"), std::string_view::npos) << noFood->Helps.ToView();
+
+        // Opening the hut clears the problem.
+        ApplyNow(scene, C::kOpen, C::ObjectCommand{ hut });
+        EXPECT_EQ(FindCause(Problems::Collect(scene), Cause::NoFoodInReach), nullptr);
     }
 } // namespace Kestrel::Tests

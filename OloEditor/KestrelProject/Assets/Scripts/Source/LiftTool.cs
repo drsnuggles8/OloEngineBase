@@ -11,7 +11,7 @@ namespace Kestrel
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Construction_GetLiftQuote(ulong type, float bottomX, float bottomZ, float topX, float topZ, float margin,
                                                                 float pin0, float pin1, float pin2, float pin3, int pinCount, out long cost,
-                                                                out long earthworks, out long clearing, out float halfWidth, out float length, out float rise, out int capacity,
+                                                                out long earthworks, out long clearing, out float clearedArea, out float halfWidth, out float length, out float rise, out int capacity,
                                                                 out int towers, out float leastClearance, out int refusal,
                                                                 out ulong terrainSource, out ulong forestSource);
         [MethodImpl(MethodImplOptions.InternalCall)]
@@ -92,7 +92,7 @@ namespace Kestrel
         {
             public string Refusal;
             public long Cost, Earthworks, Clearing;
-            public float HalfWidth, Length, Rise, Least, WindDays;
+            public float ClearedArea, HalfWidth, Length, Rise, Least, WindDays;
             public int Capacity, Towers, Kind, WindMost;
             public ulong Terrain, Forest;
         }
@@ -301,9 +301,10 @@ namespace Kestrel
             string wind = WindNote(quote.WindDays, quote.WindMost);
             if (walk.Length > 0)
                 stats += $"\n{walk}";
+            string clearingNote = quote.Clearing > 0 ? $", {KestrelMoney.FormatMoney(quote.Clearing)} to clear {quote.ClearedArea:0} m² of forest" : "";
             // The last line is the one that always shows; the rest is under the pointer.
             if (refusal == null)
-                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";
+                return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}{clearingNote}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";
             return $"{stats}{(wind.Length > 0 ? "\n" : "")}{wind}\n{refusal}";
         }
 
@@ -330,7 +331,7 @@ namespace Kestrel
                 pins[i] = m_Pins[i];
             var quote = new Quote();
             quote.Refusal = InternalCalls.Construction_GetLiftQuote(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, m_Margin, pins[0], pins[1],
-                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.Clearing, out quote.HalfWidth,
+                                                                    pins[2], pins[3], m_Pins.Count, out quote.Cost, out quote.Earthworks, out quote.Clearing, out quote.ClearedArea, out quote.HalfWidth,
                                                                     out quote.Length, out quote.Rise, out quote.Capacity, out quote.Towers,
                                                                     out quote.Least, out quote.Kind, out quote.Terrain, out quote.Forest);
             quote.WindDays = InternalCalls.Construction_GetLiftWindDays(type.Reference, m_Bottom.X, m_Bottom.Z, top.X, top.Z, out quote.WindMost);

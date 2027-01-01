@@ -31,6 +31,8 @@ namespace Kestrel::Construction
         // A second record whose deltas are left out: another record's foundation
         // on the changed ground.
         u64 Without = 0;
+        // Not zero: every record after this one is left out, as the ground was when it was built.
+        u64 Until = 0;
     };
 
     // The ground under a footprint. Ground is the parcel's authored height field
@@ -232,6 +234,26 @@ namespace Kestrel::Construction
     // Whether a named trail or a lift station's clearing covers the point or a
     // clearing covers its nearest sample.
     [[nodiscard]] bool ReadForestCleared(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 point);
+
+    // A tree that stands: where its foot is (absolute), how tall it is and how far its crown reaches at the foot, metres.
+    struct StandingTree
+    {
+        glm::vec3 Foot{ 0.0f };
+        f32 Height = 0.0f;
+        f32 Crown = 0.0f;
+    };
+    // The trees within `reach` metres, the very ones the forest draws, except that ground levelled since has none
+    // that did not stand there before. None without a forest. False while the forest is still loading, as in the first
+    // frame after a load: then nobody knows yet.
+    bool ReadStandingTrees(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, glm::vec2 centre, f32 reach,
+                           OloEngine::TArray<StandingTree>& trees);
+
+    // Measures the area (in square metres) of natural, not-yet-cleared forest inside
+    // `areas` (ignoring `exclude`). Open snow, valley openings, above-treeline ground, and
+    // ground cleared by another record that has been open count as 0.
+    [[nodiscard]] OloEngine::GameCommandVerdict MeasureLiftClearing(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                                    u64 exclude, std::span<const Footprint> areas, f64& clearedArea,
+                                                                    TerrainRead read = TerrainRead::VerifySource);
 
     // Give the terrain the ground that present named trails, clearings and lift
     // stations have cleared, so its trees and the distant forest leave it (#1855).
