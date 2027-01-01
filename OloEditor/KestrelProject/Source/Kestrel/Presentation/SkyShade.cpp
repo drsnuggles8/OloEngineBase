@@ -13,7 +13,7 @@ namespace Kestrel::SkyShade
 
     namespace
     {
-        // Houses and towers go on under the snow, so that on a slope no light comes through beneath them.
+        // A house goes on under the snow, so that on a slope no light comes through beneath it.
         constexpr f32 kUnderGround = 1.5f;
         constexpr glm::vec3 kPerson{ 0.27f, 0.86f, 0.24f }; // half of somebody in winter clothes
         constexpr f32 kPersonDensity = 0.9f;
@@ -29,7 +29,7 @@ namespace Kestrel::SkyShade
     {
         half = std::max(half, 0.1f);
         height = std::max(height, 0.5f);
-        return { glm::vec3(frame * glm::vec4(0.0f, 0.5f * (height - kUnderGround), 0.0f, 1.0f)), { half, 0.5f * (height + kUnderGround), half }, AxisOf(frame), std::clamp(0.9f / half, 0.6f, 0.9f) };
+        return { glm::vec3(frame * glm::vec4(0.0f, 0.5f * height, 0.0f, 1.0f)), { half, 0.5f * height, half }, AxisOf(frame), std::clamp(0.9f / half, 0.6f, 0.9f) };
     }
 
     AmbientOccluder Station(const glm::mat4& frame, const BoundingBox& bounds)

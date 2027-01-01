@@ -32,8 +32,8 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 #define OLO_SPA_REACH       1.25
 // What is hidden counts for more than its share, or a wall would hardly show on snow this bright:
 // the tone curve is flat up there. And however many stand together, some light comes in.
-#define OLO_SPA_BOX_DEPTH   1.8
-#define OLO_SPA_BOX_FLOOR   0.40
+#define OLO_SPA_BOX_DEPTH   3.2
+#define OLO_SPA_BOX_FLOOR   0.35
 #define OLO_SPA_PI          3.14159265358979
 // Mirrors SphereProxyAO::kSelfOcclusionFadeWidth.
 #define OLO_SPA_SELF_FADE   0.15
@@ -329,13 +329,6 @@ float BoxShade(uint index, vec3 position, vec3 normal)
         // dark as at its edge. The floors higher up are not ground.
         shade *= 0.55 * (1.0 - smoothstep(0.2, 0.32, 0.5 + 0.5 * p.y / halfSize.y));
         p.y = min(p.y, -halfSize.y - 0.3);
-    }
-    else
-    {
-        // Downhill the ground falls away from the foot, and the snow between fills the gap: no light
-        // comes through under the wall.
-        float gap = max(-halfSize.y - p.y, 0.0);
-        p.y += min(gap, 0.8 * length(outside.xz));
     }
     return shade * BoxOcclusion(p, n, halfSize);
 }
