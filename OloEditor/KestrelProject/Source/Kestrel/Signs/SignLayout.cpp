@@ -6,9 +6,11 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Names/KestrelNames.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Signs/SignEdits.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Scene/Scene.h"
@@ -293,13 +295,14 @@ namespace Kestrel::Signs
             void Survey()
             {
                 const auto availability = Net::MakeAvailabilitySnapshot(m_Scene, m_Network);
+                const auto shut = PisteHours::ShutNow(m_Scene, m_Network, availability);
                 for (const auto& [id, corridor] : m_Network.GetCorridors())
                 {
                     if (corridor.Samples.Num() < 2)
                         continue;
                     Way way;
                     way.Segment = id;
-                    way.Closed = availability(Net::ElementKind::Segment, id).State != Net::Availability::Open;
+                    way.Closed = availability(Net::ElementKind::Segment, id).State != Net::Availability::Open || shut.contains(id);
                     way.Min = glm::dvec2(std::numeric_limits<f64>::max());
                     way.Max = glm::dvec2(std::numeric_limits<f64>::lowest());
                     for (const auto& sample : corridor.Samples)
@@ -950,6 +953,7 @@ namespace Kestrel::Signs
         hash.WriteU64(site ? site->Revision : 0);
         // A run that opens or closes for snow changes no construction record (#2169).
         hash.WriteU64(Snow::RunCoverKey(scene));
+        hash.WriteU64(PisteHours::KeyAt(scene, Clock::Now(scene))); // nor one that opens or closes by its hours (#2294)
         hash.WriteU64(site ? Construction::ReadHeightFingerprint(scene, *site) : 0);
         hash.WriteU64(EditRevision(scene));
         hash.WriteU64(Names::Revision(scene));

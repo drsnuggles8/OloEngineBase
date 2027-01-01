@@ -112,6 +112,9 @@ namespace Kestrel::Problems
         FullToday,       // the same, mostly at another time of the day
         NoFoodInReach,   // an open lift area from which hungry guests cannot reach any open food building
         CrampedQueue,    // road or piste leaves too little room behind a valley station for its queue
+        OutsideHours,    // a piste before it opens or after it closes (#2294)
+        HoursTooLong,    // the player keeps it open without a lift or in the dark
+        WayOutsideHours, // a piste behind another one that its hours close
         Count
     };
 
@@ -153,6 +156,9 @@ namespace Kestrel::Problems
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
     [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today);
+    // An open piste's hours now (PisteHours::Describe) and what is odd about them (PisteHours::Hint).
+    [[nodiscard]] std::optional<Problem> OfHours(std::string_view now);
+    [[nodiscard]] std::optional<Problem> OfLongHours(std::string_view hint);
     // `piste`: it is a piste's night shift, not a building of the snow service.
     [[nodiscard]] std::optional<Problem> Of(Snow::Outcome outcome, bool piste);
     [[nodiscard]] std::optional<Problem> Of(SkiSchool::Status status, bool guns);

@@ -9,6 +9,7 @@
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Names/KestrelNames.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -118,6 +119,12 @@ namespace Kestrel::Problems
                     return { "has no open hut or restaurant", "have no open hut or restaurant" };
                 case Cause::CrampedQueue:
                     return { "has little room for its queue", "have little room for their queues" };
+                case Cause::OutsideHours:
+                    return { "is closed at this hour", "are closed at this hour" };
+                case Cause::HoursTooLong:
+                    return { "is open too long", "are open too long" };
+                case Cause::WayOutsideHours:
+                    return { "cannot be reached at this hour", "cannot be reached at this hour" };
                 case Cause::Count:
                     break;
             }
@@ -198,7 +205,8 @@ namespace Kestrel::Problems
             Opened, // what the player has opened, with or without snow
             Usable, // open, with the snow it needs
             Moving, // and only by lifts that run now
-            Swept,  // and off the pistes the patrol still keeps guests from: what a guest can take now
+            Swept,  // and off the pistes the patrol still keeps guests from
+            InHours, // and off those that their hours close: what a guest can take now
             Count
         };
 
@@ -230,6 +238,7 @@ namespace Kestrel::Problems
             const Snow::Field* Mountain = nullptr;
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
+            std::map<PisteNetwork::Id, PisteHours::Window> Shut;                                                                  // by their hours
             bool Guns = false;                                                                                                   // Snow::HasGunResearch
             mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
@@ -242,6 +251,8 @@ namespace Kestrel::Problems
                 const CalendarConfig calendar = clock ? Clock::ConfigOf(*clock) : CalendarConfig{};
                 Phase = Calendar::PhaseAt(Now, calendar);
                 Today = Calendar::DateOf(Now, calendar);
+                if (Ways && !PisteHours::RowsOf(scene).IsEmpty())
+                    Shut = PisteHours::ShutNow(scene, *Ways, PisteNetwork::MakeAvailabilitySnapshot(scene, *Ways));
             }
 
             mutable std::optional<PisteNetwork::AvailabilityProvider> Availability;
@@ -329,10 +340,10 @@ namespace Kestrel::Problems
             };
             const auto passable = [&](PisteNetwork::Id id, const PisteNetwork::Segment& segment)
             {
-                if (through != Through::Moving && through != Through::Swept)
+                if (through < Through::Moving)
                     return true;
                 if (segment.Kind == PisteNetwork::SegmentKind::Ski)
-                    return through == Through::Moving || !reading.Watch || !Patrol::HoldsRun(*reading.Watch, id);
+                    return (through == Through::Moving || !reading.Watch || !Patrol::HoldsRun(*reading.Watch, id)) && (through != Through::InHours || !reading.Shut.contains(id));
                 const auto* lift = reading.Machines ? Lifts::FindLift(*reading.Machines, id) : nullptr;
                 return lift && Lifts::StatusAt(reading.World, *lift, reading.Now).Cause == Lifts::StopCause::None;
             };
@@ -663,18 +674,25 @@ namespace Kestrel::Problems
                 OfCasualties(reading, run, out);
                 return;
             }
+            const auto hours = OfHours(PisteHours::Describe(reading.World, run.Id, reading.Now));
             // Built and open is not enough: some way there and home has to work now. The lift that stands still
             // and the piste that is not swept are in the list themselves.
             const bool connected = link && !lacks;
             const bool stopped = connected && !IsServed(reading, run.Id, Through::Moving, true);
+            const bool cutOff = lacks.has_value();
             if (lacks)
                 Add(out, std::move(lacks));
-            else if (stopped)
+            // The hour says more than that its lift stands still for the night.
+            Add(out, hours);
+            if (!cutOff && stopped)
                 out.Add(Make(Cause::LiftStopped, Level::Expected, link->State == World::Link::Connected ? "Its lift does not run." : "A lift on the way does not run.", {}));
+            Add(out, OfLongHours(PisteHours::Hint(reading.World, run.Id, reading.Now)));
             OfCasualties(reading, run, out);
             OfSweep(reading, run, out);
             if (connected && !stopped && std::ranges::find(out, Cause::SweepPending, &Problem::Cause) == out.end() && !IsServed(reading, run.Id, Through::Swept, true))
                 out.Add(Make(Cause::WayHeld, Level::Expected, "A piste on the way waits for the patrol's sweep.", {}));
+            else if (connected && !stopped && !hours && !reading.Shut.empty() && !IsServed(reading, run.Id, Through::InHours, true))
+                out.Add(Make(Cause::WayOutsideHours, Level::Expected, "A piste on the way is closed at this hour.", {}));
             if (shift && reading.Phase != OperatingPhase::OffSeason)
                 Add(out, Of(shift->Result, true));
         }
@@ -902,6 +920,16 @@ namespace Kestrel::Problems
                 return std::nullopt;
         }
         return Unnamed();
+    }
+
+    std::optional<Problem> OfHours(std::string_view now)
+    {
+        return now.empty() ? std::nullopt : std::optional(Make(Cause::OutsideHours, Level::Expected, now, {}));
+    }
+
+    std::optional<Problem> OfLongHours(std::string_view hint)
+    {
+        return hint.empty() ? std::nullopt : std::optional(Make(Cause::HoursTooLong, Level::Note, hint, "Drag the grips of its opening hours closer together."));
     }
 
     std::optional<Problem> OfClosures(u32 closures)

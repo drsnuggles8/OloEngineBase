@@ -10027,6 +10027,20 @@ Entities:
         - 228800000000167
         - 228800000000168
         - 228800000000169
+        - 229400000000001
+        - 229400000000002
+        - 229400000000003
+        - 229400000000006
+        - 229400000000007
+        - 229400000000008
+        - 229400000000009
+        - 229400000000010
+        - 229400000000011
+        - 229400000000012
+        - 229400000000013
+        - 229400000000014
+        - 229400000000015
+        - 229400000000016
         - 228800000000170
         - 228800000000171
         - 228800000000172
@@ -18460,6 +18474,270 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 3
+  - Entity: 229400000000001
+    TagComponent:
+      Tag: Piste Hours Title
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000002
+    TagComponent:
+      Tag: Piste Hours Times
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000003
+    TagComponent:
+      Tag: Piste Hours Bar
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 229400000000004
+        - 229400000000005
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 229400000000004
+    TagComponent:
+      Tag: Piste Hours Light
+    RelationshipComponent:
+      ParentHandle: 229400000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 229400000000005
+    TagComponent:
+      Tag: Piste Hours Open
+    RelationshipComponent:
+      ParentHandle: 229400000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 229400000000006
+    TagComponent:
+      Tag: Piste Hours Now
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0, 0, 0, 0]
+  - Entity: 229400000000007
+    TagComponent:
+      Tag: Piste Hours Grip 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 229400000000008
+    TagComponent:
+      Tag: Piste Hours Grip 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 229400000000009
+    TagComponent:
+      Tag: Piste Hours Mark 0
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000010
+    TagComponent:
+      Tag: Piste Hours Mark 1
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000011
+    TagComponent:
+      Tag: Piste Hours Mark 2
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000012
+    TagComponent:
+      Tag: Piste Hours Mark 3
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000013
+    TagComponent:
+      Tag: Piste Hours Mark 4
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000014
+    TagComponent:
+      Tag: Piste Hours Mark 5
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000015
+    TagComponent:
+      Tag: Piste Hours Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 229400000000016
+    TagComponent:
+      Tag: Piste Hours Hint
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
   - Entity: 228800000000170
     TagComponent:
       Tag: Piste Rule 0

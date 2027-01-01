@@ -110,7 +110,7 @@ namespace Kestrel.UI
         Waits,
         /// <summary>Yellow or red: open, and something about it does not work.</summary>
         Trouble,
-        /// <summary>The player keeps it closed.</summary>
+        /// <summary>The player keeps it closed, or it is closed at this hour.</summary>
         Closed
     }
 
@@ -160,10 +160,17 @@ namespace Kestrel.UI
                     return new PisteStatus(PisteSign.Waits, "Waits for snow", $"{beside.Why} {when}", beside.Helps.Length > 0 ? beside.Helps : snow.Helps, MessageTopic.Snow, ProblemLevel.Serious);
                 return new PisteStatus(PisteSign.Waits, "Waits for snow", when, snow.Helps, MessageTopic.Snow);
             }
+            // Nobody starts down at this hour, whatever else there is; only something serious is said instead of who is on it.
+            if (ProblemList.Find(about, ProblemList.OutsideHours) is ResortProblem hours)
+                return worst?.Level == ProblemLevel.Serious
+                    ? new PisteStatus(PisteSign.Trouble, hours.Why.TrimEnd('.'), worst.Value.Why, worst.Value.Helps, level: ProblemLevel.Serious)
+                    : new PisteStatus(PisteSign.Closed, hours.Why.TrimEnd('.'), guests == 0 ? "Nobody is skiing here now" : guests == 1 ? "1 guest is still on the way down" : $"{HudFormat.Number(guests)} guests are still on the way down");
             if (ProblemList.Find(about, ProblemList.SweepPending) is ResortProblem held)
                 return new PisteStatus(PisteSign.Waits, "Waits for the patrol", opens == null ? held.Why : $"It is being checked and opens at {opens}", opens == null ? held.Helps : "", MessageTopic.Patrol);
             if (!(worst?.Level >= ProblemLevel.Warning) && ProblemList.Find(about, ProblemList.WayHeld) is ResortProblem way)
                 return new PisteStatus(PisteSign.Waits, "Waits for the patrol", way.Why, way.Helps, MessageTopic.Patrol);
+            if (!(worst?.Level >= ProblemLevel.Warning) && ProblemList.Find(about, ProblemList.WayOutsideHours) is ResortProblem later)
+                return new PisteStatus(PisteSign.Waits, "Out of reach now", later.Why, later.Helps);
             if ((worst?.Level >= ProblemLevel.Warning ? worst : first) is ResortProblem trouble)
                 return trouble.Level >= ProblemLevel.Warning
                     ? new PisteStatus(PisteSign.Trouble, "Open", trouble.Why, trouble.Helps, level: trouble.Level)

@@ -13,6 +13,7 @@ namespace Kestrel.UI
         public PisteShape Shape;
         public PisteService? Service;
         public PatrolView Patrol;
+        public ulong? Now; // the clock's second
         public string Demolish; // or the undo that gives the money back
     }
 
@@ -48,6 +49,7 @@ namespace Kestrel.UI
         private readonly SwitchControl[] m_Switch = new SwitchControl[Orders];
         private readonly CheckControl[] m_First = new CheckControl[Orders];
         private readonly CrewRow m_Crew;
+        private readonly PisteHoursBar m_Hours; // #2294
         private readonly Entity[] m_Column = new Entity[PisteShape.Points - 1], m_Stroke = new Entity[PisteShape.Points - 1];
         private readonly ButtonClick m_ToggleClick, m_EditClick, m_DemolishClick;
         private readonly ButtonClick[] m_TabClicks = new ButtonClick[2];
@@ -57,6 +59,8 @@ namespace Kestrel.UI
         /// <summary>0 today, 1 its facts.</summary>
         public int Tab { get; set; }
         public bool IsShown => m_Shown;
+        /// <summary>It has to be laid out again though nothing in the resort changed: its hours are being set.</summary>
+        public bool IsChanging => m_Shown && m_Hours.IsChanging;
         /// <summary>The piste whose buttons these are, or 0.</summary>
         public ulong PisteId => m_View?.Row.Id ?? 0;
 
@@ -137,6 +141,7 @@ namespace Kestrel.UI
                 m_First[i] = new CheckControl(find, visibility, $"Piste Order First {i}");
             }
             m_Crew = new CrewRow(find, visibility, "Piste Crew");
+            m_Hours = new PisteHoursBar(Part);
             for (int i = 0; i < m_Column.Length; ++i)
             {
                 m_Column[i] = Part($"Profile Column {i}");
@@ -215,6 +220,7 @@ namespace Kestrel.UI
                 m_First[i].ApplyStyle();
             }
             m_Crew.ApplyStyle();
+            m_Hours.ApplyStyle();
             KestrelChrome.Tip(m_Tip?.GetComponent<UIPanelComponent>(), m_TipText);
             Vector4 line = KestrelChrome.AccentInk;
             foreach (Entity column in m_Column)
@@ -235,6 +241,7 @@ namespace Kestrel.UI
                     tab = i;
             bool groom = m_Switch[0].Poll(), check = m_Switch[1].Poll(), groomFirst = m_First[0].Poll(), checkFirst = m_First[1].Poll();
             CrewStep crew = m_Crew.Poll();
+            m_Hours.Update(m_Shown && Tab == 0);
             if (!m_Shown || m_View == null)
                 return PisteAction.None;
             if (tab.HasValue)
@@ -426,8 +433,11 @@ namespace Kestrel.UI
                 y = LaySurface(view.Surface, pad, y + KestrelChrome.Px(4), width);
                 grown = true;
             }
+            float hours = m_Hours.Lay(view.Row.Id, view.Now is ulong clock ? (int)(clock % ResortCalendar.SecondsPerDay) : (int?)null, Put, (first, second, at) => Ends(first, second, pad, at, width), pad, y + KestrelChrome.Px(4), width);
+            grown |= hours > y + KestrelChrome.Px(4);
             if (grown)
             {
+                y = Math.Max(y, hours);
                 Put(m_Rules[0], pad, y, width, KestrelChrome.RuleHeight);
                 y += KestrelChrome.RuleHeight + KestrelChrome.Px(9);
             }

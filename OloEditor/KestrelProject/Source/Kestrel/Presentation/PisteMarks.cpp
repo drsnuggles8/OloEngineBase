@@ -5,11 +5,13 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/ShownView.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -178,6 +180,7 @@ namespace Kestrel::PisteMarks
             hash.WriteU64(site ? site->Revision : 0);
             // A run that opens or closes for snow changes no construction record (#2169).
             hash.WriteU64(Snow::RunCoverKey(scene));
+            hash.WriteU64(PisteHours::KeyAt(scene, Clock::Now(scene))); // nor one that opens or closes by its hours (#2294)
             if (const auto* field = Snow::Find(scene))
             {
                 for (const auto& operation : field->Operations)
@@ -216,6 +219,7 @@ namespace Kestrel::PisteMarks
         if (!network || !content)
             return bands;
         const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+        const auto shut = PisteHours::ShutNow(scene, *network, availability);
         std::unordered_set<PisteNetwork::Id> marked;
         std::set<PisteNetwork::Id> stations; // where a run begins or ends
         for (const auto& [key, piste] : network->GetPistes())
@@ -244,7 +248,7 @@ namespace Kestrel::PisteMarks
                 band.High = std::numeric_limits<f32>::lowest();
                 band.Color = grade.Color;
                 band.Difficulty = grade.Difficulty;
-                band.Open = availability(PisteNetwork::ElementKind::Segment, segment).State == PisteNetwork::Availability::Open;
+                band.Open = availability(PisteNetwork::ElementKind::Segment, segment).State == PisteNetwork::Availability::Open && !shut.contains(segment);
                 band.OnSnow = LiesOnSnow(Snow::Find(scene), corridor->second.Edge.ConstructionObject);
                 for (const auto& sample : corridor->second.Samples)
                 {

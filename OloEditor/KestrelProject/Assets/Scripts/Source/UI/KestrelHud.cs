@@ -1407,6 +1407,8 @@ namespace Kestrel.UI
             // Another thing can have been selected on the frame the click ends.
             if (piste != PisteAction.None && m_Piste.PisteId == SelectedBuildingId)
                 m_BuildMode.RouteAction(piste == PisteAction.Remove ? RemoveAction(SelectedBuildingId) : piste.ToString(), SelectedBuildingId);
+            if (m_Piste.IsChanging)
+                m_PresentedRevision = -1;
             if (tab != m_Piste.Tab)
             {
                 m_LiftFrame.Rewind();

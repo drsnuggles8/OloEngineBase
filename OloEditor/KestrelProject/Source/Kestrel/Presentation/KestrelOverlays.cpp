@@ -7,6 +7,7 @@
 #include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Names/KestrelNames.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
@@ -14,6 +15,7 @@
 #include "Kestrel/Presentation/ScriptText.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -306,6 +308,8 @@ namespace Kestrel::Overlays
                         line += std::format(" And {} more.", run.Issues.Num() - kIssuesPerRun);
                     break;
             }
+            if (const std::string hours = PisteHours::Describe(scene, piste, Clock::Now(scene)); !hours.empty())
+                line += ' ' + hours;
             return line;
         }
 
@@ -767,6 +771,8 @@ namespace Kestrel::Overlays
             hash.WriteU64(content->GetFingerprint().Value);
         // The notes name lifts and pistes.
         hash.WriteU64(Names::Revision(scene));
+        if (kind == Kind::RunDifficulty)
+            hash.WriteU64(PisteHours::TextKeyAt(scene, Clock::Now(scene))); // and say when a piste opens (#2294)
         if (const auto* site = Construction::Find(scene))
         {
             // Which terrain: another one with the same geometry still needs the overlay moved.
