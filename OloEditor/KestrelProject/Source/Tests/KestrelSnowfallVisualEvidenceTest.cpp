@@ -367,6 +367,24 @@ namespace Kestrel::Tests
             }
         };
 
+        // The middle of the picture at its full size: half as large, a flake is gone.
+        void SaveMiddle(const std::filesystem::path& file, const std::vector<u8>& pixels)
+        {
+            constexpr u32 width = kCaptureWidth / 2;
+            constexpr u32 height = kCaptureHeight / 2;
+            std::vector<u8> middle;
+            middle.reserve(static_cast<sizet>(width) * height * 3);
+            for (u32 y = height / 2; y < height / 2 + height; ++y)
+            {
+                for (u32 x = width / 2; x < width / 2 + width; ++x)
+                {
+                    const auto pixel = pixels.begin() + (static_cast<std::ptrdiff_t>(y) * kCaptureWidth + x) * 4;
+                    middle.insert(middle.end(), pixel, pixel + 3);
+                }
+            }
+            ASSERT_NE(stbi_write_jpg(file.string().c_str(), width, height, 3, middle.data(), 92), 0) << file;
+        }
+
         // Every flake fell, and still a tenth of them seemed to rise: at the owner's 16 to 30 pictures a second
         // one jumped farther than its neighbours are away, and the eye took another for it. The test above
         // follows each flake by its place in the buffer, which no eye can (owner, 1 January 2027).
@@ -532,7 +550,7 @@ namespace Kestrel::Tests
                             before = std::move(seen);
                         }
                         if (film && shot.PicturesASecond == 30 && shot.At == When::Watched && shot.Distance < 500.0f)
-                            ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{:03}.jpg", name, i), ReadUIComposite()));
+                            ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("{}_{:03}.jpg", name, i), ReadUIComposite()));
                     }
                     (void)CaptureUIComposite(directory / (name + ".png"));
                     const auto air = PrecipitationSystem::GetStatistics();
