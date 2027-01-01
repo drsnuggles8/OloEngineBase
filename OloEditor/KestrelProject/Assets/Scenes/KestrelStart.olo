@@ -48,7 +48,7 @@ SnowSettings:
     Groomed: { Albedo: [0.90, 0.91, 0.92], Roughness: 0.70, Relief: 1 }
     Tracked: { Albedo: [0.83, 0.85, 0.88], Roughness: 0.80, Relief: 1 }
     # Smoother than this, a low sun on ice and wet snow burns out in white blobs, in the first view too. Ice was 0.42
-    # until the sky got its true sun (#2190). From 0.50 snow begins to glitter, at 0.54 with 4 % of loose snow's glints.
+    # until the sky got its true sun (#2190). From 0.46 snow begins to glitter, at 0.54 with 17 % of loose snow's glints.
     Ice: { Albedo: [0.66, 0.73, 0.79], Roughness: 0.54, Relief: 1 }
     Wet: { Albedo: [0.74, 0.76, 0.78], Roughness: 0.54, Relief: 1 }
     SlopeStart: 0.66
@@ -2007,6 +2007,7 @@ Entities:
         - 228800000000091
         - 228800000000101
         - 228800000000104
+        - 243000000000021
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -15210,6 +15211,7 @@ Entities:
         - 228800000000007
         - 228800000000008
         - 228800000000009
+        - 243000000000001
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -15383,6 +15385,7 @@ Entities:
         - 228800000000017
         - 228800000000018
         - 228800000000019
+        - 243000000000003
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -15556,6 +15559,7 @@ Entities:
         - 228800000000027
         - 228800000000028
         - 228800000000029
+        - 243000000000005
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -15729,6 +15733,7 @@ Entities:
         - 228800000000037
         - 228800000000038
         - 228800000000039
+        - 243000000000007
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -15902,6 +15907,7 @@ Entities:
         - 228800000000047
         - 228800000000048
         - 228800000000049
+        - 243000000000009
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -16075,6 +16081,7 @@ Entities:
         - 228800000000057
         - 228800000000058
         - 228800000000059
+        - 243000000000011
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -16248,6 +16255,7 @@ Entities:
         - 228800000000067
         - 228800000000068
         - 228800000000069
+        - 243000000000013
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -16421,6 +16429,7 @@ Entities:
         - 228800000000077
         - 228800000000078
         - 228800000000079
+        - 243000000000015
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -16594,6 +16603,7 @@ Entities:
         - 228800000000087
         - 228800000000088
         - 228800000000089
+        - 243000000000017
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -16767,6 +16777,7 @@ Entities:
         - 228800000000097
         - 228800000000098
         - 228800000000099
+        - 243000000000019
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -17004,6 +17015,382 @@ Entities:
       Tag: Feed Newest Label
     RelationshipComponent:
       ParentHandle: 228800000000104
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 243000000000001
+    TagComponent:
+      Tag: Feed Dismiss 0
+    RelationshipComponent:
+      ParentHandle: 228800000000001
+      Children:
+        - 243000000000002
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000002
+    TagComponent:
+      Tag: Feed Dismiss Icon 0
+    RelationshipComponent:
+      ParentHandle: 243000000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000003
+    TagComponent:
+      Tag: Feed Dismiss 1
+    RelationshipComponent:
+      ParentHandle: 228800000000011
+      Children:
+        - 243000000000004
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000004
+    TagComponent:
+      Tag: Feed Dismiss Icon 1
+    RelationshipComponent:
+      ParentHandle: 243000000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000005
+    TagComponent:
+      Tag: Feed Dismiss 2
+    RelationshipComponent:
+      ParentHandle: 228800000000021
+      Children:
+        - 243000000000006
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000006
+    TagComponent:
+      Tag: Feed Dismiss Icon 2
+    RelationshipComponent:
+      ParentHandle: 243000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000007
+    TagComponent:
+      Tag: Feed Dismiss 3
+    RelationshipComponent:
+      ParentHandle: 228800000000031
+      Children:
+        - 243000000000008
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000008
+    TagComponent:
+      Tag: Feed Dismiss Icon 3
+    RelationshipComponent:
+      ParentHandle: 243000000000007
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000009
+    TagComponent:
+      Tag: Feed Dismiss 4
+    RelationshipComponent:
+      ParentHandle: 228800000000041
+      Children:
+        - 243000000000010
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000010
+    TagComponent:
+      Tag: Feed Dismiss Icon 4
+    RelationshipComponent:
+      ParentHandle: 243000000000009
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000011
+    TagComponent:
+      Tag: Feed Dismiss 5
+    RelationshipComponent:
+      ParentHandle: 228800000000051
+      Children:
+        - 243000000000012
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000012
+    TagComponent:
+      Tag: Feed Dismiss Icon 5
+    RelationshipComponent:
+      ParentHandle: 243000000000011
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000013
+    TagComponent:
+      Tag: Feed Dismiss 6
+    RelationshipComponent:
+      ParentHandle: 228800000000061
+      Children:
+        - 243000000000014
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000014
+    TagComponent:
+      Tag: Feed Dismiss Icon 6
+    RelationshipComponent:
+      ParentHandle: 243000000000013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000015
+    TagComponent:
+      Tag: Feed Dismiss 7
+    RelationshipComponent:
+      ParentHandle: 228800000000071
+      Children:
+        - 243000000000016
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000016
+    TagComponent:
+      Tag: Feed Dismiss Icon 7
+    RelationshipComponent:
+      ParentHandle: 243000000000015
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000017
+    TagComponent:
+      Tag: Feed Dismiss 8
+    RelationshipComponent:
+      ParentHandle: 228800000000081
+      Children:
+        - 243000000000018
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000018
+    TagComponent:
+      Tag: Feed Dismiss Icon 8
+    RelationshipComponent:
+      ParentHandle: 243000000000017
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000019
+    TagComponent:
+      Tag: Feed Dismiss 9
+    RelationshipComponent:
+      ParentHandle: 228800000000091
+      Children:
+        - 243000000000020
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000020
+    TagComponent:
+      Tag: Feed Dismiss Icon 9
+    RelationshipComponent:
+      ParentHandle: 243000000000019
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 243000000000021
+    TagComponent:
+      Tag: Feed Clear
+    RelationshipComponent:
+      ParentHandle: 173000000001020
+      Children:
+        - 243000000000022
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 243000000000022
+    TagComponent:
+      Tag: Feed Clear Label
+    RelationshipComponent:
+      ParentHandle: 243000000000021
       Children: []
     UIRectTransformComponent:
       AnchorMin: [0, 0]

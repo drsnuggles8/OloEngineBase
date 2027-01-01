@@ -97,12 +97,12 @@ bool oloTerrainLayersSeen(float viewDistance)
 // distance asks for it. `place` is the absolute world position, so the pattern runs on
 // from one terrain tile to the next; `placeDx` / `placeDy` are the gradients of its x
 // and z. `localNormal` is the ground's own normal, relief included, before any layer's.
-// For the snow: `footing` becomes the world normal with these small shapes in it, `stand` how
-// far they stand out of the ground, in metres.
+// It does not touch snow footing or stand height: open ground is gated by view distance
+// (40-120 m) and its procedural slopes average out with mips, so feeding them into snow
+// cover makes rocks and dirt pop out at mid-range and disappear when zooming in.
 void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, vec2 uvDx, vec2 uvDy, float viewDistance,
                                vec3 localNormal, mat3 normalMatrix, inout vec3 albedo, inout vec3 normal,
-                               inout float roughness, inout float metallic, inout float ao, inout vec3 footing,
-                               inout float stand)
+                               inout float roughness, inout float metallic, inout float ao)
 {
     // A UBO value: the branch is uniform over the draw.
     if (u_TerrainOpenGround.x < 0.5)
@@ -174,8 +174,6 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
     float bumpiness = dot(bumps.zw, bumps.zw);
     float seenSky = 1.0 - stone * (1.0 - 1.0 / (1.0 + 1.1 * bumpiness));
 
-    float tall = 0.05 + 0.12 * mats + 0.35 * bush + 0.30 * stone;
-
     // Faces and debris: the stones once more, three times larger, so a face is made of
     // blocks, with the rock's own layers dipping through it.
     if (bare.x + bare.y > 0.01)
@@ -229,7 +227,6 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
         added = mix(added, mix(0.25 * blocks.zw + 0.9 * bumps.zw * stones, 1.4 * blocks.zw, big), heap);
         added = mix(added, blocks.zw + 0.4 * bumps.zw, face) + ledgeSlope * face;
         seenSky = mix(mix(seenSky, gaps, heap), ledgeSky, face);
-        tall = mix(mix(tall, 0.10 + 0.22 * stones + 0.90 * big, heap), 0.12, face);
     }
 
     vec2 whole = slope + added;
@@ -239,8 +236,6 @@ void oloTerrainApplyOpenGround(vec3 place, vec2 placeDx, vec2 placeDy, vec2 uv, 
     roughness = mix(roughness, 0.92, share);
     metallic *= 1.0 - share;
     ao = mix(ao, seenSky, share);
-    footing = normalize(mix(footing, groundN, share));
-    stand = tall * share;
 }
 
 #endif // OLO_TERRAIN_OPEN_GROUND_GLSL

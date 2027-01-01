@@ -31,8 +31,12 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
 ## Rules
 
 - **Terrain layers describe ground without snow.** A white layer shows through where snow should end.
-- **Deferred knows a snow pixel's weight and roughness, nothing else.** Glints therefore follow the
+- **Deferred knows a snow pixel's weight, roughness and lost gloss, nothing else.** Glints therefore follow the
   roughness on every path. A look that needs another number needs another G-Buffer lane.
+- **Snow has glints, not a highlight.** `oloTerrainMatte` takes nearly all of the lights' smooth highlight away, on a
+  crust and wet snow too: against a low sun it is one plastic sheet, and its burnt-out middle darkens the whole picture
+  through the exposure. The light comes back as `oloSnowGlints`: cells on the ground plane, not cubes, and a lobe of several
+  degrees. A narrower one flashes while the camera moves.
 - **The map is exact up to its edge.** Beyond it the edge cells fade into `SetOutside`'s depth over three cells.
   A blend inside the map would lay the horizon's snow on a cell the game calls bare. On the CPU read
   `SampleDepth`, which makes the same blend.

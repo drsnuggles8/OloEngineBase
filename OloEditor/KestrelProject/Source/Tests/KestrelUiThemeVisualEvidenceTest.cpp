@@ -358,8 +358,9 @@ namespace Kestrel::Tests
                         (void)capture(themeCase, { 14, "NewGame" }, 0);
             }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
+            const bool noticesOnly = Env::Get("OLO_KESTREL_THEME_NOTICES") == "1";
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
-            for (const ThemeCase& themeCase : problemsOnly || namesOnly || buildingsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
+            for (const ThemeCase& themeCase : noticesOnly || problemsOnly || namesOnly || buildingsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })
                     for (const StageCase& stage : { StageCase{ 21, "FirstLift" }, StageCase{ 22, "FirstLiftPrice" }, StageCase{ 23, "FirstLiftElsewhere" } })
                         (void)capture(themeCase, stage, 0, textScale);
@@ -383,6 +384,33 @@ namespace Kestrel::Tests
             (void)scene->GetGameState().Commands.Submit(*scene, Construction::kTest, testCmd);
             for (int i = 0; i < 4; ++i)
                 scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+
+            if (noticesOnly)
+            {
+                // Messages panel (Events) with Clear all & per-row dismiss across all 4 themes at 100% and 200% text.
+                for (const ThemeCase& themeCase : kThemes)
+                {
+                    (void)capture(themeCase, { 15, "Events" }, liftId, 1.0f);
+                    (void)capture(themeCase, { 15, "Events" }, liftId, 2.0f);
+                }
+                // Lift panel with test progress bar at ~50%, both running (Watch) and paused.
+                if (auto* clock = Clock::Find(*scene))
+                {
+                    clock->Pacing.Speed = Clock::kWatchSpeed;
+                    clock->Pacing.OwedMicroseconds = 30'000'000ull; // halfway through 60 s test
+                }
+                (void)capture(kThemes[0], { 0, "LiftTestHalfRunning" }, liftId, 1.0f);
+                (void)capture(kThemes[1], { 0, "LiftTestHalfRunning" }, liftId, 1.0f);
+                if (auto* clock = Clock::Find(*scene))
+                {
+                    clock->Pacing.Speed = 0; // paused, keeping OwedMicroseconds
+                    clock->Pacing.OwedMicroseconds = 30'000'000ull;
+                }
+                (void)capture(kThemes[0], { 0, "LiftTestHalfPaused" }, liftId, 1.0f);
+                (void)capture(kThemes[1], { 0, "LiftTestHalfPaused" }, liftId, 1.0f);
+                Accessibility::Reset();
+                return;
+            }
 
             const auto built = LiftTool::FindBuilt(*scene, liftId);
             ASSERT_TRUE(built);

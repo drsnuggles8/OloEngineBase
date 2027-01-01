@@ -21,11 +21,16 @@
 
 #include <gtest/gtest.h>
 #include <stb_image/stb_image.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cmath>
+#include <fstream>
 #include <iostream>
+#include <random>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -478,5 +483,134 @@ namespace Kestrel::Tests
             mean *= glm::dvec3(ground.BaseColor) / static_cast<f64>(width * height);
             EXPECT_LT(std::max({ mean.r, mean.g, mean.b }), 0.5) << ground.Name.ToStdString();
         }
+    }
+
+    // Far snow cover must agree with the near view: neither TerrainOpenGround's view-distance
+    // blend (40-120 m) nor TerrainRelief's view-distance normal (60-320 m / 300-2500 m) may
+    // change the snow's footing normal or stand height, or rocks and dirt punch out of snow
+    // far away and disappear when zooming in.
+    TEST(KestrelWinterLook, SnowCoverDoesNotDependOnViewDistanceOpenGroundOrRelief)
+    {
+        const auto readShader = [](const char* relative) -> std::string
+        {
+            const auto path = ProjectDirectory().parent_path() / "assets/shaders" / relative;
+            std::ifstream file(path);
+            EXPECT_TRUE(file) << path;
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            return buffer.str();
+        };
+
+        const std::string openGround = readShader("include/TerrainOpenGround.glsl");
+        EXPECT_EQ(openGround.find("footing ="), std::string::npos)
+            << "TerrainOpenGround is gated by viewDistance (40-120 m) and must not alter snow footing";
+        EXPECT_EQ(openGround.find("stand ="), std::string::npos)
+            << "TerrainOpenGround is gated by viewDistance (40-120 m) and must not alter snow stand height";
+
+        for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+        {
+            const std::string source = readShader(program);
+            EXPECT_NE(source.find("OloSnowPlace snowPlace = OloSnowPlace(layerN,"), std::string::npos)
+                << program << " must seed snowPlace.Footing from the distance-invariant heightmap normal layerN";
+            EXPECT_EQ(source.find("OloSnowPlace snowPlace = OloSnowPlace(geometricN,"), std::string::npos)
+                << program << " must not seed snowPlace.Footing from view-distance-dependent geometricN (surveyedNormal)";
+            EXPECT_EQ(source.find("snowPlace.Footing, snowPlace.Stand"), std::string::npos)
+                << program << " must not let oloTerrainApplyOpenGround overwrite snowPlace.Footing or Stand";
+        }
+    }
+
+    // A low sun showed a smooth highlight over the whole slope, like plastic, and burnt out on a
+    // crust (playtest of 31 December, point 1). Snow is crystals: they light up one by one.
+    TEST(KestrelWinterLook, SnowGlintsInSteadyPointsInsteadOfShiningLikePlastic)
+    {
+        const auto readShader = [](const char* relative) -> std::string
+        {
+            const auto path = ProjectDirectory().parent_path() / "assets/shaders" / relative;
+            std::ifstream file(path);
+            EXPECT_TRUE(file) << path;
+            std::stringstream buffer;
+            buffer << file.rdbuf();
+            return buffer.str();
+        };
+        const auto numbersAfter = [](const std::string& source, std::string_view start)
+        {
+            std::vector<f32> numbers;
+            const auto at = source.find(start);
+            EXPECT_NE(at, std::string::npos) << start;
+            if (at == std::string::npos)
+                return numbers;
+            const std::string line = source.substr(at + start.size(), source.find('\n', at) - at - start.size());
+            for (sizet c = 0; c < line.size();)
+            {
+                if (!std::isdigit(static_cast<unsigned char>(line[c])))
+                {
+                    ++c;
+                    continue;
+                }
+                sizet used = 0;
+                numbers.push_back(std::stof(line.substr(c), &used));
+                c += used;
+            }
+            return numbers;
+        };
+
+        // Every kind of snow of the game loses nearly all of the smooth highlight, the crust too.
+        const auto gloss = numbersAfter(readShader("include/TerrainLayerSampling.glsl"), "float snow = oloSnowLayerMapped() ? snowWeight * mix(");
+        ASSERT_GE(gloss.size(), 4u);
+        const YAML::Node scene = YAML::LoadFile((ProjectDirectory() / "Assets/Scenes/KestrelStart.olo").string());
+        for (const char* kind : { "Powder", "Packed", "Groomed", "Tracked", "Ice", "Wet" })
+        {
+            const f32 roughness = scene["SnowSettings"]["Surface"][kind]["Roughness"].as<f32>();
+            EXPECT_GE(glm::mix(gloss[0], gloss[1], glm::smoothstep(gloss[2], gloss[3], roughness)), 0.9f) << kind;
+        }
+        for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
+            EXPECT_NE(readShader(program).find("oloTerrainMatte(canopyCover, crownSnow, snowWeight, roughness)"), std::string::npos) << program;
+
+        // Relief too small for a pixel comes back as roughness, as strong as it was: the square of its slopes.
+        const std::string surface = readShader("include/SnowSurface.glsl");
+        const auto soft = numbersAfter(surface, "float softShare = mix(");
+        const auto broad = numbersAfter(surface, "slope += softness * (softShare * soft.xy + ");
+        const auto fine = numbersAfter(surface, "float fineShare = ");
+        const auto lostSlope = numbersAfter(surface, "lost += softness * softness * (");
+        ASSERT_EQ(lostSlope.size(), 3u);
+        ASSERT_FALSE(soft.empty() || broad.empty() || fine.empty());
+        EXPECT_NEAR(lostSlope[0], soft[0] * soft[0], 1e-3f);
+        EXPECT_NEAR(lostSlope[1], broad[0] * broad[0], 1e-3f);
+        EXPECT_NEAR(lostSlope[2], fine[0] * fine[0], 1e-3f);
+
+        // The glints' lobe with the shader's own numbers, on level snow 15 m in front of an eye that
+        // drifts sideways at a metre a second, towards a sun 12 degrees up.
+        const std::string layer = readShader("include/SnowLayer.glsl");
+        EXPECT_NE(layer.find("vec2 scaled = absWorldPos.xz / exp2(first + float(i));"), std::string::npos)
+            << "level snow cuts cubes at one height: whole stretches would hold no crystal";
+        const auto lobe = numbersAfter(layer, "float lit = smoothstep(");
+        ASSERT_EQ(lobe.size(), 3u);
+        const glm::vec3 sun = glm::normalize(glm::vec3(0.0f, std::tan(glm::radians(12.0f)), 1.0f));
+        std::mt19937 random(2204);
+        const auto uniform = [&random]()
+        {
+            return static_cast<f32>(random()) / 2147483648.0f - 1.0f; // [-1, 1)
+        };
+        u32 lit = 0;
+        u32 lost = 0;
+        constexpr u32 kCrystals = 200'000;
+        for (u32 crystal = 0; crystal < kCrystals; ++crystal)
+        {
+            const glm::vec3 facing(uniform(), uniform(), uniform());
+            const glm::vec3 mirror = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) + lobe[2] * facing * glm::abs(facing));
+            const auto seen = [&](f32 aside)
+            {
+                const glm::vec3 view = glm::normalize(glm::vec3(aside, 5.5f, -14.0f));
+                const f32 shine = glm::smoothstep(lobe[0], lobe[1], glm::dot(mirror, glm::normalize(view + sun)));
+                return shine * shine;
+            };
+            if (seen(0.0f) < 0.5f)
+                continue;
+            ++lit;
+            lost += seen(1.0f / 6.0f) < 0.1f; // ten frames on
+        }
+        EXPECT_GT(lit, kCrystals / 200) << "no glitter";
+        EXPECT_LT(lit, kCrystals / 6) << "a sheet of light, not points";
+        EXPECT_LT(lost, lit / 50) << lost << " of " << lit << " glints were gone within ten frames: they flash";
     }
 } // namespace Kestrel::Tests

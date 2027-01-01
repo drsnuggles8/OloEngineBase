@@ -58,15 +58,13 @@ struct OloSnowGround
 // and no rib or gully. It spreads that depth and never adds to a bare place.
 struct OloSnowPlace
 {
-    vec3 Footing; // the finest normal there is of the ground: snow slides off by it
+    vec3 Footing; // the height map's normal: snow slides off by it. Nothing that changes with the camera's distance
     float Drift;  // 0 blown bare, 0.5 as much as fell, 1 filled
-    float Stand;  // how far turf, heath, stones and blocks stand out of the ground, in metres
 };
 
 // Doublings of the depth from a bare rib to a full gully. Python twin: snow_cover in
-// tools/kestrel-terrain/preview_form.py, for this and the next.
+// tools/kestrel-terrain/preview_form.py.
 const float OLO_SNOW_DRIFT_DOUBLINGS = 4.6;
-const float OLO_SNOW_STAND_SHARE = 0.8; // of its height that hides a thing by half
 
 struct OloSnowSurface
 {
@@ -183,7 +181,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
         return result;
     // A machine spreads what the wind piled up: on a groomed run lies what the simulation says.
     ground.Depth *= exp2(OLO_SNOW_DRIFT_DOUBLINGS * (place.Drift - 0.5) * (1.0 - smoothstep(0.23, 0.46, ground.Groomed)));
-    float halfCover = u_SnowSurfaceShape.z + OLO_SNOW_STAND_SHARE * place.Stand;
+    float halfCover = u_SnowSurfaceShape.z;
 
     vec2 p = absPos.xz;
     vec2 dx = posDx.xz;
@@ -269,12 +267,13 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     {
         float softness = mix(0.55, 1.0, powder) * (1.0 - 0.85 * groomed) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
         // Every tile goes before its repeat is small enough on screen to read as a grid of
-        // squares, and the swells calm down with distance: snow seen from afar is smooth,
-        // and the shape in it is the mountain's.
-        float fineShare = 0.45 * (1.0 - smoothstep(0.015, 0.06, footprint));
-        float softShare = mix(0.8, 0.22, smoothstep(0.03, 0.35, footprint));
-        slope += softness * (softShare * soft.xy + 0.7 * broad.xy + fineShare * fine.xy);
-        lost += softness * softness * (soft.w + broad.w + 0.2 * fine.w);
+        // squares, and the swells calm down with distance. Not too much: in a low sun they are
+        // the only shape a snowfield has.
+        float fineShare = 0.80 * (1.0 - smoothstep(0.02, 0.08, footprint));
+        float softShare = mix(1.5, 0.70, smoothstep(0.05, 0.50, footprint));
+        slope += softness * (softShare * soft.xy + 1.3 * broad.xy + fineShare * fine.xy);
+        // The squares of the strengths above, near ones: what the distance takes off comes back as roughness.
+        lost += softness * softness * (2.25 * soft.w + 1.69 * broad.w + 0.64 * fine.w);
         // A hand's breadth: without it fresh snow at one's feet has no surface at all.
         if (detail > 1 && footprint < 0.12)
         {

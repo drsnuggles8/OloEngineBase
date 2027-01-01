@@ -94,6 +94,8 @@ namespace Kestrel::World
     // The return of a present lift or named piste, its lift read at `at`. Empty for any
     // other record, and in a world other than the valley, which has no coach stop.
     [[nodiscard]] std::optional<ReturnStatus> ReturnOf(const OloEngine::Scene& scene, const Construction::Record& record, u64 at);
+    // Presentation-only lift test progress in [0, 1] for a lift in TestRun (0 if not found).
+    [[nodiscard]] f32 TestProgress(const OloEngine::Scene& scene, u64 recordId);
     // What a player's new game has beyond NewWorld (owner, 2026-12-23): reputation (#1860) and a
     // ski patrol with the automatic crew (#1857). The launcher calls it once on the started
     // world, before its clock moves. The labs on the same scene, and saves, stay as they are.
