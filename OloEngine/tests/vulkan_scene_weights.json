@@ -9,6 +9,7 @@
     "WeatherPauseTest (#2281) is an estimate until the gate measures it: 65.7 s for its four cases on local Windows lavapipe 26.2.0 beside AllPaths/TimeOfDaySkyEvidence at 83.4 s in the same run (weight 36).",
     "WindFrameOrderTest and FoliageWindEvidenceTest (#2094) are estimates until the gate measures them: 16.7 s for six cases and 595.6 s for three on local Windows lavapipe 26.2.0, beside LiftVisualEvidence at 138.0 s in the same run (weight 32).",
     "AllPaths/ClearAirSkyEvidence and ComputedSkyScene (#2190) are estimates until the gate measures them.",
+    "UIUploadCostTest (one case, six small frames) is an estimate until the gate measures it.",
     "`together`: suites that must share a shard, as one unbroken run of the listing in this order. ShadowAtlasVisualEvidenceTest renders a Forward and a clustered (Forward+) case, and the groom suite measures the light after that and its own Deferred case (#1666)."
   ],
   "shardOverheadSeconds": {
@@ -119,6 +120,7 @@
     "TerrainLayerTextureMaterial": 0,
     "TiltedWaterEvidenceTest": 40,
     "UIDataVisualEvidence": 17,
+    "UIUploadCostTest": 1,
     "UnderwaterCausticsVisualTest": 13,
     "VirtualShadowMapLocalSingleLightTest": 28,
     "VirtualShadowMapLocalVisualEvidenceTest": 9,
