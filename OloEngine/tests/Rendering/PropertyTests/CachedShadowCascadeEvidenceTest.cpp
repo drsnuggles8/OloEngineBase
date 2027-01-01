@@ -296,7 +296,7 @@ namespace OloEngine::Tests
         {
             EditorCamera camera(50.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
             camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-            camera.SetPose(m_Eye, 0.0f, 0.42f);
+            camera.SetPose(m_Eye, 0.0f, m_Pitch);
             return camera;
         }
 
@@ -343,7 +343,7 @@ namespace OloEngine::Tests
                 if (m_SubmitExtraCasters)
                     m_SubmitExtraCasters(frame);
                 if (frame + 1u == kFrames && m_LastYaw != 0.0f)
-                    camera.SetPose(m_Eye, m_LastYaw, 0.42f);
+                    camera.SetPose(m_Eye, m_LastYaw, m_Pitch);
                 RunEditorFrames(camera, 1);
                 if (frame + 2u == kFrames)
                     m_StatsBeforeLast = Renderer3D::GetCascadeCacheStats();
@@ -436,6 +436,7 @@ namespace OloEngine::Tests
         std::function<void(u32 frame)> m_SubmitExtraCasters;
         bool m_MoverRests = false; // the cube stands at kMoverA: nothing moves
         glm::vec3 m_SunDirection = kSun;
+        f32 m_Pitch = 0.42f;
         glm::vec3 m_Eye{ 0.0f, 18.0f, 20.0f };
         f32 m_LastYaw = 0.0f; // the camera turns to this before the last frame
         const Levers::Tristate m_CacheWas = Levers::CsmStaticCache();
@@ -879,14 +880,16 @@ namespace OloEngine::Tests
         fog.EnableLightShafts = true;
         fog.EnableVolumetricSelfShadow = false;
         Renderer3D::GetFogSettings() = fog;
-        // The sun behind the camera: the shaft runs away from it, 150 to 300 m out.
+        // The sun behind the camera, which looks level: the bar hangs above the picture, and its shaft
+        // runs down through the air in front of the sky, 150 to 300 m out.
+        m_Pitch = 0.0f;
         m_SunDirection = glm::normalize(glm::vec3(0.0f, -0.8f, -0.4f));
         Ref<Mesh> const cube = MeshPrimitives::CreateCube();
         ASSERT_TRUE(cube && cube->GetVertexArray());
         const auto submitBar = [&](const u32 frame)
         {
-            const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, (frame % 2u == 0u) ? -6.0f : -5.0f, -156.0f)),
-                                               glm::vec3(120.0f, 10.0f, 10.0f));
+            const glm::mat4 world = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, (frame % 2u == 0u) ? 92.5f : 93.5f, -110.0f)),
+                                               glm::vec3(120.0f, 10.0f, 12.0f));
             Renderer3D::AddMeshShadowCaster(cube->GetVertexArray()->GetRHIHandle(), cube->GetIndexCount(), cube->GetBaseIndex(), world, {},
                                             cube->GetBoundingBox().Transform(world));
         };
