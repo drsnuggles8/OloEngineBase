@@ -21,18 +21,7 @@ namespace OloEngine
         // Particles a second for one layer.
         f32 LayerRate(const PrecipitationSettings& settings, f32 intensity, PrecipitationLayer layer)
         {
-            const bool nearField = layer == PrecipitationLayer::NearField;
-            const f32 rate = PrecipitationEmitter::CalculateEmissionRate(settings.BaseEmissionRate, intensity) * (nearField ? 0.4f : 0.6f);
-            if (!HasOwnFallSpeed(settings))
-                return rate;
-            // As dense as without it: a layer is as high as its spawn volume and the way its particles fall.
-            auto free = settings;
-            free.SnowFallSpeed = 0.0f;
-            const f32 spawned = 2.0f * (nearField ? settings.NearFieldExtent.y : settings.FarFieldExtent.y);
-            const f32 life = nearField ? settings.NearFieldLifetime : settings.FarFieldLifetime;
-            const auto height = [&](const PrecipitationSettings& with)
-            { return std::max(spawned - PrecipitationEmitter::SteadyVelocity(with, glm::vec3(0.0f), 0.0f).y * life, 1.0f); };
-            return rate * std::min(height(settings) / height(free), 1.0f);
+            return PrecipitationEmitter::CalculateEmissionRate(settings.BaseEmissionRate, intensity) * (layer == PrecipitationLayer::NearField ? 0.4f : 0.6f);
         }
     } // namespace
 

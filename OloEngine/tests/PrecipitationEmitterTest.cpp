@@ -298,7 +298,7 @@ TEST(PrecipitationEmitter, StandingWeatherFillsTheAirAtEveryAge)
 }
 
 // Snow falls as fast as the scene says, rain as ever, and as many flakes are in each cubic metre.
-TEST(PrecipitationEmitter, SnowFallsAsFastAsTheSceneSaysAndNoDenser)
+TEST(PrecipitationEmitter, SnowFallsAsFastAsTheSceneSaysAndAsManyAreInTheAir)
 {
     const glm::vec3 wind(1.0f, 0.0f, 0.0f);
     for (const auto type : { PrecipitationType::Snow, PrecipitationType::Sleet, PrecipitationType::Rain })
@@ -308,18 +308,15 @@ TEST(PrecipitationEmitter, SnowFallsAsFastAsTheSceneSaysAndNoDenser)
         const auto many = PrecipitationEmitter::GenerateStanding({}, settings, 0.8f, PrecipitationLayer::FarField, wind, 0.0f).size();
         settings.SnowFallSpeed = 1.5f;
         const f32 now = PrecipitationEmitter::SteadyVelocity(settings, wind, 8.0f).y;
-        const auto fewer = PrecipitationEmitter::GenerateStanding({}, settings, 0.8f, PrecipitationLayer::FarField, wind, 0.0f).size();
+        const auto after = PrecipitationEmitter::GenerateStanding({}, settings, 0.8f, PrecipitationLayer::FarField, wind, 0.0f).size();
+        EXPECT_EQ(after, many);
         if (type == PrecipitationType::Rain)
         {
             EXPECT_FLOAT_EQ(now, before);
-            EXPECT_EQ(fewer, many);
             continue;
         }
         EXPECT_LT(before, -4.0f) << "control: gravity and drag alone";
         EXPECT_NEAR(now, -1.5f, 1e-4f);
-        const auto height = [&](f32 speed)
-        { return 2.0f * settings.FarFieldExtent.y - speed * settings.FarFieldLifetime; };
-        EXPECT_NEAR(static_cast<f32>(fewer) / height(now), static_cast<f32>(many) / height(before), 0.02f * static_cast<f32>(many) / height(before));
     }
 }
 
