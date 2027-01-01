@@ -8,6 +8,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/SkyShade.h"
 
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
@@ -96,12 +97,24 @@ namespace Kestrel::Tests
         EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty()) << "a clear day collects nothing";
     }
 
+    // The module presents every scene that is open, also one that is not this game's.
+    TEST_F(KestrelSkyShade, AnotherGamesSceneIsNotAskedFor)
+    {
+        GuestCrowd::Present(*m_Scene, 0.0f, false);
+        EXPECT_FALSE(m_Scene->HasClosedSkyShade()) << "a scene without anything of KESTREL";
+
+        m_Scene->CreateEntity("Site").AddComponent<KestrelConstructionComponent>();
+        GuestCrowd::Present(*m_Scene, 0.0f, false);
+        EXPECT_TRUE(m_Scene->HasClosedSkyShade()) << "a resort";
+    }
+
     TEST_F(KestrelSkyShade, TheShadeGoesWithItsWorld)
     {
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
         TArray<AmbientOccluder> boxes;
         boxes.Add({ { 5'000.0f, 10.0f, -3'000.0f }, glm::vec3(2.0f) });
         m_Scene->SetAmbientOccluders(boxes);
+        m_Scene->SetClosedSkyShade(true);
 
         m_Scene->RebaseOrigin({ -4'096.0f, 0.0f, 2'048.0f });
         ASSERT_EQ(m_Scene->GetAmbientOccluders().Num(), 1);
@@ -109,6 +122,7 @@ namespace Kestrel::Tests
 
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
         EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty()) << "houses of the game before";
+        EXPECT_FALSE(m_Scene->HasClosedSkyShade()) << "the loaded game asks for itself";
     }
 
     TEST_F(KestrelSkyShade, AStationStandsAsItsLineRuns)

@@ -3837,7 +3837,6 @@ namespace Kestrel::GuestCrowd
 
     void Present(Scene& scene, f32 realSeconds, bool loadModels)
     {
-        scene.SetClosedSkyShade(true);
         CrowdState* found = nullptr;
         {
             auto roots = scene.GetAllEntitiesWith<CrowdState>();
@@ -3853,6 +3852,7 @@ namespace Kestrel::GuestCrowd
             scene.MarkRuntimeOwned(root);
             found = &root.AddComponent<CrowdState>();
         }
+        scene.SetClosedSkyShade(true); // past the return above: another game's scene did not ask for it
         auto& state = *found;
         // Before anything reads it: the ticks ahead run on a copy, which has no terrain to read.
         Arrival::PrepareIfReadable(scene);
