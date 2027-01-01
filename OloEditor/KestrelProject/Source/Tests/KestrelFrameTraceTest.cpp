@@ -712,20 +712,28 @@ namespace Kestrel::Tests
                 presentAndTick(8, 0);
             }
 
-            Levers::SetShadowSavings(Levers::Tristate::Off);
-            Renderer3D::ResetFrameSequences();
-            presentFrozen(2);
-            const auto oldImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_Old.png", v.Name), kW, kH);
-            Levers::SetShadowSavings(Levers::Tristate::On);
-            Renderer3D::ResetFrameSequences();
-            presentFrozen(2);
-            const auto newImg = CaptureUIComposite(outDir / std::format("ShadowProof_{}_New.png", v.Name), kW, kH);
-
-            // The noise floor: nothing but the savings may have changed between the two pictures.
-            Levers::SetShadowSavings(Levers::Tristate::Off);
-            Renderer3D::ResetFrameSequences();
-            presentFrozen(2);
-            EXPECT_EQ(compare(oldImg, CaptureUIComposite({}, kW, kH), {}).MaxDelta, 0u) << v.Name << " changed without a change of the savings";
+            const auto captureWith = [&](Levers::Tristate savings, const std::filesystem::path& png)
+            {
+                Levers::SetShadowSavings(savings);
+                Renderer3D::ResetFrameSequences();
+                presentFrozen(2);
+                return CaptureUIComposite(png, kW, kH);
+            };
+            // For some sixty frames after a view is set up a pixel still moves by one step of 255 now and
+            // then, with the sun's shadows off as well. So the picture with the savings is taken between two
+            // without them, and the three are taken again until those two are equal: then nothing but the
+            // savings can part the one in the middle from them.
+            std::vector<u8> oldImg;
+            std::vector<u8> newImg;
+            bool steady = false;
+            for (u32 attempt = 0; attempt < 10u && !steady; ++attempt)
+            {
+                oldImg = captureWith(Levers::Tristate::Off, outDir / std::format("ShadowProof_{}_Old.png", v.Name));
+                newImg = captureWith(Levers::Tristate::On, outDir / std::format("ShadowProof_{}_New.png", v.Name));
+                steady = compare(oldImg, captureWith(Levers::Tristate::Off, {}), {}).MaxDelta == 0u;
+            }
+            EXPECT_TRUE(steady) << v.Name << " never stood still, so old and new cannot be compared";
+            ASSERT_EQ(newImg.size(), oldImg.size()) << v.Name;
 
             Levers::SetShadowSavings(Levers::Tristate::Off);
             Renderer3D::ResetFrameSequences();
