@@ -648,6 +648,50 @@ namespace Kestrel.UI
             }
             ExpectEqual(2, timed.Visible.Count, "the info row is gone after its seconds, the warning and the problem are not");
             ExpectEqual(2, timed.Visible[0].Id, "the warning is on top now");
+
+            // Warnings and problems also leave by themselves once old enough (the Problems list keeps active ones).
+            for (float shown = NotificationFeed.InfoSeconds + 1; shown < NotificationFeed.WarningSeconds + 2; shown += 1.0f)
+            {
+                timed.Tick(1.0f);
+                timed.Update(mixed);
+            }
+            ExpectEqual(1, timed.Visible.Count, "old warning leaves by itself");
+            ExpectEqual(1, timed.Visible[0].Id, "the serious problem stays a bit longer");
+            for (float shown = NotificationFeed.WarningSeconds + 2; shown < NotificationFeed.ProblemSeconds + 2; shown += 1.0f)
+            {
+                timed.Tick(1.0f);
+                timed.Update(mixed);
+            }
+            ExpectEqual(0, timed.Visible.Count, "old problem leaves by itself too");
+
+            // DismissAll clears every notification at once.
+            var batch = new NotificationFeed(4);
+            batch.Update(mixed);
+            ExpectEqual(3, batch.Visible.Count, "all three start visible");
+            batch.DismissAll(mixed);
+            batch.Update(mixed);
+            ExpectEqual(0, batch.Visible.Count, "DismissAll clears all at once");
+
+            // A serious problem whose notification expires after 120 s stays in the problem list while its cause lasts.
+            var activeView = new ClockOnly { NowSeconds = 9 * 3600 };
+            var activeProblem = new ResortProblem(ProblemLevel.Serious, "Lift #1 does not run", "It has no operator.", "Hire an operator.", 0, 5, 1000, ProblemList.NoOperator, new[] { 5UL });
+            activeView.Wrong = new List<ResortProblem> { activeProblem };
+            var activeEvents = new ResortEvents();
+            activeEvents.Update(activeView, new List<ResortProblem>());
+            activeView.NowSeconds += 60;
+            activeEvents.Update(activeView, ProblemList.Collect(activeView));
+            var activeFeed = new NotificationFeed(4);
+            activeFeed.Update(activeEvents.All);
+            ExpectEqual(1, activeFeed.Visible.Count, "serious problem raises a notification");
+            for (float s = 0; s < NotificationFeed.ProblemSeconds + 2; s += 1.0f)
+            {
+                activeFeed.Tick(1.0f);
+                activeFeed.Update(activeEvents.All);
+            }
+            ExpectEqual(0, activeFeed.Visible.Count, "the notification ages out after 120 s");
+            List<ResortProblem> stillListed = ProblemList.Collect(activeView);
+            ExpectEqual(1, stillListed.Count, "the problem stays in the problem list while its cause lasts");
+            ExpectEqual(ProblemList.NoOperator, stillListed[0].Cause, "same active problem remains listed");
         }
 
         // The owner's playtest of 2026-12-25: "Usually opens in about 60 days" of 1 November still stood there on 15 December,
@@ -1756,6 +1800,21 @@ namespace Kestrel.UI
             Expect(rows.Note(0, false, false, true, 9) == 7, "leaving the button and coming back is still the same press");
             rows.Note(1, true, false, false, null);
             Expect(rows.Note(1, false, false, true, 9) == null, "a row that was empty when pressed gives nothing");
+
+            // A message's cross lies on its line. Message 7 is pressed on the cross and 9 moves into its place.
+            var lines = new RowClicks<int>(1);
+            var onCross = new bool[1];
+            (int? Dismissed, int? Opened) Press(bool cross, bool line, bool down, bool closes, bool opens, int shown) =>
+                MessagesPanel.Press(lines, onCross, 0, cross, line, down, closes, opens, shown);
+            Press(true, false, true, false, false, 7);
+            Press(true, true, true, false, false, 9);
+            Expect(Press(false, false, false, true, true, 9) == (7, null), "the cross clears the message it was pressed on and opens none");
+            Press(true, false, true, false, false, 7);
+            Press(false, true, true, false, false, 9);
+            Expect(Press(false, false, false, false, true, 9) == (null, null), "begun on the cross and let go beside it does nothing");
+            Press(false, true, true, false, false, 7);
+            Press(false, true, true, false, false, 9);
+            Expect(Press(false, false, false, false, true, 9) == (null, 7), "beside the cross it opens the message that was pressed");
         }
 
         private static void AdvanceStopConditionsAndRefusalsAreInWords()

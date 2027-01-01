@@ -172,19 +172,20 @@ namespace Kestrel.UI
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly NotificationFeed m_Feed = new NotificationFeed(Newest);
-        private readonly Entity m_Root, m_Bell, m_Back;
+        private readonly Entity m_Root, m_Bell, m_Back, m_Clear;
         private readonly UIRectTransformComponent m_Rect;
         private readonly UIImageComponent m_BellIcon;
-        private readonly UITextComponent m_BellLabel, m_BackLabel;
-        private readonly ButtonClick m_BellClick, m_BackClick;
-        private readonly Entity[] m_Row = new Entity[Rows], m_Sign = new Entity[Rows], m_Bang = new Entity[Rows], m_Show = new Entity[Rows];
-        private readonly UIButtonComponent[] m_RowButton = new UIButtonComponent[Rows];
-        private readonly UIImageComponent[] m_Icon = new UIImageComponent[Rows];
+        private readonly UITextComponent m_BellLabel, m_BackLabel, m_ClearLabel;
+        private readonly ButtonClick m_BellClick, m_BackClick, m_ClearClick;
+        private readonly Entity[] m_Row = new Entity[Rows], m_Sign = new Entity[Rows], m_Bang = new Entity[Rows], m_Show = new Entity[Rows], m_Dismiss = new Entity[Rows];
+        private readonly UIButtonComponent[] m_RowButton = new UIButtonComponent[Rows], m_DismissButton = new UIButtonComponent[Rows];
+        private readonly UIImageComponent[] m_Icon = new UIImageComponent[Rows], m_DismissIcon = new UIImageComponent[Rows];
         private readonly UITextComponent[] m_BangText = new UITextComponent[Rows], m_Head = new UITextComponent[Rows], m_When = new UITextComponent[Rows],
                                            m_More = new UITextComponent[Rows], m_ShowLabel = new UITextComponent[Rows];
-        private readonly ButtonClick[] m_RowClicks = new ButtonClick[Rows], m_ShowClicks = new ButtonClick[Rows];
+        private readonly ButtonClick[] m_RowClicks = new ButtonClick[Rows], m_ShowClicks = new ButtonClick[Rows], m_DismissClicks = new ButtonClick[Rows];
         // By message: a new one moves the rows down, also while the button is held on one.
-        private readonly RowClicks<int> m_Presses = new RowClicks<int>(Rows), m_ShowPresses = new RowClicks<int>(Rows);
+        private readonly RowClicks<int> m_Presses = new RowClicks<int>(Rows);
+        private readonly bool[] m_OnCross = new bool[Rows];
 
         private readonly List<ResortNotification> m_Listed = new List<ResortNotification>();
         private readonly HashSet<int> m_Open = new HashSet<int>();
@@ -209,6 +210,9 @@ namespace Kestrel.UI
             m_Back = find("Feed Newest");
             m_BackClick = new ButtonClick(m_Back);
             m_BackLabel = Text("Feed Newest Label");
+            m_Clear = find("Feed Clear");
+            m_ClearClick = new ButtonClick(m_Clear);
+            m_ClearLabel = Text("Feed Clear Label");
             for (int i = 0; i < Rows; ++i)
             {
                 m_Row[i] = find($"Feed Row {i}");
@@ -224,13 +228,19 @@ namespace Kestrel.UI
                 m_Show[i] = find($"Feed Show {i}");
                 m_ShowLabel[i] = Text($"Feed Show Label {i}");
                 m_ShowClicks[i] = new ButtonClick(m_Show[i]);
+                m_Dismiss[i] = find($"Feed Dismiss {i}");
+                m_DismissButton[i] = m_Dismiss[i]?.GetComponent<UIButtonComponent>();
+                m_DismissIcon[i] = find($"Feed Dismiss Icon {i}")?.GetComponent<UIImageComponent>();
+                m_DismissClicks[i] = new ButtonClick(m_Dismiss[i]);
                 SetText(m_BangText[i], "!");
                 SetText(m_ShowLabel[i], "Show");
                 m_Visibility.SetShown(m_Row[i], false);
             }
             SetText(m_BackLabel, "Newest");
+            SetText(m_ClearLabel, "Clear all");
             m_Visibility.SetShown(m_Bell, false);
             m_Visibility.SetShown(m_Back, false);
+            m_Visibility.SetShown(m_Clear, false);
         }
 
         /// <summary>Whether older messages are shown.</summary>
@@ -264,12 +274,15 @@ namespace Kestrel.UI
                 KestrelChrome.Small(m_More[i], muted: false);
                 KestrelChrome.Control(m_Show[i]?.GetComponent<UIButtonComponent>());
                 KestrelChrome.Small(m_ShowLabel[i], muted: false);
+                KestrelChrome.IconButton(m_DismissButton[i]);
+                KestrelChrome.Icon(m_DismissIcon[i], "close", KestrelChrome.KnobInk);
                 KestrelChrome.Bang(m_Bang[i]?.GetComponent<UIPanelComponent>(), m_BangText[i]);
             }
-            foreach (Entity button in new[] { m_Bell, m_Back })
+            foreach (Entity button in new[] { m_Bell, m_Back, m_Clear })
                 KestrelChrome.Plate(button?.GetComponent<UIButtonComponent>());
             KestrelChrome.Strong(m_BellLabel);
             KestrelChrome.Strong(m_BackLabel);
+            KestrelChrome.Strong(m_ClearLabel);
             KestrelChrome.Icon(m_BellIcon, "bell", KestrelStyle.Text);
             ++m_Revision;
         }
@@ -283,20 +296,42 @@ namespace Kestrel.UI
                 ShowOlder();
             if (m_BackClick.Poll())
                 ShowNewest();
-            int? opened = null, pointed = null;
+            if (m_ClearClick.Poll())
+                DismissAll();
+            int? opened = null, pointed = null, dismissed = null;
             for (int i = 0; i < Rows; ++i)
             {
                 int? shown = i < m_Shown && i < m_Listed.Count ? m_Listed[i].Id : (int?)null;
-                opened = m_Presses.Poll(i, m_RowClicks[i], shown) ?? m_ShowPresses.Poll(i, m_ShowClicks[i], shown) ?? opened;
-                if (shown.HasValue && m_RowButton[i] != null && (m_RowButton[i].State == 1 || m_RowButton[i].State == 2))
+                bool closes = m_DismissClicks[i].Poll(), opens = m_RowClicks[i].Poll() | m_ShowClicks[i].Poll();
+                var (gone, seen) = Press(m_Presses, m_OnCross, i, m_DismissClicks[i].IsPressed, m_RowClicks[i].IsPressed || m_ShowClicks[i].IsPressed,
+                                         Input.IsMouseButtonDown(0), closes, opens, shown);
+                dismissed = gone ?? dismissed;
+                opened = seen ?? opened;
+                bool overRow = m_RowButton[i] != null && (m_RowButton[i].State == 1 || m_RowButton[i].State == 2);
+                bool overDismiss = m_DismissButton[i] != null && (m_DismissButton[i].State == 1 || m_DismissButton[i].State == 2);
+                if (shown.HasValue && (overRow || overDismiss))
                     pointed = shown;
             }
+            if (dismissed is int one)
+                Dismiss(one);
             if (keyed && m_From == Latest && m_Listed.Count > 0)
                 opened = opened ?? m_Listed[0].Id;
             Point(dt, pointed);
             // One nobody could see has not been read.
             m_Feed.Tick(m_From == Latest && pointed == null ? dt : 0, m_Shown);
             return opened;
+        }
+
+        /// <summary>One press on a line is for one message, the one that stood there when it began, and for one thing: begun on
+        /// the cross it clears, begun beside it it opens.</summary>
+        internal static (int? Dismissed, int? Opened) Press(RowClicks<int> presses, bool[] onCross, int row, bool cross, bool line,
+                                                            bool mouseDown, bool closes, bool opens, int? shown)
+        {
+            if (!presses.IsHeld(row))
+                onCross[row] = cross;
+            bool pressed = cross || line;
+            int? message = presses.Note(row, pressed, presses.IsHeld(row) && !pressed && mouseDown, onCross[row] ? closes : opens, shown);
+            return onCross[row] ? (message, (int?)null) : ((int?)null, message);
         }
 
         internal void Point(float dt, int? pointed)
@@ -317,6 +352,14 @@ namespace Kestrel.UI
         {
             m_Feed.Dismiss(id);
             m_Open.Remove(id);
+        }
+
+        public void DismissAll()
+        {
+            m_Feed.DismissAll(m_All);
+            m_From = Latest;
+            m_Open.Clear();
+            ++m_Revision;
         }
 
         // How many the bell has: all but those on the screen, or those older than them.
@@ -374,7 +417,7 @@ namespace Kestrel.UI
 
             float g = UiText.Growth, width = Math.Min(HudLayout.Grow(KestrelChrome.Px(340), 0.4f), room.Z - room.X);
             float tall = Math.Min(room.W - room.Y, HudLayout.Canvas.Y * (ShowsOlder ? 0.7f : 0.5f)), gap = KestrelChrome.Px(6);
-            float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0;
+            float bell = UiText.Line(m_BellLabel) + KestrelChrome.Px(12), y = 0, foot = FootHeight(width, bell);
             bool fits = width >= LeastWidth;
             m_Shown = 0;
             for (int i = 0; i < Rows; ++i)
@@ -382,14 +425,14 @@ namespace Kestrel.UI
                 bool on = fits && i == m_Shown && i < m_Listed.Count;
                 float height = on ? LayRow(i, y, width, g) : 0;
                 // The bell stands below them.
-                on &= y + height <= tall - bell - gap;
+                on &= y + height <= tall - foot - gap;
                 m_Visibility.SetShown(m_Row[i], on);
                 if (!on)
                     continue;
                 ++m_Shown;
                 y += height + gap;
             }
-            y += LayFoot(y, width, bell, fits && m_All.Count > 0 && y + bell <= tall);
+            y += LayFoot(y, width, bell, fits && m_All.Count > 0 && y + foot <= tall);
             var at = new Vector2(room.X, room.Y);
             var size = new Vector2(width, Math.Max(1, y));
             if (Math.Abs(m_Rect.AnchoredPosition.X - at.X) > 0.25f || Math.Abs(m_Rect.AnchoredPosition.Y - at.Y) > 0.25f)
@@ -406,7 +449,11 @@ namespace Kestrel.UI
         {
             ResortNotification message = m_Listed[i];
             float padX = KestrelChrome.Px(12), padY = KestrelChrome.Px(6), sign = KestrelChrome.Px(33) * g, between = KestrelChrome.Px(10);
-            float textX = padX + sign + between, when = UiText.Width(m_When[i]), room = width - textX - when - between - padX;
+            // What was already told is only read again: there is nothing to clear in it.
+            bool hasDismiss = m_Dismiss[i] != null && !ShowsOlder;
+            float dismiss = hasDismiss ? KestrelChrome.Px(28) * Math.Min(g, 2) : 0;
+            float dismissGap = hasDismiss ? KestrelChrome.Px(6) : 0;
+            float textX = padX + sign + between, when = UiText.Width(m_When[i]), room = Math.Max(40, width - textX - when - between - padX - dismiss - dismissGap);
             float line = UiText.Line(m_Head[i]), head = UiText.Wrap(m_Head[i], room), first = Math.Max(sign, head);
             float headY = padY + (head <= line * 1.5f ? (first - head) * 0.5f : 0), height = padY + first;
             m_Visibility.Place(m_Sign[i], new Vector2(padX, padY), new Vector2(sign, sign));
@@ -420,7 +467,15 @@ namespace Kestrel.UI
             if (m_BangText[i] != null)
                 m_BangText[i].FontSize = bang * 0.84f / g;
             m_Visibility.Place(m_Head[i]?.Entity, new Vector2(textX, headY), new Vector2(room, head));
-            m_Visibility.Place(m_When[i]?.Entity, new Vector2(width - padX - when, headY + (line - UiText.Line(m_When[i])) * 0.5f), new Vector2(when, UiText.Line(m_When[i])));
+            float whenX = width - padX - dismiss - dismissGap - when;
+            m_Visibility.Place(m_When[i]?.Entity, new Vector2(whenX, headY + (line - UiText.Line(m_When[i])) * 0.5f), new Vector2(when, UiText.Line(m_When[i])));
+            m_Visibility.SetShown(m_Dismiss[i], hasDismiss);
+            if (hasDismiss)
+            {
+                m_Visibility.Place(m_Dismiss[i], new Vector2(width - padX - dismiss, padY + (first - dismiss) * 0.5f), new Vector2(dismiss, dismiss));
+                float xIcon = dismiss * 0.55f;
+                m_Visibility.Place(m_DismissIcon[i]?.Entity, new Vector2((dismiss - xIcon) * 0.5f, (dismiss - xIcon) * 0.5f), new Vector2(xIcon, xIcon));
+            }
 
             bool open = IsOpen(message), shows = open && message.HasPlace;
             m_Visibility.SetShown(m_More[i]?.Entity, open);
@@ -448,34 +503,59 @@ namespace Kestrel.UI
             return height;
         }
 
-        // The bell with how many are older, and the way back from them.
+        // What the buttons under the lines need at most: side by side, or one under the other in large type.
+        private float FootHeight(float width, float height)
+        {
+            SetText(m_BellLabel, EarlierText(m_All.Count));
+            float pad = 2 * KestrelChrome.Px(14), between = KestrelChrome.Px(8);
+            float first = pad + UiText.Line(m_BellLabel) * 0.8f + between + UiText.Width(m_BellLabel);
+            float second = pad + UiText.Width(ShowsOlder ? m_BackLabel : m_ClearLabel);
+            return first + between + second <= width ? height : 2 * height + KestrelChrome.Px(6);
+        }
+
+        private static string EarlierText(int older) => $"{HudFormat.Number(older)} earlier";
+
+        // The bell with how many are older, and beside it Clear all, or the way back from the older ones.
         private float LayFoot(float y, float width, float height, bool room)
         {
             int older = Older();
-            bool bell = room && older > 0, back = room && ShowsOlder;
+            bool bell = room && older > 0, back = room && ShowsOlder, clear = room && m_Clear != null && m_Shown > 0 && !ShowsOlder;
             m_Visibility.SetShown(m_Bell, bell);
             m_Visibility.SetShown(m_Back, back);
-            float x = 0, padX = KestrelChrome.Px(14), between = KestrelChrome.Px(8);
+            m_Visibility.SetShown(m_Clear, clear);
+            float x = 0, rowY = y, padX = KestrelChrome.Px(14), between = KestrelChrome.Px(8), rowGap = KestrelChrome.Px(6);
+            void PlaceFoot(Entity button, float wide, Action<float, float> inner)
+            {
+                if (x > 0 && x + wide > width)
+                {
+                    x = 0;
+                    rowY += height + rowGap;
+                }
+                m_Visibility.Place(button, new Vector2(x, rowY), new Vector2(wide, height));
+                inner(x, rowY);
+                x += wide + between;
+            }
             if (bell)
             {
-                SetText(m_BellLabel, $"{HudFormat.Number(older)} earlier");
+                SetText(m_BellLabel, EarlierText(older));
                 float icon = UiText.Line(m_BellLabel) * 0.8f, words = UiText.Width(m_BellLabel), wide = 2 * padX + icon + between + words;
-                m_Visibility.Place(m_Bell, new Vector2(0, y), new Vector2(wide, height));
-                m_Visibility.Place(m_BellIcon?.Entity, new Vector2(padX, (height - icon) * 0.5f), new Vector2(icon, icon));
-                m_Visibility.Place(m_BellLabel?.Entity, new Vector2(padX + icon + between, 0), new Vector2(words, height));
-                x = wide + between;
+                PlaceFoot(m_Bell, wide, (_, __) =>
+                {
+                    m_Visibility.Place(m_BellIcon?.Entity, new Vector2(padX, (height - icon) * 0.5f), new Vector2(icon, icon));
+                    m_Visibility.Place(m_BellLabel?.Entity, new Vector2(padX + icon + between, 0), new Vector2(words, height));
+                });
             }
             if (back)
             {
                 float wide = UiText.Width(m_BackLabel) + 2 * padX;
-                // Under the bell where both do not fit.
-                bool below = x > 0 && x + wide > width;
-                m_Visibility.Place(m_Back, new Vector2(below ? 0 : x, below ? y + height + KestrelChrome.Px(6) : y), new Vector2(wide, height));
-                m_Visibility.Place(m_BackLabel?.Entity, Vector2.Zero, new Vector2(wide, height));
-                if (below)
-                    return 2 * height + KestrelChrome.Px(6);
+                PlaceFoot(m_Back, wide, (_, __) => m_Visibility.Place(m_BackLabel?.Entity, Vector2.Zero, new Vector2(wide, height)));
             }
-            return bell || back ? height : 0;
+            if (clear)
+            {
+                float wide = UiText.Width(m_ClearLabel) + 2 * padX;
+                PlaceFoot(m_Clear, wide, (_, __) => m_Visibility.Place(m_ClearLabel?.Entity, Vector2.Zero, new Vector2(wide, height)));
+            }
+            return bell || back || clear ? rowY - y + height : 0;
         }
 
         /// <summary>Whether the pointer is over a line or the bell; the gaps between them are the mountain's.</summary>
@@ -487,7 +567,9 @@ namespace Kestrel.UI
             for (int i = 0; i < m_Shown; ++i)
                 if (CanvasRect.Contains(m_Row[i], root, cursor, viewport, KestrelStyle.CanvasSize))
                     return true;
-            return CanvasRect.Contains(m_Bell, root, cursor, viewport, KestrelStyle.CanvasSize) || CanvasRect.Contains(m_Back, root, cursor, viewport, KestrelStyle.CanvasSize);
+            return CanvasRect.Contains(m_Bell, root, cursor, viewport, KestrelStyle.CanvasSize) ||
+                   CanvasRect.Contains(m_Back, root, cursor, viewport, KestrelStyle.CanvasSize) ||
+                   (m_Clear != null && CanvasRect.Contains(m_Clear, root, cursor, viewport, KestrelStyle.CanvasSize));
         }
 
         private static void SetText(UITextComponent text, string value)
