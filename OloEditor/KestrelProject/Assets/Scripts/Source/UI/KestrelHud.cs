@@ -168,7 +168,7 @@ namespace Kestrel.UI
                 bool passed = row?.Lifecycle == BuildingLifecycle.TestRun || row?.Lifecycle == BuildingLifecycle.Open;
                 string name = row?.Name ?? $"Lift #{test.Key}";
                 m_Events.Add(m_View.Date, passed ? NotificationKind.Good : NotificationKind.Warning,
-                             passed ? row.Lifecycle == BuildingLifecycle.TestRun ? $"{name} passed its test. Open it for guests." : $"{name} passed its test" : $"The test of {name} stopped. Start a new one.",
+                             passed ? row.Lifecycle == BuildingLifecycle.TestRun ? $"{name} passed its test. Open it for guests." : $"{name} passed its test and is now open." : $"The test of {name} stopped. Start a new one.",
                              building: row?.Id ?? 0, topic: MessageText.TopicOf(test.Key, m_View));
                 m_PresentedRevision = -1;
             }
@@ -219,6 +219,8 @@ namespace Kestrel.UI
             bool lift = route && m_BuildMode.Construction.IsLift(row.Id);
             // A ski school's two spare buttons set its price and its instructors (#1859).
             bool school = building && m_BuildMode.Construction.SkiSchool.Has(row.Id);
+            long extSeats = 0, extCost = 0;
+            bool extendable = building && !school && m_BuildMode.Construction.CanExtend(row.Id, out extSeats, out extCost);
             // Construction publishes on lifecycle and network changes. Clock
             // ticks alone change the countdown, but never the return graph.
             ulong liftId = lift ? row.Id : 0;
@@ -244,7 +246,7 @@ namespace Kestrel.UI
                 {
                     "Test" => lift,
                     "Return" => school || (lift && m_Return != 0),
-                    "Edit" => school || pausedTest,
+                    "Edit" => school || pausedTest || extendable,
                     _ => true
                 });
                 m_Visibility.SetShown(action.Entity, visible);
@@ -260,9 +262,10 @@ namespace Kestrel.UI
                 StyleRouteAction(key, row);
                 string label = key switch
                 {
-                    "Remove" => opened == 0 ? "Undo build" : "Demolish",
+                    "Remove" => opened == 0 ? "Undo build" : opened == 2 ? "Undo extension" : "Demolish",
                     "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
                     "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
+                    "Edit" when extendable => $"Extend to {extSeats} seats, {KestrelMoney.FormatMoney(extCost * 100)}",
                     "Edit" when pausedTest => "Start the clock",
                     "Return" => m_ReturnLabel,
                     "Close" when closed => "Closed",
@@ -277,11 +280,11 @@ namespace Kestrel.UI
             }
         }
 
-        // Before it opened for the first time taking it away gives the money back.
+        // Before it opened for the first time taking it away gives the money back, and so does a new extension.
         private static bool GivesMoneyBack(ulong id)
         {
             InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
-            return opened == 0;
+            return opened != 1;
         }
 
         private static string RemoveAction(ulong id) => GivesMoneyBack(id) ? "Undo" : "Demolish";
@@ -300,6 +303,11 @@ namespace Kestrel.UI
                 if ((key == "Return" || key == "Edit") && m_BuildMode?.Construction.SkiSchool.Has(id) == true)
                 {
                     m_BuildMode.RouteAction(key == "Return" ? "LessonPrice" : "Instructors", id);
+                    break;
+                }
+                if (key == "Edit" && m_BuildMode?.Construction.CanExtend(id, out _, out _) == true)
+                {
+                    m_BuildMode.RouteAction("Extend", id);
                     break;
                 }
                 if (key == "Edit" && m_BuildMode?.Construction.IsLift(id) == true)
@@ -860,6 +868,9 @@ namespace Kestrel.UI
 
         /// <summary>A lift being planned between two absolute places, for a visual evidence test.</summary>
         internal void PlanLift(string type, Vector2 bottom, Vector2 top) => m_BuildMode?.PlanLiftBetween(type, bottom, top);
+
+        /// <summary>Plans a building at an absolute place, for a visual evidence test.</summary>
+        internal void PlanBuilding(string type, Vector3 at, float distance) => m_BuildMode?.PlanBuilding(type, at, distance);
 
         /// <summary>Points the camera at a place, for a visual evidence test.</summary>
         internal void LookAt(Vector3 place, float distance) => m_BuildMode?.LookAt(place, distance);
@@ -1561,7 +1572,7 @@ namespace Kestrel.UI
                 // The published extents of a lift or a trail go round its whole line, across everything beside it.
                 if (m_BuildMode?.Construction.IsLift(building.Id) == true || m_BuildMode?.Construction.IsNamedTrail(building.Id) == true)
                     continue;
-                if (!RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance))
+                if (!RayTurnedBox(absoluteOrigin, direction, building.Center, building.Size, m_BuildMode?.Construction.HeadingOf(building.Id) ?? 0, out float distance))
                     continue;
                 if (m_BuildMode?.Construction.IsGroundWork(building.Id) == true)
                 {
@@ -1572,6 +1583,15 @@ namespace Kestrel.UI
                     (solid, solidAt) = (building.Id, distance);
             }
             return solid;
+        }
+
+        // The box of a building turned about the vertical axis: met in its own frame.
+        internal static bool RayTurnedBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, float heading, out float distance)
+        {
+            float c = (float)Math.Cos(heading), s = (float)Math.Sin(heading);
+            float x = origin.X - center.X, z = origin.Z - center.Z;
+            return RayBox(new Vector3(center.X + c * x - s * z, origin.Y, center.Z + s * x + c * z),
+                          new Vector3(c * direction.X - s * direction.Z, direction.Y, s * direction.X + c * direction.Z), center, size, out distance);
         }
 
         private static bool RayBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, out float distance)

@@ -351,7 +351,7 @@ namespace Kestrel::PisteNetwork
                 }
                 Place(m_Row, line);
                 quote.Problem = m_Draft.Lay(m_Scene, m_Row, m_Around, m_Ground, quote, false);
-                m_Draft.TakeBack(m_Row);
+                m_Draft.TakeBack(m_Scene, m_Row);
                 m_Row.Trail.Piste = m_Piste;
                 return quote;
             }

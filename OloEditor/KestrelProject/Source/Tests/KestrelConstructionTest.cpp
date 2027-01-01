@@ -101,13 +101,13 @@ namespace Kestrel::Tests
         ASSERT_EQ(Cash(*m_Scene), 1'000'000);
         Apply(*m_Scene, C::kPlace, Request());
         ASSERT_TRUE(C::QueryAvailability(*m_Scene, 1));
-        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
-        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green) << "a building is open once it is built";
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
         EXPECT_EQ(Cash(*m_Scene), 975'000);
         ExpectRefusal(*m_Scene, C::kTest, 1, "needs no test");
         EXPECT_EQ(Cash(*m_Scene), 975'000);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 1'000'000) << "a full construction refund before first opening";
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000) << "a full construction refund just after it was built";
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
@@ -138,10 +138,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(site.Records[0].Paid, 45'000);
         EXPECT_EQ(Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*m_Scene), C::kBook), Ledger::Account::FixedAssets), 45'000);
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
-        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
+        EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green) << "and so is its replacement";
         EXPECT_NE(site.Records[0].Asset, oldAsset);
         EXPECT_EQ(Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, oldAsset), nullptr);
-        EXPECT_EQ(Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, site.Records[0].Asset)->FirstDepreciationMonth, Ledger::kNoMonth);
+        EXPECT_NE(Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, site.Records[0].Asset)->FirstDepreciationMonth, Ledger::kNoMonth);
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "has been open");
         terrain->GetComponent<TransformComponent>().Translation.y = 8.0f;
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
         EXPECT_EQ(Cash(*m_Scene), 962'500) << "22,500 recovery and a 2,500 demolition expense";
@@ -153,7 +154,9 @@ namespace Kestrel::Tests
     TEST_F(KestrelConstruction, AQueuedConstructionPaymentWaitsForTheOutgoingMonthToClose)
     {
         SetupConstructionSite(*m_Scene);
-        Apply(*m_Scene, C::kPlace, Request());
+        // A piste: a building could no longer be undone at the end of the month.
+        Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Trail, "kestrel.work.trail", { { 30, 30 }, { 30, 80 } }, 2.0f));
+        const i64 afterPlacement = Cash(*m_Scene);
         auto& clock = *Clock::Find(*m_Scene);
         const u64 lastBoundaryInJanuary = 30 * kSecondsPerDay + Clock::ConfigOf(clock).LiftsCloseSecond;
         AdvanceTo(*m_Scene, lastBoundaryInJanuary, 0);
@@ -170,7 +173,7 @@ namespace Kestrel::Tests
         const auto outcome = m_Scene->GetGameState().Commands.GetOutcome(queued.Id);
         EXPECT_EQ(outcome.Status, GameCommandStatus::Refused);
         EXPECT_NE(outcome.Reason.find("books for last month"), std::string::npos) << outcome.Reason;
-        EXPECT_EQ(Cash(*m_Scene), 975'000);
+        EXPECT_EQ(Cash(*m_Scene), afterPlacement);
         ASSERT_NE(Ledger::Find(*m_Scene), nullptr);
         EXPECT_EQ(Ledger::FindBook(*Ledger::Find(*m_Scene), C::kBook)->ClosedThrough, kFirstMonth.ToIndex());
 
@@ -180,7 +183,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelConstruction, UndoOfAnUnopenedBuildingReversesOnlyTheOriginalCapexAcrossClosedMonths)
     {
-        SetupConstructionSite(*m_Scene);
+        SetupConstructionSite(*m_Scene).TestDurationSeconds = static_cast<u32>(90 * kSecondsPerDay); // after its test it would open
         Apply(*m_Scene, C::kPlace, Shaped(*m_Scene, C::Kind::Lift, "kestrel.lift.rope_tow", { { 60, 40 }, { 60, 120 } }, kLiftCorridor));
         const Ledger::Money paid = C::Find(*m_Scene)->Records[0].Paid;
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
@@ -401,6 +404,8 @@ namespace Kestrel::Tests
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request(30));
         Apply(*m_Scene, C::kPlace, Request(60));
+        // Closed and opened once: then it stays, however new it is. Opening what is open would change nothing.
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ 2 });
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
         ExpectRefusal(*m_Scene, C::kUndo, 2, "has been open");
 
@@ -791,7 +796,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(builtAt(1), 600u) << "published in Kestrel.ConstructionRecords";
         const auto& views = m_Scene->GetGameState().Views;
         ASSERT_EQ(views.GetColumn<u32>(C::kRecordsView, "Lifecycle").size(), 1u);
-        EXPECT_EQ(views.GetColumn<u32>(C::kRecordsView, "Lifecycle")[0], static_cast<u32>(C::Lifecycle::Red));
+        EXPECT_EQ(views.GetColumn<u32>(C::kRecordsView, "Lifecycle")[0], static_cast<u32>(C::Lifecycle::Green));
         EXPECT_EQ(views.GetColumn<u32>(C::kRecordsView, "Closures")[0], 0u);
         const auto resort = views.GetColumn<u64>(C::kSiteView, Ledger::kColumnResort);
         const auto owner = views.GetColumn<u64>(C::kSiteView, Ledger::kColumnOwner);
@@ -992,8 +997,7 @@ namespace Kestrel::Tests
         m_Scene->CreateEntityWithUUID(UUID(kSiteId + 1), "Weather").AddComponent<KestrelWeatherComponent>();
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request());
-        AdvanceTo(*m_Scene, 59 * day, 0); // First opening is in March.
-        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 59 * day, 0); // open, and wearing, since January
         const auto start = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(start.empty());
 
@@ -1024,9 +1028,9 @@ namespace Kestrel::Tests
             ASSERT_NE(ledger, nullptr);
             EXPECT_EQ(Ledger::FindBook(*ledger, C::kBook)->ClosedThrough, (Ledger::LedgerMonth{ 1950, 12 }.ToIndex()));
             for (u32 month = 1; month <= 12; ++month)
-                EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, { 1950, month }).PostingCount, month == 1 || month >= 3 ? (month == 1 ? 2u : 1u) : 0u);
-            EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1949).Depreciation, 208);
-            EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1950).Depreciation, 833);
+                EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, { 1950, month }).PostingCount, month == 1 ? 3u : 1u);
+            EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1949).Depreciation, 416);
+            EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1950).Depreciation, 834);
             EXPECT_EQ(Cash(*scene), 975'000);
             ASSERT_NE(Weather::Find(*scene), nullptr);
             EXPECT_EQ(Weather::Find(*scene)->DayStart, year);

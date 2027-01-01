@@ -53,10 +53,10 @@ namespace Kestrel
     // 25: names 1 (the player's names for lifts, pistes and buildings, #2286). 24 is
     //     another branch's.
     // 26: guests 6 (a guest's strength, #2358).
-    inline constexpr u32 kSaveVersion = 26;
+    // 27: construction 10 and guests 7 (a hut's extension, its own meals, who came past a stop, #2318).
+    inline constexpr u32 kSaveVersion = 27;
 
-    // The oldest version this build still reads. 25 lacks one number per guest, which has an
-    // honest value without it (rested), so the playtest saves of the end of 2026 go on. Set it
-    // to kSaveVersion with the next change that a block cannot read past.
-    inline constexpr u32 kOldestSaveVersion = 25;
+    // The oldest version this build still reads. Older saves lack construction 10, and the content they were made
+    // with had no price for a hut's extension, so they would be refused for their content too.
+    inline constexpr u32 kOldestSaveVersion = kSaveVersion;
 } // namespace Kestrel

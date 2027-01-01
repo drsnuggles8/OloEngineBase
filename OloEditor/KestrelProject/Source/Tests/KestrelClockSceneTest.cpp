@@ -291,40 +291,44 @@ namespace Kestrel::Tests
     TEST_F(KestrelClockScene, TheProductionListenerRegistryDeclaresItsOrderAndSchedulerChannels)
     {
         const auto listeners = Clock::ListenerRegistry();
-        ASSERT_EQ(listeners.size(), 8u);
+        ASSERT_EQ(listeners.size(), 9u);
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
         EXPECT_NE(listeners[0].CloseMonth, nullptr);
-        EXPECT_EQ(listeners[1].Name, "Weather");
+        EXPECT_EQ(listeners[1].Name, "Construction");
         EXPECT_EQ(listeners[1].CloseMonth, nullptr);
-        ASSERT_EQ(listeners[1].RngDomains.size(), 1u);
-        EXPECT_EQ(listeners[1].RngDomains.front(), RngDomain::Weather);
-        EXPECT_EQ(listeners[2].Name, "Lifts") << "after the ledger, whose month it posts into";
+        EXPECT_TRUE(listeners[1].RngDomains.empty());
+        EXPECT_EQ(listeners[2].Name, "Weather");
         EXPECT_EQ(listeners[2].CloseMonth, nullptr);
-        EXPECT_TRUE(listeners[2].RngDomains.empty()) << "the lift machine draws no random numbers";
-        EXPECT_EQ(listeners[3].Name, "Economy") << "before guests so midnight harvests returning guests and morning demand runs in the same tick";
+        ASSERT_EQ(listeners[2].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[2].RngDomains.front(), RngDomain::Weather);
+        EXPECT_EQ(listeners[3].Name, "Lifts") << "after the ledger, whose month it posts into";
         EXPECT_EQ(listeners[3].CloseMonth, nullptr);
-        ASSERT_EQ(listeners[3].RngDomains.size(), 1u);
-        EXPECT_EQ(listeners[3].RngDomains.front(), RngDomain::Economy);
-        EXPECT_EQ(listeners[4].Name, "Guests") << "after the lifts, whose tick it runs through and ends";
+        EXPECT_TRUE(listeners[3].RngDomains.empty()) << "the lift machine draws no random numbers";
+        EXPECT_EQ(listeners[4].Name, "Economy") << "before guests so midnight harvests returning guests and morning demand runs in the same tick";
         EXPECT_EQ(listeners[4].CloseMonth, nullptr);
         ASSERT_EQ(listeners[4].RngDomains.size(), 1u);
-        EXPECT_EQ(listeners[4].RngDomains.front(), RngDomain::Guests);
-        EXPECT_EQ(listeners[5].Name, "Patrol") << "after the guests, whose crashes it answers in the same tick, and whose midnight reads its day";
+        EXPECT_EQ(listeners[4].RngDomains.front(), RngDomain::Economy);
+        EXPECT_EQ(listeners[5].Name, "Guests") << "after the lifts, whose tick it runs through and ends";
         EXPECT_EQ(listeners[5].CloseMonth, nullptr);
-        EXPECT_TRUE(listeners[5].RngDomains.empty()) << "the ski patrol draws no random numbers";
-        EXPECT_EQ(listeners[6].Name, "SkiSchool") << "after the guests, whose lessons it posts in the same tick";
+        ASSERT_EQ(listeners[5].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[5].RngDomains.front(), RngDomain::Guests);
+        EXPECT_EQ(listeners[6].Name, "Patrol") << "after the guests, whose crashes it answers in the same tick, and whose midnight reads its day";
         EXPECT_EQ(listeners[6].CloseMonth, nullptr);
-        EXPECT_TRUE(listeners[6].RngDomains.empty()) << "lessons draw no random numbers";
-        EXPECT_EQ(listeners[7].Name, "Snowpack");
-        ASSERT_EQ(listeners[7].RngDomains.size(), 1u);
-        EXPECT_EQ(listeners[7].RngDomains.front(), RngDomain::Weather) << "the autumn before a new world draws the weather's days (#2169)";
+        EXPECT_TRUE(listeners[6].RngDomains.empty()) << "the ski patrol draws no random numbers";
+        EXPECT_EQ(listeners[7].Name, "SkiSchool") << "after the guests, whose lessons it posts in the same tick";
+        EXPECT_EQ(listeners[7].CloseMonth, nullptr);
+        EXPECT_TRUE(listeners[7].RngDomains.empty()) << "lessons draw no random numbers";
+        EXPECT_EQ(listeners[8].Name, "Snowpack");
+        ASSERT_EQ(listeners[8].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[8].RngDomains.front(), RngDomain::Weather) << "the autumn before a new world draws the weather's days (#2169)";
 
         const auto systems = GameModuleHost::GetActive()->GetSystems();
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
         ASSERT_NE(clock, systems.end());
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
                                      std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
+                                     "Kestrel.ConstructionState", // a lift opens when its test ends
                                      std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
                                      std::string(Lifts::kStateChannel), std::string(Economy::kStateChannel),
                                      Simulation::RngChannel(RngDomain::Economy), std::string(Guests::kStateChannel), std::string(Reputation::kStateChannel),

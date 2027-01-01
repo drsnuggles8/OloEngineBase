@@ -18,7 +18,7 @@ progression of returning guests.
 
 ## Switching it on
 
-Research *Ski school* (`kestrel.tech.ski_school`), place the building, test and open it. It starts with the
+Research *Ski school* (`kestrel.tech.ski_school`), place the building. It is open at once and starts with the
 content's default number of instructors. **Without an open school that has an instructor, nothing in the resort changes**:
 guests consider no lesson, no random number is drawn and no money moves
 (`KestrelSkiSchool.WithoutAStaffedSchoolTheGuestsDayIsUnchanged`). The First Descent and First Business labs
