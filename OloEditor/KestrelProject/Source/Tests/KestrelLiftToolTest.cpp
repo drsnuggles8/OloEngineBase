@@ -4218,6 +4218,8 @@ namespace Kestrel::Tests
     TEST_F(KestrelLiftTool, ALongQueueStandsOnTheSnowToItsEnd)
     {
         auto& scene = *m_Scene;
+        // Room is made for some 250 people (kQueueRoom). Far more than that, as nobody ever waits, go straight on however
+        // far that is, and here off the land.
         // It falls all the way to the edge of the land, 201 m behind the station: past the
         // 128 m that are read at first, and not on the two-metre grid.
         auto& site = StartSite(scene, true, 5'000'000, 256.0f, [](f32, f32 z)

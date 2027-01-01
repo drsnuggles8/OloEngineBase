@@ -1865,6 +1865,7 @@ namespace Kestrel::ValleyVisuals
                 const f32 along = std::clamp(front - static_cast<f32>(i) * kConvoyGap, kHiddenAt, last);
                 Coach coach;
                 coach.Run = run.At;
+                coach.Leaves = run.Leaves;
                 coach.Index = i;
                 coach.Of = count;
                 PutAt(world, along, coach);
@@ -2022,12 +2023,15 @@ namespace Kestrel::ValleyVisuals
         constexpr f32 kMaxResumeSpeed = 14.0f;
         constexpr f32 kCoachHalfWidth = 2.0f; // 1.35 m coach half-width + person clearance
         constexpr f32 kStopBuffer = 2.2f;     // stop this far in front of a person on the road
+        constexpr f64 kLateStands = Arrival::Tuning::kAlightSeconds + 15.0;
         // Back in time everything is where the timetable has it. However far forward, one that was held was still there.
         if (world.CoachAt < 0.0 || now < world.CoachAt)
         {
             world.CoachesWere.Reset();
+            world.Aboard.clear();
             world.CoachAt = now;
         }
+        const f64 before = world.CoachAt;
         const f32 step = kMaxResumeSpeed * static_cast<f32>(now - world.CoachAt);
         world.CoachAt = now;
 
@@ -2069,39 +2073,61 @@ namespace Kestrel::ValleyVisuals
             const auto found = std::ranges::find_if(world.CoachesWere, [&](const Coach& other)
                                                     { return other.Run == coach.Run && other.Index == coach.Index; });
             const Coach* was = found == world.CoachesWere.end() ? nullptr : &*found;
-            const f32 timetable = coach.Along;
-            const bool atStop = static_cast<f64>(coach.Run) <= now && timetable <= world.StandsAt + 0.01f;
-            f32 along = timetable;
-            // One that was held is still on its way when by the timetable it stands at the stop or has gone: it drives there,
-            // it does not appear there.
-            if (was ? timetable > was->Along : !coach.Hidden && coach.Door <= 0.01f && std::abs(timetable - world.StandsAt) > 0.5f)
+            const f32 timetable = coach.Along, stop = std::clamp(world.StandsAt - static_cast<f32>(coach.Index) * kConvoyGap, kHiddenAt, last);
+            const auto at = static_cast<f64>(coach.Run);
+            // As far as `goal`, behind the one ahead and before whoever is on the road. Nobody pushes it back.
+            const auto onTo = [&](f32 from, f32 goal)
             {
-                if (was)
-                    along = std::min(along, was->Along + step);
                 if (front && front->first == coach.Run)
-                    along = std::min(along, front->second - kConvoyGap);
+                    goal = std::min(goal, front->second - kConvoyGap);
                 // From its middle on: whoever is beside its back does not stop it.
-                const f32 from = was ? was->Along : std::max(kHiddenAt, timetable - 40.0f);
-                if (const auto blocker = firstBlocker(from, std::min(last, along + kHalfCoach + kStopBuffer)))
-                    along = std::min(along, *blocker - kHalfCoach - kStopBuffer);
-                // And nobody pushes it back.
-                along = std::clamp(was ? std::max(along, was->Along) : along, kHiddenAt, last);
+                if (const auto blocker = goal > from ? firstBlocker(from, std::min(last, goal + kHalfCoach + kStopBuffer)) : std::nullopt)
+                    goal = std::min(goal, *blocker - kHalfCoach - kStopBuffer);
+                return std::max(from, goal);
+            };
+            coach.Came = was && was->Came;
+            coach.Delay = was ? was->Delay : 0.0;
+            f64 departs = static_cast<f64>(coach.Leaves);
+            f32 along = timetable;
+            if (!was || (!was->Late && coach.Delay <= 0.0))
+            {
+                // On time so far.
+                if (was)
+                    along = onTo(was->Along, timetable);
+                else if (!coach.Hidden && std::abs(timetable - stop) > 0.5f)
+                    along = onTo(std::max(kHiddenAt, timetable - 40.0f), timetable);
+                coach.Came |= now >= at && along >= stop - 0.01f;
+            }
+            else
+            {
+                // It drives on from where it was held, stops however late it is, and stands until everybody is out.
+                along = was->Along;
+                f64 then = before;
+                if (!coach.Came)
+                {
+                    along = onTo(along, std::min(along + step, now < at ? std::min(timetable, stop) : stop));
+                    if (now >= at && along >= stop - 0.01f)
+                    {
+                        then = std::clamp(before + static_cast<f64>((stop - was->Along) / kMaxResumeSpeed), std::min(std::max(at, before), now), now);
+                        coach.Came = true;
+                        coach.Delay = then - at;
+                    }
+                }
+                if (coach.Delay > 0.0)
+                    departs = std::max(departs, at + coach.Delay + kLateStands);
+                if (coach.Came && now > departs)
+                    along = onTo(along, std::min(timetable, along + kMaxResumeSpeed * static_cast<f32>(now - std::max(then, departs))));
             }
             front = { coach.Run, along };
-            const bool late = timetable - along > 0.01f;
-            coach.Inbound = late && atStop;
-            coach.Delay = was ? was->Delay : 0.0;
-            if (was && was->Inbound && !coach.Inbound)
-                coach.Delay = now - static_cast<f64>(coach.Run);
+            coach.Late = timetable - along > 0.01f;
+            coach.Inbound = !coach.Came && now >= at;
             // Its door opens when it is there.
-            if (late)
+            if (coach.Delay > 0.0)
+                coach.Door = Ease(static_cast<f32>(now - at - coach.Delay - 1.0) / 1.5f) * Ease(static_cast<f32>(departs - 0.2 - now) / 1.5f);
+            else if (coach.Late)
                 coach.Door = 0.0f;
-            else if (coach.Delay > 0.0 && atStop)
-                coach.Door = std::min(coach.Door, Ease(static_cast<f32>(now - static_cast<f64>(coach.Run) - coach.Delay - 1.0) / 1.5f));
             if (std::abs(along - timetable) > 1e-4f)
-            {
                 PutAt(world, along, coach);
-            }
         };
         for (Coach& coach : coaches)
             drive(coach);
@@ -2109,17 +2135,19 @@ namespace Kestrel::ValleyVisuals
         const i32 timetabled = coaches.Num();
         for (const Coach& was : world.CoachesWere)
         {
-            if (was.Hidden || std::any_of(coaches.GetData(), coaches.GetData() + timetabled, [&](const Coach& coach)
-                                          { return coach.Run == was.Run; }))
+            if ((was.Hidden && (was.Came || !was.Late)) || std::any_of(coaches.GetData(), coaches.GetData() + timetabled, [&](const Coach& coach)
+                                                                       { return coach.Run == was.Run; }))
                 continue;
             Coach coach = was;
             coach.Along = last;
             drive(coach);
-            if (!coach.Hidden)
+            if (!coach.Hidden || !coach.Came)
                 coaches.Add(coach);
         }
         world.CoachesWere.Reset();
         world.CoachesWere.Append(coaches);
+        std::erase_if(world.Aboard, [&](const auto& one)
+                      { return std::ranges::find(coaches, one.second.first, &Coach::Run) == coaches.end(); });
     }
 
     f32 OffRoad(const World& world, const glm::vec3& at)
@@ -2161,6 +2189,23 @@ namespace Kestrel::ValleyVisuals
             figure.Up = PlatformUp(world);
             return figure;
         };
+        // Somebody whose coach was late comes out of it when it is there, and sets off from it then, whatever is
+        // next in the simulation by that time.
+        f64 setsOff = begin;
+        if (const auto aboard = guest.About == Errand::Skis ? world.Aboard.end() : world.Aboard.find(guest.Id); aboard != world.Aboard.end())
+        {
+            if (const Coach* coach = CoachOf(seen.Coaches, aboard->second.first, guest.Id))
+            {
+                const Spot spot = PlatformSpot(world, guest.Id);
+                const f64 gets = static_cast<f64>(coach->Run) + aboard->second.second + coach->Delay, takes = WithTheCoachTakes(world, *coach, guest.Id, spot);
+                if (coach->Inbound || now < gets)
+                    return std::nullopt;
+                if (now < gets + takes)
+                    return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, now - gets, takes));
+                setsOff = std::max(begin, gets + takes);
+            }
+        }
+        const bool late = setsOff > begin;
         switch (guest.About)
         {
             case Errand::Skis:
@@ -2173,11 +2218,14 @@ namespace Kestrel::ValleyVisuals
                 const Coach* coach = CoachOf(seen.Coaches, run, guest.Id);
                 if (!coach)
                     return leaning({ spot, Look::Carry });
-                // Still inside, also while the coach is late. Then they have less time.
+                // Still inside, also while the coach is late. Then they take the time they need, and set off later.
                 const f64 gets = begin + coach->Delay;
+                if (coach->Inbound || coach->Delay > 0.0)
+                    world.Aboard.insert_or_assign(guest.Id, std::pair{ run, begin - static_cast<f64>(run) });
                 if (coach->Inbound || now < gets)
                     return std::nullopt;
-                return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, now - gets, std::max(0.85 * (until - gets), 1.0)));
+                return leaning(*WithTheCoach(world, *coach, guest.Id, spot, false, now - gets,
+                                             coach->Delay > 0.0 ? WithTheCoachTakes(world, *coach, guest.Id, spot) : std::max(0.85 * (until - gets), 1.0)));
             }
             case Errand::Paying:
                 return Figure{ OfficeSpot(world, guest.Where, guest.Id), Look::Carry };
@@ -2206,7 +2254,8 @@ namespace Kestrel::ValleyVisuals
                     takes = WithTheCoachTakes(world, *coach, guest.Id, spot);
                 }
                 const f64 latest = leaves - std::max(kBoardUntil, takes + 3.0);
-                const f64 boards = std::max(begin, std::min(turn, latest)); // not before it is there
+                // Not before it is there, nor before the coach is.
+                const f64 boards = std::max({ begin, std::min(turn, latest), coach->Delay > 0.0 ? static_cast<f64>(run->At) + coach->Delay + 3.0 : 0.0 });
                 if (now < boards)
                     return leaning({ spot, Look::Carry });
                 // In its seat before the coach moves, however late it came.
@@ -2234,15 +2283,17 @@ namespace Kestrel::ValleyVisuals
         const f32 before = besides(guest.Where, track.Points[0]), after = besides(guest.Destination, track.Points.Last());
         const f32 length = before + track.Length() + after;
         // At the lift the skis are put on before the way is over, and taken off before it begins.
-        const f64 dresses = brought || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
+        const f64 dresses = brought || late || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
         const bool putsOn = guest.About == Errand::Station && dresses > 0.0, takesOff = guest.About == Errand::Home && dresses > 0.0;
         if (putsOn && now >= until - dresses)
             return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
         if (takesOff && now < begin + dresses)
             return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
-        const f64 sets = begin + (takesOff ? dresses : 0.0), arrives = until - (putsOn ? dresses : 0.0);
+        const f64 sets = setsOff + (takesOff ? dresses : 0.0), arrives = until - (putsOn ? dresses : 0.0);
         const f32 share = static_cast<f32>(std::clamp((now - sets) / std::max(arrives - sets, 0.01), 0.0, 1.0));
-        const f32 distance = share * length;
+        // Late, it hurries, but no more than that: the rest of the way is not seen.
+        constexpr f32 kHurries = 3.0f;
+        const f32 distance = late ? std::min(share * length, kHurries * static_cast<f32>(std::max(now - sets, 0.0))) : share * length;
         if (guest.Act == Activity::Brought)
         {
             const auto at = track.At(distance);
