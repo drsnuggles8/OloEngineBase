@@ -27,6 +27,9 @@ layout(local_size_x = 16, local_size_y = 16, local_size_z = 1) in;
 
 #define OLO_SPA_TILE_SIZE   16
 #define OLO_SPA_MAX_PROXIES 128
+// Mirror AmbientOccluders::kMaxBoxes and kReachPerHeight.
+#define OLO_SPA_MAX_BOXES   256
+#define OLO_SPA_REACH       1.25
 #define OLO_SPA_PI          3.14159265358979
 // Mirrors SphereProxyAO::kSelfOcclusionFadeWidth.
 #define OLO_SPA_SELF_FADE   0.15
@@ -67,6 +70,11 @@ layout(std140, binding = 64) uniform SphereProxyAOParams
     // x = the accumulated-occlusion ceiling, yzw reserved. After the array, for
     // the reason the C++ mirror gives.
     vec4 u_CombineParams;
+
+    // What stands on the ground under a closed sky (#2359): x = live boxes, y = how closed the sky
+    // is [0,1]. Three vec4 a box in view space, as AmbientOccluders::Packed has them.
+    vec4 u_BoxParams;
+    vec4 u_Boxes[3 * OLO_SPA_MAX_BOXES];
 };
 
 #include "../include/BindlessHeap.glsl"
@@ -107,10 +115,12 @@ layout(binding = 2) uniform sampler2D u_SceneNormals; // octahedral-encoded norm
 // shading loop pays a bit test per candidate instead of an indirection.
 // ---------------------------------------------------------------------------
 #define OLO_SPA_MASK_WORDS (OLO_SPA_MAX_PROXIES / 32)
+#define OLO_SPA_BOX_WORDS  (OLO_SPA_MAX_BOXES / 32)
 
 shared uint s_TileMinDepthBits;
 shared uint s_TileMaxDepthBits;
 shared uint s_TileProxyMask[OLO_SPA_MASK_WORDS];
+shared uint s_TileBoxMask[OLO_SPA_BOX_WORDS];
 
 // ---------------------------------------------------------------------------
 // Octahedral decode — must match the encoder in the forward/G-Buffer shaders.
@@ -233,6 +243,75 @@ float ProxyOcclusion(vec3 position, vec3 normal, vec4 sphere, float influenceSca
     return SphereOcclusion(position, normal, sphere) * fade * window;
 }
 
+// The integral of one edge of a polygon over the cosine-weighted hemisphere, divided by 2 pi
+// (Heitz et al. 2016). TEXTUAL MIRROR of AmbientOccluders::EdgeIntegral.
+float EdgeIntegral(vec3 a, vec3 b, vec3 normal)
+{
+    float x = dot(a, b);
+    float y = abs(x);
+    float v = (0.8543985 + (0.4965155 + 0.0145206 * y) * y) / (3.4175940 + (4.1616724 + y) * y);
+    float k = x > 0.0 ? v : 0.5 * inversesqrt(max(1.0 - x * x, 1e-7)) - v;
+    return dot(cross(a, b), normal) * k;
+}
+
+// The share of the hemisphere over `normal` that a solid box hides; everything in the box's own
+// axes. TEXTUAL MIRROR of AmbientOccluders::BoxOcclusion.
+float BoxOcclusion(vec3 position, vec3 normal, vec3 halfSize)
+{
+    float hidden = 0.0;
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        if (abs(position[axis]) <= halfSize[axis])
+            continue;
+        int u = (axis + 1) % 3;
+        int w = (axis + 2) % 3;
+        vec3 corner[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            vec3 at;
+            at[axis] = position[axis] > 0.0 ? halfSize[axis] : -halfSize[axis];
+            at[u] = (i == 1 || i == 2) ? halfSize[u] : -halfSize[u];
+            at[w] = i >= 2 ? halfSize[w] : -halfSize[w];
+            at -= position;
+            at += normal * (max(-dot(at, normal), 0.0) + 1e-4);
+            corner[i] = normalize(at);
+        }
+        float face = 0.0;
+        for (int i = 0; i < 4; ++i)
+            face += EdgeIntegral(corner[i], corner[(i + 1) & 3], normal);
+        hidden += abs(face);
+    }
+    return clamp(hidden, 0.0, 1.0);
+}
+
+// The share of the sky that box `index` takes from a receiver (view space).
+float BoxShade(uint index, vec3 position, vec3 normal)
+{
+    vec4 centerDensity = u_Boxes[3u * index];
+    vec4 axisXHeight = u_Boxes[3u * index + 1u];
+    vec4 axisZ = u_Boxes[3u * index + 2u];
+    vec3 halfSize = vec3(axisXHeight.w, length(axisXHeight.xyz), axisZ.w);
+    vec3 axisX = axisXHeight.xyz / halfSize.y;
+    mat3 toBox = transpose(mat3(axisX, cross(axisZ.xyz, axisX), axisZ.xyz));
+    vec3 p = toBox * (position - centerDensity.xyz);
+    vec3 n = toBox * normal;
+
+    vec3 outside = max(abs(p) - halfSize, vec3(0.0));
+    // AmbientOccluders::Reach.
+    float t = clamp((length(outside) / (2.0 * halfSize.y * OLO_SPA_REACH) - 0.3) / 0.7, 0.0, 1.0);
+    float shade = centerDensity.w * (1.0 - t * t * (3.0 - 2.0 * t));
+    if (shade <= 0.0)
+        return 0.0;
+    if (outside.x + outside.z <= 0.0)
+    {
+        // Between the feet of a mast: the ground there looks up into it, as far as it lets light
+        // through at all. Inside a house are its own floors, which this says nothing about.
+        shade *= (1.0 - centerDensity.w) * (1.0 - smoothstep(0.5, 1.5, p.y + halfSize.y));
+        p.y = min(p.y, -halfSize.y - 0.3);
+    }
+    return shade * BoxOcclusion(p, n, halfSize);
+}
+
 // Squared distance from a point to an axis-aligned box.
 float PointBoxDistanceSq(vec3 p, vec3 boxMin, vec3 boxMax)
 {
@@ -254,6 +333,8 @@ void main()
     }
     if (gl_LocalInvocationIndex < uint(OLO_SPA_MASK_WORDS))
         s_TileProxyMask[gl_LocalInvocationIndex] = 0u;
+    if (gl_LocalInvocationIndex < uint(OLO_SPA_BOX_WORDS))
+        s_TileBoxMask[gl_LocalInvocationIndex] = 0u;
     barrier();
 
     // ---- 1. This pixel's depth, and the tile's depth range ------------------
@@ -322,6 +403,14 @@ void main()
                 atomicOr(s_TileProxyMask[i >> 5u], 1u << (i & 31u));
             }
         }
+        uint boxCount = min(uint(max(u_BoxParams.x, 0.0)), uint(OLO_SPA_MAX_BOXES));
+        for (uint i = gl_LocalInvocationIndex; i < boxCount; i += gl_WorkGroupSize.x * gl_WorkGroupSize.y)
+        {
+            float halfHeight = length(u_Boxes[3u * i + 1u].xyz);
+            float reach = length(vec3(u_Boxes[3u * i + 1u].w, halfHeight, u_Boxes[3u * i + 2u].w)) + 2.0 * halfHeight * OLO_SPA_REACH;
+            if (PointBoxDistanceSq(u_Boxes[3u * i].xyz, boxMin, boxMax) <= reach * reach)
+                atomicOr(s_TileBoxMask[i >> 5u], 1u << (i & 31u));
+        }
     }
     barrier();
 
@@ -347,9 +436,13 @@ void main()
     uint binnedWords = 0u;
     for (uint w = 0u; w < uint(OLO_SPA_MASK_WORDS); ++w)
         binnedWords |= s_TileProxyMask[w];
+    uint boxWords = 0u;
+    for (uint w = 0u; w < uint(OLO_SPA_BOX_WORDS); ++w)
+        boxWords |= s_TileBoxMask[w];
 
     float visibility = 1.0;
-    if (binnedWords != 0u)
+    float openSky = 1.0;
+    if ((binnedWords | boxWords) != 0u)
     {
         vec2 pixelSize = vec2(1.0) / vec2(float(u_ScreenWidth), float(u_ScreenHeight));
         vec2 normalizedScreenPos = (vec2(pixCoord) + 0.5) * pixelSize;
@@ -380,6 +473,13 @@ void main()
         // a lone occluder's answer exactly as the integral computed it.
         float maxOcclusion = clamp(u_CombineParams.x, 0.0, 1.0);
         visibility = clamp(visibility, 1.0 - maxOcclusion, 1.0);
+
+        for (uint w = 0u; w < uint(OLO_SPA_BOX_WORDS); ++w)
+        {
+            for (uint left = s_TileBoxMask[w]; left != 0u; left &= left - 1u)
+                openSky *= 1.0 - BoxShade(32u * w + uint(findLSB(left)), viewPos, normal);
+        }
+        openSky = mix(1.0, openSky, clamp(u_BoxParams.y, 0.0, 1.0));
     }
 
     float proxyTerm = mix(1.0, visibility, clamp(u_Strength, 0.0, 1.0));
@@ -387,5 +487,6 @@ void main()
     // Debug view writes the proxy term alone, so an evidence capture shows what
     // this pass contributes rather than what GTAO already had.
     float ao = (u_DebugView != 0) ? 1.0 : imageLoad(o_AOTerm, pixCoord).r;
-    imageStore(o_AOTerm, pixCoord, vec4(clamp(ao * proxyTerm, 0.0, 1.0), 0.0, 0.0, 0.0));
+    // The screen-space pass sees the foot of the same wall: the lower of the two holds.
+    imageStore(o_AOTerm, pixCoord, vec4(clamp(min(ao * proxyTerm, openSky), 0.0, 1.0), 0.0, 0.0, 0.0));
 }

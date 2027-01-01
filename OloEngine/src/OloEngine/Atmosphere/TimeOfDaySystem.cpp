@@ -146,6 +146,7 @@ namespace OloEngine
         // runs on the render path in Edit and Play alike, so this also clears what a
         // clock left behind when it is disabled or removed.
         Renderer3D::SetFogLowSun(0.0f);
+        Renderer3D::SetOvercast(0.0f, glm::vec3(0.0f, 1.0f, 0.0f));
 
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
@@ -171,7 +172,12 @@ namespace OloEngine
             Renderer3D::SetFogLowSun(Ephemeris::LowSunShare(state.SunElevationRadians));
 
             // Weather director's global sun dimming (cloud cover), if present.
-            const f32 dimFactor = 1.0f - GatherCloudCover(scene);
+            const f32 cover = GatherCloudCover(scene);
+            const f32 dimFactor = 1.0f - cover;
+            // Behind a closed cover the sky is brightest round the sun, high up however low that stands.
+            const glm::vec2 towards(state.SunDirection.x, state.SunDirection.z);
+            const glm::vec2 way = glm::dot(towards, towards) > 1e-6f ? glm::normalize(towards) * std::min(glm::length(towards), 0.8f) : glm::vec2(0.0f);
+            Renderer3D::SetOvercast(glm::smoothstep(0.2f, 0.8f, cover), glm::vec3(way.x, std::sqrt(1.0f - glm::dot(way, way)), way.y));
 
             // Sun vs moon: whichever contributes more light drives the single
             // directional light this frame. Both ramp to ~0 through the

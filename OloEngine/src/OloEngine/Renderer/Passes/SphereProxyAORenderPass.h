@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/AmbientOccluder.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
@@ -52,6 +53,10 @@ namespace OloEngine
     // proxy — which is the entire feature — and it is not gated on shadow
     // casting, so an artist turning a shadow off does not silently turn the
     // occlusion off with it. The shadow-caster list has only the first of those.
+    //
+    // A second kind of occluder comes from the scene itself (#2359): boxes for what stands on the
+    // ground (AmbientOccluder). Their shade belongs to a closed sky and is NOT multiplied in:
+    // the screen-space pass sees the foot of the same wall, so the lower of the two holds.
     //
     // It inherits that funnel's own filters: static opaque geometry only. A
     // skinned character contributes no proxy, and a transparent one contributes
@@ -112,6 +117,10 @@ namespace OloEngine
         // refilled at the next BeginScene, long before this pass executes.
         void SetProxySourceBounds(std::span<const BoundingBox> bounds);
 
+        // What a scene says stands on the ground, in its own space, and how closed the sky is that
+        // it hides (#2359). Copied, as above. `closed` 0 leaves AOBuffer as it was.
+        void SetOccluders(std::span<const AmbientOccluder> boxes, f32 closed);
+
         [[nodiscard]] bool IsReadyForExecution() const noexcept override
         {
             return m_Shader && m_Shader->IsValid() && m_Width > 0u && m_Height > 0u;
@@ -142,6 +151,9 @@ namespace OloEngine
 
         std::vector<BoundingBox> m_SourceBounds;
         std::vector<SphereProxyAO::Proxy> m_Proxies;
+        std::vector<AmbientOccluder> m_Occluders;
+        std::vector<AmbientOccluders::Packed> m_Boxes;
+        f32 m_Closed = 0.0f;
 
         RGTextureHandle m_SelectedSceneDepthTexture{};
         RGTextureHandle m_SelectedSceneNormalsTexture{};

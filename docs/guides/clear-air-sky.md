@@ -93,6 +93,22 @@ clouds' underside, which returns three fifths of it: with a ground of 0.6 the da
 again and the horizon has half the light of the sky overhead instead of a third. Fog and falling snow
 under a closed cover take the mean of clouds and land, not the strip of sky behind them.
 
+### The soft shade under a closed sky
+
+Under closed clouds only this light reaches the ground, so only what hides the sky shades it (#2359).
+`Renderer3D::GetOvercast` says how closed the sky is, 0 below a cover of 0.2 and 1 from 0.8
+(`TimeOfDaySystem::Apply` sets it every frame). Everything below is multiplied by it: a sunny day is
+drawn as if none of it existed. `Renderer3D::SetClosedSkyShade(0)` switches it off for a comparison.
+
+| What | Where |
+|---|---|
+| Houses, masts and people take their part of the sky from the ground round them, as boxes integrated in closed form | `Scene::SetAmbientOccluders`, `AmbientOccluder.h`, drawn by `SphereProxyAORenderPass`. A game hands them over each frame; the 256 largest in the picture count, and each fades before it is left out. No depth buffer, so the shade is smooth and stays when the camera moves |
+| Trees, and everything nobody handed over | `GTAO.comp`'s wide steps, 9 m (`GTAOWideRadius`, quality tier Medium and up), and the forest's own shade on its ground (`oloTerrainApplyStandShade`) |
+| The shape of a snow slope | `oloTerrainOvercastShape`: a closed sky is brightest round the sun behind it, which the baked irradiance leaves out. Level snow keeps its light, what turns away from there loses some |
+| Snow does not wash the shade out | the light that bounces back into it is that of dark trees and walls, not of snow (`bounceAlbedo` in `Terrain_PBR.glsl` and `DeferredLightingShared.glsl`), and a little blue |
+
+GTAO and the boxes both see the foot of a wall, so the darker of the two holds; they are not multiplied.
+
 ## Evening and night
 
 The light falls by a factor of several thousand between a sun at 10° and the first stars, and the

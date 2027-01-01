@@ -1,0 +1,172 @@
+#include "OloEnginePCH.h"
+#include <gtest/gtest.h>
+
+// OLO_TEST_LAYER: shaderpipe
+
+// What stands on the snow hides part of a closed sky from it (#2359): the box integral against a brute-force
+// one, which boxes are worth drawing, and that the shader has the same numbers. What it looks like:
+// KestrelCloudyShade.MeasureAndVerifyCloudySnowShade.
+
+#include "OloEngine/Renderer/AmbientOccluder.h"
+#include "OloEngine/Renderer/ShaderBindingLayout.h"
+
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <numbers>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace OloEngine;
+
+namespace
+{
+    // The share of cosine-weighted directions over `normal` that meet the box.
+    f32 Traced(const glm::vec3& position, const glm::vec3& normal, const glm::vec3& half)
+    {
+        const glm::vec3 side = glm::normalize(glm::cross(normal, std::abs(normal.x) < 0.9f ? glm::vec3(1, 0, 0) : glm::vec3(0, 0, 1)));
+        const glm::vec3 other = glm::cross(normal, side);
+        constexpr u32 kRays = 400;
+        u32 met = 0;
+        for (u32 i = 0; i < kRays; ++i)
+        {
+            for (u32 j = 0; j < kRays; ++j)
+            {
+                const f32 r = std::sqrt((static_cast<f32>(i) + 0.5f) / kRays);
+                const f32 turn = 2.0f * std::numbers::pi_v<f32> * (static_cast<f32>(j) + 0.5f) / kRays;
+                const glm::vec3 way = side * (r * std::cos(turn)) + other * (r * std::sin(turn)) + normal * std::sqrt(1.0f - r * r);
+                f32 near = 0.0f;
+                f32 far = 1e9f;
+                for (i32 axis = 0; axis < 3; ++axis)
+                {
+                    const f32 inverse = 1.0f / (std::abs(way[axis]) > 1e-9f ? way[axis] : 1e-9f);
+                    const f32 a = (-half[axis] - position[axis]) * inverse;
+                    const f32 b = (half[axis] - position[axis]) * inverse;
+                    near = std::max(near, std::min(a, b));
+                    far = std::min(far, std::max(a, b));
+                }
+                met += near < far ? 1u : 0u;
+            }
+        }
+        return static_cast<f32>(met) / static_cast<f32>(kRays * kRays);
+    }
+
+    std::string ShaderSource()
+    {
+        for (const char* path : { "OloEditor/assets/shaders/compute/SphereProxyAO.comp", "assets/shaders/compute/SphereProxyAO.comp" })
+        {
+            if (std::ifstream file(path); file)
+            {
+                std::stringstream all;
+                all << file.rdbuf();
+                return all.str();
+            }
+        }
+        return {};
+    }
+} // namespace
+
+TEST(AmbientOccluder, ABoxHidesWhatRaysFindHidden)
+{
+    const glm::vec3 up(0, 1, 0);
+    const glm::vec3 house(4.0f, 3.5f, 3.0f);
+    const glm::vec3 slope = glm::normalize(glm::vec3(-0.4f, 1.0f, 0.15f));
+    struct Case
+    {
+        glm::vec3 At;
+        glm::vec3 Normal;
+        glm::vec3 Half;
+    };
+    for (const auto& [at, normal, half] : std::vector<Case>{
+             { { 4.3f, -3.5f, 0.0f }, up, house },    // at the wall
+             { { 7.0f, -3.5f, 1.0f }, up, house },    // three metres off
+             { { 6.0f, -3.5f, 5.5f }, up, house },    // off the corner
+             { { 12.0f, -3.5f, 0.0f }, up, house },   // across the yard
+             { { 6.0f, -4.5f, 0.0f }, slope, house }, // below it on a slope
+             { { -6.0f, -2.0f, 1.0f }, slope, house },
+             { { 0.6f, -0.86f, 0.1f }, up, { 0.27f, 0.86f, 0.24f } } }) // beside somebody
+    {
+        EXPECT_NEAR(AmbientOccluders::BoxOcclusion(at, normal, half), Traced(at, normal, half), 0.02f)
+            << at.x << ' ' << at.y << ' ' << at.z;
+    }
+}
+
+TEST(AmbientOccluder, ARoofAndAWallKeepTheirOwnLight)
+{
+    const glm::vec3 half(4.0f, 3.5f, 3.0f);
+    EXPECT_NEAR(AmbientOccluders::BoxOcclusion({ 0.0f, 3.6f, 0.0f }, { 0, 1, 0 }, half), 0.0f, 1e-3f);
+    EXPECT_NEAR(AmbientOccluders::BoxOcclusion({ 4.05f, 0.0f, 0.0f }, { 1, 0, 0 }, half), 0.0f, 1e-3f);
+    EXPECT_EQ(AmbientOccluders::BoxOcclusion({ 1.0f, 0.0f, 0.0f }, { 0, 1, 0 }, half), 0.0f); // inside
+}
+
+TEST(AmbientOccluder, AShadeEndsWithoutAnEdge)
+{
+    const f32 half = 3.5f;
+    const f32 reach = 2.0f * half * AmbientOccluders::kReachPerHeight;
+    EXPECT_EQ(AmbientOccluders::Reach(0.0f, half), 1.0f);
+    EXPECT_NEAR(AmbientOccluders::Reach(reach, half), 0.0f, 1e-6f);
+    for (f32 at = 0.0f; at < reach; at += 0.05f)
+        EXPECT_LT(AmbientOccluders::Reach(at, half) - AmbientOccluders::Reach(at + 0.05f, half), 0.02f) << at;
+}
+
+TEST(AmbientOccluder, TheLargestInThePictureAreKeptAndNobodyPops)
+{
+    std::vector<AmbientOccluder> boxes;
+    for (i32 i = 0; i < 600; ++i)
+        boxes.push_back({ { 10.0f + static_cast<f32>(i) * 0.25f, 0.0f, 0.0f }, { 0.27f, 0.86f, 0.24f } });
+    boxes.push_back({ { 300.0f, 0.0f, 0.0f }, { 5.0f, 4.0f, 5.0f } });
+    boxes.push_back({ { std::nanf(""), 0.0f, 0.0f }, { 1.0f, 1.0f, 1.0f } });
+    boxes.push_back({ { 12.0f, 0.0f, 0.0f }, { 1.0f, 0.0f, 1.0f } });
+
+    std::vector<AmbientOccluders::Packed> packed;
+    const auto densityAt = [&packed](f32 x)
+    {
+        for (const auto& box : packed)
+        {
+            if (std::abs(box.CenterDensity.x - x) < 1e-3f)
+                return box.CenterDensity.w;
+        }
+        return 0.0f;
+    };
+    f32 before = -1.0f;
+    for (f32 eye = 0.0f; eye < 6.0f; eye += 0.05f)
+    {
+        AmbientOccluders::Pack(boxes, glm::vec3(eye, 0.0f, 0.0f), glm::mat4(1.0f), glm::vec3(0.0f), AmbientOccluders::kMaxBoxes, packed);
+        ASSERT_LE(packed.size(), static_cast<sizet>(AmbientOccluders::kMaxBoxes));
+        EXPECT_NEAR(densityAt(300.0f), 1.0f, 1e-3f) << "a house goes before people";
+        for (const auto& box : packed)
+            ASSERT_TRUE(std::isfinite(box.CenterDensity.x) && box.CenterDensity.w > 0.0f);
+        const f32 one = densityAt(70.0f);
+        if (before >= 0.0f)
+            EXPECT_LT(std::abs(one - before), 0.1f) << "its shade came or went at once, eye at " << eye;
+        before = one;
+    }
+}
+
+TEST(AmbientOccluder, TheBoxTurnsWithItsAxis)
+{
+    const std::vector<AmbientOccluder> boxes{ { { 5.0f, 1.0f, 2.0f }, { 3.0f, 2.0f, 1.0f }, { 0.0f, 2.0f }, 0.5f } };
+    std::vector<AmbientOccluders::Packed> packed;
+    AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f), 8, packed);
+    ASSERT_EQ(packed.size(), 1u);
+    EXPECT_NEAR(glm::distance(packed[0].CenterDensity, glm::vec4(4.0f, 1.0f, 2.0f, 0.5f)), 0.0f, 1e-5f);
+    EXPECT_NEAR(glm::distance(packed[0].AxisXHeight, glm::vec4(0.0f, 0.0f, 2.0f, 3.0f)), 0.0f, 1e-5f);
+    EXPECT_NEAR(glm::distance(packed[0].AxisZ, glm::vec4(-1.0f, 0.0f, 0.0f, 1.0f)), 0.0f, 1e-5f);
+    // The shader takes Y as cross(Z, X): up.
+    EXPECT_GT(glm::cross(glm::vec3(packed[0].AxisZ), glm::vec3(packed[0].AxisXHeight)).y, 0.0f);
+}
+
+TEST(AmbientOccluder, TheShaderHasTheSameNumbers)
+{
+    const std::string source = ShaderSource();
+    ASSERT_FALSE(source.empty());
+    std::ostringstream reach;
+    reach << "#define OLO_SPA_REACH       " << AmbientOccluders::kReachPerHeight << "\n";
+    EXPECT_NE(source.find("#define OLO_SPA_MAX_BOXES   " + std::to_string(AmbientOccluders::kMaxBoxes) + "\n"), std::string::npos);
+    EXPECT_NE(source.find(reach.str()), std::string::npos);
+    EXPECT_NE(source.find("vec4 u_Boxes[3 * OLO_SPA_MAX_BOXES];"), std::string::npos);
+    EXPECT_EQ(UBOStructures::SphereProxyAOUBO{}.Boxes.size(), 3u * AmbientOccluders::kMaxBoxes);
+    for (const char* line : { "(0.8543985 + (0.4965155 + 0.0145206 * y) * y) / (3.4175940 + (4.1616724 + y) * y)", "- 0.3) / 0.7" })
+        EXPECT_NE(source.find(line), std::string::npos) << line;
+}

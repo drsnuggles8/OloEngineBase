@@ -507,6 +507,7 @@ add_executable(OloEngine-Tests
 		Rendering/UpscaleSettingsSceneYAMLRoundTripTest.cpp
 		Rendering/SSAOMathTest.cpp
 		Rendering/GTAOMathTest.cpp
+		Rendering/AmbientOccluderTest.cpp
 		Rendering/SphereProxyAOMathTest.cpp
 		Rendering/VRCSContractTest.cpp
 		Rendering/VRCSClassifierGpuTest.cpp

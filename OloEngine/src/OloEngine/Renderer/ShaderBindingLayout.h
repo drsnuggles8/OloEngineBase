@@ -644,6 +644,10 @@ namespace OloEngine
             // Packing owner: TerrainOpenGround::PackParams.
             glm::vec4 OpenGround{ 0.0f };
 
+            // A closed sky over the snow (#2359): xyz = towards its brightest part, which
+            // lies round the sun behind the cloud, w = how closed it is [0,1].
+            glm::vec4 Overcast{ 0.0f, 1.0f, 0.0f, 0.0f };
+
             static constexpr u32 GetSize()
             {
                 return sizeof(TerrainUBO);
@@ -2657,7 +2661,7 @@ namespace OloEngine
             glm::mat4 VsmTexToAbsWorld[kVsmCascades] = { glm::mat4(1.0f), glm::mat4(1.0f) }; // cascade [0,1]^3 -> ABSOLUTE world (generator)
 
             glm::vec4 Params0 = glm::vec4(0.0f); // x = wetness [0,1], y = cloud shadow strength [0,1],
-                                                 // z = cloud shadow enabled (0/1), w = unused
+                                                 // z = cloud shadow enabled (0/1), w = how closed the sky is [0,1] (#2359)
             glm::vec4 Params1 = glm::vec4(0.0f); // xy = shadow map center (render-relative xz), z = world size, w = 1/world size
 
             // Per-cascade: x = enabled (0/1), y = strength [0,1],
@@ -2862,12 +2866,18 @@ namespace OloEngine
             // 2 KB of it. x = the accumulated-occlusion ceiling, yzw reserved.
             glm::vec4 CombineParams{ 1.0f, 0.0f, 0.0f, 0.0f };
 
+            // What stands on the ground under a closed sky (#2359): x = how many of Boxes are
+            // live, y = how closed the sky is [0,1], zw reserved. Three vec4 a box, in view
+            // space: AmbientOccluders::Packed.
+            glm::vec4 BoxParams{ 0.0f };
+            std::array<glm::vec4, 3 * 256> Boxes{};
+
             static constexpr u32 GetSize()
             {
                 return sizeof(SphereProxyAOUBO);
             }
         };
-        static_assert(SphereProxyAOUBO::GetSize() == 2176u,
+        static_assert(SphereProxyAOUBO::GetSize() == 14480u,
                       "SphereProxyAOUBO must stay std140-compatible with SphereProxyAO.comp's "
                       "SphereProxyAOParams block");
 
@@ -3082,11 +3092,11 @@ namespace OloEngine
     // 144 before issue #715 appended the three virtual-texture vec4s (-> 192);
     // slices 3+4 appended VTParams3 and the 64-sector x 2-vec4 adaptive table
     // (-> 2256); #1336 appended the ambient-ladder vec4 (-> 2272); #1721 the
-    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320), #2173 ReliefParams and OpenGround (-> 2352). Bumping this is
+    // two-scale layer sampling and macro-map vec4s (-> 2304), #1733 PatchMorph (-> 2320), #2173 ReliefParams and OpenGround (-> 2352), #2359 Overcast (-> 2368). Bumping this is
     // only half the edit: the GLSL block lives in
     // include/TerrainParamsBlock.glsl and is declared ONCE for all eight
     // terrain shaders (see that file for why).
-    static_assert(sizeof(UBOStructures::TerrainUBO) == 2352, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
+    static_assert(sizeof(UBOStructures::TerrainUBO) == 2368, "TerrainUBO unexpected size — update include/TerrainParamsBlock.glsl");
     static_assert(sizeof(UBOStructures::BrushPreviewUBO) == 32, "BrushPreviewUBO unexpected size — update GLSL layout");
     // 48 before issue #433 appended the two impostor vec4s (-> 80); #1233
     // appended MeshParams and MeshViewPos (-> 112); #1234 appended the four

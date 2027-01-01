@@ -14762,6 +14762,7 @@ namespace OloEngine
 
         OLO_PERF_SCOPE_AUTO("Scene::Submit3D");
         s_RenderedFieldOwner = GetGPUSceneOwnerToken();
+        Renderer3D::SubmitAmbientOccluders({ m_AmbientOccluders.GetData(), static_cast<sizet>(m_AmbientOccluders.Num()) });
         const auto& streaming = m_StreamingSettings;
         const bool representationStreaming = IsRepresentationStreamingEnabled(streaming);
         auto& representationBudget = RepresentationStreaming::Get();
@@ -16792,6 +16793,8 @@ namespace OloEngine
                             // the cache happens to be ready this frame.
                             const bool shadesThroughVirtualTexture = !horizon && terrain.m_VirtualTextureEnabled && !terrain.m_StreamingEnabled;
                             terrainUBOData.LayerScale = TerrainSurfaceShading::PackLayerScale(!shadesThroughVirtualTexture, TerrainSurfaceShading::PackLedges(ledgeMask, ledgeHeight));
+
+                            terrainUBOData.Overcast = Renderer3D::GetOvercast();
 
                             // The macro map (issue #1721), from the material the
                             // layers come from.

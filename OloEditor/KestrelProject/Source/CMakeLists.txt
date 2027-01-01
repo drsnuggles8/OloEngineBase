@@ -122,6 +122,8 @@ olo_add_game_module(Kestrel
         Kestrel/Playtest/MenuTheme.h
         Kestrel/Presentation/BuildPreview.cpp
         Kestrel/Presentation/BuildPreview.h
+        Kestrel/Presentation/SkyShade.cpp
+        Kestrel/Presentation/SkyShade.h
         Kestrel/Presentation/CameraObstacles.cpp
         Kestrel/Presentation/CameraObstacles.h
         Kestrel/Presentation/ShownView.cpp
@@ -291,6 +293,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelBoundaryTest.cpp
         Tests/KestrelBusinessTest.cpp
         Tests/KestrelCameraTest.cpp
+        Tests/KestrelSkyShadeTest.cpp
         Tests/KestrelHudLayoutTest.cpp
         Tests/KestrelKeysTest.cpp
         Tests/KestrelNovemberStartTest.cpp

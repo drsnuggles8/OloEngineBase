@@ -4,6 +4,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/AmbientOccluder.h"
 #include "OloEngine/Renderer/Instancing/RopeRenderer.h"
 
 #include <array>
@@ -216,6 +217,8 @@ namespace Kestrel::LiftVisuals
             glm::vec3 End{ 0.0f }; // absolute
             f32 Weight = 0.0f;
         } Handed;
+        // Its stations and towers as they hide the sky from the snow, absolute (SkyShade); set with their models.
+        OloEngine::TArray<OloEngine::AmbientOccluder> Hides;
         OloEngine::TArray<u64> Owners;
         // Owners[0, Cables): the cable round the wheels, then span by span. One
         // piece in all on a line whose cable does not sway.

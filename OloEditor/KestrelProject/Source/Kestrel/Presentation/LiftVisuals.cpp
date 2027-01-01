@@ -8,6 +8,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/ShownView.h"
+#include "Kestrel/Presentation/SkyShade.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
@@ -818,6 +819,7 @@ namespace Kestrel::LiftVisuals
             for (auto& [record, line] : world.Lines)
             {
                 const auto& parts = PartsFor(line.Machine);
+                line.Hides.Reset();
                 for (i32 end = 0; end < 2; ++end)
                 {
                     auto& station = line.Stations[end];
@@ -844,6 +846,14 @@ namespace Kestrel::LiftVisuals
                         }
                     };
                     place(found->second.Fixed, 1.0f, "Lift station", SupportFrame(line, SupportAt(line, end)), false);
+                    std::optional<BoundingBox> house;
+                    for (const auto& mesh : found->second.Fixed.Meshes)
+                    {
+                        if (mesh)
+                            house = house ? house->Union(mesh->GetBoundingBox()) : mesh->GetBoundingBox();
+                    }
+                    if (house)
+                        line.Hides.Add(SkyShade::Station(SupportFrame(line, SupportAt(line, end)), *house));
                     place(found->second.Wheel, 1001.0f, "Lift station wheel", WheelFrame(line, end), true);
                 }
                 for (i32 i = 1; i + 1 < line.Layout.Supports.Num(); ++i)
@@ -855,6 +865,8 @@ namespace Kestrel::LiftVisuals
                                          { return RigidPart(parts.TowerAsset, loadModels, parts.Height, height); });
                     towers.CastShadows = true;
                     auto frame = SupportFrame(line, support);
+                    if (towers.MeshSource)
+                        line.Hides.Add(SkyShade::Tower(frame, towers.MeshSource->GetBoundingBox().Max.z, height));
                     frame[3] -= origin;
                     towers.Instances.Add(MakeRopeInstance(static_cast<u64>(towers.Instances.Num() + 1), frame, glm::vec4(1)));
                 }

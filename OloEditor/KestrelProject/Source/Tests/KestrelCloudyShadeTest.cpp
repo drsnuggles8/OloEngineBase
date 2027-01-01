@@ -1,35 +1,43 @@
 // OLO_TEST_LAYER: L6
 
-// Diagnostic, visual evidence, and contract test for #2359 (cloudy-day sky shade on snow).
+// Visual evidence and contract of the soft shade of a cloudy day (#2359): what stands on the snow
+// takes part of the closed sky from it, and a slope without trees shows its shape.
 //
-// Answers the issue's first question with a real GPU measurement (whether GTAO runs in
-// KestrelStart.olo and is applied to the computed sky's light), measures cloudy-day shade
-// contrast under trees / at the hut / at the lift tower feet vs open snow, captures
-// 1920x1080 PNGs for CloudyNoon, Snowfall, and ClearNoon, and records frame-time percentiles
-// (median, 95%, 99%) plus GTAOPass GPU time.
+// Every picture is taken twice at the same instant, without that shade (Renderer3D::SetClosedSkyShade(0),
+// "old") and with it ("new"). Off unless asked for, one process per backend:
 //
-//     set OLO_CLOUDY_SHADE_VISUAL=vulkan   (or gl)
-//     set OLO_CLOUDY_SHADE_TAG=before      (or after)
-//     build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=KestrelCloudyShade.*
+//     set "OLO_CLOUDY_SHADE_VISUAL=vulkan"   (or gl)
+//     set "OLO_CLOUDY_SHADE_PATH=Forward"    (or ForwardPlus, Deferred)
+//     set "OLO_CLOUDY_SHADE_SHOTS=Near,Far"  (a part of the shots; then only pictures, no assertions)
+//     set "OLO_CLOUDY_SHADE_STRIP=1"         (also a slow camera move, for what flickers or crawls)
+//     Kestrel-Tests.exe --gtest_filter=KestrelCloudyShade.*
+//
+// PNGs: OloEditor/assets/tests/visual/cloudy_shade/<Backend>_<Path>_<Weather>_<Shot>_<old|new>.png
 
 #include "OloEnginePCH.h"
 
 #include "KestrelFilmTestSupport.h"
 
+#include "Kestrel/Simulation/FirstDescentLab.h"
+
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/Scene/TerrainGround.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
-#include <chrono>
+#include <cstdio>
 #include <cmath>
 #include <filesystem>
 #include <format>
 #include <iostream>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -73,6 +81,13 @@ namespace Kestrel::Tests
             return MeanLuminance(pixels, x0, y0, x1, y1);
         }
 
+        struct Shot
+        {
+            std::string Name;
+            glm::vec3 Eye;
+            glm::vec3 Target;
+        };
+
         TEST(KestrelCloudyShade, MeasureAndVerifyCloudySnowShade)
         {
             const auto mode = Env::Get("OLO_CLOUDY_SHADE_VISUAL");
@@ -81,7 +96,10 @@ namespace Kestrel::Tests
             ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
             const bool vulkan = *mode == "vulkan";
             const std::string backend = vulkan ? "Vulkan" : "OpenGL";
-            const std::string tag = Env::Get("OLO_CLOUDY_SHADE_TAG").value_or("current");
+            const std::string pathName = Env::Get("OLO_CLOUDY_SHADE_PATH").value_or("Forward");
+            const std::string wanted = Env::Get("OLO_CLOUDY_SHADE_SHOTS").value_or("");
+            const auto wants = [&](const std::string& name)
+            { return wanted.empty() || ("," + wanted + ",").find("," + name + ",") != std::string::npos; };
 
             VisualCaptureDevice device;
             ASSERT_NO_FATAL_FAILURE(device.Start(vulkan, "KESTREL cloudy shade"));
@@ -93,7 +111,6 @@ namespace Kestrel::Tests
             ASSERT_TRUE(built);
             ASSERT_NO_FATAL_FAILURE(FillLift(*scene, *built, 40, kSkills, 120));
 
-            // Noon sun for clear/cloudy/snowfall comparison.
             auto suns = scene->GetAllEntitiesWith<TimeOfDayComponent, ProceduralSkyComponent>();
             ASSERT_NE(suns.begin(), suns.end());
             auto& day = suns.get<TimeOfDayComponent>(*suns.begin());
@@ -105,20 +122,46 @@ namespace Kestrel::Tests
             day.m_TimeOfDayHours = 12.0f;
 
             StartPicture(*scene);
+            ASSERT_TRUE(pathName == "Forward" || pathName == "ForwardPlus" || pathName == "Deferred") << pathName;
+            scene->SetRenderingPath(pathName == "Forward" ? RenderingPath::Forward : pathName == "ForwardPlus" ? RenderingPath::ForwardPlus
+                                                                                                              : RenderingPath::Deferred);
+            SceneTransition::ApplySceneRenderSettings(*scene);
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
             GuestCrowd::Present(*scene, 0.0f, true);
             ASSERT_NE(GuestCrowd::LiftFrame(*scene), nullptr);
 
-            const auto& layout = GuestCrowd::LiftFrame(*scene)->Lines.at(record).Layout;
+            const auto& line = GuestCrowd::LiftFrame(*scene)->Lines.at(record);
+            const auto& layout = line.Layout;
             const auto& middle = layout.Supports[layout.Supports.Num() / 2];
             const auto at = layout.PointAt(middle.Distance);
-            const glm::vec3 cable(static_cast<f32>(at.x), static_cast<f32>(middle.Ground + middle.Height), static_cast<f32>(at.y));
             const glm::vec3 towerFoot(static_cast<f32>(at.x), static_cast<f32>(middle.Ground), static_cast<f32>(at.y));
+            const glm::vec3 cable = towerFoot + glm::vec3(0.0f, static_cast<f32>(middle.Height), 0.0f);
             const auto along = glm::vec2(layout.Direction());
-            Aim(*scene, camera,
-                cable + glm::vec3(28.0f * along.y - 22.0f * along.x, 3.0f, -28.0f * along.x - 22.0f * along.y),
-                cable + glm::vec3(0.0f, -3.0f, 0.0f));
+            const glm::vec3 up(along.x, 0.0f, along.y);
+            const glm::vec3 aside(along.y, 0.0f, -along.x);
+            const glm::vec3 valley = line.Stations[0].Origin;
+            const TerrainGroundSampler ground(*scene);
+            const auto above = [&](glm::vec3 from, f32 metres)
+            { return glm::vec3(from.x, ground.HeightAt(from.x, from.z).value_or(from.y) + metres, from.z); };
+
+            std::vector<Shot> shots{
+                { "Near", cable + 28.0f * aside - 22.0f * up + glm::vec3(0.0f, 3.0f, 0.0f), cable + glm::vec3(0.0f, -3.0f, 0.0f) },
+                { "Queue", above(valley + 22.0f * aside - 14.0f * up, 9.0f), valley + glm::vec3(0.0f, 1.5f, 0.0f) },
+                { "Middle", above(valley + 70.0f * aside - 40.0f * up, 30.0f), 0.5f * (valley + towerFoot) },
+                { "Far", above(towerFoot + 110.0f * aside - 90.0f * up, 55.0f), towerFoot },
+                { "Slope", above(towerFoot + 60.0f * aside + 40.0f * up, 14.0f), above(towerFoot - 120.0f * aside + 110.0f * up, 0.0f) },
+                { "Strategy", towerFoot + 420.0f * aside - 380.0f * up + glm::vec3(0.0f, 420.0f, 0.0f), towerFoot },
+                { "Overlook", FirstDescent::kOverlook, FirstDescent::OverlookTarget() },
+            };
+            if (const auto more = Env::Get("OLO_CLOUDY_SHADE_VIEW"))
+            {
+                // name,x,z,above,x,z,above
+                std::array<f32, 6> v{};
+                std::array<char, 32> name{};
+                ASSERT_EQ(std::sscanf(more->c_str(), "%31[^,],%f,%f,%f,%f,%f,%f", name.data(), &v[0], &v[1], &v[2], &v[3], &v[4], &v[5]), 7);
+                shots.push_back({ name.data(), above({ v[0], 0.0f, v[1] }, v[2]), above({ v[3], 0.0f, v[4] }, v[5]) });
+            }
 
             const auto setWeather = [&](f32 precipitationMm, f32 cloudFraction)
             {
@@ -135,138 +178,141 @@ namespace Kestrel::Tests
                 weather->Today.PrecipitationHours = 24;
             };
 
-            struct RestoreClock
+            struct Restore
             {
-                ~RestoreClock()
+                ~Restore()
                 {
                     Time::ClearMockTime();
+                    Renderer3D::SetClosedSkyShade(1.0f);
                 }
-            } restoreClock;
+            } restore;
             f32 now = Time::GetTime();
-            const auto stepFrame = [&]() -> f64
+            const auto frames = [&](int count)
             {
-                now += kStep;
-                Time::SetMockTime(now);
-                const auto t0 = std::chrono::steady_clock::now();
-                device.Frame([&]()
-                             {
-                    Show(*scene, kStep);
-                    scene->OnUpdateRuntime(Timestep{ kStep }); });
-                const auto t1 = std::chrono::steady_clock::now();
-                return std::chrono::duration<f64, std::milli>(t1 - t0).count();
+                for (int i = 0; i < count; ++i)
+                {
+                    now += kStep;
+                    Time::SetMockTime(now);
+                    device.Frame([&]()
+                                 {
+                        Show(*scene, kStep);
+                        scene->OnUpdateRuntime(Timestep{ kStep }); });
+                }
             };
-
-            // Report active AO configuration after SceneTransition::ApplySceneRenderSettings.
-            const auto& pp = Renderer3D::GetPostProcessSettings();
-            std::cout << std::format(
-                "[CloudyShade] backend={} tag={} ActiveAOTechnique={} GTAOEnabled={} SSAOEnabled={} GTAORadius={:.2f} GTAOWideRadius={:.2f} GTAOPower={:.2f} GTAODenoisePasses={} SphereProxyAOEnabled={}\n",
-                backend, tag, static_cast<int>(pp.ActiveAOTechnique), pp.GTAOEnabled, pp.SSAOEnabled,
-                pp.GTAORadius, pp.GTAOWideRadius, pp.GTAOPower, pp.GTAODenoisePasses, pp.SphereProxyAOEnabled);
 
             const auto outDir = ProjectDirectory().parent_path() / "assets/tests/visual/cloudy_shade";
             std::filesystem::create_directories(outDir);
-
-            // 1. Cloudy noon (overcast, no snowfall) — primary measurement & timing cell.
-            setWeather(0.0f, 0.95f);
-            for (int i = 0; i < kWarmupFrames; ++i)
-                (void)stepFrame();
-
-            std::vector<f64> frameMs;
-            std::vector<f64> gtaoGpuMs;
-            std::vector<f64> wholeGpuMs;
-            constexpr int kMeasureFrames = 40;
-            frameMs.reserve(kMeasureFrames);
-            for (int i = 0; i < kMeasureFrames; ++i)
+            std::map<std::string, std::array<std::vector<u8>, 2>> taken;
+            const auto photograph = [&](const std::string& weather, const Shot& shot, int settle)
             {
-                frameMs.push_back(stepFrame());
-                const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
-                if (!timings.IsStale() && timings.Frame.IsValid())
-                    wholeGpuMs.push_back(timings.Frame.GpuMs);
-                for (const auto& pass : timings.Passes)
+                Aim(*scene, camera, shot.Eye, shot.Target);
+                frames(settle);
+                for (const int shaded : { 0, 1 })
                 {
-                    if (pass.Name == "GTAOPass" && pass.Sample.IsValid())
-                        gtaoGpuMs.push_back(pass.Sample.GpuMs);
+                    Renderer3D::SetClosedSkyShade(static_cast<f32>(shaded));
+                    frames(20);
+                    const auto file = std::format("{}_{}_{}_{}_{}.png", backend, pathName, weather, shot.Name, shaded ? "new" : "old");
+                    taken[weather + "_" + shot.Name][static_cast<sizet>(shaded)] = CaptureUIComposite(outDir / file);
+                }
+            };
+            const auto pixels = [&](const std::string& name, bool shaded) -> const std::vector<u8>&
+            { return taken.at(name)[shaded ? 1 : 0]; };
+
+            setWeather(0.0f, 0.95f);
+            Aim(*scene, camera, shots[0].Eye, shots[0].Target);
+            frames(kWarmupFrames);
+
+            if (wanted.empty())
+            {
+                // GPU time at 1080p: old, new, new, old.
+                std::array<std::vector<f64>, 2> ao;
+                std::array<std::vector<f64>, 2> whole;
+                for (const int shaded : { 0, 1, 1, 0 })
+                {
+                    Renderer3D::SetClosedSkyShade(static_cast<f32>(shaded));
+                    frames(15);
+                    for (int i = 0; i < 60; ++i)
+                    {
+                        frames(1);
+                        const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                        if (timings.IsStale() || !timings.Frame.IsValid())
+                            continue;
+                        whole[static_cast<sizet>(shaded)].push_back(timings.Frame.GpuMs);
+                        f64 passes = 0.0;
+                        for (const auto& pass : timings.Passes)
+                        {
+                            if ((pass.Name == "GTAOPass" || pass.Name == "SphereProxyAOPass") && pass.Sample.IsValid())
+                                passes += pass.Sample.GpuMs;
+                        }
+                        ao[static_cast<sizet>(shaded)].push_back(passes);
+                    }
+                }
+                for (const int shaded : { 0, 1 })
+                {
+                    const auto a = ComputePercentiles(ao[static_cast<sizet>(shaded)]);
+                    const auto w = ComputePercentiles(whole[static_cast<sizet>(shaded)]);
+                    std::cout << std::format("[CloudyShade] {} {} {} GPU ms: occlusion passes med={:.3f} p95={:.3f} | frame med={:.2f} p95={:.2f} p99={:.2f} (n={})\n",
+                                             backend, pathName, shaded ? "new" : "old", a.Median, a.P95, w.Median, w.P95, w.P99, ao[static_cast<sizet>(shaded)].size());
                 }
             }
 
-            const auto cloudyOn = CaptureUIComposite(outDir / std::format("CloudyShade_{}_{}_CloudyNoon.png", backend, tag));
-            ASSERT_FALSE(cloudyOn.empty());
+            for (const auto& shot : shots)
+            {
+                if (wants(shot.Name))
+                    photograph("Cloudy", shot, 60);
+            }
 
-            // Measure whether GTAO is applied to the computed sky on this cloudy frame:
-            // toggle GTAO off for 15 frames and compare against GTAO on.
-            const bool savedGtao = Renderer3D::GetPostProcessSettings().GTAOEnabled;
-            Renderer3D::GetPostProcessSettings().GTAOEnabled = false;
-            Renderer3D::ApplyRendererSettings();
-            for (int i = 0; i < 15; ++i)
-                (void)stepFrame();
-            const auto cloudyOff = ReadUIComposite();
-            ASSERT_FALSE(cloudyOff.empty());
-            Renderer3D::GetPostProcessSettings().GTAOEnabled = savedGtao;
-            Renderer3D::ApplyRendererSettings();
-            for (int i = 0; i < 15; ++i)
-                (void)stepFrame();
+            if (Env::Get("OLO_CLOUDY_SHADE_STRIP"))
+            {
+                Renderer3D::SetClosedSkyShade(1.0f);
+                for (const auto& shot : shots)
+                {
+                    if (!wants(shot.Name) || (shot.Name != "Near" && shot.Name != "Far"))
+                        continue;
+                    for (int i = 0; i < 16; ++i)
+                    {
+                        const f32 moved = 0.15f * static_cast<f32>(i);
+                        Aim(*scene, camera, shot.Eye + moved * up, shot.Target + moved * up);
+                        frames(i == 0 ? 30 : 1);
+                        ASSERT_FALSE(CaptureUIComposite(outDir / std::format("{}_{}_Strip_{}_{:02}.png", backend, pathName, shot.Name, i)).empty());
+                    }
+                }
+            }
 
-            const u64 aoDiffPixels = DifferingPixels(cloudyOn, cloudyOff);
-            const f64 openSnowOn = MeanLuminance(cloudyOn, 1100, 780, 1500, 980);
-            const f64 openSnowOff = MeanLuminance(cloudyOff, 1100, 780, 1500, 980);
+            if (!wanted.empty())
+                return;
 
-            // Sample snow right beside the lift tower foot (projected), around the hut base, and along the near forest edge.
-            const auto towerPx = PixelOf(*scene, towerFoot);
-            ASSERT_TRUE(towerPx.has_value());
-            const f64 towerBaseOn = PatchLuminance(cloudyOn, *towerPx + glm::vec2(0.0f, 10.0f), 45, 18);
-            const f64 towerBaseOff = PatchLuminance(cloudyOff, *towerPx + glm::vec2(0.0f, 10.0f), 45, 18);
-            // Hut base snow strip right below the stone foundation in this fixed camera pose.
-            const f64 hutBaseOn = MeanLuminance(cloudyOn, 480, 485, 650, 515);
-            const f64 hutBaseOff = MeanLuminance(cloudyOff, 480, 485, 650, 515);
-            // Snow directly under the foreground-left spruce canopy.
-            const f64 underTreeOn = MeanLuminance(cloudyOn, 360, 760, 520, 920);
-            const f64 underTreeOff = MeanLuminance(cloudyOff, 360, 760, 520, 920);
-            // Snow strip along the midground forest edge (just below the spruce line).
-            const f64 forestEdgeOn = MeanLuminance(cloudyOn, 1060, 325, 1360, 365);
-            const f64 forestEdgeOff = MeanLuminance(cloudyOff, 1060, 325, 1360, 365);
-
-            const auto wallP = ComputePercentiles(frameMs);
-            const auto gpuP = ComputePercentiles(wholeGpuMs);
-            const auto gtaoP = ComputePercentiles(gtaoGpuMs);
-
-            std::cout << std::format(
-                "[CloudyShade] {} {} CloudyNoon: GTAO_on_vs_off_diff_px={} | openSnow={:.1f} (off={:.1f}) hutBase={:.1f} (off={:.1f}) towerBase={:.1f} (off={:.1f}) underTree={:.1f} (off={:.1f}) forestEdge={:.1f} (off={:.1f})\n",
-                backend, tag, aoDiffPixels, openSnowOn, openSnowOff, hutBaseOn, hutBaseOff,
-                towerBaseOn, towerBaseOff, underTreeOn, underTreeOff, forestEdgeOn, forestEdgeOff);
-            std::cout << std::format(
-                "[CloudyShade] {} {} Timing(ms): wall med={:.2f} p95={:.2f} p99={:.2f} | gpu med={:.2f} p95={:.2f} p99={:.2f} | GTAOPass med={:.3f} p95={:.3f} (n={})\n",
-                backend, tag, wallP.Median, wallP.P95, wallP.P99, gpuP.Median, gpuP.P95, gpuP.P99,
-                gtaoP.Median, gtaoP.P95, gtaoGpuMs.size());
-
-            // 2. Snowfall (same pose, heavy snow, overcast).
             setWeather(40.0f, 1.0f);
-            for (int i = 0; i < 90; ++i)
-                (void)stepFrame();
-            const auto snowfall = CaptureUIComposite(outDir / std::format("CloudyShade_{}_{}_Snowfall.png", backend, tag));
-            ASSERT_FALSE(snowfall.empty());
-
-            // 3. Clear noon (same pose, sunny day — must not change visibly).
+            photograph("Snowfall", shots[0], 90);
             setWeather(0.0f, 0.10f);
-            for (int i = 0; i < 90; ++i)
-                (void)stepFrame();
-            const auto clearNoon = CaptureUIComposite(outDir / std::format("CloudyShade_{}_{}_ClearNoon.png", backend, tag));
-            ASSERT_FALSE(clearNoon.empty());
-            const f64 clearOpenSnow = MeanLuminance(clearNoon, 1100, 780, 1500, 980);
-            std::cout << std::format("[CloudyShade] {} {} ClearNoon: openSnow={:.1f}\n", backend, tag, clearOpenSnow);
+            photograph("Clear", shots[0], 90);
+            photograph("Clear", shots[3], 60);
 
-            // Contract assertions for #2359:
-            // 1. Open snow keeps its approved cloudy brightness and is not darkened by AO.
-            EXPECT_GT(openSnowOn, 165.0) << "open snow on a cloudy day dropped below approved brightness";
-            EXPECT_LT(openSnowOn, 235.0) << "open snow on a cloudy day blew out";
-            EXPECT_NEAR(openSnowOn, openSnowOff, 4.0) << "AO must not darken flat open snow";
-            // 2. Sky occlusion visibly shades the snow at the hut base, tower foot, and forest edge
-            //    (baseline GTAO at 0.5 m gave only 0.9 / 2.0 / 1.1 luma delta and 512k diff px).
-            EXPECT_GE(hutBaseOff - hutBaseOn, 3.0) << "GTAO does not visibly shade the snow beside the lift hut";
-            EXPECT_GE(towerBaseOff - towerBaseOn, 4.0) << "GTAO does not visibly shade the snow around the lift tower feet";
-            EXPECT_GE(forestEdgeOff - forestEdgeOn, 2.0) << "GTAO does not visibly shade the snow along the forest edge";
-            EXPECT_GE(openSnowOn - hutBaseOn, 20.0) << "no visible sky shade on the snow beside the lift hut";
-            EXPECT_GE(openSnowOn - forestEdgeOn, 57.0) << "no visible sky shade on the snow along the forest edge";
-            EXPECT_GT(aoDiffPixels, 650'000u) << "GTAO is not visibly shading the cloudy-day sky light";
+            // The snow round the tower's foot, beside the station and in the open, in the near view.
+            Aim(*scene, camera, shots[0].Eye, shots[0].Target);
+            const auto foot = PixelOf(*scene, towerFoot);
+            ASSERT_TRUE(foot);
+            struct Lost
+            {
+                f64 Foot, House, Open;
+            };
+            const auto lost = [&](const std::string& weather)
+            {
+                const auto& before = pixels(weather + "_Near", false);
+                const auto& after = pixels(weather + "_Near", true);
+                const auto patch = [&](u32 x0, u32 y0, u32 x1, u32 y1)
+                { return MeanLuminance(before, x0, y0, x1, y1) - MeanLuminance(after, x0, y0, x1, y1); };
+                return Lost{ PatchLuminance(before, *foot + glm::vec2(0.0f, 25.0f), 30, 6) - PatchLuminance(after, *foot + glm::vec2(0.0f, 25.0f), 30, 6),
+                             patch(520, 500, 660, 515), patch(1100, 780, 1500, 980) };
+            };
+            const Lost cloudy = lost("Cloudy");
+            const Lost clear = lost("Clear");
+            std::cout << std::format("[CloudyShade] {} {} light lost (of 255): cloudy foot={:.1f} house={:.1f} open={:.1f} | clear foot={:.1f} house={:.1f} open={:.1f}\n",
+                                     backend, pathName, cloudy.Foot, cloudy.House, cloudy.Open, clear.Foot, clear.House, clear.Open);
+            EXPECT_GE(cloudy.Foot, 10.0) << "the tower floats over the snow";
+            EXPECT_GE(cloudy.House, 10.0) << "the station floats over the snow";
+            EXPECT_LE(std::abs(cloudy.Open), 6.0) << "open snow keeps the brightness of a cloudy day";
+            EXPECT_LE(std::max({ std::abs(clear.Foot), std::abs(clear.House), std::abs(clear.Open) }), 1.0) << "a sunny day changed";
         }
     } // namespace
 } // namespace Kestrel::Tests

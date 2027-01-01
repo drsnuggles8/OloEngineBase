@@ -532,6 +532,7 @@ namespace OloEngine
                                        data.PostProcess.GTAOEnabled &&
                                        data.ActiveGraphAOTechnique == AOTechnique::GTAO;
         data.Frame.AOProxyBounds.Reset();
+        data.Frame.AmbientOccluders.Reset();
 
         // Process any pending GPU resource creation commands from async loaders.
         GPUResourceQueue::ProcessAll();
@@ -1260,6 +1261,10 @@ namespace OloEngine
         // GTAO animates its noise only when a TAA resolve will average it, so it
         // must see the resolve a scene requested too (#1429), not just the box.
         aoProducerSettings.TAAEnabled = data.Frame.EngineTAAWanted;
+        // The wide shade is a closed sky's (#2359): under a clear one the sun lights the snow.
+        aoProducerSettings.GTAOWideStrength *= data.Scene.Overcast;
+        if (data.Scene.Overcast <= 0.0f)
+            aoProducerSettings.GTAOWideRadius = 0.0f;
 
         if (SceneCompositePasses.SSAO)
         {
@@ -1313,8 +1318,11 @@ namespace OloEngine
             // pass reads and writes AOBuffer, which only exists when the
             // technique the graph was BUILT for has a producer registered.
             const bool gtaoActive = data.ActiveGraphAOTechnique == AOTechnique::GTAO && data.PostProcess.GTAOEnabled;
-            const bool proxyEnabled = data.PostProcess.SphereProxyAOEnabled && gtaoActive &&
+            // The occluders a scene hands over (#2359) need no switch: there are none without a game's.
+            const std::span<const AmbientOccluder> occluders(data.Frame.AmbientOccluders.GetData(), static_cast<sizet>(data.Frame.AmbientOccluders.Num()));
+            const bool proxyEnabled = (data.PostProcess.SphereProxyAOEnabled || !occluders.empty()) && gtaoActive &&
                                       proxyPass.IsReadyForExecution();
+            proxyPass.SetOccluders(proxyEnabled ? occluders : std::span<const AmbientOccluder>{}, data.Scene.Overcast);
 
             if (data.PostProcess.SphereProxyAOEnabled && !gtaoActive)
             {
@@ -3063,6 +3071,7 @@ namespace OloEngine
         {
             UBOStructures::AtmosphereShadingUBO atmosphere{};
             atmosphere.Params0.x = data.Scene.Cloudscape.SurfaceWetness;
+            atmosphere.Params0.w = data.Scene.Overcast;
 
             // Volumetric shadow cascades (issue #723). Uploaded even when both
             // are disabled: the per-cascade enable lane is what the sampler and

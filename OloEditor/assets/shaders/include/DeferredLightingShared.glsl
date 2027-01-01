@@ -917,7 +917,7 @@ vec3 ComputeDeferredLitSplit(
     bool restirGIDiffuseOnly = restirGIActive && !restirPTActive;
     float ambientVisibility = oloAmbientVisibility(ao, screenAO);
     vec3 diffuseAlbedo = albedo * (1.0 - metallic);
-    vec3 bounceAlbedo = mix(diffuseAlbedo, min(diffuseAlbedo, vec3(0.22)), snowWeight);
+    vec3 bounceAlbedo = mix(diffuseAlbedo, min(diffuseAlbedo, vec3(0.18, 0.22, 0.30)), snowWeight * u_AtmoParams0.w);
     OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, ambientVisibility, bounceAlbedo,
                                                               restirGIDiffuseOnly ? restirIndirect : vec3(0.0));
     vec3 unsplitIndirect = restirPTActive ? restirIndirect : vec3(0.0);

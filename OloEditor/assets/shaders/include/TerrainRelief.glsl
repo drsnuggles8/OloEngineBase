@@ -77,4 +77,16 @@ float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
     return u_TerrainReliefParams.w > 0.5 ? textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).a : 0.5;
 }
 
+// The shape of a snow slope under a closed sky (#2359), as a share of that sky's light. Such a sky is
+// brightest round the sun behind the cloud, and the baked irradiance has lost that: level snow and snow
+// that faces it keep their light, what turns away loses some. `normal` in world space.
+float oloTerrainOvercastShape(vec3 normal, float snowWeight)
+{
+    const float kDepth = 0.95;  // light lost per unit of turning away
+    const float kSoft = 0.03; // how gently that begins
+    float away = kDepth * (u_TerrainOvercast.y - dot(normal, u_TerrainOvercast.xyz));
+    float lost = 0.5 * (away + sqrt(away * away + kSoft * kSoft));
+    return 1.0 - min(lost, 0.4) * u_TerrainOvercast.w * snowWeight;
+}
+
 #endif // OLO_TERRAIN_RELIEF_GLSL

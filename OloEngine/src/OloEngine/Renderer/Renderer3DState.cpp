@@ -170,6 +170,13 @@ namespace OloEngine
         }
     }
 
+    void Renderer3D::SubmitAmbientOccluders(std::span<const AmbientOccluder> boxes)
+    {
+        auto& kept = s_Data.Frame.AmbientOccluders;
+        kept.Reset();
+        kept.Append(boxes.data(), static_cast<i32>(boxes.size()));
+    }
+
     void Renderer3D::SetAuxCasterSink(TArray<DDGIMeshCaster>* sink)
     {
         s_Data.Frame.AuxCasterSink = sink;
