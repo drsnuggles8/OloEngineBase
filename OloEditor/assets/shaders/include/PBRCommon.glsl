@@ -508,10 +508,13 @@ float oloAmbientVisibility(float materialAO, float screenAO)
 
 // The same for snow under a closed sky (`closed` of it, #2359). Its material AO is the ridges round the valley,
 // which hide another part of the sky than the house beside it does: with the lower of the two, a valley
-// that has seven tenths of the sky would not show any shade lighter than that.
+// that has seven tenths of the sky would not show any shade lighter than that. Inside a forest it is the
+// trees, and those the screen sees as well: there most of the second share is the first once more.
 float oloAmbientVisibilityOnSnow(float materialAO, float screenAO, float closed)
 {
-    return mix(oloAmbientVisibility(materialAO, screenAO), materialAO * screenAO, closed);
+    float forest = 1.0 - smoothstep(0.4, 0.65, materialAO);
+    float both = materialAO * mix(screenAO, max(screenAO, 0.8), forest);
+    return mix(oloAmbientVisibility(materialAO, screenAO), both, closed);
 }
 
 // The share of the DIFFUSE ambient light that still arrives at that visibility

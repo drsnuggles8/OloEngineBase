@@ -327,8 +327,15 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     {
         // Between the feet of a mast or under a porch the ground looks up into it, and is about as
         // dark as at its edge. The floors higher up are not ground.
-        shade *= 0.35 * (1.0 - smoothstep(0.2, 0.32, 0.5 + 0.5 * p.y / halfSize.y));
+        shade *= 0.55 * (1.0 - smoothstep(0.2, 0.32, 0.5 + 0.5 * p.y / halfSize.y));
         p.y = min(p.y, -halfSize.y - 0.3);
+    }
+    else
+    {
+        // Downhill the ground falls away from the foot, and the snow between fills the gap: no light
+        // comes through under the wall.
+        float gap = max(-halfSize.y - p.y, 0.0);
+        p.y += min(gap, 0.8 * length(outside.xz));
     }
     return shade * BoxOcclusion(p, n, halfSize);
 }
