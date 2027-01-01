@@ -390,6 +390,11 @@ namespace OloEngine
         m_Params.EnableWrap = params.EnableWrap;
         m_Params.WrapMin = params.WrapMin;
         m_Params.WrapSize = params.WrapSize;
+        m_Params.FallLowerEdge = glm::vec4(params.FallLowerEdge, 0.0f);
+        m_Params.FallUpperEdge = glm::vec4(params.FallUpperEdge, 0.0f);
+        m_Params.CarryFrom = glm::vec4(params.CarryFrom, 0.0f);
+        m_Params.CarryTo = glm::vec4(params.CarryTo, 0.0f);
+        m_Params.CarryTurn = params.CarryTurn;
         UploadParams();
 
         u32 groups = (m_MaxParticles + SIM_WORKGROUP_SIZE - 1) / SIM_WORKGROUP_SIZE;

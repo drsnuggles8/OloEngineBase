@@ -758,7 +758,8 @@ namespace OloEngine
             }
             HeapBinding::FlushOffsets();
 
-            VertexData data = { drawCall.VertexBufferBase, drawCall.VertexBufferSize };
+            // The draw below indexes only what its batch wrote.
+            const VertexData data{ .data = drawCall.VertexBufferBase, .size = drawCall.VertexBufferSize, .replacesContent = true };
             for (auto vertexBuffer : drawCall.VertexArray->GetVertexBuffers())
             {
                 vertexBuffer->SetData(data);
