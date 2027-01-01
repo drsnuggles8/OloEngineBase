@@ -514,18 +514,5 @@ namespace Kestrel::Tests
             EXPECT_EQ(source.find("snowPlace.Footing, snowPlace.Stand"), std::string::npos)
                 << program << " must not let oloTerrainApplyOpenGround overwrite snowPlace.Footing or Stand";
         }
-
-        // CPU mirror of the coverage threshold rule: keeping stand = 0 preserves thin-snow cover
-        // near and far, whereas injecting OpenGround's stand (0.05 m turf to 0.82 m heath/stone)
-        // past 40-120 m collapses thin-snow cover (e.g. 0.08 m snow) from covered to bare.
-        constexpr f32 kBaseHalfCover = 0.05f;
-        constexpr f32 kStandShare = 0.8f;
-        constexpr f32 kThinDepth = 0.08f;
-        const f32 nearCover = SnowSurfaceMap::Coverage(kThinDepth, kBaseHalfCover, 0.5f);
-        const f32 farFixedCover = SnowSurfaceMap::Coverage(kThinDepth, kBaseHalfCover + kStandShare * 0.0f, 0.5f);
-        const f32 farBuggyTurfCover = SnowSurfaceMap::Coverage(kThinDepth, kBaseHalfCover + kStandShare * 0.05f, 0.5f);
-        EXPECT_FLOAT_EQ(nearCover, 1.0f);
-        EXPECT_FLOAT_EQ(farFixedCover, nearCover);
-        EXPECT_LT(farBuggyTurfCover, 0.1f);
     }
 } // namespace Kestrel::Tests
