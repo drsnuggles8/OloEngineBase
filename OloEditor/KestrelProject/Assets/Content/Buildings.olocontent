@@ -63,7 +63,7 @@ Definitions:
     SeatsInside: 30
     SeatsTerrace: 40
     ExtendedSeatsInside: 60
-    ExtensionCost: 350
+    ExtensionCost: 250
     Color: [0.35, 0.26, 0.15, 1]
     Mesh: "5786083821206243762" # Assets/Models/Buildings/Hut/Hut.gltf
     SnowMesh: "16637502088310606552" # Assets/Models/Buildings/Hut/HutSnow.gltf

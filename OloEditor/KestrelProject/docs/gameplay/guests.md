@@ -253,7 +253,7 @@ and 10, a smaller one its share (`Guests::Tuning`, first values for the owner's 
 
 ### Extending a hut
 
-**Extend** in a hut's panel gives it 60 seats inside instead of 30 for 350, on the same spot (`Kestrel.ExtendConstruction`; `ExtendedSeatsInside`, `ExtensionCost` and
+**Extend** in a hut's panel gives it 60 seats inside instead of 30 for 250, on the same spot (`Kestrel.ExtendConstruction`; `ExtendedSeatsInside`, `ExtensionCost` and
 `ExtendedMesh` in `Buildings.olocontent`). It stays open, whoever sits inside stays, and its day goes on. The terrace keeps its 40
 seats. It then stands there as the stone hut. How the money is booked and undone: [construction](construction-transactions.md#lifecycle).
 

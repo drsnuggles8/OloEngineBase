@@ -413,7 +413,7 @@ namespace Kestrel::Tests
         const auto built = site.Records[0];
 
         Apply(*m_Scene, C::kExtend, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), cash - 35'000);
+        EXPECT_EQ(Cash(*m_Scene), cash - 25'000);
         EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Green) << "it stays open";
         EXPECT_EQ(site.Records[0].Asset, built.Asset) << "and its books go on";
         EXPECT_EQ(site.Records[0].Center, built.Center);

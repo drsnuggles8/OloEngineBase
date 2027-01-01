@@ -289,6 +289,14 @@ namespace Kestrel
             }
         }
 
+        /// <summary>For a visual evidence stage: a building being planned at an absolute place.</summary>
+        internal void PlanBuilding(string type, Vector3 at, float distance)
+        {
+            if (SelectBuilding(type))
+                m_PointAt = at;
+            LookAt(at, distance);
+        }
+
         /// <summary>The same between two absolute places, seen from above.</summary>
         internal void PlanLiftBetween(string type, Vector2 bottom, Vector2 top)
         {
@@ -820,16 +828,20 @@ namespace Kestrel
         {
             BuildingDefinition definition = m_Catalog.SelectedBuilding;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-            if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
-                !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+            Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
+            Vector3 absoluteHit;
+            if (m_PointAt is Vector3 pointed)
+                absoluteHit = pointed;
+            else if (overViewport && Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) &&
+                     TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
+                absoluteHit = hit.Position + worldOrigin;
+            else
             {
                 HideGhost();
                 m_ClickRefused = true;
                 return $"{definition.Name}: point at the ground where it should stand";
             }
 
-            Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
-            Vector3 absoluteHit = hit.Position + worldOrigin;
             if (confirm && !m_Request.IsPending)
             {
                 RefreshBuildingsIfStale();
