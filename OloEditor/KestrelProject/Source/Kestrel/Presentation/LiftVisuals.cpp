@@ -13,6 +13,7 @@
 #include "OloEngine/Accessibility/AccessibilitySettings.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Commands/CommandBucket.h"
@@ -788,7 +789,7 @@ namespace Kestrel::LiftVisuals
         // Makes the levels of detail of a model unless they are there.
         void MakeLevels(Scene& scene, World& world, ModelKey key, const Ref<MeshSource>& mesh)
         {
-            if (!mesh || KeeperOf(scene, world, key)) // headless: placements without meshes
+            if (!mesh || KeeperOf(scene, world, key) || Levers::InstancedFullDetail()) // headless: placements without meshes
                 return;
             auto groups = ModelImporter::GeneratePartLODGroups({ &mesh, 1 });
             world.Levels[key] = KeepLevels(scene, groups.IsEmpty() ? LODGroup{} : std::move(groups[0]));
@@ -799,7 +800,7 @@ namespace Kestrel::LiftVisuals
         void MakeTowerLevels(Scene& scene, World& world, u64 asset, f32 nominal, f32 height, const Ref<MeshSource>& mesh)
         {
             const ModelKey key{ asset, height };
-            if (!mesh || KeeperOf(scene, world, key))
+            if (!mesh || KeeperOf(scene, world, key) || Levers::InstancedFullDetail())
                 return;
             const ModelKey model{ asset, nominal };
             if (!KeeperOf(scene, world, model))
@@ -1787,7 +1788,7 @@ namespace Kestrel::LiftVisuals
 
     void PrepareLevels(Scene& scene, World& world)
     {
-        if (!Project::HasAssetManager() || !RenderCommand::IsDeviceAvailable())
+        if (!Project::HasAssetManager() || !RenderCommand::IsDeviceAvailable() || Levers::InstancedFullDetail())
             return;
         for (const Parts& parts : kParts)
         {

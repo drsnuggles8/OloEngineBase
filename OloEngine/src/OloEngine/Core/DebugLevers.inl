@@ -234,7 +234,8 @@ OLO_LEVER_EXACT(ShadowCasterFullDetail, "OLO_SHADOW_CASTER_FULL_DETAIL",
                 "before #2196. The A/B control for the caster levels SelectShadowCasterLevels picks per cascade.")
 OLO_LEVER_EXACT(InstancedFullDetail, "OLO_INSTANCED_FULL_DETAIL",
                 "Draw every InstancedMeshComponent at its closest level of detail, on screen and in the sun's shadow "
-                "cascades, as before #2354. The A/B control for the levels each instance takes. Read per frame.")
+                "cascades, as before #2354. The A/B control for the levels each instance takes. Read per frame; set at the "
+                "start, KESTREL makes none while it loads.")
 OLO_LEVER_EXACT(NoShadowPassBrackets, "OLO_NO_SHADOWPASS_BRACKETS",
                 "Open no ShadowPass family or caster-class GPU bracket (ShadowBrackets::Scope, #1590); the pass's "
                 "own bracket stays. The A/B lever for what the brackets cost: a VSM frame opens a class bracket "

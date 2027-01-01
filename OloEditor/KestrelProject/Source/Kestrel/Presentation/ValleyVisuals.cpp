@@ -12,6 +12,7 @@
 #include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Instancing/InstancedMeshComponent.h"
@@ -2615,7 +2616,7 @@ namespace Kestrel::ValleyVisuals
 
     void PrepareLevels(Scene& scene, World& world)
     {
-        if (!Project::HasAssetManager() || !RenderCommand::IsDeviceAvailable())
+        if (!Project::HasAssetManager() || !RenderCommand::IsDeviceAvailable() || Levers::InstancedFullDetail())
             return;
         if (!world.MoverLevels.IsEmpty() && scene.TryGetEntityWithUUID(UUID(world.MoverLevels[0])))
             return;
