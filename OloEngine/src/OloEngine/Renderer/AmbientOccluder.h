@@ -65,11 +65,6 @@ namespace OloEngine
                     continue;
                 const i32 u = (axis + 1) % 3;
                 const i32 w = (axis + 2) % 3;
-                // A face with its middle straight behind the receiver, as the roof under snow on it: drawn up
-                // to the horizon it would close round all of the sky.
-                const f32 behind = (position[axis] - (position[axis] > 0.0f ? half[axis] : -half[axis])) / (std::abs(normal[axis]) > 1e-4f ? normal[axis] : 1e-4f);
-                if (behind > 0.0f && std::abs(position[u] - normal[u] * behind) <= half[u] && std::abs(position[w] - normal[w] * behind) <= half[w])
-                    continue;
                 std::array<glm::vec3, 4> corner{};
                 for (i32 i = 0; i < 4; ++i)
                 {
@@ -78,13 +73,27 @@ namespace OloEngine
                     at[u] = (i == 1 || i == 2) ? half[u] : -half[u];
                     at[w] = i >= 2 ? half[w] : -half[w];
                     at -= position;
-                    // What lies under the horizon is drawn up to it.
-                    at += normal * (std::max(-glm::dot(at, normal), 0.0f) + 1e-4f);
-                    corner[static_cast<sizet>(i)] = glm::normalize(at);
+                    corner[static_cast<sizet>(i)] = at;
                 }
+                // Only what stands over the horizon hides sky: the edges are cut there, and the cut is an edge too.
                 f32 face = 0.0f;
+                glm::vec3 down{ 0.0f };
+                glm::vec3 up{ 0.0f };
                 for (sizet i = 0; i < 4; ++i)
-                    face += EdgeIntegral(corner[i], corner[(i + 1) % 4], normal);
+                {
+                    glm::vec3 a = corner[i];
+                    glm::vec3 b = corner[(i + 1) % 4];
+                    const f32 ha = glm::dot(a, normal);
+                    const f32 hb = glm::dot(b, normal);
+                    if (ha <= 0.0f && hb <= 0.0f)
+                        continue;
+                    if (ha <= 0.0f)
+                        up = a = glm::normalize(glm::mix(a, b, ha / (ha - hb)));
+                    if (hb <= 0.0f)
+                        down = b = glm::normalize(glm::mix(a, b, ha / (ha - hb)));
+                    face += EdgeIntegral(glm::normalize(a), glm::normalize(b), normal);
+                }
+                face += EdgeIntegral(down, up, normal);
                 hidden += std::abs(face);
             }
             return std::clamp(hidden, 0.0f, 1.0f);

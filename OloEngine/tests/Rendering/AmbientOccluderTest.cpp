@@ -85,6 +85,8 @@ TEST(AmbientOccluder, ABoxHidesWhatRaysFindHidden)
              { { 12.0f, -3.5f, 0.0f }, up, house },   // across the yard
              { { 6.0f, -4.5f, 0.0f }, slope, house }, // below it on a slope
              { { -6.0f, -2.0f, 1.0f }, slope, house },
+             { { -4.05f, -2.0f, 0.0f }, slope, house },                  // downhill at a wall that goes on below
+             { { 0.4f, -7.0f, 0.3f }, slope, { 1.5f, 6.5f, 1.5f } }, // between the feet of a mast
              { { 0.6f, -0.86f, 0.1f }, up, { 0.27f, 0.86f, 0.24f } } }) // beside somebody
     {
         EXPECT_NEAR(AmbientOccluders::BoxOcclusion(at, normal, half), Traced(at, normal, half), 0.02f)
