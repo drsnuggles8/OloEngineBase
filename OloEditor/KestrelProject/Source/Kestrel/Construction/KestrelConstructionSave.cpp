@@ -400,7 +400,7 @@ namespace Kestrel::Construction
                       { SerializeRecord(ar, record, version); });
         if (version > 10)
             SerializeRows(ar, site.Kept, kMaxRecords, 8 + 5 * 4, [&](KeptGround& kept)
-                      {
+                          {
             ar << kept.Record;
             SerializeDelta(ar, kept.Delta); });
         SerializeRows(ar, site.Undo, kMaxRecords, 8, [&](u64& id)

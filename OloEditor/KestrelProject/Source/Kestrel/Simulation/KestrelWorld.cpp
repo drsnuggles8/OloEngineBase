@@ -288,7 +288,7 @@ namespace Kestrel::World
             const auto found = std::ranges::find(site->Records, id, &Construction::Record::Id);
             if (found == site->Records.end() || !found->Present)
                 return 0;
-            *committed = found->Leaving                                         ? 3u
+            *committed = found->Leaving                                        ? 3u
                          : Construction::CanStillUndoExtension(*scene, *found) ? 2u
                          : Construction::GivesMoneyBack(*scene, *found)        ? 0u
                                                                                : 1u;

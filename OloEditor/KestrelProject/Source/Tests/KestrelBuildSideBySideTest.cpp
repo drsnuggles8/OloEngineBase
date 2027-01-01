@@ -189,7 +189,6 @@ namespace Kestrel::Tests
         }
     }
 
-
     // #24, the other side: a short drop may be steeper than the limit, but not by any amount.
     TEST_F(KestrelBuildSideBySide, ATrulySteepDropIsNotBlueHoweverShort)
     {
