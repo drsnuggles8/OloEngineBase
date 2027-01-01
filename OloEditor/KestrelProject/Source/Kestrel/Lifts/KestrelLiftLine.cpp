@@ -1266,23 +1266,39 @@ namespace Kestrel::LiftLine
                 const auto quadB = StationClearQuad(b, *clearB, topB);
                 if (QuadsOverlap(quadA, quadB))
                 {
-                    // Beside each other one distance settles it, at an angle none does.
+                    // Roughly along each other a move aside settles it, at an angle none does.
                     if (std::abs(glm::dot(upA, upB)) < 0.94)
                         return std::format("The stations of this lift and {} are too close for their queues and crews. Move this one farther away.", otherName);
                     const glm::dvec2 posA = topA ? a.Top : a.Bottom;
                     const glm::dvec2 posB = topB ? b.Top : b.Bottom;
                     const bool onRightOfB = glm::dot(posA - posB, rightB) >= 0.0;
-                    const bool sameDir = glm::dot(upA, upB) >= 0.0;
-                    // At both ends, or the player who moves it by this much is refused again for the other one.
-                    f64 needed = reach;
-                    for (const auto& [endA, placeA] : stationsA)
+                    // Whether all four pairs of stations and the lines are clear with this line so much farther aside: the
+                    // player who moves it by what is asked must not be refused again for another pair.
+                    const glm::dvec2 aside = onRightOfB ? rightB : -rightB;
+                    const auto clear = [&](f64 metres)
                     {
-                        const auto& placeB = *stationsB[endA == sameDir ? 1 : 0].second;
-                        const f64 extentB = onRightOfB ? placeB.Right : placeB.Left;
-                        const f64 extentA = (onRightOfB == sameDir) ? placeA->Left : placeA->Right;
-                        needed = std::max(needed, extentA + extentB);
-                    }
-                    return std::format("The stations of this lift and {} are too close for their queues and crews: keep at least {:.1f} m between the two lines. Move it aside.", otherName, shown(needed));
+                        Layout moved = a;
+                        moved.Bottom += aside * metres;
+                        moved.Top += aside * metres;
+                        if (SegmentsDistance(moved.Bottom, moved.Top, b.Bottom, b.Top) < reach - 0.01)
+                            return false;
+                        return std::ranges::none_of(stationsA, [&](const auto& mine)
+                                                    { return mine.second->HasArea() && std::ranges::any_of(stationsB, [&](const auto& theirs)
+                                                                                                           { return theirs.second->HasArea() && QuadsOverlap(StationClearQuad(moved, *mine.second, mine.first), StationClearQuad(b, *theirs.second, theirs.first)); }); });
+                    };
+                    constexpr f64 kLook = 60.0, kStep = 0.5;
+                    f64 blocked = kLook;
+                    while (blocked > 0.0 && clear(blocked))
+                        blocked -= kStep;
+                    if (blocked >= kLook)
+                        return std::format("The stations of this lift and {} are too close for their queues and crews. Move this one farther away.", otherName);
+                    f64 enough = blocked + kStep;
+                    for (blocked = std::max(blocked, 0.0); enough - blocked > 0.001;)
+                        (clear(0.5 * (blocked + enough)) ? enough : blocked) = 0.5 * (blocked + enough);
+                    if (std::abs(glm::dot(upA, upB)) < 0.99999)
+                        return std::format("The stations of this lift and {} are too close for their queues and crews. Move this one at least {:.1f} m farther aside.", otherName, shown(enough));
+                    return std::format("The stations of this lift and {} are too close for their queues and crews: keep at least {:.1f} m between the two lines. Move it aside.", otherName,
+                                       shown(std::abs(glm::dot(posA - posB, rightB)) + enough));
                 }
             }
         }

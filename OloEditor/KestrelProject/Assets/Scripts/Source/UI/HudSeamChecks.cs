@@ -207,6 +207,7 @@ namespace Kestrel.UI
             ALiftUnderThePointerIsNamedWithItsQueueOrItsCause();
             SlowerAndFasterLeaveAStoppedClockAlone();
             ATurnedHouseIsPickedWhereItStands();
+            AHeldKeyRepeatsOnlyAfterAPressOfItsOwn();
             TheRevisionMovesOnlyWhenTheViewChanges();
             RevenueIsARunningTotalAndSnowIsKept();
             BuildingsMirrorTheBuildToolsAndFillThePanel();
@@ -1198,6 +1199,25 @@ namespace Kestrel.UI
             Expect(!Met(17, 0, Math.PI / 2) && Met(0, 17, Math.PI / 2), "turned a quarter it lies along Z");
             // Its long axis points from (c, -s).
             Expect(Met(12, -12, Math.PI / 4) && !Met(12, 12, Math.PI / 4), "and it turns the way the building is drawn");
+        }
+
+        private static void AHeldKeyRepeatsOnlyAfterAPressOfItsOwn()
+        {
+            var turning = new HoldRepeat(0.3f, 0.15f);
+            int Acts(int frames)
+            {
+                int acts = 0;
+                for (int i = 0; i < frames; ++i)
+                    acts += turning.Step(false, true, 0.01f) ? 1 : 0;
+                return acts;
+            }
+            Expect(turning.Step(true, true, 0.01f), "a press acts at once");
+            ExpectEqual(0, Acts(40), "and not again for a moment");
+            ExpectEqual(2, Acts(30), "then every 0.15 seconds");
+            turning.Release();
+            ExpectEqual(0, Acts(100), "held on while the interface was away, it does nothing");
+            turning.Step(false, false, 0.01f);
+            Expect(turning.Step(true, true, 0.01f), "until it is pressed afresh");
         }
 
         private static void SlowerAndFasterLeaveAStoppedClockAlone()

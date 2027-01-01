@@ -3201,6 +3201,9 @@ namespace Kestrel::Guests
         if (!guests || after.IsEmpty())
             return;
         const u64 now = Clock::Now(scene);
+        const CalendarConfig config{}; // no need asks for it
+        Context context{ scene, *guests, const_cast<KestrelLiftsComponent*>(Lifts::Find(scene)), PisteNetwork::Find(scene), config, Simulation::Rng(scene, RngDomain::Guests),
+                         guests->ScratchUtilities, guests->ScratchOptions };
         bool moved = false;
         for (Guest& guest : guests->Present)
         {
@@ -3216,13 +3219,30 @@ namespace Kestrel::Guests
             const f64 gone = now > guest.Since ? static_cast<f64>(now - guest.Since) : 0.0;
             const f64 pace = (was->To - was->From) / std::max(seconds, 1.0);
             const auto& is = PisteNetwork::StretchAt(after, std::min(was->From + pace * gone, was->To));
-            if (is.Segment == was->Segment && is.End == was->End)
+            if (PisteNetwork::SameStretch(is, *was))
                 continue; // the junction is on another part of the piste
             const auto at = [&](f64 share)
             { return std::llround((share - was->From) / pace); };
             const i64 later = std::max<i64>(at(is.From), -static_cast<i64>(guest.Since));
             guest.WakeAt = std::max<u64>(guest.Since + static_cast<u64>(std::max<i64>(at(is.To), 0)), now + 1);
-            guest.Since += static_cast<u64>(later);
+            // Its needs are counted from Since when the run ends: what it skied of a first part is counted now, and what was
+            // counted of a part that is in its run again is taken back.
+            const u64 since = guest.Since + static_cast<u64>(later);
+            if (later > 0)
+                AccrueNeeds(context, guest, since);
+            else if (later < 0)
+            {
+                Guest again = guest;
+                again.Since = since;
+                again.Day.Complaints |= ReasonBit(Reason::Weather); // it only measures
+                AccrueNeeds(context, again, guest.Since);
+                const auto less = [](u32& value, u32 more)
+                { value -= std::min(value, more - value); };
+                less(guest.Day.Hunger, again.Day.Hunger);
+                less(guest.Day.Fatigue, again.Day.Fatigue);
+                less(guest.Day.Cold, again.Day.Cold);
+            }
+            guest.Since = since;
             // What it has skied of the first segment is not in the time of the second.
             guest.SkiedSeconds = static_cast<u32>(std::max<i64>(static_cast<i64>(guest.SkiedSeconds) + later, 0));
             guest.Where = is.Segment;

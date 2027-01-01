@@ -487,6 +487,7 @@ namespace Kestrel::Tests
                         WinterLook::Present(*scene, 1.0f / 60.0f);
                         scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                 }
+                EXPECT_TRUE(foliageReady()) << filename << ": the trees were still being worked out after " << frames + 90 << " frames";
                 const auto file = outDir / filename;
                 auto pixels = CaptureUIComposite(file);
                 const f64 lum = MeanLuminance(pixels, 0, 0, kCaptureWidth, kCaptureHeight);
@@ -768,7 +769,7 @@ namespace Kestrel::Tests
                         linkMid - glm::vec3(tbDir.x, 0.0f, tbDir.y) * 44.0f + glm::vec3(0, 38, 0),
                         linkMid, 36);
 
-            // 4. Hut turned 45 degrees on a slope beside Lift #1's busy station, opened with guests.
+            // 4. Hut turned 45 degrees on a slope beside Lift #1's busy station.
             for (const auto& rec : site->Records)
             {
                 if (rec.Present && rec.Kind == C::Kind::Building &&
@@ -814,24 +815,8 @@ namespace Kestrel::Tests
                     break;
             }
             EXPECT_TRUE(builtHut) << "45-degree rotated hut must place on slope";
-            // Advance in 60s steps until guests are near the hut (or 30 min max).
-            for (int step = 0; step < 30; ++step)
-            {
-                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, clock.State.Now + 60, 0));
-                u32 nearHut = 0;
-                if (const auto* g = Guests::Find(*scene))
-                {
-                    for (const auto& guest : g->Present)
-                    {
-                        if (guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Walking)
-                            ++nearHut;
-                    }
-                }
-                if (nearHut >= 3 && step >= 3)
-                    break;
-            }
             const glm::vec3 hut3(hutPos.x, groundAt(hutPos), hutPos.y);
-            captureShot("4_hut_45deg_guests.png", hut3 + glm::vec3(15.0f, 11.0f, 17.0f), hut3 + glm::vec3(0.0f, 1.5f, 0.0f), 60);
+            captureShot("4_hut_45deg.png", hut3 + glm::vec3(15.0f, 11.0f, 17.0f), hut3 + glm::vec3(0.0f, 1.5f, 0.0f), 60);
 
             // 5. A ticket office turned by 75 degrees, with a coachload that came there twenty seconds ago.
             const f32 turned = glm::radians(75.0f);

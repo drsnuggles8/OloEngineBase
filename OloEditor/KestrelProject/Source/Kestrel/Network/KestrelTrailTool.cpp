@@ -477,23 +477,27 @@ namespace Kestrel::PisteNetwork
         const auto& samples = orig.Samples;
         const Sample& sa = samples[bestIdx];
         const Sample& sb = samples[bestIdx + 1];
-        const Sample junctionSample{
-            at,
-            static_cast<i32>(std::lround(std::lerp(static_cast<f64>(sa.Height), static_cast<f64>(sb.Height), bestT))),
-            static_cast<u32>(std::lround(std::lerp(static_cast<f64>(sa.Width), static_cast<f64>(sb.Width), bestT)))
-        };
+        // On a point of the piste or right beside it: the junction is that point, so that the older piste keeps its line.
+        i32 existing = -1;
+        for (const i32 k : { bestIdx, bestIdx + 1 })
+        {
+            if (Distance(samples[k].Position, at) < 5.0 && (existing < 0 || Distance(samples[k].Position, at) < Distance(samples[existing].Position, at)))
+                existing = k;
+        }
+        if (existing == 0 || existing == samples.Num() - 1)
+            return Refused("This point is too close to an existing point of that piste. Click on that point instead.");
+        const Sample junctionSample = existing > 0 ? samples[existing] : Sample{ at, static_cast<i32>(std::lround(std::lerp(static_cast<f64>(sa.Height), static_cast<f64>(sb.Height), bestT))), static_cast<u32>(std::lround(std::lerp(static_cast<f64>(sa.Width), static_cast<f64>(sb.Width), bestT))) };
+        const i32 above = existing > 0 ? existing - 1 : bestIdx, below = existing > 0 ? existing + 1 : bestIdx + 1;
 
         CorridorEdit firstEdit;
         firstEdit.Edge = orig.Edge;
         firstEdit.Edge.To = junctionKey;
-        for (i32 k = 0; k <= bestIdx; ++k)
+        for (i32 k = 0; k <= above; ++k)
         {
             if (firstEdit.SampleCount < kMaxCorridorSamples)
                 firstEdit.Samples[firstEdit.SampleCount++] = samples[k];
         }
-        if (firstEdit.SampleCount > 0 && Distance(firstEdit.Samples[firstEdit.SampleCount - 1].Position, at) < 5.0)
-            firstEdit.Samples[firstEdit.SampleCount - 1] = junctionSample;
-        else if (firstEdit.SampleCount < kMaxCorridorSamples)
+        if (firstEdit.SampleCount < kMaxCorridorSamples)
             firstEdit.Samples[firstEdit.SampleCount++] = junctionSample;
 
         CorridorEdit secondEdit;
@@ -505,10 +509,8 @@ namespace Kestrel::PisteNetwork
             ++secondEdit.Edge.Key;
         secondEdit.Edge.From = junctionKey;
         secondEdit.Samples[secondEdit.SampleCount++] = junctionSample;
-        for (i32 k = bestIdx + 1; k < samples.Num(); ++k)
+        for (i32 k = below; k < samples.Num(); ++k)
         {
-            if (k == bestIdx + 1 && Distance(samples[k].Position, at) < 5.0)
-                continue;
             if (secondEdit.SampleCount < kMaxCorridorSamples)
                 secondEdit.Samples[secondEdit.SampleCount++] = samples[k];
         }
@@ -522,7 +524,7 @@ namespace Kestrel::PisteNetwork
         FillCorridorMetrics(secondEdit);
 
         // It is a point of the older piste, which guests pass whether the new one is open or not.
-        const Node junction{ junctionKey, at, NodeKind::Junction, orig.Edge.ConstructionObject };
+        const Node junction{ junctionKey, junctionSample.Position, existing > 0 ? NodeKind::Junction : NodeKind::Inserted, orig.Edge.ConstructionObject };
         State.Apply(junction);
         State.Apply(firstEdit);
         State.Apply(secondEdit);
@@ -583,13 +585,8 @@ namespace Kestrel::PisteNetwork
         CorridorEdit merged;
         merged.Edge = first.Edge;
         merged.Edge.To = second.Edge.To;
-        // The split put a sample of its own on the line, unless one was there already. Left in, the
-        // piste would be longer by one sample after each build and undo.
-        const auto& before = first.Samples[first.Samples.Num() - 2];
-        const auto& after = second.Samples[1];
-        const f64 whole = Distance(before.Position, after.Position);
-        const bool added = whole <= kProfileSpacingCm + 2.0 &&
-                           Distance(before.Position, nodeIt->second.Position) + Distance(nodeIt->second.Position, after.Position) - whole < 2.0;
+        // A sample the split put on the line goes again, one that was there already stays.
+        const bool added = nodeIt->second.Kind == NodeKind::Inserted;
         const i32 kept = first.Samples.Num() - (added ? 1 : 0);
         if (static_cast<u32>(kept + second.Samples.Num() - 1) > kMaxCorridorSamples)
             return strict ? "This piste has changed meanwhile. Select it again." : "";

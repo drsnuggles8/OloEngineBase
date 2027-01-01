@@ -52,7 +52,8 @@ namespace Kestrel::PisteNetwork
     {
         Junction,
         LiftStation,
-        Access
+        Access,
+        Inserted // a junction between two points of an older piste, with a point of its own on it
     };
 
     struct Node
@@ -372,6 +373,9 @@ namespace Kestrel::PisteNetwork
         f64 From = 0.0;
         f64 To = 0.0;
     };
+    // Shares this close are the same place: a join between two points bends the line by a centimetre at most.
+    inline constexpr f64 kSameShare = 1.0e-4;
+    [[nodiscard]] bool SameStretch(const Stretch& a, const Stretch& b);
     // The stretch of `parts` at that share of the piste.
     [[nodiscard]] const Stretch& StretchAt(const OloEngine::TArray<Stretch>& parts, f64 share);
     // Publish a fully validated draft at the same command point as its site and ledger. Guests and

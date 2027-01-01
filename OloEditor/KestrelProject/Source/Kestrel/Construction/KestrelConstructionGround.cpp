@@ -15,6 +15,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
 #include "OloEngine/Terrain/CorridorMask.h"
+#include "OloEngine/Terrain/Foliage/FoliagePlacement.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Terrain/Foliage/Forest.h"
 #include "OloEngine/Terrain/TerrainData.h"
@@ -111,15 +112,12 @@ namespace Kestrel::Construction
     {
         ForestMask Mask;
         bool HasMask = false;
-        bool HasLimits = false;
-        f32 Lowest = 0.0f;
-        f32 Highest = 0.0f;
-        f32 MaxSlope = 0.0f;
+        // The kinds of tree, if the mountain says which: each has its own heights and slopes.
+        std::optional<TArray<FoliageLayer>> Kinds;
 
         [[nodiscard]] bool operator==(const ForestKey& other) const
         {
-            return HasMask == other.HasMask && HasLimits == other.HasLimits && Mask == other.Mask && Math::BitwiseEqual(Lowest, other.Lowest) &&
-                   Math::BitwiseEqual(Highest, other.Highest) && Math::BitwiseEqual(MaxSlope, other.MaxSlope);
+            return HasMask == other.HasMask && Kinds == other.Kinds && Mask == other.Mask;
         }
     };
 
@@ -2125,25 +2123,23 @@ namespace Kestrel::Construction
             }
         };
 
-        // Whether the mountain has trees at a place, whoever has cleared it since: the forest mask and
-        // the limits of height and slope of the tree layers. Without either, trees are everywhere.
+        // Whether the mountain has trees at a place, whoever has cleared it since: the forest mask, and a
+        // tree layer that grows there (FoliagePlacement). Without either, trees are everywhere.
         class NaturalForest
         {
           public:
             NaturalForest(Entity entity, const Parcel& parcel, GroundCache& ground)
                 : m_Parcel(parcel), m_Ground(ground), m_Terrain(entity.GetComponent<TerrainComponent>())
             {
+                ForestKey key;
                 if (entity.HasComponent<FoliageComponent>())
                 {
+                    key.Kinds.emplace();
                     for (const auto& layer : entity.GetComponent<FoliageComponent>().m_Layers)
                     {
-                        if (!layer.Enabled || !layer.FollowsForest)
-                            continue;
-                        m_HasLimits = true;
-                        m_MaxSlope = std::max(m_MaxSlope, layer.MaxSlopeAngle + layer.SlopeFeather);
-                        constexpr f32 kAnywhere = std::numeric_limits<f32>::infinity();
-                        m_Lowest = std::min(m_Lowest, layer.UseAltitudeBand ? layer.MinAltitude - layer.AltitudeFeather : -kAnywhere);
-                        m_Highest = std::max(m_Highest, layer.UseAltitudeBand ? layer.MaxAltitude + layer.AltitudeFeather : kAnywhere);
+                        // Grass and bushes round the camera (CoverRadius) are no forest: ForestCanopy's rule.
+                        if (layer.Enabled && layer.FollowsForest && !(layer.CoverRadius > 0.0f) && layer.Density > 0.0f)
+                            key.Kinds->Add(layer);
                     }
                 }
                 const auto* data = m_Terrain.m_TerrainData.Raw();
@@ -2152,11 +2148,13 @@ namespace Kestrel::Construction
                 else if (ground.Forest && ground.Forest->IsValid())
                     m_Mask = &*ground.Forest;
                 // The mountain does not change under a game, but the editor can change its forest.
-                const ForestKey key{ m_Mask ? *m_Mask : ForestMask{}, m_Mask != nullptr, m_HasLimits, m_Lowest, m_Highest, m_MaxSlope };
+                key.HasMask = m_Mask != nullptr;
+                if (m_Mask)
+                    key.Mask = *m_Mask;
                 if (!ground.TreesKey || !(*ground.TreesKey == key) || ground.Trees.size() > kMostRemembered)
                 {
                     ground.Trees.clear();
-                    ground.TreesKey = key;
+                    ground.TreesKey = std::move(key);
                 }
             }
 
@@ -2192,12 +2190,9 @@ namespace Kestrel::Construction
                     if (m_Mask->Weight(uv * glm::vec2(m_Terrain.m_WorldSizeX, m_Terrain.m_WorldSizeZ), ground) <= 0.0f)
                         return false;
                 }
-                if (!m_HasLimits)
+                const auto& kinds = m_Ground.TreesKey->Kinds;
+                if (!kinds)
                     return true;
-                const f32 height = m_Parcel.WorldHeightOf([&](u32 x, u32 z)
-                                                          { return Height(x, z); }, point);
-                if (!std::isfinite(height) || height < m_Lowest || height > m_Highest)
-                    return false;
                 const u32 last = m_Ground.Resolution - 1;
                 const glm::vec2 cell = glm::round(glm::clamp(uv, 0.0f, 1.0f) * static_cast<f32>(last));
                 const auto x = static_cast<u32>(cell.x), z = static_cast<u32>(cell.y);
@@ -2207,17 +2202,15 @@ namespace Kestrel::Construction
                 const f32 depth = static_cast<f32>(down - up) * m_Terrain.m_WorldSizeZ / static_cast<f32>(last);
                 const glm::vec2 rise(Height(right, z) - Height(left, z), Height(x, down) - Height(x, up));
                 const glm::vec2 slope = rise * m_Terrain.m_HeightScale / glm::max(glm::vec2(width, depth), 1.0e-4f);
-                return glm::degrees(std::atan(glm::length(slope))) <= m_MaxSlope;
+                const f32 height = Height(x, z), upright = 1.0f / std::sqrt(1.0f + glm::dot(slope, slope));
+                return std::ranges::any_of(*kinds, [&](const FoliageLayer& layer)
+                                           { return FoliagePlacement::HabitatSuitability(layer, height * m_Terrain.m_HeightScale, height, upright) > 0.0f; });
             }
 
             const Parcel& m_Parcel;
             GroundCache& m_Ground;
             const TerrainComponent& m_Terrain;
             const ForestMask* m_Mask = nullptr;
-            bool m_HasLimits = false;
-            f32 m_Lowest = std::numeric_limits<f32>::max();
-            f32 m_Highest = std::numeric_limits<f32>::lowest();
-            f32 m_MaxSlope = 0.0f;
         };
     } // namespace
 
