@@ -702,6 +702,7 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
             else:
                 fetch(*f_maps, p[0] / 70000 + 0.5, p[2] / 70000 + 0.5, 1.4 * pixel * t / 70000, s, spare)
             share = step(60.0, 320.0, t) if look else 0.0
+            ground_x, ground_z = s[0], s[1]  # the height map's own slope, before the one below is smoothed for the light
             raw[0], raw[1] = s[0] + s[2], s[1] + s[3]  # the survey's own slope, for the snow
             if look and inside and t < 2500.0:
                 # Close by only the broad shape of the slope is lit (TerrainRelief.glsl): bumps ten metres wide that the
@@ -761,7 +762,7 @@ def shade(distance, near, far, eye, right, up, forward, tangent, sun, light, sky
             if snow > 0 and look:
                 # Metres of snow: more with height, uneven over a hundred metres (the simulation's cells).
                 fell = snow * (0.10 + 0.95 * step(800.0, 2100.0, altitude + 90 * (noise(p[0] / 180, p[2] / 180) - 0.5)))
-                flat = 1 / math.sqrt(1 + s[0] ** 2 + s[1] ** 2)
+                flat = 1 / math.sqrt(1 + ground_x ** 2 + ground_z ** 2)
                 swell, wide = 0.6 * (work[0, 3] - 0.5), 0.5 * (noise(p[0] / 75, p[2] / 75) - 0.5) + 0.5 * (work[6, 3] - 0.5)
                 cover = snow_cover(fell, s[11], flat, swell, wide, work[2, 3] - 0.5)
                 soft = 0.16 * (1 - step(1.5, 8.0, foot))

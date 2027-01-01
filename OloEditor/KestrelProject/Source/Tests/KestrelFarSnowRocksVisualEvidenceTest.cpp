@@ -402,7 +402,7 @@ namespace Kestrel::Tests
 
         const std::filesystem::path sourceSave(*saveEnv);
         ASSERT_TRUE(std::filesystem::exists(sourceSave)) << sourceSave.string();
-        const std::filesystem::path copiedSave = std::filesystem::path(::testing::TempDir()) / "olo_far_snow_rocks_owner_copy.olosave";
+        const std::filesystem::path copiedSave = FreshTempDir("far-snow-rocks-owner") / "owner.olosave";
         std::filesystem::copy_file(sourceSave, copiedSave, std::filesystem::copy_options::overwrite_existing);
         struct RemoveCopy
         {
