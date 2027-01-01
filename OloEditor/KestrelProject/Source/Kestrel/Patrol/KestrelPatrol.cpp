@@ -24,6 +24,7 @@
 #include <string>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::Patrol
 {
@@ -826,6 +827,143 @@ namespace Kestrel::Patrol
         task.X = place.X;
         task.Z = place.Z;
         return AddTask(*patrol, task) != 0;
+    }
+
+    void FollowPiste(Scene& scene, const TArray<PisteNetwork::Stretch>& before, const TArray<PisteNetwork::Stretch>& after)
+    {
+        using PisteNetwork::kSameShare;
+        using PisteNetwork::Stretch;
+        Component* patrol = Find(scene);
+        if (!patrol || !patrol->Started || before.IsEmpty() || after.IsEmpty())
+            return;
+        const u64 now = Clock::Now(scene);
+        // What has been checked, as shares of the piste.
+        std::vector<std::pair<f64, f64>> checked;
+        std::vector<std::pair<u64, RunSweep>> known;
+        for (const Stretch& part : before)
+        {
+            if (const RunSweep* run = FindRun(*patrol, part.Segment))
+            {
+                known.emplace_back(part.Segment, *run);
+                if (run->State == SweepState::Swept)
+                    checked.emplace_back(part.From, part.To);
+            }
+        }
+        const auto knownOf = [&](u64 segment) -> const RunSweep*
+        {
+            const auto at = std::ranges::find(known, segment, &std::pair<u64, RunSweep>::first);
+            return at == known.end() ? nullptr : &at->second;
+        };
+
+        // Who checks a part of it keeps the place and the pace, and goes on to the end of the part that is there now.
+        struct Way
+        {
+            u64 Segment = 0;
+            f64 At = 0.0;
+            u64 Until = 0;
+        };
+        std::vector<Way> ways;
+        bool changed = false;
+        for (Patroller& patroller : patrol->Crew)
+        {
+            if (patroller.Does != Duty::Sweeping)
+            {
+                // Or stands, or soon will, at a junction that is gone.
+                const auto end = std::ranges::find(before, patroller.At, &Stretch::End);
+                if (end != before.end() && std::ranges::find(after, patroller.At, &Stretch::End) == after.end())
+                {
+                    patroller.At = PisteNetwork::StretchAt(after, end->To - kSameShare).End;
+                    changed = true;
+                }
+                continue;
+            }
+            const auto was = std::ranges::find(before, patroller.Subject, &Stretch::Segment);
+            if (was == before.end() || was->To <= was->From || patroller.Until <= patroller.Since)
+                continue;
+            const f64 pace = (was->To - was->From) / static_cast<f64>(patroller.Until - patroller.Since);
+            const f64 gone = now > patroller.Since ? static_cast<f64>(now - patroller.Since) : 0.0;
+            const f64 at = std::min(was->From + pace * gone, was->To - kSameShare);
+            const RunSweep* run = knownOf(was->Segment);
+            const bool counts = run && run->State == SweepState::Sweeping && run->At == patroller.Until;
+            const Stretch& is = PisteNetwork::StretchAt(after, at);
+            if (!PisteNetwork::SameStretch(is, *was))
+            {
+                const auto seconds = [pace](f64 share)
+                { return std::llround(share / pace); };
+                // One still on the way up starts at the top of the part, at the second it was to start.
+                const i64 later = now < patroller.Since ? 0 : std::max<i64>(seconds(is.From - was->From), -static_cast<i64>(patroller.Since));
+                patroller.Since += static_cast<u64>(later);
+                patroller.Until = std::max(patroller.Since + static_cast<u64>(std::max<i64>(seconds(is.To - is.From), 1)), now + 1);
+                patroller.Subject = is.Segment;
+                patroller.At = is.End;
+                changed = true;
+            }
+            if (counts)
+            {
+                checked.emplace_back(now < patroller.Since ? is.From : was->From, now < patroller.Since ? is.From : at);
+                ways.push_back({ is.Segment, now < patroller.Since ? is.From : at, patroller.Until });
+            }
+        }
+        std::ranges::sort(checked);
+        const auto isChecked = [&](f64 from, f64 to)
+        {
+            for (const auto& [first, last] : checked)
+            {
+                if (first <= from + kSameShare)
+                    from = std::max(from, last);
+            }
+            return from >= to - kSameShare;
+        };
+
+        for (const Stretch& part : after)
+        {
+            if (std::ranges::any_of(before, [&](const Stretch& was)
+                                    { return PisteNetwork::SameStretch(part, was); }))
+                continue;
+            const RunSweep* was = knownOf(part.Segment);
+            if (!was)
+                was = knownOf(PisteNetwork::StretchAt(before, 0.5 * (part.From + part.To)).Segment);
+            if (!was)
+                continue;
+            RunSweep run = *was;
+            run.Segment = part.Segment;
+            if (run.State != SweepState::Closed)
+            {
+                // Of several on it, the first one down that leaves nothing above it unchecked.
+                const Way* way = nullptr;
+                for (const Way& each : ways)
+                {
+                    if (each.Segment == part.Segment && isChecked(part.From, each.At) && (!way || each.Until < way->Until))
+                        way = &each;
+                }
+                if (isChecked(part.From, part.To))
+                {
+                    run.At = run.State == SweepState::Swept ? run.At : now;
+                    run.State = SweepState::Swept;
+                }
+                else if (way)
+                {
+                    run.State = SweepState::Sweeping;
+                    run.At = way->Until;
+                }
+                else
+                {
+                    run.State = SweepState::Pending;
+                    run.At = 0;
+                }
+            }
+            EnsureRun(*patrol, part.Segment) = run;
+            changed = true;
+        }
+        // A part that is gone: the next piste can take its ID, and nobody has checked that one.
+        changed |= patrol->Runs.RemoveAll([&](const RunSweep& run)
+                                          { return std::ranges::find(before, run.Segment, &Stretch::Segment) != before.end() &&
+                                                   std::ranges::find(after, run.Segment, &Stretch::Segment) == after.end(); }) > 0;
+        if (changed)
+        {
+            ++patrol->SweepRevision;
+            ++patrol->Revision;
+        }
     }
 
     u64 ReportAvalanche(Scene& scene, const AvalancheCall& call)

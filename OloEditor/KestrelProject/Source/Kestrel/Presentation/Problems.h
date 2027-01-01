@@ -110,6 +110,7 @@ namespace Kestrel::Problems
         WindStop,        // too much wind across a lift's line
         FullAtNoon = 28, // a restaurant or hut with more guests than seats
         FullToday,       // the same, mostly at another time of the day
+        NoFoodInReach,   // an open lift area from which hungry guests cannot reach any open food building
         CrampedQueue,    // road or piste leaves too little room behind a valley station for its queue
         Count
     };
@@ -158,6 +159,8 @@ namespace Kestrel::Problems
     [[nodiscard]] std::optional<Problem> Of(Guests::FoodStopState state, f32 metres);
     // `missed`: how many guests looked for a seat today when this restaurant or hut was full, `atNoon` of them at noon.
     [[nodiscard]] std::optional<Problem> OfSeats(u32 missed, u32 atNoon);
+    // An open lift area with no reachable open food building. `closedFood`: a built food building stands closed there.
+    [[nodiscard]] Problem OfNoFoodArea(bool closedFood, std::string_view closedName = {});
     // `held`: guests are kept off until it is swept; `crewless`: the player hires nobody.
     [[nodiscard]] std::optional<Problem> Of(Patrol::SweepState state, bool held, bool crewless, bool liftsOpen);
     // Cause::Hunger or Cause::Cold: `count` of the day's `arrived` guests gave up for it. Some are still on

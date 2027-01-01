@@ -52,7 +52,8 @@ namespace Kestrel::PisteNetwork
     {
         Junction,
         LiftStation,
-        Access
+        Access,
+        Inserted // a junction between two points of an older piste, with a point of its own on it
     };
 
     struct Node
@@ -364,7 +365,21 @@ namespace Kestrel::PisteNetwork
     // Check both ends of a removed connection, skipping its ID if the
     // pending removal is still in the graph.
     [[nodiscard]] std::string_view CheckTrailJunctions(const OloEngine::Scene& scene, const Network& network, Id from, Id to, Id removing = 0);
-    // Publish a fully validated draft at the same command point as its site and ledger.
+    // A segment's part of its piste, as shares of the piste's length from the top.
+    struct Stretch
+    {
+        Id Segment = 0;
+        Id End = 0; // the node it ends at
+        f64 From = 0.0;
+        f64 To = 0.0;
+    };
+    // Shares this close are the same place: a join between two points bends the line by a centimetre at most.
+    inline constexpr f64 kSameShare = 1.0e-4;
+    [[nodiscard]] bool SameStretch(const Stretch& a, const Stretch& b);
+    // The stretch of `parts` at that share of the piste.
+    [[nodiscard]] const Stretch& StretchAt(const OloEngine::TArray<Stretch>& parts, f64 share);
+    // Publish a fully validated draft at the same command point as its site and ledger. Guests and
+    // the patrol follow a piste that a junction split, or that is whole again.
     void CommitTrail(OloEngine::Scene& scene, Network&& network);
     // Changes with every network edit and load; 0 without a network.
     [[nodiscard]] u64 RevisionOf(const OloEngine::Scene& scene);

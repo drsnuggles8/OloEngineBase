@@ -192,7 +192,8 @@ After three outdoor hours a visitor seeks lunch. Someone cold or tired can seek 
 An open restaurant or hut serves every open node within 80 m, so two lifts side by side share the hut between them (`Guests::FindFoodStop`, which the build tool and the building's panel ask too, so the player knows before paying; it also says when no open run or operated lift leads guests to one of them, or back from it to the access node they came in by). One reverse search from all such
 nodes per tier gives each skier the shortest safe downhill route to service. They check closing time
 and the way home, and reconsider at each node. A guest unable to return from the nearest stop searches
-the other branches for a reachable alternative. A closed, testing or demolished building cannot sell.
+the other branches for a reachable alternative, and when no run leads to a free seat it takes a lift
+and skis down to one (`ServiceAny`). A closed, testing or demolished building cannot sell.
 Someone unable to get food leaves after five hungry hours. Cold or exhausted guests without shelter
 also head home.
 
@@ -247,7 +248,7 @@ row. The values are estimates from the pull and from studies of grip and recover
 
 ### D-36
 
-**Disposition:** Accepted (owner decision, 2026-12-26). Points 1 and 2 are built ([seats](#seats)). Not built yet: the preview and the extension ([#2318](https://github.com/drsnuggles8/OloEngineBase/issues/2318)); supplies are [#2334](https://github.com/drsnuggles8/OloEngineBase/issues/2334).
+**Disposition:** Accepted (owner decision, 2026-12-26). Points 1, 2, 3 and 5 are built ([seats](#seats), [a good spot](#a-good-spot), [extending a hut](#extending-a-hut)). Not built yet: supplies, [#2334](https://github.com/drsnuggles8/OloEngineBase/issues/2334).
 
 **Huts and restaurants have a limited number of seats, and the place decides how good they are.**
 
@@ -266,18 +267,47 @@ Each restaurant and hut has a number of seats inside and on its terrace (`SeatsI
 of them for the 20 minutes. Buildings at the same node share its guests: the first built with a free seat takes them.
 
 **The terrace counts in good weather only** (`Guests::TerraceIn`), read for each building where it stands and for each hour:
-no more than 0.1 mm of snow or rain an hour, at most 5 m/s of wind, at least −5 °C, at most 60 % cloud, and the sun above the slope. The shadow a mountain or
-the forest casts is not known here. In good weather guests sit outside, except the cold ones, and take the other kind when theirs is
+no more than 0.1 mm of snow or rain an hour, at most 5 m/s of wind, at least −5 °C, at most 60 % cloud, the sun above the slope, and no mountain or
+tree between it and the terrace ([a good spot](#a-good-spot)). In good weather guests sit outside, except the cold ones, and take the other kind when theirs is
 full. Whoever sits outside when the weather turns finishes the meal. Whoever only waits for a queue to get shorter leaves a third of
 the seats free.
 
-**Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. The
+**Where to.** A guest looks for the nearest place with a free seat that it reaches on runs it may ski and gets home from. Without one it
+looks for one it reaches by lifts and runs, the queues included: the shortest way, which is known for every node, unless the guest would
+queue for more than ten minutes on it (`kQueueForFood`) or that place is full. Only then does it search the whole network, and not at all when no
+seat is free anywhere. The
 boards show where there is room. A seat can be gone on arrival: then the guest goes on to one more place, and not to a third. When all are
 full it skis on and looks again after 20 minutes, or sits down earlier where it happens to pass a free seat. A hungry one goes home after
 five hungry hours as before. A cold or exhausted one goes home when it has found everything full three times, or when it has not come past such a place again within 40 minutes.
 
 `FoodPlaces` counts for each building the guests who looked in vain today, each once, at the nearest full one. From 10
-on the building [is full at noon](problems.md#what-is-checked), or was full today when most of them came before 11:00 or after 14:00. The panel shows the seats (`Guests::SeatingOf`).
+on the building [is full at noon](problems.md#what-is-checked), or was full today when most of them came before 11:00 or after 14:00. The panel shows the seats, and what this building sold today (`Guests::SeatingOf`).
+
+### A good spot
+
+Before the player pays for a hut or restaurant, the tool's line shows beside the price what the place under the pointer is worth (#2318):
+
+- **Sun on the terrace**: how many of the seven hours from 9:00 to 16:00 it gets today (`Guests::LookAtSpot`). The sun's path is that of the date. An
+  hour is lost when the ground rises above the sun within 3.4 km, or when trees within 100 m hide it from most of the terrace. They are the
+  trees the forest draws (`Construction::ReadStandingTrees`), so a clearing lets the sun in. Building a hut fells none around it. Clouds are the weather's business and not in it.
+- **View**, from 0 to 100: 16 directions, each worth nothing where the ground rises by more than a third or a tree stands within 60 m, and all of
+  it where the ground falls away. A slope always has its own hill behind it, so 70 % of the directions are a full 100. From 70 it is a wide view, from
+  40 some view.
+- **How often guests come by**: how often somebody reached a stop within 80 m, off a lift, off a run or from the valley, today or yesterday,
+  whichever was more (`Guests::PassesNear`). One guest counts each time.
+
+The places on the terrace whose sun is looked for turn with the building (`Record::TargetHeight`).
+What the preview shows is what the building gets: open food stops ask the same function once a day and after every change on the mountain.
+On a terrace in the shade nobody sits. In the sun there a break lasts 3 minutes longer and the mood gains 12, a view of 100 adds 2 minutes
+and 10, a smaller one its share (`Guests::Tuning`, first values for the owner's playtest). Inside only the view cheers up, and nobody stays
+longer: one hut must stay enough for the first weekend with one tow. The mood comes with the meal, so once a day; who only sits down
+tired or to get out of a queue gets the longer break in the sun, and the strength that goes with it, but no better mood from the spot. Nobody stays so long that they miss the way home.
+
+### Extending a hut
+
+**Extend** in a hut's panel gives it 60 seats inside instead of 30 for 250, on the same spot (`Kestrel.ExtendConstruction`; `ExtendedSeatsInside`, `ExtensionCost` and
+`ExtendedMesh` in `Buildings.olocontent`). It stays open, whoever sits inside stays, and its day goes on. The terrace keeps its 40
+seats. It then stands there as the stone hut. How the money is booked and undone: [construction](construction-transactions.md#lifecycle).
 
 ## Lessons
 
@@ -371,9 +401,8 @@ The resort's panel in the HUD shows satisfaction as a percentage, the meals and 
 
 ## Save and digest
 
-The guests are a save-game block (format 6, including a guest's strength (#2358), seats and full places (#2318), needs, breaks because of a queue, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
-figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save of format 5 is still read, and its guests are
-rested. A save from another format, or one
+The guests are a save-game block (format 7, including a guest's strength (#2358), seats, full places, what each building served and how often guests came to each stop (#2318), needs, breaks because of a queue, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
+figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out
 of range), refuses the whole load with an error (D-6). The wake heap, the run occupancy and the routing

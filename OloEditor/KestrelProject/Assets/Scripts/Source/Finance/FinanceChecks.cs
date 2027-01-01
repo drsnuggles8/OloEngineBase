@@ -140,6 +140,9 @@ namespace Kestrel
             Require(BuildingService.SiteHint(open).StartsWith("Valid. Guests walk"), "a site guests come past is recommended");
             foreach (FoodStop.Reach state in new[] { FoodStop.Reach.None, FoodStop.Reach.NoWayThere, FoodStop.Reach.NoWayHome })
                 Require(BuildingService.SiteHint(new FoodStop(state, 12, 80)).StartsWith("Valid, but no guests"), $"the build tool warns before the player pays: {state}");
+            Require(new FoodSpot(true, 5, 82, 1240).Summary() == "Sun on the terrace 5 of 7 h today   ·   wide view   ·   guests come by 1,240 times a day" &&
+                    new FoodSpot(true, 0, 10, 0).Summary() == "Sun on the terrace 0 of 7 h today   ·   little view   ·   no guests have come by yet" &&
+                    new FoodSpot(false, 0, 0, 0).Summary() == null, "what the spot offers a hut before it is built");
             Require(new Seating(28, 30, 12, 40, TerraceState.Open).Lines() == "Inside: 28 of 30 seats taken\nTerrace: 12 of 40 seats taken" &&
                     new Seating(30, 30, 3, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 3 of 40 seats taken") &&
                     new Seating(30, 30, 0, 40, TerraceState.Windy).Lines().EndsWith("Terrace: 40 seats, closed by wind") &&

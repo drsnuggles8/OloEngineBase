@@ -566,6 +566,7 @@ namespace Kestrel::Tests
         Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { 60, 30 }, { 60, 180 } }, 3.0f));
         Apply(scene, C::kOpen, C::ObjectCommand{ 1 });
         ASSERT_NO_FATAL_FAILURE(Apply(scene, C::kPlace, Request(80, "kestrel.building.groomer_depot")));
+        Apply(scene, C::kClose, C::ObjectCommand{ 2 });
         auto& field = Mountain(scene);
         const auto shift = [&](i32 crews)
         {

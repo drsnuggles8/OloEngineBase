@@ -97,7 +97,7 @@ without one cannot place either. The values are first values for the owner's pla
 |---|---|---|
 | `Name` | string | presentation |
 | `Grading` | list of `Work` IDs | the first one is a `Grade` work, whose `UnitCost` prices each cubic metre of cut and fill |
-| `Clearing` | list of `Work` IDs | the first one is a `Clear` work, whose `UnitCost` prices each square metre of forest cleared at a lift's stations |
+| `Clearing` | list of `Work` IDs | the first one is a `Clear` work, whose `UnitCost` prices each square metre of forest cleared at a lift's stations and along its line |
 | `MarginMetres` | number 0–20 | level metres around the footprint |
 | `MaxBankPercent` | number 10–300 | the steepest bank between the level ground and the mountain; 100 is 45 degrees |
 | `MaxCutMetres`, `MaxFillMetres` | number 0.1–50 | the deepest cut and the highest fill inside the margin; a site that needs more is refused |

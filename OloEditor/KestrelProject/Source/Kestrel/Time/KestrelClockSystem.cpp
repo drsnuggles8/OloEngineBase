@@ -2,6 +2,7 @@
 
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Guests/KestrelGuests.h"
@@ -795,7 +796,7 @@ namespace Kestrel
             // the patrol and the ski school after guests, so a crash is answered and a lesson
             // posted in the tick they happen in. At midnight the guests close the reputation's
             // day (#1860), so the patrol resets the response times after it has read them.
-            static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
+            static const std::array listeners{ Ledger::ClockListener(), Construction::ClockListener(), Weather::ClockListener(), Lifts::ClockListener(),
                                                Economy::ClockListener(), Guests::ClockListener(), Patrol::ClockListener(),
                                                SkiSchool::ClockListener(), Snow::ClockListener() };
             return listeners;

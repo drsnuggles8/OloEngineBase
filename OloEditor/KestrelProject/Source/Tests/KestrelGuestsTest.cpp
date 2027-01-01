@@ -1410,6 +1410,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         G::RoutingCache cache;
         G::RefreshRouting(*m_Scene, cache, At(9));
@@ -1427,13 +1428,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(guest.Day.Cold, 0u);
         EXPECT_EQ(guest.Budget, 500) << "warming up is free";
         guest.Day.Hunger = G::Tuning::kLunch;
-        RunUntil(*m_Scene, At(9, 21));
+        // With a view a break takes up to two minutes longer.
+        RunUntil(*m_Scene, At(9, 23));
         ASSERT_EQ(guest.Day.Ate, 1);
         EXPECT_EQ(guest.Day.Hunger, 0u);
         EXPECT_EQ(guest.Budget, 500 - G::Tuning::kMealPrice);
         guest.Day.Cold = G::Tuning::kChilled;
         guest.Day.Hunger = G::Tuning::kLunch;
-        RunUntil(*m_Scene, At(9, 41));
+        for (u32 minute = 24; minute < 60 && guest.Day.Cold > 0; ++minute)
+            RunUntil(*m_Scene, At(9, minute));
         EXPECT_EQ(guest.Day.Cold, 0u);
         EXPECT_EQ(guest.Budget, 500 - G::Tuning::kMealPrice);
         EXPECT_EQ(GuestsOf(*m_Scene).Day.Meals, 1u);
@@ -1615,6 +1618,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         HungryVisitors(*m_Scene, kHutSeats + 12);
@@ -1729,6 +1733,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         auto& guest = OneVisitor(*m_Scene);
@@ -1987,6 +1992,7 @@ namespace Kestrel::Tests
         StartWorld(*m_Scene);
         (void)ThreeLifts(*m_Scene);
         const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut");
+        Apply(*m_Scene, C::kClose, C::ObjectCommand{ hut });
         RunUntil(*m_Scene, At(9));
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
         auto& guest = OneVisitor(*m_Scene);
@@ -2159,30 +2165,8 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 6u) << "the format version leads the block";
+        ASSERT_EQ(savedVersion, 7u) << "the format version leads the block";
         {
-            // Format 5 is the same without a guest's strength: whoever is on the mountain is rested.
-            const auto where = [&](i32 guest)
-            {
-                KestrelGuestsComponent tired = guests;
-                tired.Present[guest].Day.Spent = 0x0101;
-                const auto other = write(tired);
-                EXPECT_EQ(other.size(), bytes.size());
-                return std::ranges::mismatch(bytes, other).in1 - bytes.begin();
-            };
-            auto older = bytes;
-            for (const i32 guest : { 1, 0 })
-                older.erase(older.begin() + where(guest), older.begin() + where(guest) + sizeof(u16));
-            constexpr u32 kFive = 5;
-            std::memcpy(older.data(), &kFive, sizeof(kFive));
-            KestrelGuestsComponent loaded;
-            FMemoryReader reader(older);
-            info->SerializeSaveGame(reader, &loaded);
-            ASSERT_FALSE(reader.IsError());
-            ASSERT_EQ(loaded.Present.Num(), 2);
-            EXPECT_EQ(loaded.Present[0].Day.Spent, 0u);
-            EXPECT_EQ(write(loaded), bytes) << "and everything else is as it was";
-
             KestrelGuestsComponent most = guests;
             most.Present[0].Day.Spent = G::Energy::kFull;
             most.Present[0].Day.Fatigue = 5 * kSecondsPerDay;
@@ -2194,7 +2178,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(again.Present[0].Day.Spent, G::Energy::kFull);
             EXPECT_EQ(again.Present[0].Day.Fatigue, 5 * kSecondsPerDay);
         }
-        for (const u32 other : { 0u, 2u, 4u, 7u })
+        for (const u32 other : { 0u, 2u, 5u, 6u, 8u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
@@ -2354,4 +2338,234 @@ namespace Kestrel::Tests
         EXPECT_TRUE(fallen->Act == G::Activity::WithLift || fallen->Act == G::Activity::Skiing || fallen->Act == G::Activity::Deciding);
         ExpectConserved(*m_Scene);
     }
+
+    namespace
+    {
+        Mountain TwoLiftAreas(Scene& scene)
+        {
+            Mountain mountain(scene);
+            // Lift A: bottom 10 (200 m, 100 m) -> top 11 (200 m, 300 m), run 11 -> 10, kHome <-> 10.
+            // Open hut at node 10 (200 m, 100 m).
+            mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
+            mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
+            (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
+            mountain.Run(209, kHome, 10, 30, 1);
+            mountain.Run(210, 11, 10, 60, 1);
+            mountain.Run(214, 10, kHome, 30, 1);
+            // Lift B (the other side): bottom 20 (600 m, 100 m) -> top 21 (600 m, 300 m),
+            // loop run 21 -> 20, connector 11 -> 20, and return run 21 -> 10.
+            mountain.Node(20, 60'000, 10'000, N::NodeKind::LiftStation);
+            mountain.Node(21, 60'000, 30'000, N::NodeKind::LiftStation);
+            (void)mountain.Lift(302, 20, 21, "kestrel.lift.t_bar", 200);
+            mountain.Run(211, 21, 20, 60, 1);
+            mountain.Run(212, 11, 20, 90, 1);
+            mountain.Run(213, 21, 10, 90, 1);
+            return mountain;
+        }
+    } // namespace
+
+    // Finding 6: hungry guests on another lift area must find an open hut they can reach by lift and piste.
+    TEST_F(KestrelGuests, HungryGuestsReachAnOpenHutOnAnotherLiftAreaByLiftAndPiste)
+    {
+        StartWorld(*m_Scene);
+        (void)TwoLiftAreas(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ hut });
+
+        // Hungry guests standing at Lift B's bottom (node 20): no ski run leads from 20 to the hut at node 10;
+        // they must ride Lift B (20 -> 21) and ski 21 -> 10.
+        // So hungry that whoever sees no way to food there gives up and goes home.
+        HungryVisitors(*m_Scene, 20, 20);
+        for (auto& guest : G::Ensure(*m_Scene).Present)
+            guest.Day.Hunger = G::Tuning::kHungry;
+        RunUntil(*m_Scene, At(11, 30));
+
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guests.Day.Meals, 20u) << "all 20 hungry guests on Lift B should ride up and ski over to eat";
+        EXPECT_EQ(guests.Day.Complaints[static_cast<u32>(G::Reason::Hunger)], 0u);
+        EXPECT_EQ(guests.LeftToday[static_cast<u32>(G::Departure::Unhappy)], 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // Many are hungry at once, and nearly all of them take the way all know: nobody searches the network for it, nor for
+    // a seat that no place has.
+    TEST_F(KestrelGuests, ACrowdFindsTheHutBeyondALiftWithoutSearchingTheNetwork)
+    {
+        StartWorld(*m_Scene);
+        (void)TwoLiftAreas(*m_Scene);
+        const u64 hut = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        HungryVisitors(*m_Scene, 60, 20);
+        RunUntil(*m_Scene, At(9, 1));
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guests.Routing.Searches, 0u);
+        for (const auto& guest : guests.Present)
+        {
+            EXPECT_EQ(guest.Act, G::Activity::WithLift);
+            EXPECT_EQ(guest.Where, 302u);
+        }
+
+        auto full = Scene::Create();
+        full->SetRenderingEnabled(false);
+        full->PinGameContent();
+        StartWorld(*full);
+        (void)TwoLiftAreas(*full);
+        ASSERT_EQ(PlaceFood(*full, "kestrel.building.hut", 200.0f, 100.0f), hut);
+        RunUntil(*full, At(9));
+        G::Ensure(*full).FoodPlaces.Add({ hut, 0, 0, 30, 40 }); // nobody gets up
+        HungryVisitors(*full, 60, 20);
+        RunUntil(*full, At(9, 1));
+        EXPECT_EQ(GuestsOf(*full).Routing.Searches, 0u);
+        EXPECT_EQ(G::SeatingOf(*full, hut)->Missed, 60u) << "each still counts as one who found no seat";
+    }
+
+    // A lift whose queue takes nobody more is no way to food: the other one is, though it takes longer.
+    TEST_F(KestrelGuests, AHungryGuestPassesALiftWhoseQueueIsFull)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain = TwoLiftAreas(*m_Scene);
+        mountain.Node(22, 70'000, 40'000, N::NodeKind::LiftStation);
+        (void)mountain.Lift(303, 20, 22, "kestrel.lift.t_bar", 400);
+        mountain.Run(218, 22, 10, 200, 1);
+        PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 100.0f);
+        RunUntil(*m_Scene, At(9));
+        HungryVisitors(*m_Scene, 1, 20);
+        auto& operated = L::Ensure(*m_Scene).Operated;
+        L::Lift& nearer = *std::ranges::find(operated, 302u, &L::Lift::Id);
+        nearer.Queue.Init(L::Rider{ 1, At(9), L::Skill::Beginner }, static_cast<i32>(L::kMaxQueue));
+        nearer.Queued[static_cast<u32>(L::Skill::Beginner)] = L::kMaxQueue;
+        RunUntil(*m_Scene, At(9, 1));
+        EXPECT_EQ(GuestsOf(*m_Scene).Present[0].Where, 303u);
+        EXPECT_EQ(nearer.TurnedAwayToday, 0u);
+    }
+
+    namespace
+    {
+        // One stop with a lift and a way home, and whoever is hungry there.
+        u64 HutAtAStop(Scene& scene)
+        {
+            Mountain mountain(scene);
+            mountain.Node(10, 20'000, 10'000, N::NodeKind::LiftStation);
+            mountain.Node(11, 20'000, 30'000, N::NodeKind::LiftStation);
+            (void)mountain.Lift(301, 10, 11, "kestrel.lift.t_bar", 200);
+            mountain.Run(209, kHome, 10, 30, 1);
+            mountain.Run(210, 11, 10, 60, 1);
+            mountain.Run(214, 10, kHome, 30, 1);
+            return PlaceFood(scene, "kestrel.building.hut", 200.0f, 100.0f);
+        }
+    } // namespace
+
+    TEST_F(KestrelGuests, EachHutKnowsItsOwnMealsAndHowOftenGuestsComeBy)
+    {
+        StartWorld(*m_Scene);
+        const u64 hut = HutAtAStop(*m_Scene);
+        const u64 second = PlaceFood(*m_Scene, "kestrel.building.hut", 200.0f, 130.0f);
+        RunUntil(*m_Scene, At(9));
+        EXPECT_EQ(G::PassesNear(*m_Scene, 200.0f, 100.0f), 0u);
+        HungryVisitors(*m_Scene, 100, 10);
+        RunUntil(*m_Scene, At(12));
+
+        const auto first = G::SeatingOf(*m_Scene, hut), other = G::SeatingOf(*m_Scene, second);
+        ASSERT_TRUE(first && other);
+        EXPECT_GE(first->Meals, 40u);
+        EXPECT_GT(other->Meals, 0u) << "the terrace of the first is too small for all";
+        EXPECT_EQ(first->Meals + other->Meals, GuestsOf(*m_Scene).Day.Meals);
+        const u64 passes = G::PassesNear(*m_Scene, 200.0f, 100.0f);
+        EXPECT_GT(passes, 0u) << "they come back down to the lift";
+        EXPECT_EQ(G::PassesNear(*m_Scene, 2'000.0f, 2'000.0f), 0u);
+
+        const auto digest = StateDigest::Compute(*m_Scene);
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        loaded->PinGameContent();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        EXPECT_EQ(StateDigest::Compute(*loaded), digest);
+        EXPECT_EQ(G::SeatingOf(*loaded, hut)->Meals, first->Meals);
+        EXPECT_EQ(G::PassesNear(*loaded, 200.0f, 100.0f), passes);
+
+        // The next morning the day before still tells what the spot is worth.
+        RunUntil(*m_Scene, 86'400 + At(8));
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->Meals, 0u);
+        EXPECT_GE(G::PassesNear(*m_Scene, 200.0f, 100.0f), passes);
+    }
+
+    TEST_F(KestrelGuests, AnExtendedHutSeatsThirtyMoreInsideAndKeepsWhoSitsThere)
+    {
+        StartWorld(*m_Scene);
+        const u64 hut = HutAtAStop(*m_Scene);
+        RunUntil(*m_Scene, At(9));
+        HungryVisitors(*m_Scene, 110, 10);
+        RunUntil(*m_Scene, At(9, 1));
+        const auto before = G::SeatingOf(*m_Scene, hut);
+        ASSERT_TRUE(before);
+        EXPECT_EQ(before->Inside, 30u);
+        EXPECT_EQ(before->InsideTaken, 30u);
+        EXPECT_EQ(before->Meals, 70u);
+
+        Apply(*m_Scene, C::kExtend, C::ObjectCommand{ hut });
+        const auto after = G::SeatingOf(*m_Scene, hut);
+        EXPECT_EQ(after->Inside, 60u);
+        EXPECT_EQ(after->InsideTaken, 30u) << "nobody has to get up";
+        EXPECT_EQ(after->Meals, 70u) << "and its day goes on";
+        HungryVisitors(*m_Scene, 30, 10);
+        RunUntil(*m_Scene, At(9, 2));
+        EXPECT_EQ(G::SeatingOf(*m_Scene, hut)->InsideTaken, 60u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // The same hut, the same hungry guests, the same sunny day: once in the sun and once in the shadow of the mountain.
+    TEST_F(KestrelGuests, AHutInTheSunServesMoreAndPleasesMoreThanOneInTheShade)
+    {
+        struct Result
+        {
+            u32 Meals = 0;
+            i64 Mood = 0;
+            u64 Stays = 0;
+        };
+        const auto lunch = [](bool shade)
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartWorld(*scene, 60, 8 * 60 + 30, true);
+            const u64 hut = HutAtAStop(*scene);
+            RunUntil(*scene, At(11));
+            auto& weather = *const_cast<KestrelWeatherComponent*>(Weather::Find(std::as_const(*scene)));
+            weather.Today.Station.CloudFraction = 0.0f;
+            weather.Today.Station.PrecipitationMm = 0.0f;
+            weather.Today.Station.WindMetresPerSecond = 1.0f;
+            weather.Today.Station.TemperatureC = 2.0f;
+            weather.Today.Station.GustMetresPerSecond = 1.0f;
+            weather.Today.Summit = weather.Today.Station;
+            auto& guests = G::Ensure(*scene);
+            (void)OneVisitor(*scene);
+            RunUntil(*scene, At(11, 1));
+            if (guests.Routing.Spots.Num() != 1)
+            {
+                ADD_FAILURE() << "the spot of the open hut is not known";
+                return Result{};
+            }
+            guests.Routing.Spots[0].Spot = { shade ? ~0u : 0u, 50 };
+            HungryVisitors(*scene, 110, 10);
+            RunUntil(*scene, At(11, 2));
+            Result result;
+            result.Meals = G::SeatingOf(*scene, hut)->Meals;
+            for (const auto& guest : guests.Present)
+            {
+                if (guest.Act != G::Activity::Resting)
+                    continue;
+                result.Mood += guest.Mood;
+                result.Stays = std::max(result.Stays, guest.WakeAt - guest.Since);
+            }
+            return result;
+        };
+        const Result sun = lunch(false), shade = lunch(true);
+        EXPECT_EQ(shade.Meals, 30u) << "only the seats inside";
+        EXPECT_EQ(sun.Meals, 70u);
+        EXPECT_GT(sun.Mood / sun.Meals, shade.Mood / shade.Meals);
+        EXPECT_EQ(shade.Stays, G::Tuning::kBreak);
+        EXPECT_EQ(sun.Stays, G::Tuning::kBreak + G::Tuning::kSunBreak + G::Tuning::kViewBreak / 2);
+    }
+
 } // namespace Kestrel::Tests

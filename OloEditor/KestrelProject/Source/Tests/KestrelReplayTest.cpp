@@ -2541,7 +2541,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(failure.Backup.parent_path(), versionPath.parent_path() / "Incompatible");
                 EXPECT_EQ(FileBytes(failure.Backup), FileBytes(versionPath)) << "the backup is not the refused file";
                 EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
-                EXPECT_NE(failure.Message.find(std::format("loads {} to {}", kOldestSaveVersion, kSaveVersion)), std::string::npos) << failure.Message;
+                EXPECT_NE(failure.Message.find(kOldestSaveVersion == kSaveVersion ? std::format("loads {})", kSaveVersion) : std::format("loads {} to {}", kOldestSaveVersion, kSaveVersion)), std::string::npos) << failure.Message;
                 EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
             }
             EXPECT_EQ(std::distance(std::filesystem::directory_iterator(versionPath.parent_path() / "Incompatible"), std::filesystem::directory_iterator{}), 1)
@@ -2633,14 +2633,15 @@ namespace Kestrel::Tests
         // v22 adds the seats in restaurants and huts to guests 5 (#2318).
         // v23 adds a lift's speed in wind and when its riders got on to lifts 4 (#1864).
         // v25 adds names 1 (#2286); 24 is another branch's.
-        // v26 adds a guest's strength to guests 6, which still read 5 (#2358).
+        // v26 adds a guest's strength to guests 6 (#2358).
+        // v27 adds a hut's extension to construction 10, each kitchen's meals and the stops guests came to to guests 7 (#2318).
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
-            { "KestrelConstructionComponent", 9 },
+            { "KestrelConstructionComponent", 10 },
             { "KestrelEconomyComponent", 3 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGoalsComponent", 1 },
-            { "KestrelGuestsComponent", 6 },
+            { "KestrelGuestsComponent", 7 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 4 },
             { "KestrelNamesComponent", 1 },
@@ -2655,7 +2656,7 @@ namespace Kestrel::Tests
             { "KestrelSnowpackComponent", 4 },
             { "KestrelWeatherComponent", 2 },
         };
-        ASSERT_EQ(kSaveVersion, 26u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(kSaveVersion, 27u) << "a bump: update the table above with the blocks that changed, then this line";
         ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
 
         std::map<std::string, u32> found;

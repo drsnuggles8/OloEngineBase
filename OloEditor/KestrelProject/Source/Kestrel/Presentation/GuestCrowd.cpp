@@ -2311,8 +2311,10 @@ namespace Kestrel::GuestCrowd
             const glm::vec3 way = shelter->second.Middle - stand->Position;
             const glm::vec2 flat(way.x, way.z);
             const f32 length = glm::length(flat);
-            // Where that line meets the wall.
-            const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(flat), glm::vec2(1e-3f));
+            // Where that line meets the wall (in the shelter's rotated frame).
+            const f32 c = std::cos(shelter->second.Heading), s = std::sin(shelter->second.Heading);
+            const glm::vec2 localFlat(flat.x * c - flat.y * s, flat.x * s + flat.y * c);
+            const glm::vec2 share = shelter->second.Half / glm::max(glm::abs(localFlat), glm::vec2(1e-3f));
             const f32 outside = length * std::max(1.0f - std::min(share.x, share.y), 0.0f);
             const f32 done = static_cast<f32>(std::min(gone, left)) * kPace;
             if (done > outside)
@@ -2627,7 +2629,7 @@ namespace Kestrel::GuestCrowd
                 {
                     if (record.Kind == Construction::Kind::Building && Guests::ServesFood(record.Definition.ToView()))
                         world.Shelters.emplace(record.Id, Shelter{ record.Center - glm::vec3(0.0f, 0.5f * record.Size.y, 0.0f),
-                                                                   0.5f * glm::vec2(record.Size.x, record.Size.z) });
+                                                                   0.5f * glm::vec2(record.Size.x, record.Size.z), record.TargetHeight });
                 }
             }
             if (network)
@@ -3302,34 +3304,43 @@ namespace Kestrel::GuestCrowd
         }
     }
 
+    namespace
+    {
+        // `maxGap`: how far the ground may be from where the proxy is, in height, to be its ground at all.
+        void FollowGroundWithin(const GroundHeight& ground, f32 weight, f32 maxGap, Proxy& proxy, const ValleyVisuals::World* valley)
+        {
+            weight *= proxy.Snow;
+            if (weight <= 0.0f)
+                return;
+            const glm::vec2 at(proxy.Position.x, proxy.Position.z);
+            const glm::vec2 ahead(std::sin(proxy.Yaw), std::cos(proxy.Yaw)), side(ahead.y, -ahead.x);
+            const auto rawBoots = ground(at);
+            if (!rawBoots)
+                return;
+            const f32 roadRise = valley ? ValleyVisuals::SurfaceRise(*valley, at, *rawBoots) : 0.0f;
+            const f32 boots = *rawBoots + roadRise;
+            if (std::abs(*rawBoots - proxy.Position.y) > maxGap && std::abs(boots - proxy.Position.y) > maxGap)
+                return; // off the map, or not on this ground at all
+            const auto sampleAt = [&](glm::vec2 p) -> f32
+            {
+                const auto h = ground(p);
+                if (!h)
+                    return boots;
+                return *h + (valley ? ValleyVisuals::SurfaceRise(*valley, p, *h) : 0.0f);
+            };
+            const auto along = [&](const glm::vec2& way)
+            { return [&sampleAt, at, way](f32 further)
+              { return sampleAt(at + further * way); }; };
+            const auto skis = LiftVisuals::StandOn(along(ahead));
+            const glm::vec2 slope = skis.Rise * ahead + LiftVisuals::RiseAcross(along(side)) * side;
+            proxy.Position.y = glm::mix(proxy.Position.y, skis.Height, weight);
+            proxy.Ground = glm::normalize(glm::mix(proxy.Ground, glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y)), weight));
+        }
+    } // namespace
+
     void FollowGround(const GroundHeight& ground, f32 weight, Proxy& proxy, const ValleyVisuals::World* valley)
     {
-        weight *= proxy.Snow;
-        if (weight <= 0.0f)
-            return;
-        const glm::vec2 at(proxy.Position.x, proxy.Position.z);
-        const glm::vec2 ahead(std::sin(proxy.Yaw), std::cos(proxy.Yaw)), side(ahead.y, -ahead.x);
-        const auto rawBoots = ground(at);
-        if (!rawBoots)
-            return;
-        const f32 roadRise = valley ? ValleyVisuals::SurfaceRise(*valley, at, *rawBoots) : 0.0f;
-        const f32 boots = *rawBoots + roadRise;
-        if (std::abs(*rawBoots - proxy.Position.y) > kStationAgreement && std::abs(boots - proxy.Position.y) > kStationAgreement)
-            return; // off the map, or not on this ground at all
-        const auto sampleAt = [&](glm::vec2 p) -> f32
-        {
-            const auto h = ground(p);
-            if (!h)
-                return boots;
-            return *h + (valley ? ValleyVisuals::SurfaceRise(*valley, p, *h) : 0.0f);
-        };
-        const auto along = [&](const glm::vec2& way)
-        { return [&](f32 further)
-          { return sampleAt(at + further * way); }; };
-        const auto skis = LiftVisuals::StandOn(along(ahead));
-        const glm::vec2 slope = skis.Rise * ahead + LiftVisuals::RiseAcross(along(side)) * side;
-        proxy.Position.y = glm::mix(proxy.Position.y, skis.Height, weight);
-        proxy.Ground = glm::normalize(glm::mix(proxy.Ground, glm::normalize(glm::vec3(-slope.x, 1.0f, -slope.y)), weight));
+        FollowGroundWithin(ground, weight, kStationAgreement, proxy, valley);
     }
 
     InstanceData ToMember(const Proxy& proxy, u64 stableId, const glm::vec3& rebasedOrigin, const BodyClips& clips, const glm::mat4* previous)
@@ -3584,13 +3595,15 @@ namespace Kestrel::GuestCrowd
         u32 drawn = 0;
         Proxy proxy;
         const Construction::GroundHeightQuery* ground = nullptr;
-        const auto follow = [&]
+        const auto follow = [&](f32 maxGap = kStationAgreement, bool alwaysNear = false)
         {
             if (!ground || proxy.Snow <= 0.0f)
                 return;
             // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
+            // Guests walking up to 80 m across a slope to a hut follow the ground over the whole walk.
             const auto& eye = world.Cableways.Eye;
-            FollowGround(*ground, eye ? 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades) : 1.0f, proxy, &world.Valley);
+            const f32 weight = alwaysNear || !eye ? 1.0f : 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades);
+            FollowGroundWithin(*ground, weight, maxGap, proxy, &world.Valley);
         };
         // Whoever is on the way stands on the snow itself where no road is. Asked only where it can be seen.
         const auto onSnow = [&](const glm::vec3& at)
@@ -3604,9 +3617,9 @@ namespace Kestrel::GuestCrowd
             out.Spots.push_back({ { at.x, at.z }, body, index });
         };
         // Puts `proxy` among the members of its body. `sled`: what it lies on, moved with it.
-        const auto place = [&](u64 stable, ValleyVisuals::Sled* sled = nullptr)
+        const auto place = [&](u64 stable, ValleyVisuals::Sled* sled = nullptr, f32 maxGap = kStationAgreement, bool alwaysNear = false)
         {
-            follow();
+            follow(maxGap, alwaysNear);
             const u32 body = proxy.Body;
             // Last frame's members are in the same (serial) order: walk them.
             const auto& before = previous.Members[body];
@@ -3661,7 +3674,10 @@ namespace Kestrel::GuestCrowd
             {
                 if (guest.About != Guests::Errand::None)
                     proxy.Snow = std::max(proxy.Snow, onSnow(proxy.Position));
-                place(stable);
+                if (guest.Act == Guests::Activity::Resting)
+                    place(stable, nullptr, 25.0f, true);
+                else
+                    place(stable);
                 return;
             }
             // Down its run with the ski patrol, and from there on to the coach stop.
