@@ -63,7 +63,9 @@ namespace Kestrel::SkyShade
                     continue;
                 glm::vec3 half = 0.5f * record.Size;
                 half.y += 0.5f * kUnderGround;
-                all.Add({ scene.AbsoluteToRebased(record.Center) - glm::vec3(0.0f, 0.5f * kUnderGround, 0.0f), half });
+                // Turned as the house is drawn: TargetHeight is a building's heading.
+                const glm::vec2 axis(std::cos(record.TargetHeight), -std::sin(record.TargetHeight));
+                all.Add({ scene.AbsoluteToRebased(record.Center) - glm::vec3(0.0f, 0.5f * kUnderGround, 0.0f), half, axis });
             }
         }
         for (const auto& [record, line] : lifts.Lines)

@@ -38,6 +38,7 @@ namespace Kestrel::Tests
         hut.Kind = Construction::Kind::Building;
         hut.Center = { 100.0f, 503.0f, -200.0f };
         hut.Size = { 12.0f, 6.0f, 8.0f };
+        hut.TargetHeight = glm::half_pi<f32>(); // a building's heading
         site.Records.Add(hut);
         hut.Id = 2;
         hut.Present = false; // undone
@@ -57,6 +58,8 @@ namespace Kestrel::Tests
         ASSERT_EQ(all.Num(), 4) << "the hut, the tower and two guests";
         EXPECT_NEAR(all[0].Center.y + all[0].HalfExtents.y, 506.0f, 1e-3f) << "the hut's roof";
         EXPECT_LT(all[0].Center.y - all[0].HalfExtents.y, 500.0f) << "no light under a hut on a slope";
+        const glm::mat4 turned = glm::rotate(glm::mat4(1.0f), hut.TargetHeight, { 0.0f, 1.0f, 0.0f });
+        EXPECT_NEAR(glm::distance(all[0].AxisX, glm::vec2(turned[0].x, turned[0].z)), 0.0f, 1e-4f) << "the shade turns with the hut";
         EXPECT_NEAR(all[1].Center.y - all[1].HalfExtents.y, 500.0f, 1e-3f) << "a tower stands on the snow";
         EXPECT_NEAR(all[1].Center.y + all[1].HalfExtents.y, 511.0f, 1e-3f);
         EXPECT_LT(all[1].Density, 0.7f) << "the sky shows through a lattice";
