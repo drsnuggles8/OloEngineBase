@@ -201,6 +201,7 @@ namespace Kestrel::GuestCrowd
         std::unordered_map<u64, Path> Runs;
         std::unordered_map<u64, Line> Lifts;
         std::unordered_map<u64, glm::vec3> Nodes;              // node positions, metres, with their heights
+        std::unordered_map<u64, u64> NodeAt;                   // the node at a place (Arrival::Pack)
         std::unordered_map<u64, LiftVisuals::GroundGrid> Snow; // the ground round each node, from it; none without a terrain
         std::unordered_map<u64, glm::vec2> Ways;               // which way (x, z) people come to a node on skis, or else leave it (FindWays)
         std::unordered_map<u64, glm::vec2> Aside;              // from a node towards where people ski in from, or else out to (FindWays)

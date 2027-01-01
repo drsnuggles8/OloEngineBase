@@ -2334,8 +2334,17 @@ namespace Kestrel::GuestCrowd
             seen.AtOnce = world.Watching || world.TickSeconds <= 0.0;
             seen.Coaches = passage.Coaches;
             seen.Calendar = world.Calendar;
+            const bool across = guest.About == Guests::Errand::Across;
+            const auto nodeAt = [&](u64 place)
+            {
+                const auto node = world.NodeAt.find(place);
+                return node != world.NodeAt.end() ? node->second : 0;
+            };
+            if (const auto stand = across ? StoppedBeside(world, nodeAt(guest.Where), guest.Id) : std::nullopt)
+                seen.Leaves = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             // It comes to its own place by the station, and goes home from where it stopped.
-            if (const auto stand = guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id) : StandBeside(world, guest.Home, guest.Id))
+            if (const auto stand = across                                      ? StandBeside(world, nodeAt(guest.Destination), guest.Id)
+                                   : guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id) : StandBeside(world, guest.Home, guest.Id))
                 seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             const auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
             if (!figure)
@@ -2367,14 +2376,18 @@ namespace Kestrel::GuestCrowd
                     out.Pose = figure->Pose == ValleyVisuals::Look::TakeSkis ? Clip::TakeSkis : Clip::PutOnSkis;
                     out.Hold = std::clamp(figure->Share, 0.0f, kLastPhase);
                     break;
+                case ValleyVisuals::Look::Shuffle:
+                    out.Yields = Ease(figure->Walked / 1.5f) * Ease(figure->Left / 1.5f);
+                    Step(figure->Walked, world.Watching, animation, guest.Id, out);
+                    break;
                 case ValleyVisuals::Look::Lie:
                     OnSled(animation, guest.Id, out);
                     break;
             }
             out.Ground = figure->Up;
             out.Upright = figure->Pose == ValleyVisuals::Look::Lie ? 0.0f : 1.0f;
-            if (guest.About == Guests::Errand::Opening)
-                OnSnow(SnowBy(world, guest.Home).Normal(out.Position), out);
+            if (guest.About == Guests::Errand::Opening || (across && (figure->Pose == ValleyVisuals::Look::PutOnSkis || figure->Pose == ValleyVisuals::Look::Shuffle)))
+                OnSnow(SnowBy(world, across ? nodeAt(2.0 * now < static_cast<f64>(guest.Since + guest.WakeAt) ? guest.Where : guest.Destination) : guest.Home).Normal(out.Position), out);
             return true;
         }
 
@@ -2617,6 +2630,7 @@ namespace Kestrel::GuestCrowd
             world.GroundKey = groundKey;
             world.Runs.clear();
             world.Nodes.clear();
+            world.NodeAt.clear();
             world.Snow.clear();
             world.Ways.clear();
             world.Aside.clear();
@@ -2698,6 +2712,7 @@ namespace Kestrel::GuestCrowd
                                                       : std::nullopt)
                         height = *ground;
                     world.Nodes.emplace(id, Metres(node.Position, height));
+                    world.NodeAt.emplace(Arrival::Pack(node.Position), id);
                     if (!site)
                         continue;
                     // As far round it as anybody stands or passes there.

@@ -2420,6 +2420,7 @@ namespace Kestrel::ValleyVisuals
             case Errand::Office:
             case Errand::Station:
             case Errand::Home:
+            case Errand::Across:
                 break;
             case Errand::None:
             case Errand::Count:
@@ -2433,17 +2434,25 @@ namespace Kestrel::ValleyVisuals
         const bool brought = guest.Act == Activity::Brought;
         // By a lift the way ends where everybody can go straight to their own place: that stretch comes on top. Not on
         // the sled, whose way leads past the station to the coach stop.
+        // Across, it leaves one lift and comes to another.
+        const bool across = guest.About == Errand::Across;
+        const auto& leaves = across ? seen.Leaves : seen.Station;
+        // So near, the skis stay on.
+        const bool steps = across && glm::distance(Metres(Arrival::Unpack(guest.Where)), Metres(Arrival::Unpack(guest.Destination))) <= static_cast<f32>(Guests::Tuning::kShuffleMetres);
         const auto besides = [&](u64 place, const glm::vec3& end)
-        { return !brought && seen.Station && StationAt(world, place) ? glm::distance(glm::vec2(seen.Station->Position.x, seen.Station->Position.z), glm::vec2(end.x, end.z)) : 0.0f; };
+        {
+            const auto& own = place == guest.Where ? leaves : seen.Station;
+            return !brought && own && StationAt(world, place) ? glm::distance(glm::vec2(own->Position.x, own->Position.z), glm::vec2(end.x, end.z)) : 0.0f;
+        };
         const f32 before = besides(guest.Where, track.Points[0]), after = besides(guest.Destination, track.Points.Last());
         const f32 length = before + track.Length() + after;
         // At the lift the skis are put on before the way is over, and taken off before it begins.
-        const f64 dresses = brought || late || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
-        const bool putsOn = guest.About == Errand::Station && dresses > 0.0, takesOff = guest.About == Errand::Home && dresses > 0.0;
+        const f64 dresses = steps || brought || late || !seen.Station || !leaves ? 0.0 : std::min(kPutsOnSkis, (across ? 0.25 : 0.4) * (until - begin));
+        const bool putsOn = (across || guest.About == Errand::Station) && dresses > 0.0, takesOff = (across || guest.About == Errand::Home) && dresses > 0.0;
         if (putsOn && now >= until - dresses)
             return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
         if (takesOff && now < begin + dresses)
-            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
+            return Figure{ *leaves, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
         // Who was at the ticket office together, or comes there together, does not set off in one step: one after the other, and the last a
         // little faster. Otherwise all of them walk in one row, shoulder in shoulder.
         const bool byOffice = seen.AtOnce && !brought && world.Offices.contains(guest.About == Errand::Office ? guest.Destination : guest.Where);
@@ -2472,7 +2481,7 @@ namespace Kestrel::ValleyVisuals
                 return PlatformSpot(world, guest.Id);
             const bool office = (place == guest.Where && guest.About == Errand::Station) || (place == guest.Destination && guest.About == Errand::Office);
             if (!office)
-                return seen.Station;
+                return place == guest.Where ? leaves : seen.Station;
             // Up to its place in the line. It moves while others are served.
             const auto stands = world.Offices.find(place);
             const auto turn = world.Turns.find(guest.Id);
@@ -2525,10 +2534,10 @@ namespace Kestrel::ValleyVisuals
             figure.At.Yaw = MixAngle(from->Yaw, figure.At.Yaw, Ease(distance / 1.2f));
         if (to)
             figure.At.Yaw = MixAngle(to->Yaw, figure.At.Yaw, Ease((length - distance) / 1.2f));
-        figure.Pose = now > sets && now < arrives ? Look::Walk : Look::Carry;
+        figure.Pose = steps ? Look::Shuffle : now > sets && now < arrives ? Look::Walk : Look::Carry;
         figure.Walked = distance;
         figure.Left = length - distance;
-        if (figure.Pose == Look::Walk)
+        if (figure.Pose == Look::Walk || figure.Pose == Look::Shuffle)
         {
             // Upright on the steps of a house.
             const f32 slope = std::min(fromHouse ? Ease((distance - kBehindDoor - 1.6f) / 1.5f) : 1.0f, toHouse ? Ease((length - distance - kBehindDoor - 1.6f) / 1.5f) : 1.0f);

@@ -240,6 +240,7 @@ namespace Kestrel::ValleyVisuals
         TakeSkis,  // down from the coach; backwards up onto it
         PutOnSkis, // at the lift; backwards off
         Lie,       // on a sled
+        Shuffle,   // a few steps across with the skis on
     };
     struct Figure
     {
@@ -260,6 +261,7 @@ namespace Kestrel::ValleyVisuals
         std::span<const Coach> Coaches;
         CalendarConfig Calendar;
         std::optional<Spot> Station;
+        std::optional<Spot> Leaves; // on the way across from another lift or piste: its place there
     };
     // 1 on the snow beside the road, the circle and the yard, 0 on them: their driven snow lies over the ground.
     [[nodiscard]] f32 OffRoad(const World& world, const glm::vec3& at);

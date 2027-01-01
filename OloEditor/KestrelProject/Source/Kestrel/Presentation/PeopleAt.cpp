@@ -115,6 +115,8 @@ namespace Kestrel::PeopleAt
                     return guest.Leaving != Guests::Departure::None ? GoesHome(guest.Leaving) : "On the way home";
                 case Errand::Coach:
                     return guest.Act == Guests::Activity::Travelling ? "Goes home by coach" : "Waits for the coach";
+                case Errand::Across:
+                    return guest.Leaving != Guests::Departure::None ? GoesHome(guest.Leaving) : "Goes across to the next lift or piste";
                 case Errand::None:
                 case Errand::Count:
                     break;
