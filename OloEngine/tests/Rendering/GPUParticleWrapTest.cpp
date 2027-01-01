@@ -9,6 +9,7 @@
 
 #include "OloEngine/Particle/GPUParticleData.h"
 #include "OloEngine/Particle/GPUParticleSystem.h"
+#include "OloEngine/Precipitation/PrecipitationView.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "PropertyTests/RenderPropertyTest.h"
 
@@ -70,5 +71,54 @@ namespace OloEngine::Tests
             EXPECT_FLOAT_EQ(after[i].PositionLifetime.w, 5.0f) << "nothing ages";
             EXPECT_FLOAT_EQ(after[i].VelocityMaxLifetime.y, -6.0f) << "it goes on as it was when time does";
         }
+    }
+
+    // Carried along with a camera that tilts (PrecipitationCarry) and wrapped in the same step: the
+    // camera before saw it where the same carrying leads to where it is now.
+    TEST(GPUParticleWrapTest, AParticleCarriedOverTheEdgeHasThePreviousPositionThatLeadsToIt)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kCount = 256;
+        GPUParticleSystem system(kCount);
+        ASSERT_TRUE(system.IsInitialized());
+
+        PrecipitationCarry carry;
+        carry.From = { 0.0f, 50.0f, 0.0f };
+        carry.To = { 0.0f, 51.0f, 2.0f };
+        carry.Turn = glm::angleAxis(glm::radians(5.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        const std::array places{ glm::vec3(0.0f, 50.0f, -10.0f), glm::vec3(0.0f, 50.0f, -80.0f), glm::vec3(3.0f, 127.0f, 5.0f) };
+        std::vector<GPUParticle> particles(kCount);
+        for (sizet i = 0; i < places.size(); ++i)
+        {
+            particles[i].PositionLifetime = glm::vec4(places[i], 5.0f);
+            particles[i].VelocityMaxLifetime = glm::vec4(0.0f, 0.0f, 0.0f, 5.0f);
+            particles[i].Misc.z = 1.0f;
+        }
+        Ref<StorageBuffer> buffer = system.GetParticleSSBO();
+        const auto bytes = static_cast<u32>(particles.size() * sizeof(GPUParticle));
+        buffer->SetData(particles.data(), bytes, 0);
+
+        GPUSimParams still{};
+        still.EnableWrap = 1;
+        still.WrapSize = glm::vec3(150.0f);
+        still.WrapMin = carry.To - 0.5f * still.WrapSize;
+        still.CarryFrom = carry.From;
+        still.CarryTo = carry.To;
+        still.CarryTurn = glm::vec4(carry.Turn.x, carry.Turn.y, carry.Turn.z, carry.Turn.w);
+        system.Simulate(still);
+
+        std::vector<GPUParticle> after(kCount);
+        buffer->GetData(after.data(), bytes, 0);
+        std::vector<std::array<glm::vec4, 2>> before(kCount);
+        system.GetPrevPositionSSBO()->GetData(before.data(), static_cast<u32>(before.size() * sizeof(before[0])), 0);
+        u32 wrapped = 0;
+        for (sizet i = 0; i < places.size(); ++i)
+        {
+            const glm::vec3 now(after[i].PositionLifetime);
+            wrapped += glm::distance(now, carry.Apply(places[i])) > 100.0f ? 1u : 0u;
+            EXPECT_NEAR(glm::distance(carry.Apply(glm::vec3(before[i][0])), now), 0.0f, 1e-3f) << "place " << i;
+        }
+        EXPECT_EQ(wrapped, 2u) << "control: two of them leave the volume";
     }
 } // namespace OloEngine::Tests

@@ -2143,6 +2143,9 @@ namespace OloEngine
                 ImGui::DragFloat("Gravity Scale##Precip", &settings.GravityScale, 0.01f, 0.0f, 5.0f, "%.2f");
                 ImGui::DragFloat("Wind Influence##Precip", &settings.WindInfluence, 0.01f, 0.0f, 2.0f, "%.2f");
                 ImGui::DragFloat("Wind Drift Limit (m/s, 0 = none)##Precip", &settings.WindDriftLimit, 0.05f, 0.0f, 20.0f, "%.2f");
+                ImGui::Checkbox("Falls Down The Screen##Precip", &settings.FallsDownTheScreen);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("For a camera that looks down: no particle climbs the picture, at any tilt and while the camera moves");
                 ImGui::DragFloat("Drag##Precip", &settings.DragCoefficient, 0.1f, 0.0f, 10.0f, "%.1f");
                 ImGui::DragFloat("Turbulence##Precip", &settings.TurbulenceStrength, 0.01f, 0.0f, 5.0f, "%.2f");
                 ImGui::DragFloat("Turbulence Freq##Precip", &settings.TurbulenceFrequency, 0.1f, 0.0f, 20.0f, "%.1f");

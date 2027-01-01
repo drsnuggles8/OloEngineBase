@@ -86,8 +86,8 @@ at speed 1 too.
 The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5, or 6 to watch; `StopMask`, [the season's end](#the-seasons-end)). `Borrowed` 1 in it is picture mode's: the mountain runs at that speed for a while, and the speed a pause resumes at stays the player's. One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
 
 **In a pause the weather's picture stands still** (owner decision of 2026-12-25, #2281): clouds, their shadows, drifting
-fog, snowfall, the snow cover, trees and water. The clock's presentation says so with `Scene::SetWeatherPaused`. Flakes hang where they are, and the
-camera still flies through them; where the view leads into other weather, it is there at once. An advance is no
+fog, snowfall, the snow cover, trees and water. The clock's presentation says so with `Scene::SetWeatherPaused`. Flakes hang in the air and
+go along with the camera, which passes them at 3 m/s at most and never so that they climb the picture (#2308); where the view leads into other weather, it is there at once. An advance is no
 pause.
 
 **Which frames are slow.** `KESTREL.exe --playtest-frame-trace=<file>` writes one CSV row for each frame: the speed state (a
