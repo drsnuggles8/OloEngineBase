@@ -1075,6 +1075,31 @@ namespace Kestrel::Tests
         EXPECT_TRUE(told(found));
     }
 
+    // The first thing built in a new valley has no ground from before it to go back to but the mountain's own.
+    TEST(KestrelPeopleKeepClear, ASchoolBuiltFirstOfAllKeepsTheMeadowItShowed)
+    {
+        u32 with = 0, without = 0;
+        for (const glm::vec2 aside : { glm::vec2(0.0f, 20.0f), glm::vec2(70.0f, 0.0f), glm::vec2(-70.0f, 0.0f), glm::vec2(0.0f, 90.0f) })
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));
+            scene->PinGameContent();
+            scene->PrepareNewGameWorld({ .Seed = OfferedWinters(1).at(0), .Data = { { "opening_capital_minor", 1'000'000'000 } } });
+            GameModuleHost::GetActive()->StartWorld(*scene);
+            World::OpenResort(*scene);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            const auto cost = Content::ForScene(*scene)->Find("kestrel.tech.ski_school")->GetInteger("ResearchCost").value();
+            ASSERT_NO_FATAL_FAILURE(ApplyNow(*scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.ski_school"), cost }));
+            Picture(*scene);
+            CheckAnnouncedMeadows(*scene, FirstDescent::Metres(FirstDescent::kBase) + aside, 40.0f, 1, with, without);
+            const auto schools = SkiSchool::SchoolsOf(*scene);
+            ASSERT_EQ(schools.size(), 1u);
+            EXPECT_EQ(schools[0].Id, 1u) << "control: nothing was built before";
+        }
+        EXPECT_GT(with, 2u) << "control";
+    }
+
     // In the owner's own resort, from its mornings on.
     TEST(KestrelPeopleKeepClear, InTheOwnersSaves)
     {

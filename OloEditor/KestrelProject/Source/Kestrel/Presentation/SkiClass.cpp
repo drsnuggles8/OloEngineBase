@@ -266,7 +266,7 @@ namespace Kestrel::SkiClass
                 scene, *site, Construction::TerrainRead::Preview,
                 [&](const Construction::GroundHeightQuery& ground, const auto&, const auto&)
                 { meadow = LayOut(school, places, stop, ground, keepOut, feet); },
-                Construction::GroundChange{ .Until = school.Id > 0 ? school.Id - 1 : 0 });
+                Construction::GroundChange{ .Without = school.Id, .Until = school.Id });
             if (!meadow)
                 return LayOut(school, places, stop, [](glm::vec2) { return std::optional<f32>{}; }, keepOut, feet);
             (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& ground)
