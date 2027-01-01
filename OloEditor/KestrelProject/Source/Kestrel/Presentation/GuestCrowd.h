@@ -415,8 +415,10 @@ namespace Kestrel::GuestCrowd
     // The built pistes' marks as the last Present left them (#2206).
     [[nodiscard]] const PisteMarks::World* MarkFrame(const OloEngine::Scene& scene);
     // The coaches as the last Present drew them.
-    // Whether the meadows round a ski school hold that many pupils; true as well where nothing is drawn.
-    [[nodiscard]] bool LessonsHaveRoom(const OloEngine::Scene& scene, u64 school, u32 pupils);
+    // Where a ski school's classes practise; nothing where nothing is drawn, or before its trees are known.
+    [[nodiscard]] const SkiClass::Meadow* MeadowOf(const OloEngine::Scene& scene, u64 school);
+    // Where they would if `school` were built there (its Center, Size): found by the very search the lessons use.
+    [[nodiscard]] std::optional<SkiClass::Meadow> MeadowFor(const OloEngine::Scene& scene, const SkiSchool::School& school, f32 heading);
     [[nodiscard]] std::span<const ValleyVisuals::Coach> CoachFrame(const OloEngine::Scene& scene);
     // The signs on the slopes as the last Present left them (#2186).
     [[nodiscard]] const Signs::World* SignFrame(const OloEngine::Scene& scene);

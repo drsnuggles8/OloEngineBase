@@ -13,6 +13,7 @@
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/CameraObstacles.h"
 #include "Kestrel/Playtest/KestrelStress.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -2348,7 +2349,8 @@ namespace Kestrel::GuestCrowd
                 return true;
             }
             const auto meadow = world.Classes.Meadows.find(pupil->School);
-            const auto first = meadow == world.Classes.Meadows.end() ? std::nullopt : SkiClass::At(meadow->second, pupil->Place, 0.0f);
+            // The top of its lane: where it stands when its turn comes.
+            const auto first = meadow == world.Classes.Meadows.end() ? std::nullopt : SkiClass::At(meadow->second, pupil->Place, SkiClass::NextTurn(pupil->Place, 0.0f));
             if (!first)
                 return false; // no room outside for its group: it is in the school
             auto& visit = world.Classes.Visits[guest.Id];
@@ -2724,24 +2726,25 @@ namespace Kestrel::GuestCrowd
         world.Cableways.KeepOutKey = key;
     }
 
-    // Where no class is taught: where nobody waits, and the lifts of today with their queues.
-    static void CollectClassKeepOut(ProxyWorld& world)
+    // Where no class is taught: where nobody waits, and the lifts with these queues (in the order of LiftVisuals::World::Drawn).
+    static TArray<LiftBoarding::KeepOut> ClassKeepOutOf(const LiftVisuals::World& cableways, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                                        const std::function<const LiftBoarding::Valley&(i32)>& queueOf)
     {
-        world.ClassKeepOut.Reset();
-        world.ClassKeepOut.Append(world.KeepOut);
-        world.ClassKeepOut.Append(world.Aprons);
-        for (const auto& known : world.Cableways.Lines)
+        TArray<LiftBoarding::KeepOut> out;
+        out.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
+        out.Append(aprons.data(), static_cast<i32>(aprons.size()));
+        for (i32 i = 0; i < cableways.Drawn.Num(); ++i)
         {
-            const auto& line = known.second;
-            if (line.Layout.Supports.Num() < 2)
-                continue;
+            const auto& line = cableways.Lines.at(cableways.Drawn[i]);
+            const LiftBoarding::Valley& queue = queueOf(i);
             const glm::vec2 ahead(line.Layout.Direction()), bottom(line.Layout.Bottom), top(line.Layout.Top);
-            LiftBoarding::AddKeepOuts(line.Bottom, bottom, ahead, true, world.ClassKeepOut);
-            LiftBoarding::AddNearby(line.Bottom, bottom, ahead, 120, world.ClassKeepOut);
-            LiftBoarding::AddKeepOuts(line.Top, top, ahead, world.ClassKeepOut);
+            LiftBoarding::AddKeepOuts(queue, bottom, ahead, true, out);
+            LiftBoarding::AddNearby(queue, bottom, ahead, 120, out);
+            LiftBoarding::AddKeepOuts(line.Top, top, ahead, out);
             // All of the line: those who ride a tow are on the snow under it.
-            world.ClassKeepOut.Add({ bottom, top, line.Bottom.HalfGauge + 1.5f, false, false, true });
+            out.Add({ bottom, top, queue.HalfGauge + 1.5f, false, false, true });
         }
+        return out;
     }
 
     void Refresh(const Scene& scene, ProxyWorld& world)
@@ -3085,7 +3088,9 @@ namespace Kestrel::GuestCrowd
         if (classKey != world.ClassKey)
         {
             world.ClassKey = classKey;
-            CollectClassKeepOut(world);
+            world.ClassKeepOut = ClassKeepOutOf(world.Cableways, { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) }, { world.Aprons.GetData(), static_cast<sizet>(world.Aprons.Num()) },
+                                                [&](i32 i) -> const LiftBoarding::Valley&
+                                                { return world.Cableways.Lines.at(world.Cableways.Drawn[i]).Bottom; });
         }
         SkiClass::Refresh(scene, world.Classes, world.Nodes, classKey, { world.ClassKeepOut.GetData(), static_cast<sizet>(world.ClassKeepOut.Num()) });
 
@@ -4223,17 +4228,45 @@ namespace Kestrel::GuestCrowd
         return shown;
     }
 
-    bool LessonsHaveRoom(const Scene& scene, u64 school, u32 pupils)
+    static const ProxyWorld* ShownWorld(const Scene& scene)
     {
         const auto roots = scene.GetAllEntitiesWith<CrowdState>();
-        if (roots.begin() == roots.end())
-            return true;
-        const auto& meadows = roots.get<CrowdState>(*roots.begin()).World.Classes.Meadows;
-        const auto meadow = meadows.find(school);
-        if (meadow == meadows.end())
-            return true;
-        const auto& outside = meadow->second.Outside;
-        return std::ranges::all_of(std::span(outside.GetData(), std::min<sizet>(static_cast<sizet>(outside.Num()), (pupils + SkiClass::kLanes - 1) / SkiClass::kLanes)), std::identity{});
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).World;
+    }
+
+    const SkiClass::Meadow* MeadowOf(const Scene& scene, u64 school)
+    {
+        const auto* world = ShownWorld(scene);
+        if (!world)
+            return nullptr;
+        const auto meadow = world->Classes.Meadows.find(school);
+        return meadow == world->Classes.Meadows.end() ? nullptr : &meadow->second;
+    }
+
+    std::optional<SkiClass::Meadow> MeadowFor(const Scene& scene, const SkiSchool::School& school, f32 heading)
+    {
+        const auto* world = ShownWorld(scene);
+        const auto rules = SkiSchool::RulesOf(scene);
+        if (!world || !rules)
+            return std::nullopt;
+        // As it will be once the school stands: every queue goes round it, and then the class goes round the queues.
+        const glm::vec2 half = 0.5f * glm::vec2(school.Size.x, school.Size.z);
+        const LiftBoarding::Area house{ { school.Center.x, school.Center.z }, { std::sin(heading), std::cos(heading) }, { -half.x, -half.y, half.x, half.y } };
+        TArray<LiftBoarding::KeepOut> keepOut = world->KeepOut;
+        keepOut.Add(LiftBoarding::Solid(house));
+        TArray<LiftBoarding::Area> buildings = world->Buildings;
+        buildings.Add(house);
+        const auto span = [](const auto& all)
+        { return std::span(all.GetData(), static_cast<sizet>(all.Num())); };
+        const auto queues = LiftVisuals::PlanQueues(world->Cableways, span(keepOut), span(world->Aprons), span(buildings), &house);
+        const auto around = ClassKeepOutOf(world->Cableways, span(keepOut), span(world->Aprons), [&](i32 i) -> const LiftBoarding::Valley&
+                                           { return queues[static_cast<sizet>(i)]; });
+        // The schools that stand come first, as they will then.
+        const auto standing = SkiSchool::SchoolsOf(scene);
+        std::vector<SkiSchool::School> schools(standing.begin(), standing.end());
+        schools.push_back(school);
+        auto meadows = SkiClass::Find(scene, schools, SkiClass::PlacesOf(*rules), world->Nodes, span(around));
+        return meadows ? std::optional(std::move(meadows->back())) : std::nullopt;
     }
 
     std::span<const ValleyVisuals::Coach> CoachFrame(const Scene& scene)

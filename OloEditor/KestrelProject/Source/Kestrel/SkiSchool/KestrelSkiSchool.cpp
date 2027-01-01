@@ -513,6 +513,12 @@ namespace Kestrel::SkiSchool
         return found;
     }
 
+    std::optional<Terms> RulesOf(const Scene& scene)
+    {
+        const auto content = Content::ForScene(scene);
+        return ReadTerms(content ? &*content : nullptr);
+    }
+
     KestrelSkiSchoolComponent& Ensure(Scene& scene)
     {
         if (Component* existing = FindWritable(scene))

@@ -185,6 +185,15 @@ namespace Kestrel.UI
             hud.PlanBuilding("kestrel.building.hut", new Vector3(x, y, z), distance);
         }
 
+        /// <summary>The same with a ski school, whose practice meadow is marked.</summary>
+        public static void PlanSchool(float x, float y, float z, float distance)
+        {
+            KestrelHud hud = new SceneLookup().Find("Kestrel HUD")?.As<KestrelHud>();
+            if (hud == null)
+                throw new InvalidOperationException("Kestrel HUD script not found");
+            hud.PlanBuilding(SkiSchoolView.Building, new Vector3(x, y, z), distance);
+        }
+
         /// <summary>Plans a rope tow (0) or a single chairlift (1) between two absolute places after the stage is set.</summary>
         public static void PlanLift(int chair, float bottomX, float bottomZ, float topX, float topZ)
         {

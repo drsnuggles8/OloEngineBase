@@ -41,6 +41,32 @@ namespace Kestrel
             Apply(color);
         }
 
+        /// <summary>Draws pieces of ground that are marked but not levelled, such as a ski school's practice meadow: a
+        /// string above the snow from corner to corner and a stake at each. Corners in order round each piece.</summary>
+        public void ShowFields(IReadOnlyList<Vector3[]> fields, Vector3 worldOrigin, Vector4 color)
+        {
+            const float Above = 0.6f, StakeHeight = 2.4f;
+            m_Specs.Clear();
+            foreach (Vector3[] field in fields)
+            {
+                for (int i = 0; i < field.Length; ++i)
+                {
+                    Vector3 here = field[i], next = field[(i + 1) % field.Length];
+                    var from = new Vector3(here.X - worldOrigin.X, here.Y - worldOrigin.Y, here.Z - worldOrigin.Z);
+                    var way = new Vector3(next.X - here.X, next.Y - here.Y, next.Z - here.Z);
+                    float flat = (float)Math.Sqrt(way.X * way.X + way.Z * way.Z);
+                    m_Specs.Add(new Spec
+                    {
+                        Center = from + way * 0.5f + new Vector3(0, Above, 0),
+                        Size = new Vector3(StringWidth, StringWidth, (float)Math.Sqrt(flat * flat + way.Y * way.Y)),
+                        Rotation = new Vector3(-(float)Math.Atan2(way.Y, flat), (float)Math.Atan2(way.X, way.Z), 0)
+                    });
+                    m_Specs.Add(new Spec { Center = from, Size = new Vector3(StakeWidth, StakeHeight, StakeWidth) });
+                }
+            }
+            Apply(color);
+        }
+
         private void AddPadSpecs(Vector3 middle, Vector2 size, float heading)
         {
             float cos = (float)Math.Cos(heading), sin = (float)Math.Sin(heading);

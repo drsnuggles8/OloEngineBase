@@ -61,7 +61,7 @@ namespace Kestrel::SkiClass
     } // namespace
 
     Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground,
-                  std::span<const LiftBoarding::KeepOut> keepOut)
+                  std::span<const LiftBoarding::KeepOut> keepOut, std::span<const glm::vec2> trees)
     {
         const glm::vec2 centre{ school.Center.x, school.Center.z };
         const f32 floor = school.Center.y - 0.5f * school.Size.y;
@@ -94,6 +94,9 @@ namespace Kestrel::SkiClass
 
         const auto groupBlocked = [&](glm::vec2 middle, glm::vec2 down, glm::vec2 across) -> bool
         {
+            if (std::ranges::any_of(trees, [&](glm::vec2 tree)
+                                    { return std::abs(glm::dot(tree - middle, across)) < 0.5f * kGroupGround.x && std::abs(glm::dot(tree - middle, down)) < 0.5f * kGroupGround.y; }))
+                return true;
             if (nearby.empty())
                 return false;
             constexpr f32 kMargin = 1.2f;
@@ -148,21 +151,22 @@ namespace Kestrel::SkiClass
         for (const glm::vec2 candidate : { Perpendicular(toStop), -Perpendicular(toStop), -toStop })
             evaluate(candidate, baseDistance, 0.0f);
 
-        if (!nearby.empty())
+        if (!nearby.empty() || !trees.empty())
         {
             constexpr i32 kAngles = 24;
             constexpr f32 kTwoPi = 6.283185307179586f;
-            for (const f32 extra : { 0.0f, 8.0f, 16.0f, 28.0f, 40.0f, 55.0f, 75.0f, 95.0f })
+            for (const f32 extra : { 0.0f, 8.0f, 16.0f, 28.0f, 40.0f, 55.0f, 75.0f, 200.0f })
             {
                 if (foundClear && extra > 0.0f)
                     break;
+                const f32 out = std::min(baseDistance + extra, kFarthestMetres);
                 for (i32 a = 0; a < kAngles; ++a)
                 {
                     const f32 ang = kTwoPi * static_cast<f32>(a) / static_cast<f32>(kAngles);
                     const glm::vec2 cand(std::sin(ang), std::cos(ang));
                     // Slight preference against standing directly in front of the way to the stop.
                     const f32 pen = std::max(glm::dot(cand, toStop), 0.0f) * 0.05f;
-                    evaluate(cand, baseDistance + extra, pen);
+                    evaluate(cand, out, pen);
                 }
             }
         }
@@ -187,14 +191,16 @@ namespace Kestrel::SkiClass
                 return std::any_of(groupMiddles.begin(), groupMiddles.begin() + static_cast<std::ptrdiff_t>(group), [&](glm::vec2 other)
                                    { return glm::distance(at, other) < kGroupMetres * 0.9f; });
             };
-            bool found = !taken(middle) && !groupBlocked(middle, down, across);
+            const auto tooFar = [&](glm::vec2 at)
+            { return glm::distance(at, centre) > kFarthestMetres + 0.1f; };
+            bool found = !tooFar(middle) && !taken(middle) && !groupBlocked(middle, down, across);
             constexpr u32 kTries = 16;
             for (u32 t = 0; !found && foundClear && t < 4 * kTries; ++t)
             {
                 const u32 turn = t % kTries;
                 const f32 angle = std::atan2(side.x, side.y) + (turn % 2 ? 1.0f : -1.0f) * static_cast<f32>((turn + 1) / 2) * (6.283185307179586f / static_cast<f32>(kTries));
                 const glm::vec2 at = centre + glm::vec2(std::sin(angle), std::cos(angle)) * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross + 1 + t / kTries));
-                if (taken(at))
+                if (tooFar(at) || taken(at))
                     continue;
                 found = !groupBlocked(at, down, across);
                 if (found)
@@ -225,6 +231,104 @@ namespace Kestrel::SkiClass
             }
         }
         return meadow;
+    }
+
+    namespace
+    {
+        std::optional<Meadow> FindOne(const Scene& scene, const SkiSchool::School& school, u32 places, const std::unordered_map<u64, glm::vec3>& nodes,
+                                      std::span<const LiftBoarding::KeepOut> keepOut)
+        {
+            const auto* site = Construction::Find(scene);
+            // Its pupils walk from the nearest node; the lowest ID on a tie.
+            const glm::vec2 centre{ school.Center.x, school.Center.z };
+            glm::vec2 stop = centre;
+            std::pair<f32, u64> nearest{ std::numeric_limits<f32>::max(), 0 };
+            for (const auto& [id, at] : nodes)
+            {
+                const std::pair<f32, u64> candidate{ glm::distance(centre, glm::vec2(at.x, at.z)), id };
+                if (candidate < nearest)
+                {
+                    nearest = candidate;
+                    stop = { at.x, at.z };
+                }
+            }
+            std::vector<glm::vec2> feet;
+            TArray<Construction::StandingTree> trees;
+            if (site && !Construction::ReadStandingTrees(scene, *site, centre, kFarthestMetres + kGroupMetres, trees))
+                return std::nullopt;
+            for (const auto& tree : trees)
+                feet.emplace_back(tree.Foot.x, tree.Foot.z);
+            if (!site)
+                return LayOut(school, places, stop, [](glm::vec2) { return std::optional<f32>{}; }, keepOut, feet);
+            // Chosen on the ground as it was when the school was built: then it is the one its preview showed.
+            std::optional<Meadow> meadow;
+            (void)Construction::WithGroundHeights(
+                scene, *site, Construction::TerrainRead::Preview,
+                [&](const Construction::GroundHeightQuery& ground, const auto&, const auto&)
+                { meadow = LayOut(school, places, stop, ground, keepOut, feet); },
+                Construction::GroundChange{ .Until = school.Id > 0 ? school.Id - 1 : 0 });
+            if (!meadow)
+                return LayOut(school, places, stop, [](glm::vec2) { return std::optional<f32>{}; }, keepOut, feet);
+            (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& ground)
+                                                 {
+                for (Lane& lane : meadow->Lanes)
+                {
+                    for (glm::vec3& at : lane)
+                        at.y = ground({ at.x, at.z }).value_or(at.y);
+                }
+                for (glm::vec3& at : meadow->Teachers)
+                    at.y = ground({ at.x, at.z }).value_or(at.y); });
+            return meadow;
+        }
+    } // namespace
+
+    std::optional<std::vector<Meadow>> Find(const Scene& scene, std::span<const SkiSchool::School> schools, u32 places, const std::unordered_map<u64, glm::vec3>& nodes,
+                                            std::span<const LiftBoarding::KeepOut> keepOut)
+    {
+        std::vector<Meadow> out;
+        TArray<LiftBoarding::KeepOut> around;
+        around.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
+        for (const SkiSchool::School& school : schools)
+        {
+            auto meadow = FindOne(scene, school, places, nodes, { around.GetData(), static_cast<sizet>(around.Num()) });
+            if (!meadow)
+                return std::nullopt;
+            for (u32 group = 0; group < static_cast<u32>(meadow->Outside.Num()); ++group)
+            {
+                if (const auto corners = GroundOf(*meadow, group, [](glm::vec2) { return std::optional<f32>{}; }))
+                {
+                    const glm::vec3 middle = 0.5f * ((*corners)[0] + (*corners)[2]);
+                    const glm::vec2 half = 0.5f * kGroupGround;
+                    around.Add(LiftBoarding::Solid({ { middle.x, middle.z }, { meadow->Downhill.x, meadow->Downhill.z }, { -half.x, -half.y, half.x, half.y } }));
+                }
+            }
+            out.push_back(std::move(*meadow));
+        }
+        return out;
+    }
+
+    bool HasRoom(const Meadow& meadow, u32 pupils)
+    {
+        const u32 groups = std::min((pupils + kLanes - 1) / kLanes, static_cast<u32>(meadow.Outside.Num()));
+        return std::ranges::all_of(std::span(meadow.Outside.GetData(), groups), std::identity{});
+    }
+
+    std::optional<std::array<glm::vec3, 4>> GroundOf(const Meadow& meadow, u32 group, const Ground& ground)
+    {
+        const i32 first = static_cast<i32>(group * kLanes);
+        if (group >= static_cast<u32>(meadow.Outside.Num()) || !meadow.Outside[static_cast<i32>(group)] || first >= meadow.Lanes.Num())
+            return std::nullopt;
+        const glm::vec2 down(meadow.Downhill.x, meadow.Downhill.z), across = Perpendicular(down);
+        const glm::vec3& start = meadow.Lanes[first][1];
+        const glm::vec2 middle = glm::vec2(start.x, start.z) + across * (0.5f * kLaneMetres * static_cast<f32>(kLanes - 1));
+        std::array<glm::vec3, 4> corners;
+        constexpr std::array<glm::vec2, 4> kTurn{ glm::vec2(-0.5f, -0.5f), glm::vec2(0.5f, -0.5f), glm::vec2(0.5f, 0.5f), glm::vec2(-0.5f, 0.5f) };
+        for (sizet i = 0; i < corners.size(); ++i)
+        {
+            const glm::vec2 at = middle + kTurn[i].x * kGroupGround.x * across + kTurn[i].y * kGroupGround.y * down;
+            corners[i] = { at.x, ground(at).value_or(start.y), at.y };
+        }
+        return corners;
     }
 
     std::optional<Pose> At(const Meadow& meadow, u32 place, f32 seconds)
@@ -270,6 +374,11 @@ namespace Kestrel::SkiClass
         return Pose{ meadow.Teachers[static_cast<i32>(group)], std::atan2(across.x, across.y), false };
     }
 
+    u32 PlacesOf(const SkiSchool::Terms& rules)
+    {
+        return std::min(rules.MaxInstructors * rules.Group, SkiSchool::kMaxPlaces);
+    }
+
     void Refresh(const Scene& scene, World& world, const std::unordered_map<u64, glm::vec3>& nodes, u64 groundKey,
                  std::span<const LiftBoarding::KeepOut> keepOut)
     {
@@ -279,33 +388,18 @@ namespace Kestrel::SkiClass
         if (!office)
             return;
         const auto& desk = SkiSchool::DeskOf(scene, *office);
-        if (world.GroundKey != groundKey || world.Content != desk.Content)
+        if (world.GroundKey != groundKey || world.Content != desk.Content || !world.Found)
         {
             world.GroundKey = groundKey;
             world.Content = desk.Content;
             world.Meadows.clear();
-            const auto* site = Construction::Find(scene);
-            const Ground ground = [&](glm::vec2 at) -> std::optional<f32>
-            { return site ? Construction::ReadDrawnHeight(scene, *site, at) : std::nullopt; };
-            for (const SkiSchool::School& school : desk.Schools)
-            {
-                // Its pupils walk from the nearest node; the lowest ID on a tie.
-                const glm::vec2 centre{ school.Center.x, school.Center.z };
-                glm::vec2 stop = centre;
-                std::pair<f32, u64> nearest{ std::numeric_limits<f32>::max(), 0 };
-                for (const auto& [id, at] : nodes)
-                {
-                    const std::pair<f32, u64> candidate{ glm::distance(centre, glm::vec2(at.x, at.z)), id };
-                    if (candidate < nearest)
-                    {
-                        nearest = candidate;
-                        stop = { at.x, at.z };
-                    }
-                }
-                // Room for every instructor it may ever have: hiring moves nobody.
-                const u32 places = std::min(desk.Rules->MaxInstructors * desk.Rules->Group, SkiSchool::kMaxPlaces);
-                world.Meadows.emplace(school.Id, LayOut(school, places, stop, ground, keepOut));
-            }
+            // Room for every instructor it may ever have: hiring moves nobody.
+            const u32 places = PlacesOf(*desk.Rules);
+            const auto schools = SkiSchool::SchoolsOf(scene);
+            auto meadows = Find(scene, schools, places, nodes, keepOut);
+            world.Found = meadows.has_value();
+            for (sizet i = 0; i < schools.size() && meadows; ++i)
+                world.Meadows.emplace(schools[i].Id, std::move((*meadows)[i]));
         }
         if (desk.Today.Learning == 0)
         {

@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace OloEngine
 {
@@ -289,6 +290,13 @@ namespace Kestrel::LiftVisuals
     [[nodiscard]] glm::mat4 SupportFrame(const LiftLine::Layout& layout, const LiftLine::Support& support);
     void FitTowerVertices(OloEngine::TArray<OloEngine::Vertex>& vertices, f32 nominal, f32 height);
     [[nodiscard]] OloEngine::Ref<OloEngine::MeshSource> BuildFittedTowerMesh(const OloEngine::MeshSource& source, f32 nominal, f32 height);
+
+    // Where the queue of every lift in World::Drawn stands, in that order, with these places to keep off: what Present
+    // lays, and what it would lay if something else were built (the preview of a ski school's meadow).
+    // `added` is the one building that is not there yet: a queue it does not touch stays as it is laid.
+    [[nodiscard]] std::vector<LiftBoarding::Valley> PlanQueues(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                                               std::span<const LiftBoarding::Area> buildings,
+                                                               const LiftBoarding::Area* added = nullptr);
 
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.

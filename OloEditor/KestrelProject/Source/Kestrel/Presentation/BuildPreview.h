@@ -23,8 +23,11 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 
 namespace OloEngine
 {
@@ -87,6 +90,26 @@ namespace Kestrel::BuildPreview
         f32 Height = 0.0f;
         f32 Heading = 0.0f;
     };
+
+    // Where the classes of a ski school practise, for the placement preview and for a school that is selected.
+    struct Practice
+    {
+        bool Known = false; // false for anything but a ski school, and before the forest has loaded
+        u32 Groups = 0;     // groups of pupils the school begins with, or has
+        // The ground of each of them that has one: four corners in order round it, on the snow, absolute metres.
+        std::vector<std::array<glm::vec3, 4>> Meadows;
+
+        [[nodiscard]] bool Found() const
+        {
+            return Meadows.size() == Groups;
+        }
+        // In words, for the tool's line.
+        [[nodiscard]] std::string Describe() const;
+    };
+    // For a school that would be built at `absoluteBase`. It asks the same search as the lessons (GuestCrowd::MeadowFor).
+    [[nodiscard]] Practice PracticeAt(const OloEngine::Scene& scene, OloEngine::ContentRef definition, const glm::vec3& absoluteBase, f32 heading);
+    // For one that stands: where its lessons are.
+    [[nodiscard]] Practice PracticeOf(const OloEngine::Scene& scene, u64 school);
 
     // Destroys the building preview entities in `scene`.
     void HideBuilding(OloEngine::Scene& scene);

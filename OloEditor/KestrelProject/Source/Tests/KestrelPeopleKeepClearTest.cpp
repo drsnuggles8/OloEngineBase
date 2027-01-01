@@ -13,12 +13,16 @@
 #include "Kestrel/Arrival/KestrelValleyPlaces.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Guests/KestrelGuests.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/KestrelModule.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/BuildPreview.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftBoarding.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Presentation/SkiClass.h"
 #include "Kestrel/Presentation/ValleyVisuals.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -950,6 +954,95 @@ namespace Kestrel::Tests
         }
     }
 
+    namespace
+    {
+        constexpr const char* kSchool = "kestrel.building.ski_school";
+
+        void Picture(Scene& scene)
+        {
+            scene.OnUpdateRuntime(Timestep{ 0.01f });
+            GuestCrowd::Present(scene, 0.01f, false);
+        }
+
+        // What the tool says and marks for a school at `at`, if one may be built there.
+        std::optional<BuildPreview::Practice> Announced(const Scene& scene, glm::vec2 at, f32 heading, Construction::PlacementCommand& command, f64& took)
+        {
+            command = Construction::BuildingAt(ContentRef::FromId(kSchool), 0, at.x, at.y, heading);
+            const auto quote = Construction::QuotePlacement(scene, command);
+            if (!quote.Verdict.Accepted)
+                return std::nullopt;
+            command.QuotedCost = quote.Cost;
+            command.Uses = quote.Required;
+            const auto size = glm::vec3(Content::ForScene(scene)->Find(command.Definition)->GetVec3("Size").value());
+            const auto begins = std::chrono::steady_clock::now();
+            auto said = BuildPreview::PracticeAt(scene, command.Definition, { at.x, quote.CenterY - 0.5f * size.y, at.y }, heading);
+            took = std::max(took, std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begins).count());
+            return said;
+        }
+
+        // Builds up to `most` schools within `reach` metres of `middle`, and holds each against what was announced.
+        void CheckAnnouncedMeadows(Scene& scene, glm::vec2 middle, f32 reach, u32 most, u32& with, u32& without)
+        {
+            u32 built = 0;
+            f64 slowest = 0.0;
+            for (u32 i = 0; i < 400 && built < most; ++i)
+            {
+                // Evenly over the disc, and every heading.
+                const f32 angle = 2.39996f * static_cast<f32>(i), out = reach * std::sqrt((static_cast<f32>(i) + 0.5f) / 400.0f);
+                const glm::vec2 at = middle + out * glm::vec2(std::sin(angle), std::cos(angle));
+                Construction::PlacementCommand command;
+                const auto said = Announced(scene, at, std::fmod(0.7f * static_cast<f32>(i), 6.2f), command, slowest);
+                if (!said)
+                    continue;
+                SCOPED_TRACE(std::format("school {} at {:.0f} {:.0f}", i, at.x, at.y));
+                ASSERT_TRUE(said->Known);
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
+                Picture(scene);
+                ++built;
+                const auto held = BuildPreview::PracticeOf(scene, SkiSchool::SchoolsOf(scene).back().Id);
+                ASSERT_TRUE(held.Known);
+                EXPECT_EQ(held.Describe(), said->Describe());
+                ASSERT_EQ(held.Meadows.size(), said->Meadows.size());
+                for (sizet group = 0; group < held.Meadows.size(); ++group)
+                {
+                    for (sizet corner = 0; corner < 4; ++corner)
+                        EXPECT_LT(glm::distance(glm::vec2(held.Meadows[group][corner].x, held.Meadows[group][corner].z), glm::vec2(said->Meadows[group][corner].x, said->Meadows[group][corner].z)), 0.1f) << group << ' ' << corner;
+                }
+                (said->Found() ? with : without) += 1;
+            }
+            std::cout << "  " << built << " schools, the slowest answer " << slowest << " ms\n";
+        }
+    } // namespace
+
+    // While a school is placed the tool says whether its class finds a meadow, and marks it: the one its lessons are
+    // then held on, and the same again when the school is selected.
+    TEST(KestrelPeopleKeepClear, TheMeadowShownWhilePlacingASchoolIsTheOneItsLessonsUse)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 1, 1'000'000'000);
+        auto& scene = *resort.Valley;
+        const auto cost = Content::ForScene(scene)->Find("kestrel.tech.ski_school")->GetInteger("ResearchCost").value();
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Research::kResearchCommand, Research::ResearchCommand{ ContentRef::FromId("kestrel.tech.ski_school"), cost }));
+        Picture(scene);
+        ASSERT_FALSE(GuestCrowd::LiftFrame(scene)->Lines.empty());
+        const auto& tow = GuestCrowd::LiftFrame(scene)->Lines.begin()->second;
+        const glm::vec2 foot{ tow.Stations[0].Origin.x, tow.Stations[0].Origin.z };
+        u32 with = 0, without = 0;
+        // One after the other until the valley is full of schools: the last ones find nothing.
+        CheckAnnouncedMeadows(scene, foot, 130.0f, 40, with, without);
+        EXPECT_GT(with, 2u) << "control";
+        EXPECT_GT(without, 0u) << "control";
+
+        // It is said openly, and only of a school whose classes have no room.
+        for (const auto& school : SkiSchool::SchoolsOf(scene))
+        {
+            const auto held = BuildPreview::PracticeOf(scene, school.Id);
+            const auto problems = Problems::About(scene, school.Id);
+            const bool told = std::ranges::any_of(problems, [&](const auto& one)
+                                                  { return one.Cause == Problems::Cause::NoMeadow; });
+            EXPECT_EQ(told, !held.Found()) << school.Id;
+        }
+    }
+
     // In the owner's own resort, from its mornings on.
     TEST(KestrelPeopleKeepClear, InTheOwnersSaves)
     {
@@ -1004,6 +1097,10 @@ namespace Kestrel::Tests
                 std::cout << "  " << picture << ": " << std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begins).count() << " ms\n";
             }
             CheckLineUps(*scene, std::string(name) + " with houses on the queues");
+            u32 with = 0, without = 0;
+            const auto schools = SkiSchool::SchoolsOf(*scene);
+            if (!schools.empty())
+                CheckAnnouncedMeadows(*scene, { schools[0].Center.x, schools[0].Center.z }, 300.0f, 4, with, without);
         }
         EXPECT_TRUE(played == 0 || houses > 0) << "control";
         if (played == 0)

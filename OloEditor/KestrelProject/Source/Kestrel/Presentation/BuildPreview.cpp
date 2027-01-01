@@ -3,9 +3,14 @@
 #include "Kestrel/Presentation/BuildPreview.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/LiftVisuals.h"
+#include "Kestrel/Presentation/ScriptText.h"
+#include "Kestrel/Presentation/SkiClass.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 
 #include "OloEngine/Asset/AssetManager.h"
@@ -21,8 +26,10 @@
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <format>
 #include <map>
 #include <mutex>
 #include <set>
@@ -272,6 +279,29 @@ namespace Kestrel::BuildPreview
             if (!scene || !absoluteBase)
                 return false;
             return QueueBuilding(*scene, ContentRef{ definition }, *absoluteBase, heading, valid);
+        }
+
+        // What the last question about a meadow was answered with, until the next one.
+        Practice s_Practice;
+
+        // The meadow of the school `school`, or with 0 of `definition` built at `absoluteBase`: in words, or null where
+        // there is nothing to say. Its groups' grounds come from ScriptGetMeadowCorner.
+        MonoString* ScriptFindMeadow(u64 school, u64 definition, const glm::vec3* absoluteBase, f32 heading)
+        {
+            s_Practice = {};
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene || !absoluteBase)
+                return nullptr;
+            s_Practice = school != 0 ? PracticeOf(*scene, school) : PracticeAt(*scene, ContentRef{ definition }, *absoluteBase, heading);
+            return s_Practice.Known ? ScriptEngine::CreateString(s_Practice.Describe().c_str()) : nullptr;
+        }
+
+        bool ScriptGetMeadowCorner(u32 meadow, u32 corner, glm::vec3* out)
+        {
+            if (!out || meadow >= s_Practice.Meadows.size() || corner >= 4)
+                return false;
+            *out = s_Practice.Meadows[meadow][corner];
+            return true;
         }
 
         void ScriptHideBuilding()
@@ -637,9 +667,79 @@ namespace Kestrel::BuildPreview
         }
     }
 
+    namespace
+    {
+        void AddMeadows(const Scene& scene, const SkiClass::Meadow& meadow, Practice& out)
+        {
+            const auto* site = Construction::Find(scene);
+            for (u32 group = 0; group < out.Groups; ++group)
+            {
+                if (const auto corners = SkiClass::GroundOf(meadow, group, [&](glm::vec2 at) -> std::optional<f32>
+                                                            { return site ? Construction::ReadDrawnHeight(scene, *site, at) : std::nullopt; }))
+                    out.Meadows.push_back(*corners);
+            }
+        }
+
+        [[nodiscard]] u32 GroupsOf(u32 instructors, const SkiSchool::Terms& rules)
+        {
+            return (std::max(instructors, 1u) * rules.Group + SkiClass::kLanes - 1) / SkiClass::kLanes;
+        }
+    } // namespace
+
+    std::string Practice::Describe() const
+    {
+        if (!Known)
+            return {};
+        if (Found())
+            return "Practice meadow found";
+        const auto metres = static_cast<u32>(SkiClass::kFarthestMetres);
+        if (Meadows.empty())
+            return std::format("No free meadow within {} m: lessons cannot be held outside", metres);
+        return std::format("Free meadow within {} m for only {} of {} classes: the others stay inside", metres, Meadows.size(), Groups);
+    }
+
+    Practice PracticeAt(const Scene& scene, ContentRef definition, const glm::vec3& absoluteBase, f32 heading)
+    {
+        Practice out;
+        const auto content = Content::ForScene(scene);
+        const auto* building = content ? content->Find(definition) : nullptr;
+        const auto rules = SkiSchool::RulesOf(scene);
+        if (!building || building->Id != SkiSchool::kBuilding || !rules)
+            return out;
+        SkiSchool::School school;
+        school.Size = glm::vec3(building->GetVec3("Size").value_or(glm::dvec3(0.0)));
+        school.Center = absoluteBase + glm::vec3(0.0f, 0.5f * school.Size.y, 0.0f);
+        if (const auto meadow = GuestCrowd::MeadowFor(scene, school, heading))
+        {
+            out.Known = true;
+            out.Groups = GroupsOf(rules->DefaultInstructors, *rules);
+            AddMeadows(scene, *meadow, out);
+        }
+        return out;
+    }
+
+    Practice PracticeOf(const Scene& scene, u64 school)
+    {
+        Practice out;
+        const auto* office = SkiSchool::Find(scene);
+        const auto* meadow = GuestCrowd::MeadowOf(scene, school);
+        if (!office || !meadow)
+            return out;
+        const auto& desk = SkiSchool::DeskOf(scene, *office);
+        const auto at = std::ranges::find(desk.Schools, school, &SkiSchool::School::Id);
+        if (at == desk.Schools.end() || !desk.Rules)
+            return out;
+        out.Known = true;
+        out.Groups = GroupsOf(at->Instructors, *desk.Rules);
+        AddMeadows(scene, *meadow, out);
+        return out;
+    }
+
     void Register(GameModuleRegistry& registry)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_FindMeadow", reinterpret_cast<const void*>(&ScriptFindMeadow));
+        registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_GetMeadowCorner", reinterpret_cast<const void*>(&ScriptGetMeadowCorner));
         registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_ShowBuilding", reinterpret_cast<const void*>(&ScriptShowBuilding));
         registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_HideBuilding", reinterpret_cast<const void*>(&ScriptHideBuilding));
         registry.AddScriptBinding("Kestrel.InternalCalls::BuildPreview_BeginLift", reinterpret_cast<const void*>(&ScriptBeginLift));

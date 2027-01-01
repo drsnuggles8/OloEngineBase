@@ -693,7 +693,7 @@ namespace Kestrel::Problems
                 return;
             Add(out, Of(SkiSchool::StatusAt(reading.World, *school, reading.Now), reading.Guns));
             // As it is drawn: without a picture there is no meadow.
-            if (!GuestCrowd::LessonsHaveRoom(reading.World, building.Id, std::max(school->Instructors, 1u) * desk.Rules->Group))
+            if (const auto* meadow = GuestCrowd::MeadowOf(reading.World, building.Id); meadow && !SkiClass::HasRoom(*meadow, std::max(school->Instructors, 1u) * desk.Rules->Group))
             {
                 Problem inside = Make(Cause::NoMeadow, Level::Note, "Houses, lifts, pistes and roads leave no free meadow near it: its classes stay inside.",
                                       "Leave open snow near it, or build a school where there is some.");

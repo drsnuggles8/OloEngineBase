@@ -59,6 +59,7 @@ namespace Kestrel
 
         private Entity m_Terrain;
         private readonly PadOutline m_Pad = new PadOutline();
+        private readonly SchoolMeadow m_Meadow = new SchoolMeadow();
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
         private int m_StyledVersion = -1;
@@ -601,7 +602,13 @@ namespace Kestrel
             else if (m_Catalog.Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
-                HideGhost();
+            {
+                ulong selected = m_Hud?.SelectedBuildingId ?? 0;
+                bool school = selected != 0 && m_Construction.SkiSchool.Has(selected);
+                HideGhost(meadow: !school);
+                if (school)
+                    m_Meadow.ShowOf(selected, m_Construction.BuildingVersion, ConstructionCommands.WorldOrigin);
+            }
 
             ShowTrailSign();
             if (m_Trail.Active && !m_Trail.Naming && m_Trail.EditRefusal == null && m_Trail.Count >= 2 && !m_Trail.CanBuild)
@@ -898,6 +905,14 @@ namespace Kestrel
                 if (spot.Known)
                     return spot.Passes > 0 ? $"{site}\n{build}   ·   {spot.Summary()}   ·   {Turn}" : $"{build}   ·   {spot.Summary()}   ·   {site}   ·   {Turn}";
             }
+            if (definition.Id == SkiSchoolView.Building && refusal == null)
+            {
+                // Its pupils need open snow nearby (the owner, 1 January 2027).
+                if (m_Meadow.ShowFor(definition, absoluteBase, m_BuildingHeading, m_Construction.BuildingVersion, worldOrigin) is string meadow)
+                    site = $"{meadow}   ·   {site}";
+            }
+            else
+                m_Meadow.Hide();
             build += $"   ·   {Turn}";
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
@@ -997,8 +1012,10 @@ namespace Kestrel
                 m_BuildingHeading = 0.0f;
         }
 
-        private void HideGhost()
+        private void HideGhost(bool meadow = true)
         {
+            if (meadow)
+                m_Meadow.Hide();
             InternalCalls.BuildPreview_HideBuilding();
             m_Pad.Hide();
         }

@@ -30,6 +30,7 @@
 
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -121,6 +122,8 @@ namespace Kestrel::SkiSchool
 
     // The standing schools and the content's rules, brought up to date with the
     // construction records, the content and the staffing.
+    // The rules the content gives every school, also before the first one stands; nothing without them.
+    [[nodiscard]] std::optional<Terms> RulesOf(const OloEngine::Scene& scene);
     [[nodiscard]] const Desk& DeskOf(const OloEngine::Scene& scene, const KestrelSkiSchoolComponent& office);
     [[nodiscard]] std::span<const School> SchoolsOf(const OloEngine::Scene& scene);
     [[nodiscard]] i64 PriceOf(const KestrelSkiSchoolComponent& office, const Terms& terms);

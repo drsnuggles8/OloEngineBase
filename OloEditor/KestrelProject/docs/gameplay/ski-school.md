@@ -111,8 +111,12 @@ counts from the pupils. The digest section `Kestrel.SkiSchool`
 
 Presentation only ([G-17](guests-and-networks.md#g-17)). Code: `Source/Kestrel/Presentation/SkiClass.h`. Pupils
 practise in groups of eight on the gentlest ground beside or behind the school, clear of the way to its node, of [roads, pistes and buildings](guests.md#where-nobody-stands) and of every lift with its line and
-its queue, the nearest first, up to some 110 m away. A group without such a place has its lesson inside and is not drawn; the school's panel and the [problems](problems.md) say so. They stand
-in a line across the slope, snowplough 14 m down one after another, then side-step back up together, ski by ski (`SideStep`), in 30 s. The place a
+its queue, the nearest first, up to some 110 m away. Clear of trees too, and of the classes of the schools before it.
+A group without such a place has its lesson inside and is not drawn; the school's panel and the [problems](problems.md) say so. They stand
+in a line across the slope, snowplough 14 m down one after another, then side-step back up together, ski by ski (`SideStep`), in 30 s. **While a school is placed**, the ground its first classes would use is marked with a string and stakes, and the tool says
+"Practice meadow found" or "No free meadow within 110 m: lessons cannot be held outside"; the school may be built either way.
+A school that is selected marks its meadow as well. Both come from the search the lessons use (`SkiClass::Find`, asked through
+`GuestCrowd::MeadowFor` as if the school stood and every queue went round it), so they cannot disagree. The place a
 pupil holds fixes its lane for the whole lesson, so nobody jumps when others come and go. A pupil steps over from where it
 stood by the lift, waits at the top of its lane for its turn, and steps back before the lesson ends (`SkiClass::Visit`). The clips run in real time
 like the rest of the [crowd](guests.md#on-screen). The building is `kestrel.building.ski_school`'s stand-in model

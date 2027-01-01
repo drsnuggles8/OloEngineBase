@@ -48,6 +48,19 @@ namespace Kestrel::SkiClass
         glm::vec3 Downhill{ 0.0f, 0.0f, 1.0f }; // horizontal, unit
     };
 
+    // The places of a school with as many instructors as it may have.
+    [[nodiscard]] u32 PlacesOf(const SkiSchool::Terms& rules);
+
+    // No group practises farther than this from the middle of its school.
+    inline constexpr f32 kFarthestMetres = 110.0f;
+    // The ground one group needs, with its instructor: across the slope and down it.
+    inline constexpr glm::vec2 kGroupGround{ 17.0f, 17.0f };
+
+    // Whether that many pupils find room there.
+    [[nodiscard]] bool HasRoom(const Meadow& meadow, u32 pupils);
+    // The corners of the ground of `group`, in order round it, on the snow. Empty for one that stays inside.
+    [[nodiscard]] std::optional<std::array<glm::vec3, 4>> GroundOf(const Meadow& meadow, u32 group, const std::function<std::optional<f32>(glm::vec2)>& ground);
+
     struct Pose
     {
         glm::vec3 Position{ 0.0f };
@@ -61,9 +74,14 @@ namespace Kestrel::SkiClass
     using Ground = std::function<std::optional<f32>(glm::vec2)>;
 
     // The meadow of a school with `places` places. `stop` is the node its pupils come
-    // from: the classes keep clear of the way between the two, and of every road/piste in `keepOut`.
+    // from: the classes keep clear of the way between the two, of everything in `keepOut` and of `trees`.
     [[nodiscard]] Meadow LayOut(const SkiSchool::School& school, u32 places, glm::vec2 stop, const Ground& ground,
-                                std::span<const LiftBoarding::KeepOut> keepOut = {});
+                                std::span<const LiftBoarding::KeepOut> keepOut = {}, std::span<const glm::vec2> trees = {});
+    // The same for each of `schools` in turn, off the ground of those before it, with what is read of the scene: the
+    // ground, its trees and the nearest of `nodes`. Nothing while the forest is still loading. The lessons and the
+    // preview of a school that is not built yet both come from here.
+    [[nodiscard]] std::optional<std::vector<Meadow>> Find(const OloEngine::Scene& scene, std::span<const SkiSchool::School> schools, u32 places,
+                                                          const std::unordered_map<u64, glm::vec3>& nodes, std::span<const LiftBoarding::KeepOut> keepOut);
 
     // Where the pupil at `place` is after `seconds` of the class's practice. Continuous
     // in `seconds`. Empty for a place the meadow does not have, or has no room for outside.
@@ -113,6 +131,7 @@ namespace Kestrel::SkiClass
         OloEngine::TArray<Attendance> Pupils;    // by Guest
         OloEngine::TArray<Teaching> Instructors; // by School, then Group: one per class with pupils in it
         u64 GroundKey = ~0ull;
+        bool Found = false; // all of them, with the trees known
         u64 Content = ~0ull;
     };
 

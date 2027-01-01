@@ -154,6 +154,8 @@ namespace Kestrel
         public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
         public long Version { get; private set; }
         private ulong m_BuildingVersion, m_GivenNames;
+        /// <summary>Changes with whatever is built, moved or taken down.</summary>
+        public ulong BuildingVersion => m_BuildingVersion;
         public uint Undo => m_Undo?[0] ?? 0;
         /// <summary>The undo steps that can still be undone: never opened, nothing relies on them.
         /// What the status line counts.</summary>
