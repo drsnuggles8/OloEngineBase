@@ -205,7 +205,8 @@ namespace Kestrel::Tests
                         results[station].Wind[month].Add(conditions.WindMetresPerSecond);
                         monthlyTemperature[station] += conditions.TemperatureC;
                         monthlyPrecipitation[station] += conditions.PrecipitationMm;
-                        if ((month >= 9 || month <= 3) && Climate::Kind(conditions) == Climate::Precipitation::Snow)
+                        // As the observations were summed: the water of days at or below -1 C.
+                        if ((month >= 9 || month <= 3) && conditions.TemperatureC <= -1.0f)
                             winterSnow[station] += conditions.PrecipitationMm;
                     }
                 }

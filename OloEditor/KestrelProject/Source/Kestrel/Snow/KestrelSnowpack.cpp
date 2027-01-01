@@ -3,6 +3,7 @@
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
@@ -34,7 +35,8 @@ namespace Kestrel::Snow
 
         void OnEvent(Scene& scene, const CalendarConfig& config, ClockState&, const ClockEvent& event)
         {
-            if (event.Class == ClockEventClass::LiftsClose && event.Sequence == 0)
+            // The night crews finish just before the first guests: what froze or fell overnight is packed.
+            if (event.Class == ClockEventClass::LiftsOpen && event.Sequence == 0)
             {
                 if (auto* field = Find(scene))
                     Groom(scene, *field, config, event.Due);
@@ -77,6 +79,8 @@ namespace Kestrel::Snow
                 const bool skiing = Calendar::PhaseAt(start - first + measured, config) == OperatingPhase::LiftsOpen;
                 const bool waiting = skiing && AnyOpenRun(scene) == 0;
                 SurveyRuns(scene, *field, *weather, *geo, config, date, beforeOpening);
+                if (const auto* site = Construction::Find(scene))
+                    TreadTracks(*field, *site, *weather->Microclimate, skiing);
                 // Overnight nobody waits for it: an advance looks when the lifts open.
                 if (const u64 run = waiting ? AnyOpenRun(scene) : 0)
                     (void)Clock::RaiseAlert(state, kFirstRunOpenAlertCode, run);
@@ -267,7 +271,7 @@ namespace Kestrel::Snow
             return Quality::Wet;
         if (snow.Fresh >= 3000 && snow.FreshDensity < 200 && wear < 50)
             return Quality::Powder;
-        if (snow.Fresh < 3000 && (snow.Crust >= 500 || wear >= 800))
+        if (snow.Fresh < 3000 && (snow.Crust >= kIceCrust || wear >= 800))
             return Quality::Ice;
         return wear >= 250 ? Quality::Crud : Quality::Packed;
     }
@@ -296,6 +300,15 @@ namespace Kestrel::Snow
         return index ? Classify(field->Grid[*index].Snow, field->Wear[*index]) : Quality::Packed;
     }
 
+    std::optional<Surface> SurfaceAt(const Scene& scene, glm::vec2 absoluteXZ)
+    {
+        const auto* field = Find(scene);
+        const auto index = CellAt(scene, field, absoluteXZ);
+        if (!index)
+            return std::nullopt;
+        return Surface{ field->Grid[*index].Snow, field->Wear[*index] };
+    }
+
     f32 DepthAt(const Scene& scene, glm::vec2 absoluteXZ)
     {
         const auto* field = Find(scene);
@@ -310,8 +323,10 @@ namespace Kestrel::Snow
         // into one storm. Bound before converting mm to integer micrometres.
         const auto water = static_cast<i32>(std::lround(std::clamp(local.PrecipitationMm, 0.0f, 10'000.0f) * 1000.0f));
         const auto air = static_cast<i32>(std::lround(local.TemperatureC * 10.0f));
-        // Climate::Kind changes from snow to sleet at -1 C and to rain at 2 C.
-        const auto snow = static_cast<i32>(static_cast<i64>(water) * std::clamp(20 - air, 0, 30) / 30);
+        // The share Climate::Kind names: sleet is part snow, part rain.
+        constexpr i32 kRain = static_cast<i32>(Climate::kAllRainC * 10.0f);
+        constexpr i32 kSleet = kRain - static_cast<i32>(Climate::kAllSnowC * 10.0f);
+        const auto snow = static_cast<i32>(static_cast<i64>(water) * std::clamp(kRain - air, 0, kSleet) / kSleet);
         // EXP-06 proposed catch correction for high-altitude snowfall. This
         // is an external input, before the grid's conserved water balance.
         const auto correction = static_cast<i32>(std::clamp((altitudeMetres - 1400.0f) * 0.5f, 0.0f, 500.0f));

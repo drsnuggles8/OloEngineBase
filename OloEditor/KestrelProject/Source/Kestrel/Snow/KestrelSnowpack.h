@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include <optional>
 #include <string_view>
 
 namespace OloEngine
@@ -64,16 +65,25 @@ namespace Kestrel::Snow
     [[nodiscard]] const Field* Find(const OloEngine::Scene& scene);
     // Native traffic integration caches this for the duration of a guest tick.
     [[nodiscard]] Field* Find(OloEngine::Scene& scene);
+    // Refrozen water at the surface that makes it ice to ski on, g/m².
+    inline constexpr i32 kIceCrust = 500;
     [[nodiscard]] Quality Classify(const OloEngine::Snowpack::Column& snow, i32 wear);
     // The surface at a place, absolute metres. Packed snow without a snowpack or off
     // its terrain: a flat headless network needs neither.
     [[nodiscard]] Quality QualityAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
+    // The snow column and the skiers' wear at a place, absolute metres; none without a snowpack or off its terrain.
+    struct Surface
+    {
+        OloEngine::Snowpack::Column Snow;
+        i32 Wear = 0;
+    };
+    [[nodiscard]] std::optional<Surface> SurfaceAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
     // How deep the snow lies at a place, absolute metres: none without a snowpack or off its terrain.
     [[nodiscard]] f32 DepthAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
-    // EXP-06 Alpine response. Keep tuning on the game side of ADR 0027.
-    // Wetting the surface compacts a winter column toward a proposed 320 kg/m³
-    // bulk density (February sensitivity study in the snowpack contract).
-    inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 320, .AirMeltPerDegree = 120, .OverheadMelt = 1350, .ClearSkyLoss = 215 };
+    // The Alpine snow column. Melt follows what the two stations lost in three dry days, and settling what was
+    // left of a storm on the next morning (docs/validation/weather-history.md). More sun in exchange for even less
+    // warmth fits level ground as well, and takes too much from a slope that faces the sun.
+    inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 320, .AirMeltPerDegree = 100, .OverheadMelt = 1350, .ClearSkyLoss = 215, .FreshSettlingHours = 96, .BaseSettlingHours = 480 };
     [[nodiscard]] OloEngine::Snowpack::Forcing ForcingOf(const OloEngine::Climate::Hour& hour, f32 altitudeMetres);
     // Runs the weather and the snowpack from the first of the weather component's
     // SnowFromMonth up to the world's start date, and opens the start date's weather

@@ -213,7 +213,7 @@ namespace Kestrel::Tests
         }
     }
 
-    TEST_F(KestrelSnowOperations, BootCrewHonoursPriorityHoursAndPowderExclusionsAtClosing)
+    TEST_F(KestrelSnowOperations, BootCrewHonoursPriorityHoursAndPowderExclusionsBeforeOpening)
     {
         ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
         auto& scene = *m_Scene;
@@ -226,7 +226,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Submit(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 1, Snow::Priority::First, 1 }).Accepted);
         Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 2, Snow::Priority::First });
         Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 3, Snow::Priority::Natural });
-        AdvanceTo(scene, 16 * 3600);
+        AdvanceTo(scene, 8 * 3600);
         auto& field = Mountain(scene);
         for (i32 i = 0; i < field.Grid.Size(); ++i)
             field.Grid[i].Snow = { .Fresh = 60'000 };
@@ -238,7 +238,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(QualityAt(scene, cell), Snow::Quality::Crud);
         }
         const auto before = field.Grid.IntegratedMass();
-        AdvanceTo(scene, 16 * 3600 + 1800);
+        AdvanceTo(scene, 8 * 3600 + 1800);
         EXPECT_EQ(field.Grid.IntegratedMass(), before);
         ASSERT_EQ(field.Operations.Num(), 3);
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoShift);
