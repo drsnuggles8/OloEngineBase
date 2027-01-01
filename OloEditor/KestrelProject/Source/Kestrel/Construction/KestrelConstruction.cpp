@@ -1701,13 +1701,14 @@ namespace Kestrel::Construction
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
             Record& record = *FindRecord(site, id);
+            // Open already: nothing changes, and it can still be undone for its price.
+            if (action == Action::Open && record.Status == Lifecycle::Green)
+                return Verdict::Accept();
             if ((action == Action::Open || record.EverOpened) && AwaitsService(scene, record.Asset))
             {
                 if (const auto verdict = Posted(Ledger::PlaceInService(*Ledger::Find(scene), kBook, Month(scene), record.Asset)); !verdict.Accepted)
                     return verdict;
             }
-            if (action == Action::Open && record.Status == Lifecycle::Green)
-                return Verdict::Accept();
             const bool noRun = Snow::AnyOpenRun(scene) == 0;
             record.Status = action == Action::Open ? Lifecycle::Green : Lifecycle::Red;
             record.EverOpened |= action == Action::Open;

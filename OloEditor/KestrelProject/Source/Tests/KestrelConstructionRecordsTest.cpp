@@ -468,6 +468,19 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
+    // To open what is open changes nothing: it can still be undone for all its money, and only for as long as before.
+    TEST_F(KestrelConstruction, OpeningAnOpenBuildingAgainKeepsTheTimeToUndoIt)
+    {
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(30));
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        EXPECT_EQ(HistoryColumn(*m_Scene, "Undoable"), 1u);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000) << "all of it back";
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
     TEST_F(KestrelConstruction, EveryKindStatesWhyItIsRefused)
     {
         SyntheticContent content(m_Scene);
