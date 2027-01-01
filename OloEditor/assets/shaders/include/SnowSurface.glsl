@@ -272,7 +272,8 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
         float fineShare = 0.80 * (1.0 - smoothstep(0.02, 0.08, footprint));
         float softShare = mix(1.5, 0.70, smoothstep(0.05, 0.50, footprint));
         slope += softness * (softShare * soft.xy + 1.3 * broad.xy + fineShare * fine.xy);
-        lost += softness * softness * (soft.w + broad.w + 0.2 * fine.w);
+        // The squares of the strengths above, near ones: what the distance takes off comes back as roughness.
+        lost += softness * softness * (2.25 * soft.w + 1.69 * broad.w + 0.64 * fine.w);
         // A hand's breadth: without it fresh snow at one's feet has no surface at all.
         if (detail > 1 && footprint < 0.12)
         {

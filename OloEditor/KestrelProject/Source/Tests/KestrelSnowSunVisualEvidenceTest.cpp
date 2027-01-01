@@ -13,7 +13,7 @@
 //   OLO_KESTREL_SNOW_SUN_DISTS=Near15m,...      (optional subset; "Piste" looks straight down on the groomed run)
 //   OLO_KESTREL_SNOW_SUN_CLOUD=0.95             (share of the sky under cloud, default clear)
 //   OLO_KESTREL_SNOW_SUN_STRIP=12               (that many consecutive frames, the camera drifting 1 m/s sideways)
-//   OLO_KESTREL_SNOW_SUN_TIMING=1               (measure 600 frames median/p95/p99 at 1080p on LowMorning 15 m)
+//   OLO_KESTREL_SNOW_SUN_TIMING=1               (the card's own time for 600 frames, median/p95/p99 at 1080p on LowMorning 15 m)
 //   Kestrel-Tests --gtest_filter=KestrelSnowSunVisualEvidence.*
 
 #include "OloEnginePCH.h"
@@ -33,6 +33,7 @@
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
@@ -280,21 +281,32 @@ namespace Kestrel::Tests
             for (u32 waited = 0; waited < 900 && Clock::Find(*scene)->Rate.SolarHandoff; ++waited)
                 frames(1);
             frames(90); // warm up
-            std::vector<f64> ms;
-            ms.reserve(600);
+            // The card's time comes from its own timestamps, a few frames after the frame itself: the
+            // clock around a frame sees only the processor's share of it.
+            std::vector<f64> gpu;
+            std::vector<f64> wall;
+            u64 lastFrame = GPUPassTimerPool::GetInstance().GetLastFrameTimings().FrameNumber;
             for (u32 i = 0; i < 600; ++i)
             {
-                const auto t0 = std::chrono::steady_clock::now();
+                const auto start = std::chrono::steady_clock::now();
                 frames(1);
-                const auto t1 = std::chrono::steady_clock::now();
-                ms.push_back(std::chrono::duration<f64, std::milli>(t1 - t0).count());
+                wall.push_back(std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - start).count());
+                const auto timings = GPUPassTimerPool::GetInstance().GetLastFrameTimings();
+                if (timings.FrameNumber <= lastFrame || timings.IsStale() || !timings.Frame.IsValid())
+                    continue;
+                lastFrame = timings.FrameNumber;
+                gpu.push_back(timings.Frame.GpuMs);
             }
-            std::ranges::sort(ms);
-            const f64 median = ms[ms.size() / 2];
-            const f64 p95 = ms[static_cast<sizet>(ms.size() * 95 / 100)];
-            const f64 p99 = ms[static_cast<sizet>(ms.size() * 99 / 100)];
-            std::cout << "[SnowSunTiming] " << prefix << " " << backend
-                      << " Forward Near15m 1080p: median=" << median << " ms, p95=" << p95 << " ms, p99=" << p99 << " ms\n";
+            ASSERT_GE(gpu.size(), 500u) << "the card reported too few of its frames";
+            const auto print = [&](std::string_view what, std::vector<f64>& ms)
+            {
+                std::ranges::sort(ms);
+                std::cout << "[SnowSunTiming] " << prefix << " " << backend << " Forward Near15m 1080p " << what << ": median="
+                          << ms[ms.size() / 2] << " ms, p95=" << ms[ms.size() * 95 / 100] << " ms, p99=" << ms[ms.size() * 99 / 100]
+                          << " ms, n=" << ms.size() << '\n';
+            };
+            print("card", gpu);
+            print("whole frame", wall);
             scene->SetRenderingEnabled(false);
             return;
         }

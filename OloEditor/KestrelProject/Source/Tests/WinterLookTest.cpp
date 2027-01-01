@@ -566,6 +566,18 @@ namespace Kestrel::Tests
         for (const char* program : { "Terrain_PBR.glsl", "Terrain_GBuffer.glsl" })
             EXPECT_NE(readShader(program).find("oloTerrainMatte(canopyCover, crownSnow, snowWeight, roughness)"), std::string::npos) << program;
 
+        // Relief too small for a pixel comes back as roughness, as strong as it was: the square of its slopes.
+        const std::string surface = readShader("include/SnowSurface.glsl");
+        const auto soft = numbersAfter(surface, "float softShare = mix(");
+        const auto broad = numbersAfter(surface, "slope += softness * (softShare * soft.xy + ");
+        const auto fine = numbersAfter(surface, "float fineShare = ");
+        const auto lostSlope = numbersAfter(surface, "lost += softness * softness * (");
+        ASSERT_EQ(lostSlope.size(), 3u);
+        ASSERT_FALSE(soft.empty() || broad.empty() || fine.empty());
+        EXPECT_NEAR(lostSlope[0], soft[0] * soft[0], 1e-3f);
+        EXPECT_NEAR(lostSlope[1], broad[0] * broad[0], 1e-3f);
+        EXPECT_NEAR(lostSlope[2], fine[0] * fine[0], 1e-3f);
+
         // The glints' lobe with the shader's own numbers, on level snow 15 m in front of an eye that
         // drifts sideways at a metre a second, towards a sun 12 degrees up.
         const std::string layer = readShader("include/SnowLayer.glsl");
