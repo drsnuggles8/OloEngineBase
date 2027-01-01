@@ -6,6 +6,7 @@
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
+#include "../SnowfallDirection.h"
 
 #include "OloEngine/Particle/GPUParticleData.h"
 #include "OloEngine/Particle/GPUParticleSystem.h"
@@ -266,6 +267,59 @@ namespace OloEngine::Tests
         GetScene().SetWeatherPaused(true);
         Frames(1);
         EXPECT_EQ(InTheAir(), 0u);
+    }
+
+    // The particles the shader moves, seen by a camera that looks down steeply, pulls back, tilts and stands
+    // (PrecipitationSettings::FallsDownTheScreen), while the snow falls and in a pause.
+    TEST_F(WeatherPauseTest, NoFlakeClimbsTheScreenOfACameraThatLooksDownAndMoves)
+    {
+        auto& wind = GetScene().GetWindSettings();
+        wind.Direction = { 0.0f, 0.0f, -1.0f }; // away from the camera
+        const auto view = [&]()
+        {
+            const auto& camera = m_Camera.GetComponent<TransformComponent>();
+            return PrecipitationView::FromMatrices(camera.Translation, glm::inverse(camera.GetTransform()), m_Camera.GetComponent<CameraComponent>().Camera.GetProjection());
+        };
+        const auto directionOver = [&](u32 frames, const glm::vec3& move, f32 tilt)
+        {
+            SnowfallDirection direction;
+            auto last = SnowfallReading::Take(view(), 1.0f);
+            for (u32 i = 0; i < frames; ++i)
+            {
+                auto& camera = m_Camera.GetComponent<TransformComponent>();
+                camera.Translation += move;
+                camera.SetRotationEuler(camera.GetRotationEuler() + glm::vec3(-tilt, 0.0f, 0.0f));
+                Frames(1);
+                auto now = SnowfallReading::Take(view(), 1.0f);
+                direction.Count(SnowfallWays(last, now));
+                last = std::move(now);
+            }
+            return direction;
+        };
+        for (const bool kept : { false, true })
+        {
+            SCOPED_TRACE(kept ? "down the screen" : "through the world");
+            GetScene().SetWeatherPaused(false);
+            GetScene().GetPrecipitationSettings().WindDriftLimit = 1.5f;
+            GetScene().GetPrecipitationSettings().FallsDownTheScreen = kept;
+            m_Camera.GetComponent<TransformComponent>().SetRotationEuler({ glm::radians(-70.0f), 0.0f, 0.0f });
+            PrecipitationSystem::Reset();
+            Frames(240);
+            const auto still = directionOver(6, {}, 0.0f);
+            const auto pulledBack = directionOver(6, { 0.0f, 0.5f, 3.0f }, 0.0f);
+            const auto tilted = directionOver(6, {}, 0.02f);
+            GetScene().SetWeatherPaused(true);
+            Frames(1);
+            const auto paused = directionOver(6, { 0.0f, 0.5f, 3.0f }, 0.0f);
+            for (const auto& [name, direction] : { std::pair{ "still", still }, { "pulled back", pulledBack }, { "tilted", tilted }, { "paused and pulled back", paused } })
+            {
+                ASSERT_GT(direction.Seen, 200u) << name << ": too few flakes in the picture to tell";
+                if (kept)
+                    EXPECT_EQ(direction.Rising, 0u) << name << ", highest " << direction.Highest;
+                else
+                    EXPECT_GT(direction.Rising, direction.Seen / 50) << name << ": control, the world's own snow climbs";
+            }
+        }
     }
 
     TEST_F(WeatherPauseTest, TheSnowCoverAndAWakeStandToo)

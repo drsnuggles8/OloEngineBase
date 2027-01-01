@@ -106,7 +106,9 @@ presentation only: saves do not carry it, and a loaded save takes the scene's va
 
 The strategy camera has no lens that gets wet: `KestrelStart.olo`, `KestrelShell.olo` and
 `KestrelStress.olo` switch the flakes and streaks across the picture off, and a change from rain to
-snow keeps them off (#2204). The mountains shade the valley at their true size. Around midwinter the
+snow keeps them off (#2204). The same scenes keep the snow falling down the picture (`FallsDownTheScreen`, #2308): from a
+camera that looks steeply down, pulls back, zooms out or tilts, no flake climbs. Flakes go along with the camera, and up to
+3 m/s of its way leads past them. `KestrelSnowfallVisualEvidenceTest.cpp` follows every flake in the picture. The mountains shade the valley at their true size. Around midwinter the
 base lies in their shadow for much of the day, so its snow is evenly dark then.
 
 ## Verification

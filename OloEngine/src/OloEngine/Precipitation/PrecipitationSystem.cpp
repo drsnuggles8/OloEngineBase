@@ -60,6 +60,18 @@ namespace OloEngine
         return std::max(settings.NearFieldLifetime, settings.FarFieldLifetime) * 1.2f;
     }
 
+    // What goes along with the camera that moved from `before` to `now`. Nothing in a view that did
+    // not move: the arithmetic alone would stir what stands still.
+    static void CarryAlong(GPUSimParams& params, const PrecipitationView& before, const PrecipitationView& now, f32 deltaTime)
+    {
+        if (before.Position == now.Position && before.Up == now.Up && before.Forward == now.Forward)
+            return;
+        const PrecipitationCarry carry = CarryWithCamera(before, now, deltaTime);
+        params.CarryFrom = carry.From;
+        params.CarryTo = carry.To;
+        params.CarryTurn = glm::vec4(carry.Turn.x, carry.Turn.y, carry.Turn.z, carry.Turn.w);
+    }
+
     PrecipitationSystem::PrecipitationData PrecipitationSystem::s_Data;
 
     void PrecipitationSystem::Init(u32 maxNearField, u32 maxFarField)
@@ -267,7 +279,7 @@ namespace OloEngine
     }
 
     void PrecipitationSystem::Update(const PrecipitationSettings& settings,
-                                     const glm::vec3& cameraPos,
+                                     const PrecipitationView& view,
                                      const glm::vec3& windDir,
                                      f32 windSpeed,
                                      Timestep dt,
@@ -280,13 +292,26 @@ namespace OloEngine
             return;
         }
 
+        f32 deltaTime = static_cast<f32>(dt);
         if (standing)
         {
-            Stand(settings, cameraPos, windDir, windSpeed);
+            Stand(settings, view, windDir, windSpeed, deltaTime);
             return;
         }
 
-        f32 deltaTime = static_cast<f32>(dt);
+        const PrecipitationView lastView = s_Data.m_HasLastView ? std::exchange(s_Data.m_LastView, view) : (s_Data.m_LastView = view);
+        s_Data.m_HasLastView = true;
+        const auto simulationOf = [&](const PrecipitationSettings& with)
+        {
+            GPUSimParams params = CreateSimParams(deltaTime, with);
+            if (with.FallsDownTheScreen)
+            {
+                params.FallLowerEdge = view.LowerEdge();
+                params.FallUpperEdge = view.UpperEdge();
+                CarryAlong(params, lastView, view, deltaTime);
+            }
+            return params;
+        };
         s_Data.m_AccumulatedTime += deltaTime;
 
         if (!settings.Enabled)
@@ -307,7 +332,7 @@ namespace OloEngine
 
                 s_Data.m_DrainTimeRemaining = std::max(s_Data.m_DrainTimeRemaining - deltaTime, 0.0f);
 
-                GPUSimParams simParams = CreateSimParams(deltaTime, settings);
+                GPUSimParams simParams = simulationOf(settings);
                 // During drain, zero bounce and full friction to let particles settle
                 simParams.CollisionBounce = 0.0f;
                 simParams.CollisionFriction = 1.0f;
@@ -323,7 +348,6 @@ namespace OloEngine
                 s_Data.m_FarFieldSystem->PrepareIndirectDraw();
             }
 
-            s_Data.m_LastCameraPos = cameraPos;
             s_Data.m_LastAccumulationFeedCount = 0;
             return;
         }
@@ -351,10 +375,25 @@ namespace OloEngine
         // 2. Apply emission reduction factor from frame budget
         f32 effectiveIntensity = s_Data.m_CurrentIntensity * s_Data.m_EmissionReductionFactor;
 
+        // What goes along with the camera comes in round the last view, and is carried to this one
+        // with the rest. Blown towards the camera, it comes in on the far side of it.
+        const glm::vec3 emitFrom = settings.FallsDownTheScreen ? lastView.Position : view.Position;
+        glm::vec3 emitWindDir = windDir;
+        f32 emitWindSpeed = windSpeed;
+        if (settings.FallsDownTheScreen)
+        {
+            constexpr f32 kUpwind = 8.0f; // ComputeSpawnVolume goes half of it: four seconds of the way
+            const glm::vec3 blown = PrecipitationEmitter::SteadyVelocity(settings, windDir, windSpeed);
+            const glm::vec3 turned = KeepFallingOnScreen(blown, view.LowerEdge(), view.UpperEdge()) - blown;
+            const glm::vec3 from = windDir * windSpeed + turned * kUpwind;
+            emitWindSpeed = glm::length(from);
+            emitWindDir = emitWindSpeed > 1e-4f ? from / emitWindSpeed : windDir;
+        }
+
         // 3. Generate and emit near-field particles
         auto nearParticles = PrecipitationEmitter::GenerateParticles(
-            cameraPos, s_Data.m_LastCameraPos, settings, effectiveIntensity,
-            PrecipitationLayer::NearField, windDir, windSpeed, deltaTime);
+            emitFrom, lastView.Position, settings, effectiveIntensity,
+            PrecipitationLayer::NearField, emitWindDir, emitWindSpeed, deltaTime);
 
         if (!nearParticles.empty())
         {
@@ -363,8 +402,8 @@ namespace OloEngine
 
         // 4. Generate and emit far-field particles
         auto farParticles = PrecipitationEmitter::GenerateParticles(
-            cameraPos, s_Data.m_LastCameraPos, settings, effectiveIntensity,
-            PrecipitationLayer::FarField, windDir, windSpeed, deltaTime);
+            emitFrom, lastView.Position, settings, effectiveIntensity,
+            PrecipitationLayer::FarField, emitWindDir, emitWindSpeed, deltaTime);
 
         if (!farParticles.empty())
         {
@@ -372,7 +411,7 @@ namespace OloEngine
         }
 
         // 5. GPU simulation for both layers
-        GPUSimParams simParams = CreateSimParams(deltaTime, settings);
+        GPUSimParams simParams = simulationOf(settings);
 
         // Near-field
         simParams.MaxParticles = s_Data.m_NearFieldSystem->GetMaxParticles();
@@ -477,12 +516,13 @@ namespace OloEngine
         {
             // No additional handling required.
         }
-
-        s_Data.m_LastCameraPos = cameraPos;
     }
 
-    void PrecipitationSystem::Stand(const PrecipitationSettings& settings, const glm::vec3& cameraPos, const glm::vec3& windDir, f32 windSpeed)
+    void PrecipitationSystem::Stand(const PrecipitationSettings& settings, const PrecipitationView& view, const glm::vec3& windDir, f32 windSpeed, f32 deltaTime)
     {
+        const glm::vec3& cameraPos = view.Position;
+        const PrecipitationView lastView = s_Data.m_HasLastView ? std::exchange(s_Data.m_LastView, view) : (s_Data.m_LastView = view);
+        s_Data.m_HasLastView = true;
         const bool inTheAir = s_Data.m_CurrentIntensity > 0.001f || s_Data.m_DrainTimeRemaining > 0.0f;
         const bool falls = settings.Enabled && settings.Intensity > 0.001f;
         // Flying over a paused mountain leads from rain into snow and out of it.
@@ -496,7 +536,6 @@ namespace OloEngine
         }
         else if (!falls)
         {
-            s_Data.m_LastCameraPos = cameraPos;
             s_Data.m_LastAccumulationFeedCount = 0;
             return;
         }
@@ -527,11 +566,12 @@ namespace OloEngine
             still.EnableWrap = 1;
             still.WrapMin = low;
             still.WrapSize = high - low;
+            if (settings.FallsDownTheScreen && !renew)
+                CarryAlong(still, lastView, view, deltaTime);
             system.Simulate(still);
             system.Compact();
             system.PrepareIndirectDraw();
         }
-        s_Data.m_LastCameraPos = cameraPos;
         s_Data.m_LastAccumulationFeedCount = 0;
     }
 
@@ -632,6 +672,7 @@ namespace OloEngine
             s_Data.m_AccumulatedTime = 0.0f;
             s_Data.m_EmissionReductionFactor = 1.0f;
             s_Data.m_DrainTimeRemaining = 0.0f;
+            s_Data.m_HasLastView = false;
 
             // Clear timer state so stale timing doesn't affect budget calculations
             s_Data.m_TimerQueryActive = false;
@@ -680,6 +721,16 @@ namespace OloEngine
             stats.GPUTimeMs = s_Data.m_LastFrameTimeMs;
         }
         return stats;
+    }
+
+    const GPUParticleSystem* PrecipitationSystem::GetNearField()
+    {
+        return s_Data.m_NearFieldSystem.get();
+    }
+
+    const GPUParticleSystem* PrecipitationSystem::GetFarField()
+    {
+        return s_Data.m_FarFieldSystem.get();
     }
 
     Ref<UniformBuffer> PrecipitationSystem::GetPrecipitationUBO()
