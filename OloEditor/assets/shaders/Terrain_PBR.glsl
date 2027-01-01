@@ -668,7 +668,7 @@ void main()
                                            v_SnowAccumulation > 0.5, albedo, metallic, roughness, ao, N, crownSnow);
     ao = min(ao, openSky);
     oloTerrainApplyStandShade(layerCoords, viewDistance, canopyCover, crownSnow, albedo, ao);
-    float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight);
+    float matte = oloTerrainMatte(canopyCover, crownSnow, snowWeight, roughness);
     float sparkleRoughness = roughness;
     vec3 snowFilledN = N;
     // The prepass wants the normal of the finished surface and no light on it.
