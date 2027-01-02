@@ -2333,7 +2333,8 @@ namespace Kestrel::GuestCrowd
             const glm::vec2 begins(from.Position.x, from.Position.z), ends(to.Position.x, to.Position.z);
             const glm::vec2 middle = 0.5f * (begins + ends);
             const f32 halfway = 0.5f * glm::distance(begins, ends);
-            TArray<LiftBoarding::Area> built;
+            TArray<LiftBoarding::Area> built; // all that stand near: the way round one must not lead through the next
+            bool crossed = false;
             for (const auto& [id, line] : world.Cableways.Lines)
             {
                 for (u32 end = 0; end < 2; ++end)
@@ -2345,11 +2346,11 @@ namespace Kestrel::GuestCrowd
                     if (const glm::vec2 off = origin - middle; glm::dot(off, off) > reach * reach)
                         continue;
                     const LiftBoarding::Area area{ origin, { std::sin(line.Yaw), std::cos(line.Yaw) }, bounds };
-                    if (area.Crosses(begins, ends, kStepRoom))
-                        built.Add(area);
+                    crossed |= area.Crosses(begins, ends, kStepRoom);
+                    built.Add(area);
                 }
             }
-            if (built.IsEmpty())
+            if (!crossed)
                 return;
             TArray<glm::vec2> way;
             way.Add(begins);
@@ -2395,15 +2396,10 @@ namespace Kestrel::GuestCrowd
             seen.Coaches = passage.Coaches;
             seen.Calendar = world.Calendar;
             const bool across = guest.About == Guests::Errand::Across;
-            const auto nodeAt = [&](u64 place)
-            {
-                const auto node = world.NodeAt.find(place);
-                return node != world.NodeAt.end() ? node->second : 0;
-            };
-            if (const auto stand = across ? StoppedBeside(world, nodeAt(guest.Where), guest.Id) : std::nullopt)
+            if (const auto stand = across ? StoppedBeside(world, guest.Where, guest.Id) : std::nullopt)
                 seen.Leaves = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             // It comes to its own place by the station, and goes home from where it stopped.
-            if (const auto stand = across                                ? StandBeside(world, nodeAt(guest.Destination), guest.Id)
+            if (const auto stand = across                                ? StandBeside(world, guest.Destination, guest.Id)
                                    : guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id)
                                                                          : StandBeside(world, guest.Home, guest.Id))
                 seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
@@ -2451,7 +2447,8 @@ namespace Kestrel::GuestCrowd
             out.Upright = figure->Pose == ValleyVisuals::Look::Lie ? 0.0f : 1.0f;
             if (guest.About == Guests::Errand::Opening || (across && (figure->Pose == ValleyVisuals::Look::PutOnSkis || figure->Pose == ValleyVisuals::Look::Shuffle)))
             {
-                const SnowField snow = SnowBy(world, across ? nodeAt(2.0 * now < static_cast<f64>(guest.Since + guest.WakeAt) ? guest.Where : guest.Destination) : guest.Home);
+                const SnowField snow = SnowBy(world, !across ? guest.Home : 2.0 * now < static_cast<f64>(guest.Since + guest.WakeAt) ? guest.Where
+                                                                                                                                     : guest.Destination);
                 if (figure->Pose == ValleyVisuals::Look::Shuffle)
                     out.Position.y = snow.Height(out.Position); // straight over from place to place, the ground is not
                 OnSnow(snow.Normal(out.Position), out);
@@ -2698,7 +2695,6 @@ namespace Kestrel::GuestCrowd
             world.GroundKey = groundKey;
             world.Runs.clear();
             world.Nodes.clear();
-            world.NodeAt.clear();
             world.Snow.clear();
             world.Ways.clear();
             world.Aside.clear();
@@ -2780,7 +2776,6 @@ namespace Kestrel::GuestCrowd
                                                       : std::nullopt)
                         height = *ground;
                     world.Nodes.emplace(id, Metres(node.Position, height));
-                    world.NodeAt.emplace(Arrival::Pack(node.Position), id);
                     if (!site)
                         continue;
                     // As far round it as anybody stands or passes there.

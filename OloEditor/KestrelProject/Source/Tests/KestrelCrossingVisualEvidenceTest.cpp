@@ -152,6 +152,8 @@ namespace Kestrel::Tests
             EXPECT_LT(luminance, 250.0) << name << " is blown out";
         };
 
+        const auto placeOf = [&](u64 node) -> const PisteNetwork::Point&
+        { return PisteNetwork::Find(*scene)->GetNodes().at(node).Position; };
         // One who carries the skis, and one who steps across with them on.
         for (const bool steps : { false, true })
         {
@@ -163,7 +165,9 @@ namespace Kestrel::Tests
                 scene->SetRenderingEnabled(!dry);
                 for (const auto& guest : G::Find(*scene)->Present)
                 {
-                    const auto from = Arrival::Unpack(guest.Where), to = Arrival::Unpack(guest.Destination);
+                    if (guest.About != G::Errand::Across)
+                        continue;
+                    const auto &from = placeOf(guest.Where), &to = placeOf(guest.Destination);
                     const f64 metres = std::hypot(static_cast<f64>(to.X - from.X), static_cast<f64>(to.Z - from.Z)) / 100.0;
                     // Hardly begun, so the whole way can be seen.
                     if (!chosen && guest.Act == G::Activity::Walking && guest.About == G::Errand::Across && (metres <= static_cast<f64>(G::Tuning::kShuffleMetres)) == steps &&
@@ -178,7 +182,7 @@ namespace Kestrel::Tests
                 continue;
             }
             const u64 from = Clock::Now(*scene);
-            const auto leaves = Arrival::Unpack(chosen->Where), comes = Arrival::Unpack(chosen->Destination);
+            const auto &leaves = placeOf(chosen->Where), &comes = placeOf(chosen->Destination);
             const glm::vec2 way = glm::vec2(static_cast<f32>(comes.X - leaves.X), static_cast<f32>(comes.Z - leaves.Z)) * 0.01f;
             std::cout << std::format("[Crossing] {}: guest {} {:.0f} m in {} s\n", name, chosen->Id, glm::length(way), chosen->WakeAt - chosen->Since);
             // The shown sun follows a jump of the clock at its own pace: until it is there, every picture is too dark.

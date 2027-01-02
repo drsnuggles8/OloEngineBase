@@ -44,66 +44,81 @@ namespace Kestrel::Tests
         ASSERT_TRUE(SaveGameFile::ReadPayload(copy, bytes));
         OpeningResort resort(OfferedWinters(1).at(0)); // for its helpers: the save replaces all of it
         auto& scene = *resort.Valley;
-        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(scene, bytes));
-        resort.Day = Clock::Now(scene) / kSecondsPerDay + 1;
-        std::cout << std::format("[Choice] saved at day {} second {}\n", resort.Day - 1, Clock::Now(scene) % kSecondsPerDay);
-        if (const auto from = Env::Get("OLO_KESTREL_CHOICE_FROM"))
-            resort.Day = std::max<u64>(resort.Day, std::stoull(*from));
-        // At least so much snow everywhere, for a look at the resort with all of its pistes open.
-        if (const auto more = Env::Get("OLO_KESTREL_CHOICE_SNOW_MM"); more && Snow::Find(scene))
+        const auto load = [&]
         {
-            auto& grid = Snow::Find(scene)->Grid;
-            for (i32 i = 0; i < Snow::kResolution * Snow::kResolution; ++i)
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(scene, bytes));
+            resort.Day = Clock::Now(scene) / kSecondsPerDay + 1;
+        };
+        ASSERT_NO_FATAL_FAILURE(load());
+        std::cout << std::format("[Choice] saved at day {} second {}\n", resort.Day - 1, Clock::Now(scene) % kSecondsPerDay);
+        const auto prepare = [&]
+        {
+            if (const auto from = Env::Get("OLO_KESTREL_CHOICE_FROM"))
+                resort.Day = std::max<u64>(resort.Day, std::stoull(*from));
+            // At least so much snow everywhere, for a look at the resort with all of its pistes open.
+            if (const auto more = Env::Get("OLO_KESTREL_CHOICE_SNOW_MM"); more && Snow::Find(scene))
             {
-                auto& snow = grid[grid.Index(i % Snow::kResolution, i / Snow::kResolution)].Snow; // a cell can cover several
-                snow.Old = std::max(snow.Old, std::stoi(*more) * snow.OldDensity);
+                auto& grid = Snow::Find(scene)->Grid;
+                for (i32 i = 0; i < Snow::kResolution * Snow::kResolution; ++i)
+                {
+                    auto& snow = grid[grid.Index(i % Snow::kResolution, i / Snow::kResolution)].Snow; // a cell can cover several
+                    snow.Old = std::max(snow.Old, std::stoi(*more) * snow.OldDensity);
+                }
+            }
+        };
+        prepare();
+        resort.AdvanceToHour(11);
+        {
+            const auto& network = *PisteNetwork::Find(scene);
+            const auto& cache = resort.Visitors().Routing;
+            for (i32 i = 0; i < cache.NodeIds.Num(); ++i)
+            {
+                const auto& node = network.GetNodes().at(cache.NodeIds[i]);
+                std::cout << std::format("[Node] {} id {} kind {} at {:.0f},{:.0f}{}", i, node.Key, static_cast<u32>(node.Kind), node.Position.X / 100.0, node.Position.Z / 100.0,
+                                         G::IsHomeNode(cache, static_cast<u32>(i)) ? " HOME" : "");
+                for (u32 tier = 1; tier <= 3; ++tier)
+                {
+                    std::cout << std::format(" | tier {}:", tier);
+                    const auto row = static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num())) + i;
+                    for (u32 j = cache.ReachStart[row]; j < cache.ReachStart[row + 1]; ++j)
+                        std::cout << ' ' << cache.Lifts[static_cast<i32>(cache.ReachLifts[static_cast<i32>(j)])].Id << '/' << G::SkiToLift(cache, tier, cache.ReachLifts[static_cast<i32>(j)], static_cast<u32>(i));
+                    std::cout << (G::HomeSlackOf(cache, tier, 0, static_cast<u32>(i)) == G::kNoWayHome ? " nohome" : "");
+                }
+                std::cout << '\n';
+            }
+            for (const auto& link : cache.FootLinks)
+                std::cout << std::format("[Foot] {}->{} {} s{}{}\n", G::NodeIndex(cache, link.From), G::NodeIndex(cache, link.To), link.Seconds, link.Cleared ? " in the valley" : "", G::IsTooDeep(scene, link) ? " too deep" : "");
+            for (const auto& segment : cache.Segments)
+                std::cout << std::format("[Segment] {} {} {}->{} {} s rank {}/{} capacity {} piste {}\n", segment.Id, segment.Ski ? "ski" : "lift", segment.From, segment.To, segment.Travel, segment.Rank,
+                                         segment.AssessedRank, segment.Capacity, segment.Piste);
+            for (const auto& [id, segment] : network.GetGraph().Segments)
+            {
+                if (!std::ranges::contains(cache.Segments, id, &G::RoutingSegment::Id))
+                {
+                    const auto& records = Construction::Find(scene)->Records;
+                    const auto record = std::ranges::find(records, segment.ConstructionObject, &Construction::Record::Id);
+                    std::cout << std::format("[Closed] {} object {} {}->{} light {} present {} snow {}\n", id, segment.ConstructionObject, G::NodeIndex(cache, segment.From), G::NodeIndex(cache, segment.To),
+                                             record != records.end() ? static_cast<i32>(record->Status) : -1, record != records.end() && record->Present,
+                                             Snow::IsRunClosedForSnow(scene, segment.ConstructionObject) ? "thin" : Patrol::Find(scene) && Patrol::HoldsRun(*Patrol::Find(scene), id) ? "enough, held by the patrol"
+                                                                                                                                                                                      : "enough");
+                }
+            }
+            for (const auto& lift : Lifts::Find(scene)->Operated)
+            {
+                const auto found = std::ranges::find(cache.Lifts, lift.Id, &G::RoutingLift::Id);
+                std::cout << std::format("[Lift] {} {} {} m, {} m up, {} an hour", lift.Id, lift.Type.ToView(), lift.LengthMetres, lift.RiseMetres, Lifts::RatedPerHour(scene, lift));
+                if (found != cache.Lifts.end())
+                    std::cout << std::format(", {}->{} ride {} s, terrain {} {} {}, beyond {} {} {}", found->Bottom, found->Top, found->Ride, found->TopRanks[0], found->TopRanks[1], found->TopRanks[2], static_cast<i32>(found->Beyond[2][1]), static_cast<i32>(found->Beyond[2][2]), static_cast<i32>(found->Beyond[2][3]));
+                else
+                    std::cout << " not running";
+                std::cout << '\n';
             }
         }
-        resort.AdvanceToHour(11);
+        // The look at eleven took the morning of the first day: that day counts from its beginning, too.
+        ASSERT_NO_FATAL_FAILURE(load());
+        prepare();
         const auto& network = *PisteNetwork::Find(scene);
         const auto& cache = resort.Visitors().Routing;
-        for (i32 i = 0; i < cache.NodeIds.Num(); ++i)
-        {
-            const auto& node = network.GetNodes().at(cache.NodeIds[i]);
-            std::cout << std::format("[Node] {} id {} kind {} at {:.0f},{:.0f}{}", i, node.Key, static_cast<u32>(node.Kind), node.Position.X / 100.0, node.Position.Z / 100.0,
-                                     G::IsHomeNode(cache, static_cast<u32>(i)) ? " HOME" : "");
-            for (u32 tier = 1; tier <= 3; ++tier)
-            {
-                std::cout << std::format(" | tier {}:", tier);
-                const auto row = static_cast<i32>((tier - 1) * static_cast<u32>(cache.NodeIds.Num())) + i;
-                for (u32 j = cache.ReachStart[row]; j < cache.ReachStart[row + 1]; ++j)
-                    std::cout << ' ' << cache.Lifts[static_cast<i32>(cache.ReachLifts[static_cast<i32>(j)])].Id << '/' << G::SkiToLift(cache, tier, cache.ReachLifts[static_cast<i32>(j)], static_cast<u32>(i));
-                std::cout << (G::HomeSlackOf(cache, tier, 0, static_cast<u32>(i)) == G::kNoWayHome ? " nohome" : "");
-            }
-            std::cout << '\n';
-        }
-        for (const auto& link : cache.FootLinks)
-            std::cout << std::format("[Foot] {}->{} {} s{}{}\n", G::NodeIndex(cache, link.From), G::NodeIndex(cache, link.To), link.Seconds, link.Cleared ? " in the valley" : "", G::IsTooDeep(scene, link) ? " too deep" : "");
-        for (const auto& segment : cache.Segments)
-            std::cout << std::format("[Segment] {} {} {}->{} {} s rank {}/{} capacity {} piste {}\n", segment.Id, segment.Ski ? "ski" : "lift", segment.From, segment.To, segment.Travel, segment.Rank,
-                                     segment.AssessedRank, segment.Capacity, segment.Piste);
-        for (const auto& [id, segment] : network.GetGraph().Segments)
-        {
-            if (!std::ranges::contains(cache.Segments, id, &G::RoutingSegment::Id))
-            {
-                const auto& records = Construction::Find(scene)->Records;
-                const auto record = std::ranges::find(records, segment.ConstructionObject, &Construction::Record::Id);
-                std::cout << std::format("[Closed] {} object {} {}->{} light {} present {} snow {}\n", id, segment.ConstructionObject, G::NodeIndex(cache, segment.From), G::NodeIndex(cache, segment.To),
-                                         record != records.end() ? static_cast<i32>(record->Status) : -1, record != records.end() && record->Present,
-                                         Snow::IsRunClosedForSnow(scene, segment.ConstructionObject) ? "thin" : Patrol::Find(scene) && Patrol::HoldsRun(*Patrol::Find(scene), id) ? "enough, held by the patrol"
-                                                                                                                                                                                  : "enough");
-            }
-        }
-        for (const auto& lift : Lifts::Find(scene)->Operated)
-        {
-            const auto found = std::ranges::find(cache.Lifts, lift.Id, &G::RoutingLift::Id);
-            std::cout << std::format("[Lift] {} {} {} m, {} m up, {} an hour", lift.Id, lift.Type.ToView(), lift.LengthMetres, lift.RiseMetres, Lifts::RatedPerHour(scene, lift));
-            if (found != cache.Lifts.end())
-                std::cout << std::format(", {}->{} ride {} s, terrain {} {} {}, beyond {} {} {}", found->Bottom, found->Top, found->Ride, found->TopRanks[0], found->TopRanks[1], found->TopRanks[2], static_cast<i32>(found->Beyond[2][1]), static_cast<i32>(found->Beyond[2][2]), static_cast<i32>(found->Beyond[2][3]));
-            else
-                std::cout << " not running";
-            std::cout << '\n';
-        }
 
         for (u64 day = 0; day < days; ++day, ++resort.Day)
         {
@@ -148,7 +163,8 @@ namespace Kestrel::Tests
                 for (const auto& act : guests.Acts)
                 {
                     const auto tier = G::TierOf(act.After.Skill) - 1;
-                    if (act.After.Act == G::Activity::Skiing && act.At == act.After.Since)
+                    // Who stops for a breather and goes on is still on the same run.
+                    if (act.After.Act == G::Activity::Skiing && act.At == act.After.Since && act.After.Day.Standing != G::Halt::Breather && act.After.Day.Standing != G::Halt::AfterBreather)
                     {
                         const auto& graph = network.GetGraph().Segments;
                         const auto segment = graph.find(act.After.Where);
@@ -202,7 +218,7 @@ namespace Kestrel::Tests
                                          Lifts::AverageWaitSecondsToday(lift), queues[lift.Id][0], queues[lift.Id][1], queues[lift.Id][2]);
             for (const auto& [way, count] : ways)
             {
-                const auto from = Arrival::Unpack(way.first), to = Arrival::Unpack(way.second);
+                const auto &from = network.GetNodes().at(way.first).Position, &to = network.GetNodes().at(way.second).Position;
                 std::cout << std::format("[Walks] {:.0f},{:.0f} to {:.0f},{:.0f}: {}\n", from.X / 100.0, from.Z / 100.0, to.X / 100.0, to.Z / 100.0, count);
             }
             for (const auto& [segment, tiers] : runs)

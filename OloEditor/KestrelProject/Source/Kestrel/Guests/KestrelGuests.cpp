@@ -705,10 +705,9 @@ namespace Kestrel::Guests
         void GoAcross(Context& context, Guest& guest, const RoutingSegment& walk, u64 at)
         {
             const auto& nodes = context.Guests.Routing.NodeIds;
-            const auto* from = PlaceOf(context.Network, nodes[static_cast<i32>(walk.From)]);
             const auto* to = PlaceOf(context.Network, nodes[static_cast<i32>(walk.To)]);
-            guest.Spot = Arrival::Pack(*to);
-            StartWay(context, guest, Activity::Walking, Arrival::Pack(*from), guest.Spot, at, at + walk.Travel, Errand::Across);
+            guest.Spot = to ? Arrival::Pack(*to) : 0;
+            StartWay(context, guest, Activity::Walking, nodes[static_cast<i32>(walk.From)], nodes[static_cast<i32>(walk.To)], at, at + walk.Travel, Errand::Across);
         }
 
         // It is there, and goes on as from any other place.
@@ -716,16 +715,8 @@ namespace Kestrel::Guests
         {
             if (guest.Leaving == Departure::None)
                 AccrueNeeds(context, guest, at);
-            u64 node = 0;
-            if (context.Network)
-            {
-                const auto there = Arrival::Unpack(guest.Destination);
-                const auto& nodes = context.Network->GetNodes();
-                const auto found = std::ranges::find_if(nodes, [there](const auto& entry)
-                                                        { return entry.second.Position == there; });
-                node = found != nodes.end() ? found->first : 0;
-            }
-            if (node == 0)
+            const u64 node = guest.Destination;
+            if (!PlaceOf(context.Network, node))
             {
                 // It was built away while the guest walked there.
                 Bring(context, guest, at, Departure::Recovered);
@@ -1403,8 +1394,9 @@ namespace Kestrel::Guests
                     const u64 weighs = static_cast<u64>(segment.Travel) + segment.Reluctance + onward, detour = weighs - std::min<u64>(here, weighs);
                     if (segment.Walk)
                     {
-                        // On foot only where that is the quickest, and rather on skis.
-                        if (detour == 0)
+                        // On foot only where that is the quickest, and rather on skis: where a way without carrying them
+                        // is as quick, that one.
+                        if (detour == 0 && (segment.OnSkis || FootToLift(cache, tier, static_cast<u32>(target), node).Carried > 0))
                         {
                             context.Utilities.Add(-Tuning::kOnFootPoints);
                             context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);

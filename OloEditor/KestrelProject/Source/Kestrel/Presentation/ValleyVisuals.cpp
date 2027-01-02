@@ -2330,10 +2330,28 @@ namespace Kestrel::ValleyVisuals
         return std::min(off, Ease((least - kHalfRoad - 1.2f) / 0.8f));
     }
 
-    std::optional<Figure> Person(const World& world, const Guests::Guest& guest, f64 now, const Seen& seen)
+    namespace
+    {
+        // Who walks across on the mountain goes from node to node: here with their places, as everybody else has them.
+        Guests::Guest OnPlaces(const World& world, Guests::Guest guest)
+        {
+            const auto placeOf = [&](u64 node)
+            {
+                const auto known = world.NodePlaces.find(node);
+                return known != world.NodePlaces.end() ? known->second : guest.Spot;
+            };
+            guest.Where = placeOf(guest.Where);
+            guest.Destination = placeOf(guest.Destination);
+            return guest;
+        }
+    } // namespace
+
+    std::optional<Figure> Person(const World& world, const Guests::Guest& who, f64 now, const Seen& seen)
     {
         using Guests::Activity;
         using Guests::Errand;
+        const auto placed = who.About == Errand::Across ? std::optional(OnPlaces(world, who)) : std::nullopt;
+        const Guests::Guest& guest = placed ? *placed : who;
         if (!world.Valley || guest.Act == Activity::Travelling || now < static_cast<f64>(guest.Since))
             return std::nullopt;
         const f64 since = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
@@ -2742,8 +2760,22 @@ namespace Kestrel::ValleyVisuals
             world.Arriving.clear();
         }
 
-        void LayGuestWay(const Scene& scene, const KestrelConstructionComponent& site, World& world, const Guests::Guest& guest)
+        void LayGuestWay(const Scene& scene, const KestrelConstructionComponent& site, World& world, const Guests::Guest& walks)
         {
+            std::optional<Guests::Guest> across;
+            if (walks.About == Guests::Errand::Across)
+            {
+                const auto* network = PisteNetwork::Find(scene);
+                for (const u64 id : { walks.Where, walks.Destination })
+                {
+                    if (!network)
+                        break;
+                    if (const auto node = network->GetNodes().find(id); node != network->GetNodes().end())
+                        world.NodePlaces.insert_or_assign(id, Arrival::Pack(node->second.Position));
+                }
+                across = OnPlaces(world, walks);
+            }
+            const Guests::Guest& guest = across ? *across : walks;
             const bool goes = guest.Act == Guests::Activity::Walking || guest.Act == Guests::Activity::Brought;
             if (!goes && guest.About != Guests::Errand::Paying)
                 return;

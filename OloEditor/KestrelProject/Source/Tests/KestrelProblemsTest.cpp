@@ -1039,7 +1039,13 @@ namespace Kestrel::Tests
         ASSERT_NE(way, nullptr);
         EXPECT_EQ(way->Level, Level::Note);
         EXPECT_NE(way->Why.ToView().find("snow"), std::string_view::npos) << way->Why.ToView();
-        EXPECT_NE(FindCause(Problems::Collect(scene), Cause::ReturnClosed), nullptr) << "and it is in the list";
+        const auto words = [](const TArray<Problem>& problems)
+        {
+            const auto* row = FindCause(problems, Cause::ReturnClosed);
+            return row ? std::string(row->What.ToView()) : std::string();
+        };
+        EXPECT_TRUE(words(about).ends_with(" carries nobody: its pistes lack snow")) << words(about);
+        EXPECT_EQ(words(Problems::Collect(scene)), words(about)) << "and it is in the list, in the same words";
         // Before the first snow all of them wait, and the pistes say so.
         cover(easy, Snow::RunCover::Thin);
         way = nullptr;
@@ -1094,6 +1100,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(way->Why, Problems::OfDeepWay(true)->Why);
         EXPECT_EQ(way->Level, Level::Note);
         EXPECT_NE(FindCause(Problems::Collect(scene), Cause::ReturnClosed), nullptr) << "and it is in the list";
+
+        // Deep snow anywhere on the way is in the way, not only in its middle.
+        const f32 x = static_cast<f32>(base.X) * 0.01f;
+        f32 edge = static_cast<f32>(base.Z) * 0.01f - 20.0f;
+        for (u32 i = 0; i < 400 && Snow::LooseAt(scene, { x, edge }) > Guests::Tuning::kFootLooseSnow; ++i)
+            edge += 1.0f;
+        ASSERT_LT(Snow::LooseAt(scene, { x, edge }), Guests::Tuning::kFootLooseSnow) << "the snow ends somewhere";
+        EXPECT_TRUE(Guests::IsTooDeep(scene, { .X = x, .Z = edge + 5.0f, .HalfZ = 20.0f }));
+        EXPECT_FALSE(Guests::IsTooDeep(scene, { .X = x, .Z = edge + 21.0f, .HalfZ = 20.0f }));
     }
 
     // In the valley people walk further, round houses. A T-bar's track they cannot go round.

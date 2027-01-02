@@ -13,6 +13,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
@@ -48,7 +49,9 @@
 #include <algorithm>
 #include <array>
 #include <cstring>
+#include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <map>
@@ -2728,6 +2731,103 @@ namespace Kestrel::Tests
         house.TargetHeight = 0.7f;
         site.Records.Add(house);
         EXPECT_FALSE(joins(10, 20)) << "the house stands between them";
+    }
+
+    // The ends are level with each other, and between them the ground was heaped up.
+    TEST_F(KestrelGuests, NobodyWalksOverARidgeBetweenTwoStations)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 60'000, 50'000);
+        mountain.Node(11, 60'000, 90'000);
+        mountain.Node(20, 65'000, 50'000);
+        mountain.Node(21, 90'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+        const auto joins = [&]
+        {
+            return std::ranges::any_of(G::FootLinksOf(*m_Scene, *N::Find(*m_Scene)), [](const G::FootLink& link)
+                                       { return link.From == 10 && link.To == 20; });
+        };
+        EXPECT_TRUE(joins());
+        // A height every 8 m, and 20 m more along x = 624 m.
+        const auto file = FreshTempDir("foot-ridge") / "ridge.pgm";
+        {
+            constexpr u32 kAcross = 1'025;
+            std::string samples(static_cast<sizet>(kAcross) * kAcross, '\0');
+            for (u32 z = 0; z < kAcross; ++z)
+                samples[static_cast<sizet>(z) * kAcross + 78] = '\x33';
+            std::ofstream out(file, std::ios::binary);
+            out << "P5\n1025 1025\n255\n"
+                << samples;
+        }
+        auto& terrain = m_Scene->GetEntityByUUID(UUID(kTerrainId)).GetComponent<TerrainComponent>();
+        terrain.m_HeightmapPath = file.string();
+        terrain.m_HeightScale = 100.0f;
+        const auto& site = *C::Find(*m_Scene);
+        (void)C::WithGroundHeights(*m_Scene, site, C::TerrainRead::VerifySource, [](const auto&, const auto&, const auto&) {});
+        EXPECT_NEAR(C::GroundHeight(*m_Scene, { 600.0f, 500.0f }).value(), C::GroundHeight(*m_Scene, { 650.0f, 500.0f }).value(), 0.01f);
+        EXPECT_GT(C::GroundHeight(*m_Scene, { 624.0f, 500.0f }).value(), C::GroundHeight(*m_Scene, { 600.0f, 500.0f }).value() + 15.0f);
+        EXPECT_FALSE(joins());
+    }
+
+    // Two stations can lie on the same point: who walks to one of them comes to that one.
+    TEST_F(KestrelGuests, WhoWalksToOneOfTwoStationsOnOnePointComesToThatOne)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(20, 24'000, 10'000);
+        for (const N::Id node : { N::Id{ 10 }, N::Id{ 12 }, N::Id{ 14 }, N::Id{ 16 } })
+            mountain.Node(node, 20'000, 10'000);
+        mountain.Run(250, 20, kHome, 60, 1);
+        RunUntil(*m_Scene, At(10));
+        for (const N::Id node : { N::Id{ 10 }, N::Id{ 12 }, N::Id{ 14 }, N::Id{ 16 } })
+        {
+            auto& guests = G::Ensure(*m_Scene);
+            auto& guest = OneVisitor(*m_Scene);
+            const u64 id = guest.Id;
+            guest.Act = G::Activity::Walking;
+            guest.About = G::Errand::Across;
+            guest.Where = 20;
+            guest.Destination = node;
+            guest.Since = guest.WakeAt - 30;
+            G::Recount(guests);
+            RunUntil(*m_Scene, Clock::Now(*m_Scene) + 120);
+            EXPECT_TRUE(std::ranges::any_of(guests.Passes, [&](const auto& pass)
+                                            { return pass.Node == node; }))
+                << node << " guest " << id;
+        }
+    }
+
+    // Skiing is as quick as carrying the skis, with how little they like that counted in: they ski.
+    TEST_F(KestrelGuests, NobodyCarriesTheSkisWhereSkiingIsAsGood)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 24'000, 10'000);
+        mountain.Node(21, 60'000, 90'000);
+        mountain.Node(45, 40'000, 10'000, N::NodeKind::Junction);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+        mountain.Run(310, 11, 10, 300, 1);
+        mountain.Run(250, 10, kHome, 60, 1);
+        mountain.Run(210, kHome, 20, 60, 1);
+        mountain.Run(320, 21, 20, 300, 1);
+        const auto links = G::FootLinksOf(*m_Scene, *N::Find(*m_Scene));
+        const auto link = std::ranges::find_if(links, [](const G::FootLink& way)
+                                               { return way.From == 20 && way.To == 10; });
+        ASSERT_NE(link, links.end());
+        mountain.Run(401, 20, 45, 300, 1);
+        mountain.Run(402, 45, 10, link->Seconds + G::Tuning::kFootReluctance - 300, 1);
+        Arrivals(*m_Scene, 300);
+        u64 carried = 0;
+        RunSampled(*m_Scene, At(12), [&]
+                   { carried += static_cast<u64>(std::ranges::count_if(GuestsOf(*m_Scene).Present, [](const G::Guest& guest)
+                                                                       { return guest.About == G::Errand::Across && guest.Where == 20 && guest.Destination == 10; })); });
+        EXPECT_EQ(carried, 0u);
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->BoardedToday, 50u);
     }
 
     // A lift is worth what it leads to: from its top a piste goes on to another lift with the slopes the guest wants.

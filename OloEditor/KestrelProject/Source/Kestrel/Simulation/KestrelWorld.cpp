@@ -229,7 +229,7 @@ namespace Kestrel::World
             {
                 if (line.Kind != SegmentKind::Lift || line.ConstructionObject != object)
                     continue;
-                if (HasReturn(*network, valley, onFoot, line, 0, available))
+                if (HasReturn(*network, valley, onFoot, line, 0, available, scene))
                     return 0;
                 // A junction can belong to a third piste. Opening that owner
                 // makes the node usable even if neither branch runs along it.
@@ -279,7 +279,7 @@ namespace Kestrel::World
                     }
                     for (const auto& link : Guests::LinksFrom(onFoot, node))
                     {
-                        if (link.To == line.From || available(ElementKind::Node, link.To).State == Availability::Open)
+                        if ((link.To == line.From || available(ElementKind::Node, link.To).State == Availability::Open) && !Guests::IsTooDeep(*scene, link))
                             pending.Add({ link.To, first });
                     }
                 }

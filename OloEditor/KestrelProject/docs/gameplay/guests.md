@@ -136,9 +136,10 @@ them: guests step across on their skis where it is no farther than 25 m, and els
 piste to the bottom station of a lift, and from a station or either end of a piste to where another piste begins,
 
 - up to 60 m in a straight line, and up to 250 m between two stations of the valley, along the ways people take there;
-- no steeper than 30 %, as on the way from the coach;
+- no steeper than 30 % anywhere on the way, as on the way from the coach: the ground is looked at every 10 m, so a ridge or a ditch
+  between two level ends counts;
 - not through a building or a house of the village, and not over the track of a T-bar or rope tow (they pass under a chairlift);
-- not where more than 45 cm of loose snow lies, but for those few steps beside a station. In the valley the ways are kept clear.
+- not where more than 45 cm of loose snow lies anywhere on the way, but for those few steps beside a station. In the valley the ways are kept clear.
 
 Walking takes 40 seconds for the skis, 0.9 seconds a metre and 6 seconds for each metre up; a few steps on skis 5 seconds and 1.5 a metre. In
 the tables it counts as a run everybody may take, so it opens lifts, slopes, huts and ways home. Nobody likes to carry skis: a way on foot counts

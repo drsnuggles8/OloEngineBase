@@ -170,6 +170,8 @@ namespace Kestrel::ValleyVisuals
         // The ways guests are on, by the places they join (Arrival::Pack).
         std::map<std::pair<u64, u64>, Track> Ways;
         std::map<u64, f32> Points; // the ground's height at those places
+        // Where the nodes are that somebody walked between on the mountain (Errand::Across), also once they are built away.
+        std::unordered_map<u64, u64> NodePlaces;
         u64 WaysKey = ~0ull;
 
         // The ground before a ticket office's two windows, in metres from its middle. Buildings look along +Z, turned by Heading.

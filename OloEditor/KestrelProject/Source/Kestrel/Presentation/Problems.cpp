@@ -125,6 +125,9 @@ namespace Kestrel::Problems
             return {};
         }
 
+        // An open lift whose pistes wait for snow while others have a round: more than its cause says.
+        constexpr Phrase kCarriesNobody{ "carries nobody: its pistes lack snow", "carry nobody: their pistes lack snow" };
+
         Problem Make(Cause cause, Level level, std::string_view why, std::string_view helps)
         {
             Problem problem;
@@ -233,7 +236,7 @@ namespace Kestrel::Problems
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
             bool Guns = false;                                                                                                   // Snow::HasGunResearch
-            mutable std::optional<TArray<Guests::FootLink>> OnFoot; // WaysOnFoot, where the guests' routing does not have them
+            mutable std::optional<TArray<Guests::FootLink>> OnFoot;                                                              // WaysOnFoot, where the guests' routing does not have them
             mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
             explicit Reading(const Scene& scene)
@@ -538,7 +541,7 @@ namespace Kestrel::Problems
             if (place.Shut && place.Lacks && place.Lacks->Level == Level::Expected && HasRound(reading))
             {
                 place.Lacks->Level = Level::Note;
-                place.Lacks->What = FString("carries nobody: its pistes lack snow");
+                place.Lacks->What = FString(kCarriesNobody.One);
             }
             const bool lacks = place.Lacks.has_value();
             if (place.Shut)
@@ -884,7 +887,7 @@ namespace Kestrel::Problems
             const std::string first(names[0].ToView());
             if (problem.Cause == Cause::LongQueue)
                 return first + ": " + std::string(problem.What.ToView());
-            const Phrase phrase = PhraseOf(problem.Cause);
+            const Phrase phrase = problem.What == kCarriesNobody.One ? kCarriesNobody : PhraseOf(problem.Cause);
             if (names.Num() == 1)
                 return first + ' ' + std::string(phrase.One);
             const std::string second(names[1].ToView());
@@ -901,7 +904,7 @@ namespace Kestrel::Problems
             // The same for lifts in the wind: each line has its own.
             if (a.Cause == Cause::WindStop && b.Cause == Cause::WindStop)
                 return a.Level == b.Level;
-            return a.Cause == b.Cause && a.Level == b.Level && a.Why == b.Why && a.Helps == b.Helps && a.Outlook == b.Outlook && a.Cause != Cause::LongQueue && a.Cause != Cause::SkierHurt;
+            return a.Cause == b.Cause && a.Level == b.Level && a.What == b.What && a.Why == b.Why && a.Helps == b.Helps && a.Outlook == b.Outlook && a.Cause != Cause::LongQueue && a.Cause != Cause::SkierHurt;
         }
 
         void Join(Problem& row, const Problem& other, u64 record, bool guns)

@@ -22,7 +22,8 @@ namespace Kestrel::Guests
         Resting,  // sheltered at node Where until WakeAt
         Learning, // in a ski school lesson at node Where until WakeAt (#1859)
         // On the way in or out, in the start valley (Arrival, #2209). Where and Destination
-        // are places there (Arrival::Pack), not nodes; the Errand says what it is about.
+        // are places there (Arrival::Pack), not nodes; the Errand says what it is about. Only who walks
+        // on the mountain (Errand::Across) goes from node to node.
         Travelling, // in the coach that stops at second Where, over the edge of the map at Since or WakeAt
         Walking,    // from Where to Destination, skis on the shoulder
         Waiting,    // at the place Where until WakeAt
@@ -304,7 +305,7 @@ namespace Kestrel::Guests
         u64 Building = 0;
         u32 Stop = 0; // dense node within walking distance
         u32 Travel = ~0u;
-        u32 Next = ~0u; // next ski segment toward Stop
+        u32 Next = ~0u;     // next ski segment toward Stop
         u32 Reluctance = 0; // of the ways on foot on it, not in Travel
     };
 

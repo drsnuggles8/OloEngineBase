@@ -5,7 +5,7 @@
 // a lift to a piste that begins beside it, or from the start of one piste to that of the next. Without them two things that stand next to each other are
 // connected only where the player's drawing happened to meet.
 //
-// The ways follow from where things stand alone. How deep the snow on them is changes by the hour
+// The ways follow from where things stand and from the ground alone. How deep the snow on them is changes by the hour
 // (IsTooDeep).
 //
 // Every number is an EXP-05 placeholder tunable. The contract is in
@@ -36,6 +36,8 @@ namespace Kestrel::Guests
         // No steeper than people walk to a lift (Arrival), with a metre for the station's own pad.
         inline constexpr f64 kFootSlope = 0.3;
         inline constexpr f64 kFootStep = 1.0;
+        // The ground and its snow are looked at once for each such piece of the way, metres.
+        inline constexpr f64 kFootPiece = 10.0;
         // 4 km an hour and a minute more for every ten metres climbed, as on the way to the lifts (Arrival),
         // and the skis off and on again.
         inline constexpr f64 kFootSecondsPerMetre = 0.9;
@@ -60,6 +62,8 @@ namespace Kestrel::Guests
         bool Cleared = false; // in the valley, where the ways are kept clear
         f32 X = 0.0f;         // its middle, absolute metres
         f32 Z = 0.0f;
+        f32 HalfX = 0.0f; // from there to its end
+        f32 HalfZ = 0.0f;
     };
 
     // Every way on foot of the network, by From and then To. Whether what stands at its ends is open is the
@@ -71,6 +75,6 @@ namespace Kestrel::Guests
     [[nodiscard]] OloEngine::TArray<FootLink> ByTo(OloEngine::TArray<FootLink> links);
     [[nodiscard]] std::span<const FootLink> LinksTo(const OloEngine::TArray<FootLink>& byTo, u64 node);
 
-    // Whether the loose snow on it is too deep to walk through now.
+    // Whether the loose snow anywhere on it is too deep to walk through now.
     [[nodiscard]] bool IsTooDeep(const OloEngine::Scene& scene, const FootLink& link);
 } // namespace Kestrel::Guests

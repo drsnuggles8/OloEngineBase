@@ -5,6 +5,7 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
@@ -77,11 +78,12 @@ namespace Kestrel::Guests
             return enters < leaves;
         }
 
+        // A point on the other line counts to one side of it: a way whose corner lies on a track crosses that track once.
         bool Cross(glm::dvec2 a, glm::dvec2 b, glm::dvec2 c, glm::dvec2 d)
         {
             const auto side = [](glm::dvec2 from, glm::dvec2 to, glm::dvec2 point)
             { return (to.x - from.x) * (point.y - from.y) - (to.y - from.y) * (point.x - from.x); };
-            return side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0;
+            return (side(a, b, c) < 0.0) != (side(a, b, d) < 0.0) && (side(c, d, a) < 0.0) != (side(c, d, b) < 0.0);
         }
 
         // What stands in the way of people on foot: buildings, and the track of a lift that pulls them over
@@ -98,9 +100,10 @@ namespace Kestrel::Guests
             std::vector<const Construction::Record*> Buildings;
             std::vector<Track> Tracks;
 
-            [[nodiscard]] bool BlockByTrack(const Place& from, const Place& to) const
+            // On the piece from `a` to `b` of a way between two places.
+            [[nodiscard]] bool BlockByTrack(const Place& from, const Place& to, glm::dvec2 a, glm::dvec2 b) const
             {
-                return std::ranges::any_of(Tracks, [&, a = glm::dvec2(from.X, from.Z), b = glm::dvec2(to.X, to.Z)](const Track& track)
+                return std::ranges::any_of(Tracks, [&](const Track& track)
                                            { return track.Bottom != from.Id && track.Bottom != to.Id && track.Top != from.Id && track.Top != to.Id && Cross(a, b, track.From, track.To); });
             }
 
@@ -109,7 +112,7 @@ namespace Kestrel::Guests
                 const glm::dvec2 a(from.X, from.Z), b(to.X, to.Z);
                 return std::ranges::any_of(Buildings, [&](const auto* building)
                                            { return LeadsThrough(*building, a, b); }) ||
-                       BlockByTrack(from, to);
+                       BlockByTrack(from, to, a, b);
             }
         };
 
@@ -126,6 +129,28 @@ namespace Kestrel::Guests
             return std::ranges::any_of(Arrival::Places::kHouses, [&](const auto& house)
                                        { return within(house, Arrival::kHouseReach); }) ||
                    within(Arrival::Places::kChurch, Arrival::kChurchReach);
+        }
+
+        u32 PiecesOf(const FootLink& link)
+        {
+            return std::max(1u, static_cast<u32>(std::ceil(2.0 * std::hypot(static_cast<f64>(link.HalfX), static_cast<f64>(link.HalfZ)) / Tuning::kFootPiece)));
+        }
+
+        // Whether the ground rises or falls too steeply somewhere between its ends: a ridge or a ditch.
+        bool IsTooSteep(const FootLink& link, const Construction::GroundHeightQuery& height)
+        {
+            const u32 pieces = PiecesOf(link);
+            const f64 metres = 2.0 * std::hypot(static_cast<f64>(link.HalfX), static_cast<f64>(link.HalfZ)) / pieces;
+            std::optional<f32> before;
+            for (u32 i = 0; i <= pieces; ++i)
+            {
+                const f32 share = 2.0f * static_cast<f32>(i) / static_cast<f32>(pieces) - 1.0f;
+                const auto here = height({ link.X + share * link.HalfX, link.Z + share * link.HalfZ });
+                if (here && before && std::abs(static_cast<f64>(*here) - *before) > metres * Tuning::kFootSlope + Tuning::kFootStep)
+                    return true;
+                before = here;
+            }
+            return false;
         }
     } // namespace
 
@@ -208,6 +233,7 @@ namespace Kestrel::Guests
         std::ranges::sort(byX, [&](sizet a, sizet b)
                           { return places[a].X != places[b].X ? places[a].X < places[b].X : places[a].Id < places[b].Id; });
         TArray<FootLink> links;
+        TArray<PisteNetwork::Point> along;
         for (const Place& from : places)
         {
             const f64 reach = from.Valley && from.Station ? Tuning::kFootMetresInValley : Tuning::kFootMetres;
@@ -230,10 +256,16 @@ namespace Kestrel::Guests
                 {
                     // Along the ways people take in the valley: round its houses, its road and what the player built
                     // (ValleyVisuals), but not round the track of a lift.
-                    if (obstacles.BlockByTrack(from, to))
-                        continue;
-                    const auto seconds = Arrival::WalkSeconds(*valley, network.GetNodes().at(from.Id).Position, network.GetNodes().at(to.Id).Position);
+                    const auto &begins = network.GetNodes().at(from.Id).Position, &ends = network.GetNodes().at(to.Id).Position;
+                    const auto seconds = Arrival::WalkSeconds(*valley, begins, ends);
                     if (!seconds)
+                        continue;
+                    along.Reset();
+                    Arrival::Way(*valley, begins, ends, along);
+                    bool blocked = false;
+                    for (i32 i = 1; i < along.Num() && !blocked; ++i)
+                        blocked = obstacles.BlockByTrack(from, to, glm::dvec2(along[i - 1].X, along[i - 1].Z) * 0.01, glm::dvec2(along[i].X, along[i].Z) * 0.01);
+                    if (blocked)
                         continue;
                     walk = *seconds;
                 }
@@ -245,9 +277,15 @@ namespace Kestrel::Guests
                     walk = away * (onSkis ? Tuning::kShuffleSecondsPerMetre : Tuning::kFootSecondsPerMetre) + std::max(up, 0.0) * Tuning::kFootSecondsPerMetreUp;
                 }
                 links.Add({ from.Id, to.Id, static_cast<u32>(std::ceil(walk + (onSkis ? Tuning::kShuffleSeconds : Tuning::kFootSkisSeconds))), onSkis, cleared, static_cast<f32>(0.5 * (from.X + to.X)),
-                            static_cast<f32>(0.5 * (from.Z + to.Z)) });
+                            static_cast<f32>(0.5 * (from.Z + to.Z)), static_cast<f32>(0.5 * dx), static_cast<f32>(0.5 * dz) });
             }
         }
+        // All of them under one read of the ground. Those along the valley were searched on it already.
+        if (site && !links.IsEmpty())
+            (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                  [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+                                                  { links.RemoveAll([&](const FootLink& link)
+                                                                    { return (!link.Cleared || link.OnSkis) && IsTooSteep(link, height); }); });
         std::ranges::sort(links, {}, [](const FootLink& link)
                           { return std::tuple(link.From, link.To); });
         return links;
@@ -276,6 +314,15 @@ namespace Kestrel::Guests
 
     bool IsTooDeep(const Scene& scene, const FootLink& link)
     {
-        return !link.Cleared && !link.OnSkis && Snow::LooseAt(scene, { link.X, link.Z }) > Tuning::kFootLooseSnow;
+        if (link.Cleared || link.OnSkis)
+            return false;
+        const u32 pieces = PiecesOf(link);
+        for (u32 i = 0; i < pieces; ++i)
+        {
+            const f32 share = (2.0f * static_cast<f32>(i) + 1.0f) / static_cast<f32>(pieces) - 1.0f; // the middle of each
+            if (Snow::LooseAt(scene, { link.X + share * link.HalfX, link.Z + share * link.HalfZ }) > Tuning::kFootLooseSnow)
+                return true;
+        }
+        return false;
     }
 } // namespace Kestrel::Guests

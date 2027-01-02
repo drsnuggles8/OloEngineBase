@@ -798,8 +798,8 @@ namespace Kestrel::Tests
         guest.StaminaSeconds = 9'000;
         guest.Act = G::Activity::Walking;
         guest.About = G::Errand::Across;
-        guest.Where = A::Pack(Beside(-100, -300));
-        guest.Destination = guest.Spot = A::Pack(Beside(-130, -300));
+        guest.Where = guest.Destination = resort.Bottom;
+        guest.Spot = A::Pack(Beside(-130, -300));
         guest.Since = At(22, 29);
         guest.WakeAt = At(22, 35);
         guests.Present.Add(guest);
