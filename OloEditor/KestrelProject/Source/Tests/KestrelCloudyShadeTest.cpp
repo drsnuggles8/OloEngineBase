@@ -10,6 +10,7 @@
 //     set "OLO_CLOUDY_SHADE_PATH=Forward"    (or ForwardPlus, Deferred)
 //     set "OLO_CLOUDY_SHADE_SHOTS=Near,Far"  (a part of the shots; then only pictures, no assertions)
 //     set "OLO_CLOUDY_SHADE_TIMING=1"        (also the card's time, old, new, new, old)
+//     set "OLO_CLOUDY_SHADE_TIMING=1440"     (the same at 2560x1440)
 //     set "OLO_CLOUDY_SHADE_GUESTS=300"      (that many at the lift, and the time is taken where they queue)
 //     set "OLO_CLOUDY_SHADE_STRIP=1"         (also a slow camera move, for what flickers or crawls)
 //     set "OLO_CLOUDY_SHADE_HOUSES=restaurant:45,hut:0"  (only these buildings beside the lift, each turned
@@ -223,11 +224,23 @@ namespace Kestrel::Tests
             Aim(*scene, camera, first.Eye, first.Target);
             frames(kWarmupFrames);
 
-            if (Env::Get("OLO_CLOUDY_SHADE_TIMING"))
+            if (const auto timing = Env::Get("OLO_CLOUDY_SHADE_TIMING"))
             {
-                // GPU time at 1080p: old, new, new, old.
+                // GPU time at 1080p or 1440p: old, new, new, old.
+                const bool large = *timing == "1440";
+                const u32 width = large ? 2560u : kCaptureWidth;
+                const u32 height = large ? 1440u : kCaptureHeight;
+                const auto resize = [&](u32 w, u32 h)
+                {
+                    scene->OnViewportResize(w, h);
+                    Renderer3D::OnWindowResize(w, h);
+                    frames(30);
+                };
+                if (large)
+                    resize(width, height);
                 std::cout << std::format("[CloudyShade] {} guests, boxes handed over: {}\n", guests, scene->GetAmbientOccluders().Num());
                 std::array<std::vector<f64>, 2> ao;
+                std::array<std::vector<f64>, 2> boxes;
                 std::array<std::vector<f64>, 2> whole;
                 for (const int shaded : { 0, 1, 1, 0 })
                 {
@@ -241,11 +254,15 @@ namespace Kestrel::Tests
                             continue;
                         whole[static_cast<sizet>(shaded)].push_back(timings.Frame.GpuMs);
                         f64 passes = 0.0;
+                        f64 ofBoxes = 0.0;
                         for (const auto& pass : timings.Passes)
                         {
                             if ((pass.Name == "GTAOPass" || pass.Name == "SphereProxyAOPass") && pass.Sample.IsValid())
                                 passes += pass.Sample.GpuMs;
+                            if (pass.Name == "SphereProxyAOPass" && pass.Sample.IsValid())
+                                ofBoxes += pass.Sample.GpuMs;
                         }
+                        boxes[static_cast<sizet>(shaded)].push_back(ofBoxes);
                         ao[static_cast<sizet>(shaded)].push_back(passes);
                     }
                 }
@@ -253,9 +270,11 @@ namespace Kestrel::Tests
                 {
                     const auto a = ComputePercentiles(ao[static_cast<sizet>(shaded)]);
                     const auto w = ComputePercentiles(whole[static_cast<sizet>(shaded)]);
-                    std::cout << std::format("[CloudyShade] {} {} {} GPU ms: occlusion passes med={:.3f} p95={:.3f} | frame med={:.2f} p95={:.2f} p99={:.2f} (n={})\n",
-                                             backend, pathName, shaded ? "new" : "old", a.Median, a.P95, w.Median, w.P95, w.P99, ao[static_cast<sizet>(shaded)].size());
+                    std::cout << std::format("[CloudyShade] {} {} {} {}x{} GPU ms: occlusion passes med={:.3f} p95={:.3f}, of it the boxes med={:.3f} | frame med={:.2f} p95={:.2f} p99={:.2f} (n={})\n",
+                                             backend, pathName, shaded ? "new" : "old", width, height, a.Median, a.P95, ComputePercentiles(boxes[static_cast<sizet>(shaded)]).Median, w.Median, w.P95, w.P99, ao[static_cast<sizet>(shaded)].size());
                 }
+                if (large)
+                    resize(kCaptureWidth, kCaptureHeight);
             }
 
             if (const auto houses = Env::Get("OLO_CLOUDY_SHADE_HOUSES"))

@@ -65,8 +65,8 @@ namespace OloEngine
         }
 
         // The share of the cosine-weighted hemisphere over `normal` that a solid box hides, 0 to 1.
-        // `position` and `normal` in the box's own axes, its middle at 0. TEXTUAL MIRROR: BoxOcclusion in
-        // compute/SphereProxyAO.comp.
+        // `position` and `normal` in the box's own axes, its middle at 0. The same integral as BoxOcclusion in
+        // compute/SphereProxyAO.comp, which takes the faces' common outline instead of each face.
         [[nodiscard]] inline f32 BoxOcclusion(const glm::vec3& position, const glm::vec3& normal, const glm::vec3& half)
         {
             f32 hidden = 0.0f;

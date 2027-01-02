@@ -496,11 +496,11 @@ void main()
     // =======================================================================
     // XeGTAO: Slice-based horizon integration
     // =======================================================================
-    // When wide-horizon sky occlusion is active (#2359), run 6 slices x (2 near
-    // + 2 wide) = 24 sample pairs (vs 9 x 3 = 27 legacy pairs) so total GPU cost
-    // stays within the +0.5 ms budget at 1080p while covering both tight contact
-    // creases and 10 m canopy/wall/hollow sky occlusion.
-    int sliceCount = (widePixelRadius >= 2.0) ? 6 : XE_GTAO_SLICE_COUNT;
+    // When wide-horizon sky occlusion is active (#2359), run 5 slices x (2 near
+    // + 2 wide) = 20 sample pairs (vs 9 x 3 = 27 legacy pairs). The wide samples lie
+    // far apart in the depth texture and cost more than near ones: with 6 slices this
+    // pass and the boxes' (SphereProxyAO.comp) together were over their +0.5 ms at 1080p.
+    int sliceCount = (widePixelRadius >= 2.0) ? 5 : XE_GTAO_SLICE_COUNT;
     float visibility = 0.0;
 
     for (int slice = 0; slice < sliceCount; slice++)

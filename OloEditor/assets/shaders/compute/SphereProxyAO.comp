@@ -262,48 +262,74 @@ float EdgeIntegral(vec3 a, vec3 b, vec3 normal)
 }
 
 // The share of the hemisphere over `normal` that a solid box hides; everything in the box's own
-// axes. TEXTUAL MIRROR of AmbientOccluders::BoxOcclusion.
+// axes. The same integral as AmbientOccluders::BoxOcclusion, which adds up the faces that are seen: here
+// it runs once round their common outline, because the edges between two of them cancel out.
 float BoxOcclusion(vec3 position, vec3 normal, vec3 halfSize)
 {
-    float hidden = 0.0;
-    for (int axis = 0; axis < 3; ++axis)
+    // Turned over so that the seen faces are the positive ones. That may turn the outline's sense, not its area.
+    vec3 side = mix(vec3(1.0), vec3(-1.0), lessThan(position, vec3(0.0)));
+    vec3 p = position * side;
+    vec3 n = normal * side;
+    vec3 h = halfSize;
+    bvec3 seen = greaterThan(p, h);
+    int faces = int(seen.x) + int(seen.y) + int(seen.z);
+    if (faces == 0)
+        return 0.0;
+    // The axes in turn, so that X is seen, and Y if there are two: one outline then fits every case.
+    if (faces == 1 ? seen.y : (faces == 2 && !seen.x))
     {
-        if (abs(position[axis]) <= halfSize[axis])
-            continue;
-        int u = (axis + 1) % 3;
-        int w = (axis + 2) % 3;
-        vec3 corner[4];
-        for (int i = 0; i < 4; ++i)
-        {
-            vec3 at;
-            at[axis] = position[axis] > 0.0 ? halfSize[axis] : -halfSize[axis];
-            at[u] = (i == 1 || i == 2) ? halfSize[u] : -halfSize[u];
-            at[w] = i >= 2 ? halfSize[w] : -halfSize[w];
-            at -= position;
-            corner[i] = at;
-        }
-        // Only what stands over the horizon hides sky: the edges are cut there, and the cut is an edge too.
-        float face = 0.0;
-        vec3 down = vec3(0.0);
-        vec3 up = vec3(0.0);
-        for (int i = 0; i < 4; ++i)
-        {
-            vec3 a = corner[i];
-            vec3 b = corner[(i + 1) & 3];
-            float ha = dot(a, normal);
-            float hb = dot(b, normal);
-            if (ha <= 0.0 && hb <= 0.0)
-                continue;
-            if (ha <= 0.0)
-                up = a = normalize(mix(a, b, ha / (ha - hb)));
-            if (hb <= 0.0)
-                down = b = normalize(mix(a, b, ha / (ha - hb)));
-            face += EdgeIntegral(normalize(a), normalize(b), normal);
-        }
-        face += EdgeIntegral(down, up, normal);
-        hidden += abs(face);
+        p = p.yzx;
+        n = n.yzx;
+        h = h.yzx;
     }
-    return clamp(hidden, 0.0, 1.0);
+    else if (faces == 1 ? seen.z : (faces == 2 && !seen.y))
+    {
+        p = p.zxy;
+        n = n.zxy;
+        h = h.zxy;
+    }
+    vec3 far = -h - p;
+    vec3 near = h - p;
+    // With fewer than three faces the corners that are not on the outline fall together with their neighbours.
+    vec2 third = faces == 3 ? far.xy : near.xy;
+    float fourth = faces >= 2 ? far.x : near.x;
+    vec3 corner[6] = vec3[6](vec3(near.xy, far.z), vec3(near.x, far.yz), vec3(near.x, far.y, near.z),
+                             vec3(third, near.z), vec3(fourth, near.yz), vec3(fourth, near.y, far.z));
+
+    // Only what stands over the horizon hides sky: the edges are cut there, and the cut is an edge too.
+    float hidden = 0.0;
+    vec3 down = vec3(0.0);
+    vec3 up = vec3(0.0);
+    vec3 a = corner[5];
+    float ha = dot(a, n);
+    vec3 aOut = normalize(a);
+    for (int i = 0; i < 6; ++i)
+    {
+        vec3 b = corner[i];
+        float hb = dot(b, n);
+        vec3 bOut = normalize(b);
+        if (ha > 0.0 || hb > 0.0)
+        {
+            vec3 from = aOut;
+            vec3 to = bOut;
+            if (ha <= 0.0)
+                up = from = normalize(mix(a, b, ha / (ha - hb)));
+            if (hb <= 0.0)
+                down = to = normalize(mix(a, b, ha / (ha - hb)));
+            hidden += EdgeIntegral(from, to, n);
+        }
+        a = b;
+        ha = hb;
+        aOut = bOut;
+    }
+    hidden += EdgeIntegral(down, up, n);
+    return clamp(abs(hidden), 0.0, 1.0);
+}
+
+// Over the foot of a box this high, no ground takes its shade: the ends of the two rules in BoxShade.
+float BoxShadeTop(float tall)
+{
+    return max(0.55 * tall, tall > 4.0 ? max(0.2 * tall, 2.4) + 0.12 * tall : 0.32 * tall);
 }
 
 // The share of the sky that box `index` takes from a receiver (view space).
@@ -316,9 +342,13 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     vec3 axisX = axisXHeight.xyz / halfSize.y;
     mat3 toBox = transpose(mat3(axisX, cross(axisZ.xyz, axisX), axisZ.xyz));
     vec3 p = toBox * (position - centerDensity.xyz);
-    vec3 n = toBox * normal;
 
+    // Most boxes of a tile end here: too far from this pixel, or standing lower than it.
     vec3 outside = max(abs(p) - halfSize, vec3(0.0));
+    float reach = 2.0 * halfSize.y * OLO_SPA_REACH;
+    if (dot(outside, outside) >= reach * reach || p.y + halfSize.y >= BoxShadeTop(2.0 * halfSize.y))
+        return 0.0;
+    vec3 n = toBox * normal;
     bool within = outside.x + outside.z <= 0.0;
     // The shade lies on the ground, uphill too. Coats, boughs, walls and eaves have their own. Within a
     // house's plot the snow is banked up against the wall, and steep: that is ground as well. It reaches as high
@@ -334,7 +364,7 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.7));
 
     // AmbientOccluders::Reach.
-    float t = clamp((length(outside) / (2.0 * halfSize.y * OLO_SPA_REACH) - 0.3) / 0.7, 0.0, 1.0);
+    float t = clamp((length(outside) / reach - 0.3) / 0.7, 0.0, 1.0);
     float shade = lies * centerDensity.w * (1.0 - t * t * (3.0 - 2.0 * t));
     if (shade <= 0.0)
         return 0.0;
@@ -447,9 +477,15 @@ void main()
             }
         }
         uint boxCount = min(uint(max(u_BoxParams.x, 0.0)), uint(OLO_SPA_MAX_BOXES));
+        // Every box stands upright, so they share one up.
+        vec3 up = boxCount > 0u ? cross(u_Boxes[2].xyz, normalize(u_Boxes[1].xyz)) : vec3(0.0, 1.0, 0.0);
+        float lowest = dot(0.5 * (boxMin + boxMax), up) - dot(0.5 * (boxMax - boxMin), abs(up));
         for (uint i = gl_LocalInvocationIndex; i < boxCount; i += gl_WorkGroupSize.x * gl_WorkGroupSize.y)
         {
             float halfHeight = length(u_Boxes[3u * i + 1u].xyz);
+            // All of the tile is over what this box shades. The margin is the nudge off the surface below.
+            if (lowest - dot(u_Boxes[3u * i].xyz, up) + halfHeight > BoxShadeTop(2.0 * halfHeight) + 1e-3 * tileMaxZ)
+                continue;
             float reach = length(vec3(u_Boxes[3u * i + 1u].w, halfHeight, u_Boxes[3u * i + 2u].w)) + 2.0 * halfHeight * OLO_SPA_REACH;
             if (PointBoxDistanceSq(u_Boxes[3u * i].xyz, boxMin, boxMax) <= reach * reach)
                 atomicOr(s_TileBoxMask[i >> 5u], 1u << (i & 31u));
