@@ -6,6 +6,7 @@
 
 #include "OloEngine/Precipitation/PrecipitationVeil.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "TestPaths.h"
 
 #include <gtest/gtest.h>
 #include <glm/gtc/matrix_transform.hpp>
