@@ -116,3 +116,8 @@ First step of the work: build one bench each way on 45 % ground and put both pic
 ## Questions for the owner, when it starts
 - Is levelling always on, or a switch in the piste tool?
 - May it cost many times the piste itself?
+
+## The owner's decision, 2 January, 09:46
+- Finer ground (way 2), only where pistes and stations are, if its cost in frame time and memory is small. Measure that first.
+- A switch per piste, with the price shown before building. Not always on.
+- The price per cubic metre is set later, with the balancing.
