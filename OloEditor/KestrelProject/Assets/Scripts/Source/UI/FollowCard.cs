@@ -136,7 +136,11 @@ namespace Kestrel.UI
                 m_ReadAgo = 0;
                 string text = InternalCalls.Follow_GetText(ref m_Chosen);
                 if (text == null)
-                    m_Chosen = default;
+                {
+                    // While the camera is with them it decides when they have gone.
+                    if (!IsFollowing)
+                        m_Chosen = default;
+                }
                 else if (m_Words != null && m_Words.Text != text)
                     m_Words.Text = text;
             }

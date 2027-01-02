@@ -537,7 +537,11 @@ namespace Kestrel.UI
                        : null;
         }
 
-        // The ray under the cursor and how far one sees along it, where no lift's symbol is in the way. Absolute metres.
+        // From further away a click on a house, a station or a tower means it and not who stands before it.
+        private const float PeopleBeforeWalls = 60;
+
+        // The ray under the cursor and how far along it people are meant, where no lift's symbol is in the way.
+        // Absolute metres.
         private bool TryGetSight(Vector2 cursor, Vector2 viewport, out Vector3 origin, out Vector3 direction, out float farthest)
         {
             origin = direction = default;
@@ -550,12 +554,21 @@ namespace Kestrel.UI
             // The ray may meet the snow at their feet a little before it passes them.
             farthest = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) ? hit.Distance + 1 : float.MaxValue;
             origin += ConstructionCommands.WorldOrigin;
-            HouseAlong(origin, direction, ref farthest, out _);
+            bool solid = HouseAlong(origin, direction, ref farthest, out _) != 0;
+            if (InternalCalls.Lift_GetAlong(ref origin, ref direction, farthest, 0, out float station) != 0)
+            {
+                solid = true;
+                farthest = station;
+            }
+            if (solid)
+                farthest = Math.Min(farthest, PeopleBeforeWalls);
             return true;
         }
 
-        // Somebody, a coach or a chair there that the camera can go with (#2370).
+        // Somebody, a coach or a chair there that the camera can go with (#2370). On the Guests overlay a click means
+        // the queue's mark.
         private FollowTarget FollowAt(Vector2 cursor, Vector2 viewport) =>
+            m_Dock?.ActiveOverlay != MapOverlay.Guests &&
             TryGetSight(cursor, viewport, out Vector3 origin, out Vector3 direction, out float farthest) &&
             InternalCalls.Follow_GetAlong(ref origin, ref direction, farthest, out FollowTarget target)
                 ? target
@@ -564,10 +577,10 @@ namespace Kestrel.UI
         internal void ChooseSomebody(FollowTarget target) => m_Follow.Choose(target);
 
         // C follows whoever is chosen, or else whoever is under the pointer, and then changes the view. With the
-        // interface hidden only the view: nobody sees whom the pointer is on.
+        // interface hidden only the view: nobody sees whom the pointer is on. With a tool in hand it does nothing.
         private void HandleFollow(float dt, Vector2 cursor, Vector2 viewport)
         {
-            if (Input.IsKeyJustPressed(KeyCode.C) && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) &&
+            if (Input.IsKeyJustPressed(KeyCode.C) && m_BuildMode?.IsToolActive != true && !BuildToolWasActiveAtTickStart() && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) &&
                 !Input.IsKeyDown(KeyCode.LeftControl) && !Input.IsKeyDown(KeyCode.RightControl) && (m_Follow.IsFollowing || !InterfaceState.Hidden))
             {
                 if (!m_Follow.IsOpen && viewport.X > 0 && viewport.Y > 0 && StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport) &&

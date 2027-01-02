@@ -12,6 +12,8 @@
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Patrol/KestrelPatrol.h"
+#include "Kestrel/Patrol/KestrelPatrolComponent.h"
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Playtest/HiddenInterface.h"
 #include "Kestrel/Presentation/FollowCamera.h"
@@ -290,6 +292,30 @@ namespace Kestrel::Tests
         for (u32 i = 0; i < 120; ++i)
             (void)rig.Step(kFrame, &at, {}, OnTheSlope());
         EXPECT_LT(glm::distance(rig.Get().Position, at.At), 2.0f) << "and through their eyes again";
+    }
+
+    TEST(KestrelFollowRig, AWallRightBehindThemAndAWireLowOverTheSnow)
+    {
+        const auto level = [](glm::vec2) -> std::optional<f32>
+        { return 500.0f; };
+        // They look along +Z, and a wall taller than they are is 0.3 m behind their back.
+        const std::array<Follow::Box, 1> wall{ { { { 0.0f, 503.0f, -1.3f }, { 8.0f, 4.0f, 1.0f }, 0.0f } } };
+        Subject at;
+        at.At = { 0.0f, 500.0f, 0.0f };
+        Rig rig;
+        rig.Begin(at);
+        for (u32 i = 0; i < 300; ++i)
+        {
+            const glm::vec3 eye = rig.Step(kFrame, &at, {}, { level, wall, {}, {} }).Position;
+            ASSERT_FALSE(eye.z < -0.3f && eye.z > -2.3f && eye.y < 507.0f) << i << ": in the wall";
+        }
+        // A bar whose foot is below the snow, through its eyes.
+        at.At.y = 497.0f;
+        rig.Begin(at);
+        rig.Show(View::Eyes);
+        for (u32 i = 0; i < 120; ++i)
+            (void)rig.Step(kFrame, &at, {}, { level, {}, {}, {} });
+        EXPECT_GT(rig.Get().Position.y, 500.4f);
     }
 
     TEST(KestrelFollowRig, ThroughTheirEyesOnlyAsLongAsOneCanLook)
@@ -650,6 +676,110 @@ namespace Kestrel::Tests
         EXPECT_FALSE(other.Camera().IsLent());
     }
 
+    // Each scene has its own, and one that goes takes its own with it.
+    TEST(KestrelFollowCamera, TwoScenesDoNotTakeTheCameraFromEachOther)
+    {
+        FollowResort first;
+        first.SetSpeed(0);
+        first.Frame();
+        const auto guest = FindDrawnGuest(*first.Valley, IsSkiing);
+        ASSERT_TRUE(guest);
+        ASSERT_TRUE(FC::Start(*first.Valley, *guest));
+        {
+            FollowResort second;
+            second.SetSpeed(0);
+            second.Frame();
+            ASSERT_TRUE(FC::Start(*second.Valley, *guest));
+            EXPECT_EQ(FC::Followed(*first.Valley), *guest);
+            EXPECT_EQ(FC::Followed(*second.Valley), *guest);
+            // Another game begins: the old one's camera is given back before its scene goes.
+            FC::CutAllBut(second.Valley.get());
+            EXPECT_EQ(FC::Followed(*second.Valley), *guest);
+        }
+        EXPECT_EQ(FC::Followed(*first.Valley).What, FC::Kind::Nobody);
+        EXPECT_FALSE(first.Camera().IsLent());
+        EXPECT_EQ(first.Valley->GetPresentationOverride(), nullptr);
+    }
+
+    TEST(KestrelFollowCamera, SomebodyAtWorkHasGoneWithTheirLiftAndWithTheCrew)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.Apply(Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, 3, 0, 0 });
+        resort.SetSpeed(1);
+        const auto drawn = [&](const auto& wanted) -> std::optional<FC::Target>
+        {
+            for (const auto& body : GuestCrowd::Members(scene))
+                for (const auto& member : body)
+                    if (wanted(member.StableID))
+                        return FC::Target{ FC::Kind::Person, 0, member.StableID };
+            return std::nullopt;
+        };
+        const auto findPatroller = [&]
+        { return drawn([](const u64 id)
+                       { return (id & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember; }); };
+        for (u32 i = 0; i < 3'000 && !findPatroller(); ++i)
+            resort.Frame();
+        const auto patroller = findPatroller();
+        ASSERT_TRUE(patroller) << "nobody is on patrol";
+        resort.SetSpeed(0);
+        resort.Frame();
+        ASSERT_TRUE(FC::Start(scene, *patroller));
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        const auto known = FC::Followed(scene);
+        ASSERT_EQ(known.Id, patroller->Id);
+        // Whoever is sent home, the numbers of the others may move up.
+        const_cast<KestrelPatrolComponent*>(Patrol::Find(std::as_const(scene)))->Crew.RemoveAt(0);
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+        EXPECT_TRUE(FC::Describe(scene, known).empty()) << "and its card goes";
+
+        // The attendant of a lift that is taken away while the clock stands.
+        const auto attendant = drawn([](const u64 id)
+                                     { return (id & GuestCrowd::kRescuerMember) == GuestCrowd::kAttendantIds; });
+        ASSERT_TRUE(attendant);
+        ASSERT_FALSE(FC::Describe(scene, *attendant).empty());
+        ASSERT_TRUE(FC::Start(scene, *attendant));
+        resort.Frame();
+        auto& lifts = *const_cast<KestrelLiftsComponent*>(Lifts::Find(std::as_const(scene)));
+        for (i32 i = lifts.Operated.Num() - 1; i >= 0; --i)
+        {
+            if ((lifts.Operated[i].Id & GuestCrowd::kStaffSerial) != (attendant->Id & GuestCrowd::kStaffSerial))
+                continue;
+            auto& site = *const_cast<KestrelConstructionComponent*>(Construction::Find(scene));
+            std::ranges::find(site.Records, lifts.Operated[i].ConstructionObject, &Construction::Record::Id)->Present = false;
+            ++site.Revision;
+            lifts.Operated.RemoveAt(i);
+            ++lifts.Revision;
+        }
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        EXPECT_TRUE(FC::Describe(scene, *attendant).empty());
+        EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+    }
+
+    // On the way to them the camera still looks somewhere else. Ended there, it stays there.
+    TEST(KestrelFollowCamera, EndedOnTheWayToThemItStaysWhereItIs)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        ASSERT_TRUE(FC::Start(scene, *guest));
+        for (u32 i = 0; i < 9; ++i)
+            resort.Frame();
+        const auto shown = Shown(scene);
+        ASSERT_GT(glm::distance(shown.Position, scene.RebasedToAbsolute(glm::vec3(DrawnMember(scene, guest->Id)->Transform[3]))), 60.0f) << "control: on the way";
+        FC::Stop(scene);
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        EXPECT_LT(glm::distance(GameEye(scene), shown.Position), 15.0f);
+    }
+
     // F10 (#2347) before it, during it and after it.
     TEST(KestrelFollowCamera, TheInterfaceHidesAndComesBackWhileItFollows)
     {
@@ -849,6 +979,29 @@ namespace Kestrel::Tests
         EXPECT_FALSE(shown());
         play(60);
         EXPECT_EQ(scene->GetPresentationOverride(), nullptr);
+
+        // With a tool in hand the key does nothing.
+        chooseGuest();
+        EXPECT_TRUE(shown());
+        {
+            MonoMethod* plan = checks.GetMethod("PlanHut", 4);
+            ASSERT_NE(plan, nullptr);
+            const glm::vec3 place = scene->RebasedToAbsolute(glm::vec3(DrawnMember(*scene, guest->Id)->Transform[3]));
+            f32 x = place.x + 40.0f, y = place.y, z = place.z, metres = 200.0f;
+            void* arguments[4] = { &x, &y, &z, &metres };
+            bool threw = false;
+            (void)checks.InvokeMethod(nullptr, plan, arguments, &threw);
+            ASSERT_FALSE(threw);
+            play(4);
+        }
+        press(Key::C);
+        EXPECT_EQ(FC::Followed(*scene).What, FC::Kind::Nobody) << "a tool is in hand";
+        press(Key::Escape);
+        chooseGuest();
+        press(Key::C);
+        EXPECT_EQ(FC::Followed(*scene), *guest) << "the control: put away, it follows again";
+        press(Key::Escape);
+        play(60);
 
         // Esc puts the card away as well.
         chooseGuest();

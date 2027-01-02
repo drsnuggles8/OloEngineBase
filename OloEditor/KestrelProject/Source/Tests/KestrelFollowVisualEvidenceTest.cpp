@@ -238,6 +238,51 @@ namespace Kestrel::Tests
         draw(60);
         capture("Ended");
         hidden.Show();
+
+        // A click on a station with its queue opens the lift, whoever stands before it. With the Guests overlay on, so
+        // does one on the people of the queue.
+        const auto shown = [&](const char* widget)
+        { return scene.FindEntityByName(widget).GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x < 50'000.0f; };
+        const auto clickOn = [&](const glm::vec3& place)
+        {
+            SyntheticInput::Reset();
+            ASSERT_TRUE(StrategyCameraDriver::LookFrom(scene, scene.GetPrimaryCameraEntity().GetUUID(), resort.Camera().GetRig().GetSettings(),
+                                                       scene.AbsoluteToRebased(place), 0.4f, 0.7f, 150.0f));
+            draw(60);
+            const auto there = PixelOf(scene, place);
+            ASSERT_TRUE(there);
+            click(*there);
+            draw(10);
+        };
+        const auto inQueue = [&]() -> std::optional<FC::Target>
+        {
+            return FindDrawnGuest(scene, [&](const Guests::Guest& each)
+                                  { return each.Act == Guests::Activity::WithLift && !RideOf(scene, { FC::Kind::Person, 0, each.Id & ~Lifts::kGuestRiderBit }); });
+        };
+        resort.SetSpeed(1);
+        for (u32 i = 0; i < 6'000 && !inQueue(); ++i)
+            resort.Frame();
+        const auto waits = inQueue();
+        ASSERT_TRUE(waits) << "nobody queues";
+        resort.SetSpeed(0);
+        draw(4);
+        const u64 lift = GuestCrowd::GuestShown(scene, Lifts::kGuestRiderBit | waits->Id)->Where;
+        const auto& lines = *GuestCrowd::LiftFrame(scene);
+        const glm::vec3 station = lines.Lines.at(lines.Records.at(lift)).Stations[0].Origin;
+        const auto placeOf = [&]
+        { return scene.RebasedToAbsolute(glm::vec3(DrawnMember(scene, waits->Id)->Transform[3])) + glm::vec3(0.0f, 0.9f, 0.0f); };
+        EXPECT_FALSE(shown("Lift Panel")) << "control";
+        ASSERT_NO_FATAL_FAILURE(clickOn(station + glm::vec3(0.0f, 1.5f, 0.0f)));
+        capture("StationClicked");
+        EXPECT_TRUE(shown("Lift Panel"));
+        EXPECT_FALSE(shown("Follow Card"));
+        click({ 960.0f, 200.0f });
+        click(middleOf("Dock Guests"));
+        draw(30);
+        ASSERT_NO_FATAL_FAILURE(clickOn(placeOf()));
+        capture("QueueClicked");
+        EXPECT_TRUE(shown("Lift Panel")) << "the queue's mark";
+        EXPECT_FALSE(shown("Follow Card"));
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

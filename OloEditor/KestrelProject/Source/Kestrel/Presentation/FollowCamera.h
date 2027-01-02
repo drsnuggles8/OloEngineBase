@@ -29,7 +29,7 @@ namespace Kestrel::FollowCamera
     enum class Kind : u32
     {
         Nobody,
-        Person,  // Id: the crowd's StableID (GuestCrowd::Members)
+        Person,  // Id: the crowd's StableID (GuestCrowd::Members); Place: of a patroller, which crew it is in
         Carrier, // Id: the lift's construction record, Place: the grip
         Coach,   // Id: its run, Place: in the convoy
     };
@@ -56,6 +56,8 @@ namespace Kestrel::FollowCamera
     void Stop(OloEngine::Scene& scene);
     // The same at once, with the game's camera entity already there: for a mode that begins from it.
     void Cut(OloEngine::Scene& scene);
+    // The same in every other scene: another game begins, or (null) the last one closes.
+    void CutAllBut(const OloEngine::Scene* scene);
     void Show(OloEngine::Scene& scene, Follow::View view);
 
     // Whom it follows; nobody while it does not.

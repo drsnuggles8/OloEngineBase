@@ -139,7 +139,7 @@ namespace Kestrel::Follow
         [[nodiscard]] f32 PitchOverGround(const glm::vec3& place, f32 yaw, f32 pitch, f32 distance, const Around& around) const;
         // How much of the way back from the place is free of trees and walls, metres.
         [[nodiscard]] f32 FreeBehind(const glm::vec3& place, const glm::vec3& back, f32 distance, const Around& around) const;
-        // The lowest the camera may be at a place; `overAll`: over trees and houses too.
+        // The lowest the camera may be at a place; `overAll`: with room round trees and houses, not only out of them.
         [[nodiscard]] static std::optional<f32> Floor(const glm::vec3& at, const Around& around, bool overAll);
 
         Subject m_Subject;

@@ -15,6 +15,7 @@
 
 #include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
 #include "OloEngine/Math/Math.h"
+#include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -32,8 +33,10 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <memory>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 namespace Kestrel::FollowCamera
 {
@@ -58,7 +61,9 @@ namespace Kestrel::FollowCamera
         constexpr f32 kGoMetresPerSecond = 300.0f;
         constexpr f32 kBackSeconds = 0.45f;
         // What the strategy camera looks at afterwards.
-        constexpr f32 kBackNearest = 20.0f;
+        constexpr f32 kBackNearest = 20.0f, kBackAnywhere = 60.0f;
+        constexpr f32 kBackOverGround = 2.5f;
+        constexpr f32 kGamePitchLeast = 0.262f;
         constexpr f32 kBackPitchLeast = 0.42f, kBackPitchMost = 1.48f;
         // Staff whom nobody draws for so long have gone: an instructor after the last lesson.
         constexpr f32 kStaffGoneSeconds = 10.0f;
@@ -69,7 +74,10 @@ namespace Kestrel::FollowCamera
 
         struct Session
         {
-            Scene* On = nullptr;
+            explicit Session(Scene& scene) : On(&scene), Lives(&scene) {}
+
+            const Scene* On;
+            WeakRef<Scene> Lives;
             Target Whom;
             Follow::Rig Camera;
             Pose From;            // what was shown before
@@ -87,7 +95,17 @@ namespace Kestrel::FollowCamera
             TArray<Follow::Box> Boxes;
             TArray<glm::vec3> Heads;
         };
-        Session s_Session;
+        // One for each scene where the camera follows somebody, and none outlives its scene.
+        std::vector<std::unique_ptr<Session>> s_Sessions;
+
+        [[nodiscard]] Session* SessionOf(const Scene& scene)
+        {
+            std::erase_if(s_Sessions, [](const auto& session)
+                          { return !session->Lives.IsValid(); });
+            const auto found = std::ranges::find(s_Sessions, &scene, [](const auto& session)
+                                                 { return session->On; });
+            return found != s_Sessions.end() ? found->get() : nullptr;
+        }
 
         enum class Presence : u8
         {
@@ -130,15 +148,31 @@ namespace Kestrel::FollowCamera
             return member;
         }
 
+        [[nodiscard]] bool IsPatroller(const u64 member)
+        {
+            return (member & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember;
+        }
+
+        // A patroller is known by the place in the crew, which means somebody else once the crew has changed.
+        [[nodiscard]] u32 CrewNow(const Scene& scene)
+        {
+            const auto* patrol = Patrol::Find(scene);
+            return patrol ? static_cast<u32>((Clock::Now(scene) / kSecondsPerDay) << 8u) | static_cast<u32>(patrol->Crew.Num() & 0xFF) : 0u;
+        }
+
         // And the other way round: whoever came on a call is followed when it is over.
         [[nodiscard]] Target Lasting(const Scene& scene, Target target)
         {
-            if (target.What != Kind::Person || (target.Id & GuestCrowd::kHelperMember) != GuestCrowd::kRescuerMember)
+            if (target.What != Kind::Person)
+                return target;
+            if (IsPatroller(target.Id) && target.Place == 0)
+                target.Place = CrewNow(scene);
+            if ((target.Id & GuestCrowd::kHelperMember) != GuestCrowd::kRescuerMember)
                 return target;
             const auto* patrol = Patrol::Find(scene);
             const auto* task = patrol ? Patrol::FindTask(*patrol, target.Id & ~GuestCrowd::kRescuerMember) : nullptr;
             if (task && task->Patroller != 0)
-                target.Id = GuestCrowd::kPatrolMember | (task->Patroller - 1ull);
+                target = { Kind::Person, CrewNow(scene), GuestCrowd::kPatrolMember | (task->Patroller - 1ull) };
             return target;
         }
 
@@ -149,15 +183,33 @@ namespace Kestrel::FollowCamera
             return length > 1.0e-4f ? flat / length : glm::vec3(0.0f, 0.0f, 1.0f);
         }
 
-        [[nodiscard]] Found FindPerson(const Scene& scene, const u64 followed)
+        // Somebody at work whom nobody draws now: whether they are still there at all.
+        [[nodiscard]] Presence StaffUnseen(const Scene& scene, const u64 member)
         {
+            if ((member & GuestCrowd::kHelperMember) == GuestCrowd::kHelperMember)
+                return Presence::Gone; // with the sled
+            if ((member & GuestCrowd::kRescuerMember) == GuestCrowd::kAttendantIds)
+            {
+                const auto* lifts = Lifts::Find(scene);
+                const bool attends = lifts && std::ranges::any_of(lifts->Operated, [&](const Lifts::Lift& lift)
+                                                                  { return (lift.Id & GuestCrowd::kStaffSerial) == (member & GuestCrowd::kStaffSerial); });
+                return attends ? Presence::Inside : Presence::Gone;
+            }
+            return PeopleAt::Describe(scene, member).empty() ? Presence::Gone : Presence::Inside;
+        }
+
+        [[nodiscard]] Found FindPerson(const Scene& scene, const Target& target)
+        {
+            const u64 followed = target.Id;
+            if (IsPatroller(followed) && target.Place != 0 && target.Place != CrewNow(scene))
+                return {};
             const u64 id = DrawnAs(scene, followed);
             const bool isGuest = id < GuestCrowd::kAttendantIds;
             const InstanceData* member = MemberOf(scene, id);
             if (!member)
             {
                 if (!isGuest)
-                    return { PeopleAt::Describe(scene, followed).empty() ? Presence::Gone : Presence::Inside, {} };
+                    return { StaffUnseen(scene, followed), {} };
                 const auto* guest = GuestCrowd::GuestShown(scene, Lifts::kGuestRiderBit | id);
                 const bool gone = !guest || guest->Act == Guests::Activity::Departed ||
                                   (guest->Act == Guests::Activity::Travelling && guest->About != Guests::Errand::Skis);
@@ -251,7 +303,7 @@ namespace Kestrel::FollowCamera
             switch (target.What)
             {
                 case Kind::Person:
-                    return FindPerson(scene, target.Id);
+                    return FindPerson(scene, target);
                 case Kind::Carrier:
                     return FindCarrier(scene, target);
                 case Kind::Coach:
@@ -372,7 +424,8 @@ namespace Kestrel::FollowCamera
             look.VerticalFovRadians = lens.GetPerspectiveVerticalFOV();
             look.NearClip = lens.GetPerspectiveNearClip();
             look.FarClip = lens.GetPerspectiveFarClip();
-            s_Session.ShownLast = pose;
+            if (auto* session = SessionOf(scene))
+                session->ShownLast = pose;
             return scene.SetPresentationOverride(std::move(look));
         }
 
@@ -392,9 +445,11 @@ namespace Kestrel::FollowCamera
             (void)scene.SetPresentationOverride(std::move(look));
         }
 
-        [[nodiscard]] bool IsOn(const Scene& scene)
+        // While it follows somebody, not on the way back.
+        [[nodiscard]] Session* Following(const Scene& scene)
         {
-            return s_Session.On == &scene && s_Session.Whom.What != Kind::Nobody;
+            auto* session = SessionOf(scene);
+            return session && session->Whom.What != Kind::Nobody ? session : nullptr;
         }
 
         // Somebody else may have put the camera elsewhere (a message, a loaded game): then that view counts.
@@ -404,24 +459,56 @@ namespace Kestrel::FollowCamera
             return driver && driver->IsLent();
         }
 
-        void Forget()
+        void Forget(const Scene& scene)
         {
-            s_Session = Session{};
+            std::erase_if(s_Sessions, [&](const auto& session)
+                          { return !session->Lives.IsValid() || session->On == &scene; });
+        }
+
+        // Nothing of the ground is between the place and a camera so far behind it.
+        [[nodiscard]] bool SeesOverGround(const Scene& scene, const glm::vec3& place, const Pose& pose, const f32 distance)
+        {
+            constexpr i32 kSamples = 8;
+            for (i32 i = 1; i <= kSamples; ++i)
+            {
+                const glm::vec3 at = place - pose.Forward() * (distance * static_cast<f32>(i) / static_cast<f32>(kSamples));
+                const auto ground = Construction::GroundHeight(scene, { at.x, at.z });
+                if (ground && at.y < *ground + (i == kSamples ? kBackOverGround : 0.3f))
+                    return false;
+            }
+            return true;
         }
 
         // The player's camera, from what is shown now. It does not come as near as this one, so it draws back from
         // whoever was followed and they stay in the picture.
-        void HandBack(Scene& scene)
+        void HandBack(Scene& scene, const Session& session)
         {
             auto* driver = StrategyCameraDriver::Find(scene);
             if (!driver)
                 return;
-            Pose pose = s_Session.ShownLast;
-            pose.Pitch = std::clamp(pose.Pitch, kBackPitchLeast, kBackPitchMost);
-            const glm::vec3 place = s_Session.Camera.Place();
-            const f32 distance = glm::distance(pose.Position, place);
+            Pose pose = session.ShownLast;
             const auto& limits = driver->GetRig().GetSettings();
-            (void)driver->TakeBack(scene.AbsoluteToRebased(place), pose.Yaw, pose.Pitch, std::clamp(distance, std::max(kBackNearest, limits.MinDistance), limits.MaxDistance));
+            const auto within = [&](const f32 metres)
+            { return std::clamp(metres, std::max(kBackNearest, limits.MinDistance), limits.MaxDistance); };
+            glm::vec3 place = session.Camera.Place();
+            f32 distance = within(glm::distance(pose.Position, place));
+            if (session.Going < session.GoesFor && distance > 1.5f * kBackNearest)
+            {
+                // Still on the way to them it looks somewhere else, and stays there.
+                pose.Pitch = std::clamp(pose.Pitch, kGamePitchLeast, kBackPitchMost);
+                const glm::vec3 way = pose.Forward();
+                auto* physics = scene.GetPhysicsScene();
+                const auto hit = physics ? QueryStrategyRay(*physics, scene.AbsoluteToRebased(pose.Position), way) : std::nullopt;
+                distance = within(hit && std::isfinite(*hit) ? *hit : kBackAnywhere);
+                place = pose.Position + way * distance;
+            }
+            else
+            {
+                pose.Pitch = std::clamp(pose.Pitch, kBackPitchLeast, kBackPitchMost);
+                while (pose.Pitch < kBackPitchMost && !SeesOverGround(scene, place, pose, distance))
+                    pose.Pitch = std::min(pose.Pitch + 0.07f, kBackPitchMost);
+            }
+            (void)driver->TakeBack(scene.AbsoluteToRebased(place), pose.Yaw, pose.Pitch, distance);
         }
 
         [[nodiscard]] bool MovesTheCamera(const StrategyCameraIntent& intent)
@@ -435,9 +522,8 @@ namespace Kestrel::FollowCamera
             return std::clamp(glm::distance(from, to) / kGoMetresPerSecond, kGoSeconds, kGoSecondsMost);
         }
 
-        void StepBack(Scene& scene, const f32 seconds)
+        void StepBack(Scene& scene, Session& session, const f32 seconds)
         {
-            auto& session = s_Session;
             session.Going += seconds;
             const f32 share = glm::smoothstep(0.0f, 1.0f, session.Going / kBackSeconds);
             const auto game = GamePose(scene);
@@ -445,7 +531,7 @@ namespace Kestrel::FollowCamera
             if (share < 1.0f && game && driver && !driver->IsLent() && Draw(scene, Between(session.From, *game, share)))
                 return;
             DrawTheGames(scene);
-            Forget();
+            Forget(scene);
         }
     } // namespace
 
@@ -511,7 +597,12 @@ namespace Kestrel::FollowCamera
         switch (target.What)
         {
             case Kind::Person:
-                return Find(scene, target).Is == Presence::Gone ? std::string() : PeopleAt::Describe(scene, DrawnAs(scene, target.Id));
+            {
+                const auto is = Find(scene, target).Is;
+                // Somebody at work is only there while one sees them: the last lesson is over.
+                const bool left = is == Presence::Inside && target.Id >= GuestCrowd::kAttendantIds && !IsPatroller(target.Id);
+                return is == Presence::Gone || left ? std::string() : PeopleAt::Describe(scene, DrawnAs(scene, target.Id));
+            }
             case Kind::Carrier:
             {
                 const auto* line = LineOf(scene, target);
@@ -545,18 +636,17 @@ namespace Kestrel::FollowCamera
     {
         auto* driver = StrategyCameraDriver::Find(scene);
         const auto* shown = scene.GetPresentationOverride();
-        const bool ours = s_Session.On == &scene;
+        const auto* before = SessionOf(scene);
         // Picture mode has the camera.
-        if (!driver || (shown && shown->OwnView && !ours))
+        if (!driver || (shown && shown->OwnView && !before))
             return false;
         const Target target = Lasting(scene, whom);
         const Found found = Find(scene, target);
-        const auto from = ours && shown && shown->OwnView ? std::optional(s_Session.ShownLast) : GamePose(scene);
+        const auto from = before && shown && shown->OwnView ? std::optional(before->ShownLast) : GamePose(scene);
         if (found.Is != Presence::Seen || !from)
             return false;
-        Forget();
-        auto& session = s_Session;
-        session.On = &scene;
+        Forget(scene);
+        auto& session = *s_Sessions.emplace_back(std::make_unique<Session>(scene));
         session.Whom = target;
         session.From = session.ShownLast = *from;
         session.GoesFor = GoesFor(from->Position, found.As.At);
@@ -568,25 +658,25 @@ namespace Kestrel::FollowCamera
 
     void Stop(Scene& scene)
     {
-        if (!IsOn(scene))
+        auto* session = Following(scene);
+        if (!session)
             return;
         if (IsStillOurs(scene))
-            HandBack(scene);
-        auto& session = s_Session;
-        session.Whom = {};
-        session.Leaving = true;
-        session.From = session.ShownLast;
-        session.Going = 0.0f;
+            HandBack(scene, *session);
+        session->Whom = {};
+        session->Leaving = true;
+        session->From = session->ShownLast;
+        session->Going = 0.0f;
     }
 
     void Cut(Scene& scene)
     {
-        if (s_Session.On != &scene)
+        if (!SessionOf(scene))
             return;
-        if (IsOn(scene) && IsStillOurs(scene))
+        if (const auto* session = Following(scene); session && IsStillOurs(scene))
         {
-            const Pose pose = s_Session.ShownLast;
-            HandBack(scene);
+            const Pose pose = session->ShownLast;
+            HandBack(scene, *session);
             if (Entity eye = scene.GetPrimaryCameraEntity(); eye && !eye.GetParent())
             {
                 auto& transform = eye.GetComponent<TransformComponent>();
@@ -595,40 +685,55 @@ namespace Kestrel::FollowCamera
             }
         }
         DrawTheGames(scene);
-        Forget();
+        Forget(scene);
+    }
+
+    void CutAllBut(const Scene* scene)
+    {
+        std::vector<Ref<Scene>> others;
+        for (const auto& session : s_Sessions)
+        {
+            if (session->Lives.IsValid() && session->On != scene)
+                others.push_back(session->Lives.Lock());
+        }
+        for (auto& other : others)
+            Cut(*other);
     }
 
     void Show(Scene& scene, const View view)
     {
-        if (IsOn(scene))
-            s_Session.Camera.Show(view);
+        if (auto* session = Following(scene))
+            session->Camera.Show(view);
     }
 
     Target Followed(const Scene& scene)
     {
-        return IsOn(scene) ? s_Session.Whom : Target{};
+        const auto* session = Following(scene);
+        return session ? session->Whom : Target{};
     }
 
     View Shown(const Scene& scene)
     {
-        return IsOn(scene) ? s_Session.Camera.Shown() : View::Behind;
+        const auto* session = Following(scene);
+        return session ? session->Camera.Shown() : View::Behind;
     }
 
     void PresentFrame(Scene& scene, const f32 frameSeconds)
     {
-        auto& session = s_Session;
-        if (session.On != &scene || !std::isfinite(frameSeconds) || frameSeconds <= 0.0f)
+        auto* own = SessionOf(scene);
+        if (!own || !std::isfinite(frameSeconds) || frameSeconds <= 0.0f)
             return;
+        auto& session = *own;
         const f32 seconds = std::min(frameSeconds, 0.1f);
         if (session.Leaving)
         {
-            StepBack(scene, seconds);
+            StepBack(scene, session, seconds);
             return;
         }
         if (!IsStillOurs(scene))
         {
             DrawTheGames(scene);
-            Forget();
+            Forget(scene);
             return;
         }
         // The pause menu: nothing moves.
@@ -644,7 +749,7 @@ namespace Kestrel::FollowCamera
         if (found.Is == Presence::Gone || session.Unseen > kStaffGoneSeconds || MovesTheCamera(intent))
         {
             Stop(scene);
-            StepBack(scene, 0.0f);
+            StepBack(scene, session, 0.0f);
             return;
         }
 
@@ -680,7 +785,7 @@ namespace Kestrel::FollowCamera
         {
             OLO_ERROR("[Kestrel] The view that follows somebody cannot be drawn");
             Stop(scene);
-            StepBack(scene, kBackSeconds);
+            StepBack(scene, session, kBackSeconds);
         }
     }
 

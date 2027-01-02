@@ -47,7 +47,8 @@ namespace Kestrel::Follow
         constexpr f32 kWallRoom = 0.6f;
         // Of the way back from them, up to kWallRoom: a post they pass within reach does not shut the camera in.
         constexpr f32 kRoomGrows = 0.25f;
-        constexpr f32 kTightest = 0.5f;
+        constexpr f32 kTightest = 0.1f; // a wall right behind them: straight up, not back into it
+        constexpr f32 kEyesOverGround = 0.5f;
         constexpr f32 kOverHead = 2.6f;
         constexpr f32 kInDoorway = -0.3f;
         // Further than this a tree or a house does not fill the view, and the camera rises over it.
@@ -202,17 +203,16 @@ namespace Kestrel::Follow
             if (x * x + z * z < kHeadReach * kHeadReach && at.y > feet.y - 0.5f && at.y < feet.y + kHeadTop + kClearMetres)
                 over(feet.y + kHeadTop + 0.3f);
         }
-        // Nearby the distance keeps clear of these (FreeBehind).
-        if (!overAll)
-            return floor;
+        // Nearby the distance keeps clear of these (FreeBehind), and the camera rises only out of what it would be in.
+        const f32 room = overAll ? kWallRoom : 0.0f;
         for (const Box& box : around.Boxes)
         {
-            if (Inside(box, at, kWallRoom))
+            if (Inside(box, at, room))
                 over(box.Centre.y + box.Half.y + kWallRoom);
         }
         for (const Cone& tree : around.Trees)
         {
-            if (Inside(tree, at, kWallRoom))
+            if (Inside(tree, at, room))
                 over(tree.Foot.y + tree.Height + kWallRoom);
         }
         return floor;
@@ -324,7 +324,8 @@ namespace Kestrel::Follow
         Pose pose;
         // The eyes are ahead of them wherever the player looks: turned round one does not look out of a neck.
         const glm::vec3 ahead = DirectionOf(m_FaceYaw + m_EyesTurn.x, 0.0f);
-        pose.Position = m_Subject.At + m_Behind + glm::vec3(0.0f, m_Eyes.y, 0.0f) + ahead * m_Eyes.x + glm::vec3(ahead.z, 0.0f, -ahead.x) * m_Aside;
+        // Not m_Behind: a little behind the face is in the head.
+        pose.Position = m_Subject.At + glm::vec3(0.0f, m_Eyes.y, 0.0f) + ahead * m_Eyes.x + glm::vec3(ahead.z, 0.0f, -ahead.x) * m_Aside;
         pose.Yaw = m_FaceYaw + m_EyesTurn.x;
         pose.Pitch = std::clamp(0.1f - 0.8f * m_Slope * std::cos(m_EyesTurn.x) + m_EyesTurn.y, -1.4f, 1.4f);
         return pose;
@@ -347,6 +348,9 @@ namespace Kestrel::Follow
         m_Pose = Between(behind, FromTheEyes(), share);
         // Over the head, not through it, which is a hand's breadth from where the eyes are.
         m_Pose.Position.y += 2.2f * std::sqrt(share * (1.0f - share));
+        // A bar may hang lower than somebody stands.
+        if (const auto ground = around.Ground ? around.Ground({ m_Pose.Position.x, m_Pose.Position.z }) : std::nullopt; ground && std::isfinite(*ground))
+            m_Pose.Position.y = std::max(m_Pose.Position.y, *ground + kEyesOverGround);
         return m_Pose;
     }
 } // namespace Kestrel::Follow
