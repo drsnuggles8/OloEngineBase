@@ -153,11 +153,13 @@ namespace Kestrel::FollowCamera
             return (member & GuestCrowd::kRescuerMember) == GuestCrowd::kPatrolMember;
         }
 
-        // A patroller is known by the place in the crew, which means somebody else once the crew has changed.
-        [[nodiscard]] u32 CrewNow(const Scene& scene)
+        // A patroller is drawn by the place in the crew, which means somebody else once one before them has gone.
+        // 0: nobody has that place.
+        [[nodiscard]] u32 CrewNumber(const Scene& scene, const u64 member)
         {
             const auto* patrol = Patrol::Find(scene);
-            return patrol ? static_cast<u32>((Clock::Now(scene) / kSecondsPerDay) << 8u) | static_cast<u32>(patrol->Crew.Num() & 0xFF) : 0u;
+            const auto place = static_cast<i32>(member & ~GuestCrowd::kPatrolMember);
+            return patrol && patrol->CrewNumbers.IsValidIndex(place) ? patrol->CrewNumbers[place] : 0u;
         }
 
         // And the other way round: whoever came on a call is followed when it is over.
@@ -166,13 +168,16 @@ namespace Kestrel::FollowCamera
             if (target.What != Kind::Person)
                 return target;
             if (IsPatroller(target.Id) && target.Place == 0)
-                target.Place = CrewNow(scene);
+                target.Place = CrewNumber(scene, target.Id);
             if ((target.Id & GuestCrowd::kHelperMember) != GuestCrowd::kRescuerMember)
                 return target;
             const auto* patrol = Patrol::Find(scene);
             const auto* task = patrol ? Patrol::FindTask(*patrol, target.Id & ~GuestCrowd::kRescuerMember) : nullptr;
             if (task && task->Patroller != 0)
-                target = { Kind::Person, CrewNow(scene), GuestCrowd::kPatrolMember | (task->Patroller - 1ull) };
+            {
+                const u64 member = GuestCrowd::kPatrolMember | (task->Patroller - 1ull);
+                target = { Kind::Person, CrewNumber(scene, member), member };
+            }
             return target;
         }
 
@@ -201,7 +206,7 @@ namespace Kestrel::FollowCamera
         [[nodiscard]] Found FindPerson(const Scene& scene, const Target& target)
         {
             const u64 followed = target.Id;
-            if (IsPatroller(followed) && target.Place != 0 && target.Place != CrewNow(scene))
+            if (IsPatroller(followed) && target.Place != 0 && target.Place != CrewNumber(scene, followed))
                 return {};
             const u64 id = DrawnAs(scene, followed);
             const bool isGuest = id < GuestCrowd::kAttendantIds;
@@ -352,13 +357,8 @@ namespace Kestrel::FollowCamera
             }
         }
 
-        void CollectTrees(const Scene& scene, const KestrelConstructionComponent& site, Session& session, const glm::vec3& whom)
+        void CollectTrees(const Scene& scene, const KestrelConstructionComponent& site, Session& session, const glm::vec3& around, const f32 reach)
         {
-            // Near them, all that can stand between; from far away, what the camera itself would meet.
-            const f32 distance = session.Camera.Distance();
-            const bool isNear = distance < 50.0f;
-            const glm::vec3 around = isNear ? whom : session.Camera.Get().Position;
-            const f32 reach = kTreesAround + (isNear ? distance : 0.0f);
             const glm::vec2 at(around.x, around.z);
             if (glm::distance(at, session.TreesAt) < kTreesMoved && reach <= session.TreesReach && site.Revision == session.TreesRevision)
                 return;
@@ -390,14 +390,14 @@ namespace Kestrel::FollowCamera
             }
         }
 
-        // Calls `use` once with all of it, near `whom` and near the camera.
-        void WithAround(const Scene& scene, Session& session, const glm::vec3& whom, const std::function<void(const Follow::Around&)>& use)
+        // Calls `use` once with all of it, the trees as far as `reach` from `middle`.
+        void WithAround(const Scene& scene, Session& session, const glm::vec3& middle, const f32 reach, const std::function<void(const Follow::Around&)>& use)
         {
             bool used = false;
             if (const auto* site = Construction::Find(scene))
             {
                 CollectBoxes(scene, *site, session.Boxes);
-                CollectTrees(scene, *site, session, whom);
+                CollectTrees(scene, *site, session, middle, reach);
                 CollectHeads(scene, session.Whom, session.Camera.Get().Position, session.Heads);
                 const auto* valley = GuestCrowd::ValleyFrame(scene);
                 (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& ground)
@@ -509,7 +509,7 @@ namespace Kestrel::FollowCamera
 
         // The player's camera, from what is shown now. It does not come as near as this one, so it draws back from
         // whoever was followed and they stay in the picture.
-        void HandBack(Scene& scene, const Session& session)
+        void HandBack(Scene& scene, Session& session)
         {
             auto* driver = StrategyCameraDriver::Find(scene);
             if (!driver)
@@ -518,6 +518,15 @@ namespace Kestrel::FollowCamera
             const auto& limits = driver->GetRig().GetSettings();
             const auto within = [&](const f32 metres)
             { return std::clamp(metres, std::max(kBackNearest, limits.MinDistance), limits.MaxDistance); };
+            const auto clearOf = [&](const glm::vec3& at)
+            {
+                glm::vec3 clear = at;
+                WithAround(scene, session, at, kTreesAround, [&](const Follow::Around& around)
+                           { clear = Follow::ClearOf(at, around); });
+                return clear;
+            };
+            const auto isFree = [&](const glm::vec3& at)
+            { return !(clearOf(at).y > at.y); };
             glm::vec3 place = session.Camera.Place();
             f32 distance = within(glm::distance(pose.Position, place));
             if (session.Going < session.GoesFor && distance > 1.5f * kBackNearest)
@@ -533,9 +542,12 @@ namespace Kestrel::FollowCamera
             else
             {
                 pose.Pitch = std::clamp(pose.Pitch, kBackPitchLeast, kBackPitchMost);
-                while (pose.Pitch < kBackPitchMost && !SeesOverGround(scene, place, pose, distance))
+                while (pose.Pitch < kBackPitchMost && !(SeesOverGround(scene, place, pose, distance) && isFree(place - pose.Forward() * distance)))
                     pose.Pitch = std::min(pose.Pitch + 0.07f, kBackPitchMost);
             }
+            // Whatever is still in the way there, it goes above.
+            const glm::vec3 eye = place - pose.Forward() * distance;
+            place.y += clearOf(eye).y - eye.y;
             (void)driver->TakeBack(scene.AbsoluteToRebased(place), pose.Yaw, pose.Pitch, distance);
         }
 
@@ -559,7 +571,7 @@ namespace Kestrel::FollowCamera
             if (share < 1.0f && game && driver && !driver->IsLent())
             {
                 Pose shown = Between(session.From, *game, share);
-                WithAround(scene, session, session.Camera.Place(), [&](const Follow::Around& around)
+                WithAround(scene, session, shown.Position, kTreesAround, [&](const Follow::Around& around)
                            { shown.Position = Follow::ClearOf(shown.Position, around); });
                 if (Draw(scene, shown))
                     return;
@@ -705,7 +717,7 @@ namespace Kestrel::FollowCamera
 
     void Cut(Scene& scene)
     {
-        const auto* session = SessionOf(scene);
+        auto* session = SessionOf(scene);
         if (!session)
             return;
         // Also on the way back: what is shown then is not yet the game's own view.
@@ -796,7 +808,10 @@ namespace Kestrel::FollowCamera
         session.Going = std::min(session.Going + seconds, session.GoesFor);
         const f32 share = glm::smoothstep(0.0f, 1.0f, session.Going / session.GoesFor);
         Pose shown;
-        WithAround(scene, session, seen ? seen->At : session.Camera.Get().Position, [&](const Follow::Around& around)
+        // The trees near them, all that can stand between; from far away, what the camera itself would meet.
+        const f32 distance = session.Camera.Distance();
+        const bool isNear = seen && distance < 50.0f;
+        WithAround(scene, session, isNear ? seen->At : session.Camera.Get().Position, kTreesAround + (distance < 50.0f ? distance : 0.0f), [&](const Follow::Around& around)
                    {
             shown = session.Camera.Step(seconds, seen, hands, around);
             if (share < 1.0f)

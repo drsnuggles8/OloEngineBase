@@ -174,6 +174,8 @@ namespace Kestrel::Patrol
                 if (patrol.Crew[i].Does != Duty::Idle && patrol.Crew[i].Does != Duty::Moving)
                     continue;
                 patrol.Crew.RemoveAt(i);
+                if (patrol.CrewNumbers.IsValidIndex(i))
+                    patrol.CrewNumbers.RemoveAt(i);
                 watch.PaidSeconds += std::clamp(now, watch.PaidFrom, watch.PaidTo) - watch.PaidFrom;
                 // Calls name their patroller by its position.
                 for (Task& task : patrol.Tasks)
@@ -193,6 +195,8 @@ namespace Kestrel::Patrol
             Dismiss(watch, at);
             while (patrol.Crew.Num() < watch.Wanted)
                 patrol.Crew.Add(Patroller{ patrol.Ways.Base, at, at });
+            while (patrol.CrewNumbers.Num() < patrol.Crew.Num())
+                patrol.CrewNumbers.Add(++patrol.LastCrewNumber);
             if (watch.OnShift && patrol.Ways.PostedCrew != static_cast<u32>(watch.Wanted))
                 PlacePosts(watch.World, patrol.Ways, static_cast<u32>(watch.Wanted));
         }
@@ -557,6 +561,7 @@ namespace Kestrel::Patrol
             }
             patrol->Tasks.SetNum(kept, EAllowShrinking::No);
             patrol->Crew.Reset();
+            patrol->CrewNumbers.Reset();
             for (RunSweep& run : patrol->Runs)
             {
                 if (run.State == SweepState::Closed)

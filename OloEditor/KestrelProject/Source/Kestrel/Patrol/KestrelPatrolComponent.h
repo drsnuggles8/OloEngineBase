@@ -238,6 +238,11 @@ namespace Kestrel
         // routing tables rebuild on it.
         OLO_SERIALIZE(Skip)
         u64 SweepRevision = 0;
+        // Each of the crew by a number nobody else has had since the scene began, place for place.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<u32> CrewNumbers;
+        OLO_SERIALIZE(Skip)
+        u32 LastCrewNumber = 0;
         OLO_SERIALIZE(Skip)
         u64 Revision = 0;
         OLO_SERIALIZE(Skip)

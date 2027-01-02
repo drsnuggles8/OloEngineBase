@@ -803,8 +803,23 @@ namespace Kestrel::Tests
             resort.Frame();
         const auto known = FC::Followed(scene);
         ASSERT_EQ(known.Id, patroller->Id);
-        // Whoever is sent home, the numbers of the others may move up.
-        const_cast<KestrelPatrolComponent*>(Patrol::Find(std::as_const(scene)))->Crew.RemoveAt(0);
+        auto& patrol = *const_cast<KestrelPatrolComponent*>(Patrol::Find(std::as_const(scene)));
+        const auto place = static_cast<i32>(known.Id & ~GuestCrowd::kPatrolMember);
+        // Somebody more is hired: nothing changes for the one followed.
+        const i32 crew = patrol.Crew.Num();
+        resort.Apply(Patrol::kSetPatrolCommand, Patrol::SetPatrolCommand{ 0, static_cast<u32>(crew) + 1, 0, 0 });
+        resort.SetSpeed(1);
+        for (u32 i = 0; i < 3'000 && patrol.Crew.Num() == crew; ++i)
+            resort.Frame();
+        resort.SetSpeed(0);
+        for (u32 i = 0; i < 60; ++i)
+            resort.Frame();
+        ASSERT_EQ(patrol.Crew.Num(), crew + 1) << "control: one more";
+        EXPECT_EQ(FC::Followed(scene).Id, known.Id) << "one more does not end it";
+        // That one goes home, and the next moves up to the same place.
+        patrol.Crew.RemoveAt(place);
+        patrol.CrewNumbers.RemoveAt(place);
+        ASSERT_TRUE(patrol.Crew.IsValidIndex(place));
         for (u32 i = 0; i < 60; ++i)
             resort.Frame();
         EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
@@ -832,6 +847,39 @@ namespace Kestrel::Tests
             resort.Frame();
         EXPECT_TRUE(FC::Describe(scene, *attendant).empty());
         EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
+    }
+
+    // A house stands where the player's camera would come back to.
+    TEST(KestrelFollowCamera, ThePlayersCameraComesBackOutsideAHouse)
+    {
+        FollowResort resort;
+        auto& scene = *resort.Valley;
+        resort.SetSpeed(0);
+        resort.Frame();
+        const auto guest = FindDrawnGuest(scene, IsSkiing);
+        ASSERT_TRUE(guest);
+        const auto endsAt = [&](const std::optional<Construction::Record>& house)
+        {
+            EXPECT_TRUE(FC::Start(scene, *guest));
+            for (u32 i = 0; i < 180; ++i)
+                resort.Frame();
+            auto& records = const_cast<KestrelConstructionComponent*>(Construction::Find(std::as_const(scene)))->Records;
+            if (house)
+                records.Add(*house);
+            FC::Stop(scene);
+            if (house)
+                records.RemoveAt(records.Num() - 1); // only the way back has it to mind
+            for (u32 i = 0; i < 60; ++i)
+                resort.Frame();
+            return GameEye(scene);
+        };
+        const glm::vec3 open = endsAt(std::nullopt);
+        Construction::Record house;
+        house.Kind = Construction::Kind::Building;
+        house.Center = open;
+        house.Size = glm::vec3(8.0f);
+        const glm::vec3 off = glm::abs(endsAt(house) - open);
+        EXPECT_GT(std::max({ off.x, off.y, off.z }), 4.0f) << "inside the house";
     }
 
     // On the way to them the camera still looks somewhere else. Ended there, it stays there.
