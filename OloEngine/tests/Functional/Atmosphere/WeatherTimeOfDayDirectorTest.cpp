@@ -142,6 +142,8 @@ namespace OloEngine::Functional
         scene.LensImpactsEnabled = false;
         scene.WindDriftLimit = 1.5f; // how it is looked at is the scene's too (#2281)
         scene.FallsDownTheScreen = true;
+        scene.SnowFallSpeed = 1.5f;
+        scene.MotionStreaks = true;
         const f32 snowRate = scene.LensImpactRate;
         auto& weather = m_Director.GetComponent<WeatherStateComponent>();
         weather.m_TransitionDuration = 0.1f;
@@ -158,6 +160,8 @@ namespace OloEngine::Functional
             EXPECT_FALSE(precip.LensImpactsEnabled);
             EXPECT_FLOAT_EQ(precip.WindDriftLimit, 1.5f);
             EXPECT_TRUE(precip.FallsDownTheScreen);
+            EXPECT_FLOAT_EQ(precip.SnowFallSpeed, 1.5f);
+            EXPECT_TRUE(precip.MotionStreaks);
             EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().ScreenStreaksEnabled);
             EXPECT_FALSE(Renderer3D::GetPrecipitationSettings().LensImpactsEnabled);
         }

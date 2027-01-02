@@ -6,6 +6,7 @@
 #include "OloEngine/Particle/GPUParticleSystem.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RGBuilder.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
@@ -66,7 +67,8 @@ namespace OloEngine
             f32 NearClip = 0.1f;             // offset 40
             f32 FarClip = 1000.0f;           // offset 44
             glm::vec2 ViewportSize{};        // offset 48 (align 8)
-            f32 Pad1[2]{};                   // offset 56 (pad to 64)
+            f32 StreakSeconds = 0.0f;        // offset 56 (GPU billboards only)
+            f32 Pad1{};                      // offset 60 (pad to 64)
         };
         static_assert(sizeof(ParticleParamsData) == 64, "ParticleParamsData must be 64 bytes for std140");
 
@@ -277,8 +279,12 @@ namespace OloEngine
         {
             auto& block = s_Data.CameraBuffer;
             block = {};
-            block.ViewProjection = viewProjection;
-            block.PrevViewProjection = history != nullptr ? history->PrevViewProjection : viewProjection;
+            // Both feed gl_Position, or are compared with what does, so they go through the
+            // backend's projection seam like the scene's own camera. Without it Vulkan drew every
+            // particle upside down: what fell in the world climbed in the picture.
+            block.ViewProjection = RHI::AdjustProjectionForBackend(viewProjection);
+            block.PrevViewProjection = RHI::AdjustProjectionForBackend(
+                history != nullptr ? history->PrevViewProjection : viewProjection);
             block.JitterUV = history != nullptr ? glm::vec4(0.0f, 0.0f, history->PrevJitterUV) : glm::vec4(0.0f);
             s_Data.CameraUBO->SetData(&block, ShaderBindingLayout::CameraUBO::GetSize());
         }
@@ -399,7 +405,7 @@ namespace OloEngine
     }
 
     // Upload shared particle params UBO and rebind camera + params UBOs
-    static void UploadParticleParams(bool hasTexture)
+    static void UploadParticleParams(bool hasTexture, f32 streakSeconds = 0.0f)
     {
         auto& params = s_Data.ParticleParamsBuffer;
         params.CameraRight = s_Data.CameraRight;
@@ -410,6 +416,7 @@ namespace OloEngine
         params.NearClip = s_Data.SoftParams.NearClip;
         params.FarClip = s_Data.SoftParams.FarClip;
         params.ViewportSize = s_Data.SoftParams.ViewportSize;
+        params.StreakSeconds = streakSeconds;
         s_Data.ParticleParamsUBO->SetData(&params, sizeof(params));
 
         // Re-bind UBOs (ScenePass CommandDispatch may overwrite binding points)
@@ -675,7 +682,8 @@ namespace OloEngine
     }
 
     void ParticleBatchRenderer::RenderGPUBillboards(GPUParticleSystem& gpuSystem,
-                                                    const Ref<Texture2D>& texture)
+                                                    const Ref<Texture2D>& texture,
+                                                    const f32 streakSeconds)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -686,7 +694,7 @@ namespace OloEngine
 
         // Populate ParticleParams UBO
         bool hasTexture = (texture != nullptr);
-        UploadParticleParams(hasTexture);
+        UploadParticleParams(hasTexture, streakSeconds);
 
         // Bind GPU billboard shader -- the OIT variant inside the OIT pass, the
         // same choice every particle draw makes.

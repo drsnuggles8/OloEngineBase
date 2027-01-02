@@ -91,7 +91,7 @@ namespace Kestrel::Snow
         bool Known(const Scene& scene, std::string_view node)
         {
             const auto content = Content::ForScene(scene);
-            return content && Research::StatusOf(*content, Research::Find(scene), node, Research::CurrentYear(scene)) == Research::NodeStatus::Unlocked;
+            return content && Research::StatusOf(*content, Research::Find(scene), node, Research::TechYear(scene)) == Research::NodeStatus::Unlocked;
         }
 
         bool Pay(Scene& scene, const CalendarDate& date, Ledger::ExpenseCategory category, i64 amount)

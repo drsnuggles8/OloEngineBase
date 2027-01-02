@@ -277,6 +277,8 @@ namespace Kestrel
             // A reopened panel does not show last time's outcome.
             if (open && m_Pending == 0)
                 m_Result = "";
+            if (open)
+                ForgetPriceRefusals();
             m_Stale = true;
             m_Visibility.SetShown(m_Panel, open);
             if (open)
@@ -401,6 +403,36 @@ namespace Kestrel
             return null;
         }
 
+        internal const int PassKinds = Passes;
+
+        /// <summary>For the ticket office's own panel: what a pass is called, what it costs or will cost once the click
+        /// has arrived, and a note under it. Null where the product is not known.</summary>
+        internal (string Name, long Price, string Note)? PassPrice(int pass)
+        {
+            m_Products.RefreshIfStale();
+            return Pass(pass) is PassProductViewRow row
+                ? (GameContent.GetString(s_PassIds[pass], "Name"), m_WantedPrice[pass] ?? row.EffectivePrice, m_PriceRefusal[pass] ?? FinanceText.PassNote(row))
+                : ((string, long, string)?)null;
+        }
+
+        // Why the last click on a pass was refused, until the next one on it or until the prices are looked at anew.
+        private readonly string[] m_PriceRefusal = new string[Passes];
+
+        internal void ForgetPriceRefusals() => Array.Clear(m_PriceRefusal, 0, Passes);
+
+        /// <summary>Changes with everything PassPrice says.</summary>
+        internal int PriceStamp
+        {
+            get
+            {
+                m_Products.RefreshIfStale();
+                return (m_Products.Version, m_WantedPrice[0], m_WantedPrice[1], m_PriceRefusal[0], m_PriceRefusal[1]).GetHashCode();
+            }
+        }
+
+        /// <summary>One click on - or +, from the ticket office's panel too.</summary>
+        internal void StepPrice(int pass, bool more) => StepPrice(pass, more ? s_PriceSteps[pass] : -s_PriceSteps[pass]);
+
         /// <summary>Asks for a price one step away. Further clicks count from the price asked for, not
         /// from the one still in force.</summary>
         internal void StepPrice(int pass, long step)
@@ -411,6 +443,7 @@ namespace Kestrel
             if (target == (m_WantedPrice[pass] ?? row.EffectivePrice))
                 return;
             m_WantedPrice[pass] = target;
+            m_PriceRefusal[pass] = null;
             m_Stale = true;
             // One command at a time; the next one is sent when it is settled.
             if (m_Pending == 0)
@@ -428,6 +461,19 @@ namespace Kestrel
             {
                 m_WantedPrice[pass] = null;
                 m_PendingPass = -1;
+                m_PriceRefusal[pass] = m_Result;
+            }
+        }
+
+        // The prices asked for while another command was on its way, also of the other pass.
+        private void SendWantedPrices()
+        {
+            for (int pass = 0; pass < Passes && m_Pending == 0; ++pass)
+            {
+                if (m_WantedPrice[pass] is long wanted && Pass(pass) is PassProductViewRow row && row.EffectivePrice != wanted)
+                    SendPrice(pass);
+                else
+                    m_WantedPrice[pass] = null;
             }
         }
 
@@ -509,14 +555,16 @@ namespace Kestrel
             m_Stale = true;
             int pass = m_PendingPass;
             m_PendingPass = -1;
-            if (pass < 0)
-                return;
             m_Products.Refresh();
-            // Clicks made while it was queued: send where they ended, unless it was refused.
-            if (status == CommandStatus.Applied && m_WantedPrice[pass] is long wanted && Pass(pass) is PassProductViewRow row && row.EffectivePrice != wanted)
-                SendPrice(pass);
-            else
-                m_WantedPrice[pass] = null;
+            if (pass >= 0)
+            {
+                // Clicks made on it while it was queued go with it when it is refused.
+                bool applied = status == CommandStatus.Applied;
+                m_PriceRefusal[pass] = applied ? null : m_Result;
+                if (!applied)
+                    m_WantedPrice[pass] = null;
+            }
+            SendWantedPrices();
         }
 
         private void Present()

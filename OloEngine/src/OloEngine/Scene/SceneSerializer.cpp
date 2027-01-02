@@ -996,6 +996,8 @@ namespace OloEngine
         out << YAML::Key << "WindInfluence" << YAML::Value << ps.WindInfluence;
         out << YAML::Key << "WindDriftLimit" << YAML::Value << ps.WindDriftLimit;
         out << YAML::Key << "FallsDownTheScreen" << YAML::Value << ps.FallsDownTheScreen;
+        out << YAML::Key << "SnowFallSpeed" << YAML::Value << ps.SnowFallSpeed;
+        out << YAML::Key << "MotionStreaks" << YAML::Value << ps.MotionStreaks;
         out << YAML::Key << "DragCoefficient" << YAML::Value << ps.DragCoefficient;
         out << YAML::Key << "TurbulenceStrength" << YAML::Value << ps.TurbulenceStrength;
         out << YAML::Key << "TurbulenceFrequency" << YAML::Value << ps.TurbulenceFrequency;
@@ -1062,6 +1064,8 @@ namespace OloEngine
             TrySet(ps.WindInfluence, psNode["WindInfluence"]);
             TrySet(ps.WindDriftLimit, psNode["WindDriftLimit"]);
             TrySet(ps.FallsDownTheScreen, psNode["FallsDownTheScreen"]);
+            TrySet(ps.SnowFallSpeed, psNode["SnowFallSpeed"]);
+            TrySet(ps.MotionStreaks, psNode["MotionStreaks"]);
             TrySet(ps.DragCoefficient, psNode["DragCoefficient"]);
             TrySet(ps.TurbulenceStrength, psNode["TurbulenceStrength"]);
             TrySet(ps.TurbulenceFrequency, psNode["TurbulenceFrequency"]);
@@ -1096,6 +1100,7 @@ namespace OloEngine
             SanitizeFloat(ps.GravityScale, 0.0f, 5.0f, 0.3f);
             SanitizeFloat(ps.WindInfluence, 0.0f, 2.0f, 0.7f);
             SanitizeFloat(ps.WindDriftLimit, 0.0f, 20.0f, 0.0f);
+            SanitizeFloat(ps.SnowFallSpeed, 0.0f, 20.0f, 0.0f);
             SanitizeFloat(ps.DragCoefficient, 0.0f, 10.0f, 1.5f);
             SanitizeFloat(ps.TurbulenceStrength, 0.0f, 5.0f, 0.4f);
             SanitizeFloat(ps.TurbulenceFrequency, 0.0f, 20.0f, 1.2f);

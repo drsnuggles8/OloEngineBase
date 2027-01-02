@@ -178,7 +178,7 @@ Delivered by #2169 ([the start of a world](../validation/simulation-clock.md#the
 
 1. A winter takes 1 to 2 hours to play.
 2. A new game can start in any year from 1950 to 2027.
-3. There are no named eras and no change of everything on one day: each lift, machine, jacket and car has its own year.
+3. There are no named eras and no change of everything on one day: each lift, machine, jacket and car has its own year. New technology comes on 1 November, before the season, not on 1 January: what the history gives the year 1952 can be researched from 1 November 1951 (owner decision, 2027-01-01; [how](research.md#the-tree-is-content)).
 4. Guests expect more over the years. Old lifts keep working, and nobody is forced to replace them.
 5. The climate changes as it really did, by region, from historical data.
 

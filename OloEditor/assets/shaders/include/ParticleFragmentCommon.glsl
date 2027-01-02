@@ -40,6 +40,7 @@ layout(std140, binding = 2) uniform ParticleParams
 	float u_NearClip;
 	float u_FarClip;
 	vec2 u_ViewportSize;
+	float u_StreakSeconds;
 };
 
 float LinearizeDepth(float depth)
