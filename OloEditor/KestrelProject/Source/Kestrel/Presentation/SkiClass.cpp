@@ -195,11 +195,11 @@ namespace Kestrel::SkiClass
             { return glm::distance(at, centre) > kFarthestMetres + 0.1f; };
             bool found = !tooFar(middle) && !taken(middle) && !groupBlocked(middle, down, across);
             constexpr u32 kTries = 16;
-            for (u32 t = 0; !found && foundClear && t < 4 * kTries; ++t)
+            for (u32 t = 0; !found && foundClear && t < 5 * kTries; ++t)
             {
                 const u32 turn = t % kTries;
                 const f32 angle = std::atan2(side.x, side.y) + (turn % 2 ? 1.0f : -1.0f) * static_cast<f32>((turn + 1) / 2) * (6.283185307179586f / static_cast<f32>(kTries));
-                const glm::vec2 at = centre + glm::vec2(std::sin(angle), std::cos(angle)) * (distance + kGroupMetres * static_cast<f32>(group / kGroupsAcross + 1 + t / kTries));
+                const glm::vec2 at = centre + glm::vec2(std::sin(angle), std::cos(angle)) * (distance + kGroupMetres * static_cast<f32>(t / kTries));
                 if (tooFar(at) || taken(at))
                     continue;
                 found = !groupBlocked(at, down, across);
@@ -388,6 +388,14 @@ namespace Kestrel::SkiClass
         if (!office)
             return;
         const auto& desk = SkiSchool::DeskOf(scene, *office);
+        if (!desk.Rules)
+        {
+            // Content without ski schools.
+            world.Meadows.clear();
+            world.Visits.clear();
+            world.Found = false;
+            return;
+        }
         if (world.GroundKey != groundKey || world.Content != desk.Content || !world.Found)
         {
             world.GroundKey = groundKey;
