@@ -338,6 +338,9 @@ namespace Kestrel.UI
 
         /// <summary>What Construction_GetOperation answers for a bottom station guests cannot walk to.</summary>
         internal const uint TooFarForGuests = 2;
+        // What Construction_GetOperation says about taking it away: an extension that gives its money back, and a piste
+        // that goes by itself once the last people on it are down.
+        internal const uint NewExtension = 2, Leaving = 3;
 
         /// <param name="about">What the lift or piste does not do now, in the module's words (#2177).</param>
         /// <param name="slower">Why a lift that runs goes slower than it could (#1864), or null.</param>

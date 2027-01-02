@@ -88,6 +88,16 @@ namespace Kestrel.UI
             return new FoodSpot(known, sunHours, view, passes);
         }
 
+        /// <summary>The same as rows of the building tool's card; none where the ground is not known.</summary>
+        public void AddTo(BuildFacts facts)
+        {
+            if (!Known)
+                return;
+            facts.Add("Terrace", $"Sun for {SunHours} of {Hours} h today");
+            facts.Add("View", View >= 70 ? "Wide" : View >= 40 ? "Some" : "Little");
+            facts.Add("Guests", Passes > 0 ? $"Come by {HudFormat.Number((long)Passes)} times a day" : "None have come by yet");
+        }
+
         /// <summary>One line, null where the ground is not known.</summary>
         public string Summary()
         {

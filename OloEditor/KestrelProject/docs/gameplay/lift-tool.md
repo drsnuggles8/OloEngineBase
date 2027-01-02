@@ -180,10 +180,27 @@ test run (the lift is `TestRun`, the stations and segment `TestRun`), green once
 elements open; the lift's later gates decide whether it runs). Undo before first opening refunds the
 payment at the site's refund rate (100 % by default, [AUD-22](construction.md#aud-22)) and clears the
 supports; redo re-quotes and re-engineers the line at current prices. After opening, only paid
-replacement (refused while a lift runs on the record) and demolition change it. The stations and segment
+replacement (refused while a lift runs on the record) and [demolition](construction-transactions.md#taking-something-away) change it. The stations and segment
 stay in the network, closed, while the record is undone or demolished; a guest never routes through them.
 The build clears the trees at its two stations and [along its line](construction-transactions.md#station-clearing). They
 come back when it is undone or demolished.
+
+## Beside another lift, and on the end of a piste
+
+`LiftTool::SnapStation` moves the pointer's place before the first click (owner's playtest of 1 January 2027: "Ideally, I'd like
+to build a parallel lift directly next to another"):
+
+- **Beside a lift's bottom station**, on the side the pointer is on, the new station goes to the least distance at which the two
+  run side by side (`LiftLine::LeastSideBySide`: the [crossing check](#crossings-aud-23)'s own number). If the ground refuses
+  that place, the tool looks up to 12 m farther aside, a metre at a time, and then does the same with one or both of the new
+  stations 10 to 32 m farther up or down the line, where they need not share the old station's level ground. The whole lift is
+  shown there, with its price. The first
+  click sets the bottom station, and the top one then stands level with the other lift's top, or anywhere on the way up there.
+- **A piste that ends at the lift beside makes room.** Its first or last stretch lies where the new station goes, so it is led
+  round that station when the lift is built: same ends, same segments, no harder than before, checked like a drawn piste
+  (`PisteNetwork::YieldTo`). Nothing is charged for it. It keeps its new line when the lift is undone. Where no way round passes
+  the checks, or another piste joins that stretch midway, the lift is refused and names the piste.
+- **On the end of a piste that has lost its lift** the station takes that end over, so the piste belongs to the new lift.
 
 ## The C# tool
 

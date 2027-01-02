@@ -73,7 +73,7 @@ namespace Kestrel::StateDigest
             "Terrain:u32[X0:u32,Z0:u32,Width:u32,Depth:u32,Offsets:u32[f32]],GroundSources:u32[u64],"
             "ForestSamples:u32[u32],ForestAreas:u32[Points:u32[f32[2]]],"
             "Piste:u64,if(Piste)[Name:string,Advertised:string,From:u64,To:u64,FromOwner:u64,ToOwner:u64,FirstNode:u64,FirstSegment:u64,WidthsCm:u32[u32]],"
-            "Supports:u32[Distance:f32,Ground:f32,Height:f32],BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool,Extended:bool,ExtensionAsset:u64,ExtensionPaid:i64,ExtendedAt:u64],Undo:u32[u64],Redo:u32[u64];"
+            "Supports:u32[Distance:f32,Ground:f32,Height:f32],BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool,Extended:bool,ExtensionAsset:u64,ExtensionPaid:i64,ExtendedAt:u64,Leaving:bool,WasOpen:bool],Kept:u32[Record:u64,X0:u32,Z0:u32,Width:u32,Depth:u32,Offsets:u32[f32]],Undo:u32[u64],Redo:u32[u64];"
             "Kestrel.Economy:Present:u8,DistressSetting:u32,NextLoanId:u64,ActiveSeasonPassHolders:u64,"
             "SeasonHolderParticipationCredit:u64,SeasonPassPurchaseCredit:u64,ReturningPool:u64,ReturningCandidatesToday:u64,"
             "RegionalCandidatesByTier:u64[3],ReturningCandidatesByTier:u64[3],SeasonHolderCandidatesByTier:u64[3],"

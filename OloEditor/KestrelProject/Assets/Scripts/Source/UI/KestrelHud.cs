@@ -262,7 +262,7 @@ namespace Kestrel.UI
                 StyleRouteAction(key, row);
                 string label = key switch
                 {
-                    "Remove" => opened == 0 ? "Undo build" : opened == 2 ? "Undo extension" : "Demolish",
+                    "Remove" => RemoveLabel(opened),
                     "Return" when school => m_BuildMode.Construction.SkiSchool.PriceLabel(),
                     "Edit" when school => m_BuildMode.Construction.SkiSchool.InstructorsLabel(row.Id),
                     "Edit" when extendable => $"Extend to {extSeats} seats, {KestrelMoney.FormatMoney(extCost * 100)}",
@@ -285,6 +285,20 @@ namespace Kestrel.UI
         {
             InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
             return opened != 1;
+        }
+
+        private static string RemoveLabel(uint opened) => opened switch
+        {
+            0 => "Undo build",
+            InfoPanel.NewExtension => "Undo extension",
+            InfoPanel.Leaving => "Keep it",
+            _ => "Demolish"
+        };
+
+        private static string RemoveLabel(ulong id)
+        {
+            InternalCalls.Construction_GetOperation(id, out _, out _, out uint opened, out _);
+            return RemoveLabel(opened);
         }
 
         private static string RemoveAction(ulong id) => GivesMoneyBack(id) ? "Undo" : "Demolish";
@@ -719,7 +733,7 @@ namespace Kestrel.UI
         /// 30 to 33 the goals of a new game step by step (#2285), 34 the same folded up, 35 beside events and a tool, 36 beside the build menu,
         /// 37 over the selected lift's panel, 38 over the list of problems, 39 the last goal,
         /// 27 the page at the season's end and 28 the same after a poor winter (#2179),
-        /// 40 two goals where an overlay's legend leaves them no room.
+        /// 40 two goals where an overlay's legend leaves them no room, 41 a hut being planned and 42 the same where the ground refuses it.
         /// The pause menu is the app shell's (#1759). Presentation only.</summary>
         internal void SetVisualStage(int stage, ulong liftConstruction)
         {
@@ -827,6 +841,11 @@ namespace Kestrel.UI
                     m_StagedGoals = new GoalsState(GoalStep.BuildLift);
                     if (stage == 23)
                         m_BuildMode?.LookBeside(900);
+                    break;
+                case 41:
+                case 42:
+                    m_BuildMode?.ViewFrom(StrategyBuildMode.OpeningDistance);
+                    m_BuildMode?.PlanBuildingFromBase("kestrel.building.hut", stage == 41 ? new Vector2(60, -60) : new Vector2(0, -900));
                     break;
                 case 30:
                 case 31:

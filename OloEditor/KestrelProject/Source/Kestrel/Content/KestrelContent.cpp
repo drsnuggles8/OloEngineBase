@@ -207,7 +207,7 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kPisteRule);
-            schema.Version = 2;
+            schema.Version = 3;
             schema.IdPrefix = "kestrel.piste_rule.";
             schema.Fields.Add(F::String("Name").Presentation());
             // Regional grouping is a content identifier so adding a
@@ -216,8 +216,13 @@ namespace Kestrel::Content
             // Easiest first within its convention.
             schema.Fields.Add(F::Integer("Rank").Range(i64{ 1 }, i64{ 10 }));
             // The steepest sustained gradient, in percent, a piste may have and
-            // still be assessed at this class.
+            // still be assessed at this class: the mean over SustainedMetres. A
+            // stretch of ShortMetres may be steeper, up to ShortGradientPercent
+            // (KestrelPisteGrade.h); 0 allows no such exception.
             schema.Fields.Add(F::Number("MaxGradientPercent").Range(0.0, 200.0));
+            schema.Fields.Add(F::Number("SustainedMetres").Range(5.0, 1'000.0).Optional(ContentValue::MakeNumber(100.0)));
+            schema.Fields.Add(F::Number("ShortGradientPercent").Range(0.0, 200.0).Optional(ContentValue::MakeNumber(0.0)));
+            schema.Fields.Add(F::Number("ShortMetres").Range(5.0, 1'000.0).Optional(ContentValue::MakeNumber(25.0)));
             // The snow a run of this class needs at its thinnest place: it closes
             // below CloseSnowCm and opens again at OpenSnowCm (#2169).
             schema.Fields.Add(F::Integer("OpenSnowCm").Range(i64{ 3 }, i64{ 1'000 }).Optional(ContentValue::MakeInteger(30)));

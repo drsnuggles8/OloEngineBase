@@ -589,6 +589,7 @@ namespace Kestrel::Tests
             Apply(*m_Scene, C::kUndo, C::ObjectCommand{ id });
         ASSERT_EQ(site.Redo.Num(), 3);
 
+        AdvanceTo(*m_Scene, 1200); // in service: demolishing no longer gives its price back
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
         ASSERT_EQ(site.Redo.Num(), 1);
         EXPECT_EQ(site.Redo.Last(), 4u);
@@ -645,6 +646,7 @@ namespace Kestrel::Tests
         auto& site = SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request());
         Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 1200); // in service: replacing and demolishing post twice
         const u64 originalAsset = site.Records[0].Asset;
         auto& ledger = *Ledger::Find(*m_Scene);
         const auto requireRollback = [&](std::string_view command, const auto& request, std::string_view reason)

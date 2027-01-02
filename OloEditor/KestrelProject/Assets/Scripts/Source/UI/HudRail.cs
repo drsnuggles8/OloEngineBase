@@ -260,6 +260,7 @@ namespace Kestrel.UI
             m_Visibility.Place(m_ProblemsBadge, new Vector2(left + column * 0.5f + 3, at + 6), new Vector2(badge, 12 * g));
             m_Visibility.Place(m_ProblemsCount?.Entity, Vector2.Zero, new Vector2(badge, 12 * g));
             HudLayout.Set(leftTop: top, rightTop: Math.Max(HudLayout.AuthoredTop, speedBottom + 11), railRight: left + column);
+            HudLayout.ToolsRight = HudLayout.RailRight;
         }
 
         // A tool or map is an icon over its name, filled and outlined in the accent while it is on; a
@@ -415,7 +416,8 @@ namespace Kestrel.UI
             if (!tabs)
                 Pole(left + KestrelChrome.Px(17), top - KestrelChrome.Px(20), foot + KestrelChrome.Px(28));
             // At the largest text the tools take several columns: a panel then covers the last, but stays on the screen.
-            float railRight = Math.Min(x + width + shift + longer + KestrelChrome.Px(8), 0.4f * HudLayout.Canvas.X);
+            float toolsRight = x + width + shift + longer + KestrelChrome.Px(8), railRight = Math.Min(toolsRight, 0.4f * HudLayout.Canvas.X);
+            HudLayout.ToolsRight = toolsRight;
             if (tabs)
             {
                 LaySlip(state, signTop, top, railRight);
@@ -586,6 +588,7 @@ namespace Kestrel.UI
             m_Visibility.Place(m_Problems, new Vector2(edgeRight - lamp - KestrelChrome.Px(10) - word, signTop + (row - plate) * 0.5f), new Vector2(word, plate));
             m_Visibility.Place(m_ProblemsLabel?.Entity, Vector2.Zero, new Vector2(word, plate));
             HudLayout.Set(leftTop: top, rightTop: Math.Max(signTop + row, speedBottom) + KestrelChrome.Px(18), railRight: right + bulge + KestrelChrome.Px(12));
+            HudLayout.ToolsRight = HudLayout.RailRight;
         }
 
         // The red and white mark of a waymarked path: two longer arms behind the chosen one.

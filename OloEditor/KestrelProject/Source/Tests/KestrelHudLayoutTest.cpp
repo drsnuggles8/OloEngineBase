@@ -70,7 +70,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 27> kStages{ {
+        constexpr std::array<Stage, 29> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -98,6 +98,8 @@ namespace Kestrel::Tests
             { 36, "Goals beside the build menu", "Build Menu" },
             { 37, "Goals over a lift's panel", "Lift Panel" },
             { 38, "Goals over the problems", "Problems Panel" },
+            { 41, "A hut's card", nullptr },
+            { 42, "A hut that cannot stand there", nullptr },
         } };
 
         struct Box
@@ -228,7 +230,7 @@ namespace Kestrel::Tests
             [[nodiscard]] std::vector<Box> Loose()
             {
                 std::vector<Box> boxes;
-                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "Feed Row 4", "Feed Bell", "Feed Newest" })
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Build Card", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "Feed Row 4", "Feed Bell", "Feed Newest" })
                 {
                     if (const auto box = BoxOf(name))
                         boxes.push_back(*box);
@@ -301,6 +303,36 @@ namespace Kestrel::Tests
             std::optional<u32> m_Speed;
         };
 
+        // At the largest text the card of what is being built still keeps clear of the tools and the speeds.
+        TEST_F(KestrelHudLayout, TheBuildCardStandsInTheFreeRoomAtThreeTimesTheTextSize)
+        {
+            SetTextSize(3.0f);
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const i32 stage : { 22, 41, 42 }) // a lift with the goals beside it, and a hut
+                {
+                    SCOPED_TRACE(std::format("theme {}, stage {}", theme, stage));
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, stage));
+                    const auto card = BoxOf("Build Card");
+                    ASSERT_TRUE(card);
+                    ExpectOnScreen(*card);
+                    if (stage == 22)
+                        ASSERT_TRUE(BoxOf("HUD Goals"));
+                    for (i32 speed = 0; speed < 7; ++speed)
+                    {
+                        const auto button = BoxOf(std::format("Speed Button {}", speed).c_str());
+                        ASSERT_TRUE(button) << speed;
+                        ExpectApart(*card, *button);
+                    }
+                    for (const char* name : { "HUD Goals", "Dock Build", "Dock Slope", "Dock Runs", "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button", "Advance Button", "Undo Button", "Redo Button" })
+                    {
+                        if (const auto box = BoxOf(name))
+                            ExpectApart(*card, *box);
+                    }
+                }
+            }
+        }
+
         // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
         // Glacier Instrument, and the build menu, research, resort and finance panels cover the speeds in the others.
         TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenUpToTwiceTheTextSize)
@@ -352,21 +384,22 @@ namespace Kestrel::Tests
                         // The undo buttons, a tool's line and the messages keep clear of each other, of the tools and
                         // of a panel at the right edge, and nothing at all stands in the frame rate's corner.
                         const auto lower = Loose();
-                        const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
+                        const bool tool = BoxOf("Build Readout").has_value() || BoxOf("Build Card").has_value(), events = BoxOf("Feed Row 0").has_value();
                         ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
-                        EXPECT_EQ(tool, stage.Id == 16 || stage.Id == 35) << "the box at the lower left is there only while a tool is active (#2207)";
+                        EXPECT_EQ(tool, stage.Id == 16 || stage.Id == 35 || stage.Id == 41 || stage.Id == 42) << "the box at the lower left is there only while a tool is active (#2207)";
                         // The clock runs, and a queue that grows is an event at any stage.
                         EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the messages are there when something happened";
                         // The cold, the hungry and the queue, one below the other.
                         for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
                             EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
                         // The goals stand at the right edge; a panel that opens there leaves them their title (#2285).
+                        const bool hasGoals = stage.Id >= 30 && stage.Id <= 40;
                         const auto goals = BoxOf("HUD Goals");
-                        EXPECT_TRUE(goals || stage.Id < 30) << "the goals are shown";
-                        EXPECT_TRUE(!goals || stage.Id >= 30) << "a world in its season has no goals";
+                        EXPECT_TRUE(goals || !hasGoals) << "the goals are shown";
+                        EXPECT_TRUE(!goals || hasGoals) << "a world in its season has no goals";
                         EXPECT_EQ(BoxOf("Goal Text 1").has_value(), stage.Id == 31 || stage.Id == 35 || stage.Id == 36) << "only the second step has two, folded up over a panel";
                         // An image without an icon is a filled square, so what has nothing to show is away.
-                        EXPECT_EQ(BoxOf("Goals Fold").has_value(), stage.Id >= 30 && stage.Id != 37 && stage.Id != 38);
+                        EXPECT_EQ(BoxOf("Goals Fold").has_value(), hasGoals && stage.Id != 37 && stage.Id != 38);
                         EXPECT_EQ(BoxOf("Goal Check 0").has_value(), stage.Id == 31);
                         EXPECT_FALSE(BoxOf("Goal Check 1"));
                         // The figures on the dial are bare: what a disc has beside its fill would cover them.
@@ -756,6 +789,26 @@ namespace Kestrel::Tests
             const auto after = BoxOf("Advance Button");
             ASSERT_TRUE(before && after);
             EXPECT_GT(after->Max.x - after->Min.x, 1.5f * (before->Max.x - before->Min.x)) << "its word is drawn twice as wide";
+        }
+
+        // The second click on Demolish goes through while the snow and everything else goes on: the question is about
+        // what is built. An hour passes with every step here.
+        TEST_F(KestrelHudLayout, TheSecondClickOnDemolishIsEnoughWhileTheClockRuns)
+        {
+            const auto& records = Construction::Find(*m_Scene)->Records;
+            ASSERT_FALSE(records.IsEmpty());
+            const u64 lift = records[0].Id;
+            ASSERT_EQ(records[0].Kind, Construction::Kind::Lift);
+            ASSERT_GT(Construction::PreviewDeparture(*m_Scene, lift, false).Closing, 0u);
+            ASSERT_NO_FATAL_FAILURE(Show(0, 8));
+            const auto snow = [&]
+            { return m_Scene->GetGameState().Views.GetVersion("Kestrel.SnowOperations"); };
+            const u64 before = snow();
+            ASSERT_NO_FATAL_FAILURE(Click("Route Remove"));
+            EXPECT_TRUE(Construction::QueryAvailability(*m_Scene, lift)) << "asked first";
+            ASSERT_NE(snow(), before) << "the snow has to change in between";
+            ASSERT_NO_FATAL_FAILURE(Click("Route Remove"));
+            EXPECT_FALSE(Construction::QueryAvailability(*m_Scene, lift)) << "asked again and again";
         }
 
         // The middle scrolls and says so, and what is out of view cannot be pressed (#2097).
