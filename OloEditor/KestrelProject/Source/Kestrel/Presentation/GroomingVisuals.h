@@ -5,6 +5,8 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
+
 namespace OloEngine
 {
     class GameModuleRegistry;
@@ -20,7 +22,13 @@ namespace Kestrel::GroomingVisuals
     enum class Kind : u8
     {
         Groomer, // with its drag
-        Roller   // drawn by two men on skis (GuestCrowd draws them)
+        Roller   // drawn by two men in boots (GuestCrowd draws them)
+    };
+
+    struct Puller
+    {
+        glm::vec3 Position{ 0.0f }; // absolute metres, where his feet are
+        glm::vec3 Ground{ 0.0f, 1.0f, 0.0f };
     };
 
     struct Vehicle
@@ -30,10 +38,13 @@ namespace Kestrel::GroomingVisuals
         glm::vec3 Position{ 0.0f }; // absolute metres, on the ground under its middle
         f32 Yaw = 0.0f;
         f32 Pitch = 0.0f; // up is positive
+        f32 Roll = 0.0f;  // the left side up is positive
         glm::vec3 Drag{ 0.0f };
         f32 DragYaw = 0.0f;
         f32 DragPitch = 0.0f;
+        f32 DragRoll = 0.0f;
         f32 Driven = 0.0f; // metres down this piste
+        std::array<Puller, 2> Men; // at a roller's crossbar
     };
 
     // More crews than this are not drawn: they would not fit beside each other.

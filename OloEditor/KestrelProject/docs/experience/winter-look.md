@@ -56,7 +56,7 @@ that has some: there [the snow passes over](#between-the-tiles).
 | Snow in the trees | Fresh mass, so it settles, blows out and melts with the column. A thaw drops it sooner. In lasting cold a trace stays |
 
 In the hour before the lifts open the crews are on the pistes: the groomer with its drag, or the snow roller with two men
-at its crossbar, one for each crew and at most four. They are drawn where the simulation has them
+in boots at its crossbar, one for each crew and at most four. They are drawn where the simulation has them
 ([how the shift works](../gameplay/snowpack.md#night-shifts-and-snow-guns)), and the comb lines begin behind the first
 one. One pass combs the whole width. Where the piste ends at a lift they keep 12 m away from its station. Crews on foot are not drawn. At a high clock speed they are as fast as the clock, and
 when the hour is skipped only the finished piste is seen: nothing is played afterwards.

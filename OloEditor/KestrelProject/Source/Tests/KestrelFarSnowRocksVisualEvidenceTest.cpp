@@ -364,6 +364,7 @@ namespace Kestrel::Tests
                                          {
                                              WinterLook::Present(*scene, 1.0f / 60.0f);
                                              GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                                             GroomingVisuals::Present(*scene);
                                              scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
                     };
                     if (!daylight)
@@ -585,6 +586,7 @@ namespace Kestrel::Tests
                                  {
                                      WinterLook::Present(*scene, 1.0f / 60.0f);
                                      GuestCrowd::Present(*scene, 1.0f / 60.0f, true);
+                                     GroomingVisuals::Present(*scene);
                                      scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f }); });
             };
             if (!daylight)

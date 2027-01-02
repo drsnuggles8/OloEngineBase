@@ -3830,16 +3830,16 @@ namespace Kestrel::GuestCrowd
             {
                 if (vehicle.What != GroomingVisuals::Kind::Roller)
                     continue;
-                const glm::vec3 ahead(std::sin(vehicle.Yaw) * std::cos(vehicle.Pitch), std::sin(vehicle.Pitch), std::cos(vehicle.Yaw) * std::cos(vehicle.Pitch));
-                const glm::vec3 left(std::cos(vehicle.Yaw), 0.0f, -std::sin(vehicle.Yaw));
                 for (const u64 man : { 0ull, 1ull })
                 {
+                    const auto& puller = vehicle.Men[man];
                     const u64 stable = kRollerMember | (vehicle.Id * 2 + man);
                     proxy = Proxy{};
-                    Standing(vehicle.Position + 2.25f * ahead + (man == 0 ? 0.45f : -0.45f) * left, vehicle.Yaw, animation, stable, proxy);
-                    proxy.Ground = glm::cross(ahead, left);
-                    proxy.Pose = Clip::Sled;
-                    proxy.Upright = 0.0f;
+                    Standing(puller.Position, vehicle.Yaw, animation, stable, proxy);
+                    // In boots, without skis and poles, and leaning down the slope into the pull.
+                    OnFoot(Clip::OnFoot, vehicle.Driven / kStepsWithout + 0.5f * static_cast<f32>(man), true, proxy);
+                    proxy.Ground = puller.Ground;
+                    proxy.Snow = 1.0f;
                     proxy.Body = static_cast<u8>((world.Motion ? *world.Motion : GuestMotion::Active()).Patroller);
                     place(stable);
                 }

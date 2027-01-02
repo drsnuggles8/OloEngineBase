@@ -84,6 +84,10 @@ namespace Kestrel::GroomingVisuals
         constexpr f32 kDragReach = 0.8f;
         constexpr f32 kCombs = 1.1f; // behind the middle of the drag: its rods
         constexpr f32 kDrumRadius = 0.52f;
+        constexpr f32 kBar = 2.2f; // ahead of the drum: where the men walk, their hands' crossbar before them
+        constexpr f32 kBeside = 0.48f;
+        constexpr f32 kWide = 0.7f;
+        constexpr f32 kStep = 0.3f;
         constexpr f32 kLane = 2.6f; // from one crew to the next beside it
 
         struct Line
@@ -202,10 +206,10 @@ namespace Kestrel::GroomingVisuals
             return state;
         }
 
-        glm::mat4 FrameOf(const glm::vec3& at, f32 yaw, f32 pitch)
+        glm::mat4 FrameOf(const glm::vec3& at, f32 yaw, f32 pitch, f32 roll)
         {
             const auto turned = glm::rotate(glm::translate(glm::mat4(1.0f), at), yaw, glm::vec3(0.0f, 1.0f, 0.0f));
-            return glm::rotate(turned, -pitch, glm::vec3(1.0f, 0.0f, 0.0f));
+            return glm::rotate(glm::rotate(turned, -pitch, glm::vec3(1.0f, 0.0f, 0.0f)), roll, glm::vec3(0.0f, 0.0f, 1.0f));
         }
     } // namespace
 
@@ -231,14 +235,16 @@ namespace Kestrel::GroomingVisuals
             const auto height = SampleTerrainGroundHeight(scene, at.x - origin.x, at.y - origin.z);
             return glm::vec3(at.x, height ? *height + origin.y : origin.y, at.y);
         };
-        // On the ground under two points `reach` ahead of its middle and behind it.
-        const auto stand = [&](glm::vec2 at, glm::vec2 heading, f32 reach, glm::vec3& position, f32& yaw, f32& pitch)
+        // On the ground under two points `reach` ahead of its middle and behind it, and as level across as the ground is.
+        const auto stand = [&](glm::vec2 at, glm::vec2 heading, f32 reach, glm::vec3& position, f32& yaw, f32& pitch, f32& roll)
         {
             const glm::vec3 front = ground(at + heading * reach);
             const glm::vec3 back = ground(at - heading * reach);
             position = 0.5f * (front + back) - glm::vec3(0.0f, kSinks, 0.0f);
             yaw = std::atan2(heading.x, heading.y);
             pitch = std::atan2(front.y - back.y, 2.0f * reach);
+            const glm::vec2 left(heading.y, -heading.x);
+            roll = std::atan2(ground(at + left * kWide).y - ground(at - left * kWide).y, 2.0f * kWide);
         };
         // Beside each other as far as the piste is wide, the first in front.
         const auto crews = static_cast<i32>(std::clamp<i64>(crew->Crews, 1, kMostCrews));
@@ -258,11 +264,23 @@ namespace Kestrel::GroomingVisuals
                 return line.At(metres) + glm::vec2(heading.y, -heading.x) * aside;
             };
             const glm::vec2 middle = at(one.Driven);
-            stand(middle, line.Heading(one.Driven), kTracksReach, one.Position, one.Yaw, one.Pitch);
+            stand(middle, line.Heading(one.Driven), kTracksReach, one.Position, one.Yaw, one.Pitch, one.Roll);
             // The drag follows the pin, not the line.
             const glm::vec2 pin = middle - line.Heading(one.Driven) * kPin;
             const glm::vec2 pulled = glm::normalize(pin - at(one.Driven - kPin - 2.0f * kRing) + glm::vec2(1e-4f));
-            stand(pin - pulled * kRing, pulled, kDragReach, one.Drag, one.DragYaw, one.DragPitch);
+            stand(pin - pulled * kRing, pulled, kDragReach, one.Drag, one.DragYaw, one.DragPitch, one.DragRoll);
+            if (one.What == Kind::Roller)
+            {
+                const glm::vec2 heading = line.Heading(one.Driven), left(heading.y, -heading.x);
+                for (const i32 man : { 0, 1 })
+                {
+                    f32 yaw = 0.0f, pitch = 0.0f, roll = 0.0f;
+                    auto& puller = one.Men[static_cast<sizet>(man)];
+                    stand(middle + heading * kBar + left * (man == 0 ? kBeside : -kBeside), heading, kStep, puller.Position, yaw, pitch, roll);
+                    const glm::vec3 ahead(heading.x, std::tan(pitch), heading.y), across(left.x, std::tan(roll), left.y);
+                    puller.Ground = glm::normalize(glm::cross(ahead, across));
+                }
+            }
             out.Add(one);
         }
         return out;
@@ -308,7 +326,7 @@ namespace Kestrel::GroomingVisuals
                 const bool roller = one.What == Kind::Roller;
                 if (roller != (batch.Part == RollerFrame || batch.Part == RollerDrum))
                     continue;
-                glm::mat4 frame = batch.Part == Drag ? FrameOf(one.Drag - origin, one.DragYaw, one.DragPitch) : FrameOf(one.Position - origin, one.Yaw, one.Pitch);
+                glm::mat4 frame = batch.Part == Drag ? FrameOf(one.Drag - origin, one.DragYaw, one.DragPitch, one.DragRoll) : FrameOf(one.Position - origin, one.Yaw, one.Pitch, one.Roll);
                 if (batch.Part == RollerDrum)
                 {
                     // Its model stands where the frame does; it turns about the axle.
