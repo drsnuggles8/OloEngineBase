@@ -509,7 +509,10 @@ namespace Kestrel::Economy
             const u32 ski = Guests::SkiToLift(routing, tier, liftIndex, homeDense);
             if (ski == Guests::kUnreachable)
                 return std::nullopt;
-            const u64 skiSeconds = std::max<u64>(1, static_cast<u64>(ski) * SlowestFactorForTier(tier) / 1'000);
+            // What of it is on foot takes everybody as long, and how little they like to carry the skis takes no time.
+            const Guests::FootShare onFoot = Guests::FootToLift(routing, tier, liftIndex, homeDense);
+            const u64 onSkis = static_cast<u64>(ski) - onFoot.Seconds - static_cast<u64>(onFoot.Carried) * Guests::Tuning::kFootReluctance;
+            const u64 skiSeconds = onFoot.Seconds + std::max<u64>(1, onSkis * SlowestFactorForTier(tier) / 1'000);
             // When skiing from home to the bottom station, the arrival decision at the bottom station
             // still runs SpeedTravel(guest, 0) == 1 against `arrive < closeAt`, so arrival must be <= closeAt - 2.
             const u64 boardMargin = ski > 0 ? 1u : 0u;

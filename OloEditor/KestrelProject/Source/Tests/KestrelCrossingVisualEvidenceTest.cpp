@@ -253,6 +253,9 @@ namespace Kestrel::Tests
             clock.State.Now = from; // the simulation goes on from where it was
             clock.Pacing.OwedMicroseconds = 0;
             EXPECT_EQ(missing, 0u) << name;
+            EXPECT_GT(covered, 0.5f * glm::length(way)) << name << ": stands still";
+            ASSERT_TRUE(last) << name;
+            EXPECT_LT(glm::distance(glm::vec2(last->x, last->z), glm::vec2(static_cast<f32>(comes.X), static_cast<f32>(comes.Z)) * 0.01f), 15.0f) << name << ": does not arrive";
             EXPECT_EQ(inLift, 0u) << name << ": through a lift's station";
             EXPECT_LT(fastest, 4.0f) << name << ": somebody jumps";
         }

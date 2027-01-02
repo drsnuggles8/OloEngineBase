@@ -307,6 +307,8 @@ namespace Kestrel::Guests
                     if (!allowed(segment))
                         continue;
                     const u64 cost = static_cast<u64>(distance[node]) + segment.Travel + segment.Reluctance;
+                    if (cost >= kUnreachable)
+                        continue;
                     const FootShare share = onFoot ? FootShare{ onFoot[node].Seconds + (segment.Walk ? segment.Travel : 0), onFoot[node].Carried + (segment.Walk && !segment.OnSkis ? 1u : 0u) } : FootShare{};
                     const u64 next = keyOf(cost, share.Carried);
                     if (next < known(segment.From))
@@ -740,7 +742,7 @@ namespace Kestrel::Guests
                         pending.RemoveAtSwap(static_cast<i32>(nearest - pending.begin()));
                         for (RoutingLift& lift : cache.Lifts)
                         {
-                            const u32 way = &next == &lift ? kUnreachable : SkiToLift(cache, tier, i, lift.Top);
+                            const u64 way = &next == &lift ? kUnreachable : SkiToLift(cache, tier, i, lift.Top);
                             u32& known = lift.Beyond[tier - 1][rank];
                             if (way != kUnreachable && way + next.Ride + there < known)
                                 known = static_cast<u32>(way + next.Ride + there);
@@ -1076,11 +1078,13 @@ namespace Kestrel::Guests
         if (cache.FootNetwork != network || cache.FootConstruction != construction || cache.FootValley != hasValley)
         {
             const auto* ways = PisteNetwork::Find(scene);
-            cache.FootLinks = ways ? FootLinksOf(scene, *ways) : TArray<FootLink>();
-            cache.FootNetwork = network;
+            bool onGround = true;
+            cache.FootLinks = ways ? FootLinksOf(scene, *ways, &onGround) : TArray<FootLink>();
+            cache.FootNetwork = onGround ? network : ~0ull; // asked again until the ground can be read
             cache.FootConstruction = construction;
             cache.FootValley = hasValley;
         }
+        Mix(liftKey, cache.FootNetwork == network ? 1 : 0);
         cache.TooDeep.Reset();
         for (i32 i = 0; i < cache.FootLinks.Num(); ++i)
         {

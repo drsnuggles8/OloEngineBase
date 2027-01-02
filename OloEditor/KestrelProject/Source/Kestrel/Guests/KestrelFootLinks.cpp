@@ -154,7 +154,7 @@ namespace Kestrel::Guests
         }
     } // namespace
 
-    TArray<FootLink> FootLinksOf(const Scene& scene, const PisteNetwork::Network& network)
+    TArray<FootLink> FootLinksOf(const Scene& scene, const PisteNetwork::Network& network, bool* onGround)
     {
         using PisteNetwork::SegmentKind;
         const auto& graph = network.GetGraph();
@@ -281,11 +281,15 @@ namespace Kestrel::Guests
             }
         }
         // All of them under one read of the ground. Those along the valley were searched on it already.
+        bool read = true;
         if (site && !links.IsEmpty())
-            (void)Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
-                                                  [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
-                                                  { links.RemoveAll([&](const FootLink& link)
-                                                                    { return (!link.Cleared || link.OnSkis) && IsTooSteep(link, height); }); });
+            read = Construction::WithGroundHeights(scene, *site, Construction::TerrainRead::Preview,
+                                                   [&](const Construction::GroundHeightQuery& height, const Construction::GroundCellCrossings&, const LiftLine::BandCeiling&)
+                                                   { links.RemoveAll([&](const FootLink& link)
+                                                                     { return (!link.Cleared || link.OnSkis) && IsTooSteep(link, height); }); })
+                       .Accepted;
+        if (onGround)
+            *onGround = read;
         std::ranges::sort(links, {}, [](const FootLink& link)
                           { return std::tuple(link.From, link.To); });
         return links;

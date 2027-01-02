@@ -67,8 +67,8 @@ namespace Kestrel::Guests
     };
 
     // Every way on foot of the network, by From and then To. Whether what stands at its ends is open is the
-    // caller's to ask.
-    [[nodiscard]] OloEngine::TArray<FootLink> FootLinksOf(const OloEngine::Scene& scene, const PisteNetwork::Network& network);
+    // caller's to ask. `onGround`: whether the ground between them could be read; if not, some may be too steep.
+    [[nodiscard]] OloEngine::TArray<FootLink> FootLinksOf(const OloEngine::Scene& scene, const PisteNetwork::Network& network, bool* onGround = nullptr);
 
     // Those of them that begin at a node. And, in the order of ByTo, those that end at one.
     [[nodiscard]] std::span<const FootLink> LinksFrom(const OloEngine::TArray<FootLink>& links, u64 node);

@@ -2461,6 +2461,9 @@ namespace Kestrel::ValleyVisuals
             figure.At.Yaw = MixAngle(seen.Station->Yaw, MixAngle(leaves->Yaw, figure.At.Yaw, Ease(figure.Walked / 1.2f)), Ease(figure.Left / 1.2f));
             return figure;
         }
+        // Where it set off was built away before the game was loaded: nobody knows its way any more, so it stands where it arrives.
+        if (across && guest.Where == guest.Destination && seen.Station)
+            return Figure{ *seen.Station, Look::Stand };
         const auto way = world.Ways.find({ guest.Where, guest.Destination });
         if (way == world.Ways.end() || way->second.Points.Num() < 2)
             return std::nullopt;

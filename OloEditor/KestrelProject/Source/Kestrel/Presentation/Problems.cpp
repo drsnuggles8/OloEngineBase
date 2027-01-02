@@ -401,13 +401,23 @@ namespace Kestrel::Problems
                                                                                     { return station.second.There.contains(segment.From) && (!home || station.second.Home.contains(segment.To)); }); });
         }
 
+        // Whether a lift runs in its hours: it has its staff and its line. The night and the wind pass.
+        bool RunsByDay(const Reading& reading, const Lifts::Lift& lift)
+        {
+            using Lifts::StopCause;
+            const auto cause = Lifts::StatusOf(reading.World, lift).Cause;
+            return cause == StopCause::None || cause == StopCause::AfterHours || cause == StopCause::OutOfSeason || cause == StopCause::Wind;
+        }
+
         // Whether guests ride any lift now and get home from it.
         bool HasRound(const Reading& reading)
         {
             const auto& stations = StationsOf(reading, Through::Usable);
             return !stations.empty() && std::ranges::any_of(reading.Ways->GetGraph().Segments, [&](const auto& entry)
                                                             { return entry.second.Kind == PisteNetwork::SegmentKind::Lift && stations.begin()->second.There.contains(entry.second.From) &&
-                                                                     stations.begin()->second.Home.contains(entry.second.To); });
+                                                                     stations.begin()->second.Home.contains(entry.second.To) && reading.Machines &&
+                                                                     std::ranges::any_of(reading.Machines->Operated, [&](const Lifts::Lift& lift)
+                                                                                         { return lift.Id == entry.first && RunsByDay(reading, lift); }); });
         }
 
         // What the place of a lift or piste in the network lacks.
@@ -538,7 +548,7 @@ namespace Kestrel::Problems
             }
             // An open lift that carries nobody while the others do: the list says so and why. Before the first
             // snow every lift waits, and that is said once.
-            if (place.Shut && place.Lacks && place.Lacks->Level == Level::Expected && HasRound(reading))
+            if (place.Shut && place.Lacks && place.Lacks->Level == Level::Expected && lift && RunsByDay(reading, *lift) && HasRound(reading))
             {
                 place.Lacks->Level = Level::Note;
                 place.Lacks->What = FString(kCarriesNobody.One);
@@ -1013,11 +1023,15 @@ namespace Kestrel::Problems
                    std::ranges::any_of(edges.Outgoing, [&](PisteNetwork::Id id)
                                        { return graph.Segments.at(id).Kind == PisteNetwork::SegmentKind::Lift && graph.Segments.at(id).ConstructionObject == record; });
         };
+        // As the routing takes them: not through deep snow, and not from or to what is closed.
+        const auto available = PisteNetwork::MakeAvailabilitySnapshot(scene, *network);
+        const auto open = [&](PisteNetwork::Id node)
+        { return available(PisteNetwork::ElementKind::Node, node).State == PisteNetwork::Availability::Open; };
         // What a way ends at: the lift that starts there, else the pistes that do.
         std::vector<u64> there;
         for (const auto& link : links)
         {
-            if (!belongs(link.From))
+            if (!belongs(link.From) || !open(link.From) || !open(link.To) || Guests::IsTooDeep(scene, link))
                 continue;
             const auto& begins = graph.Nodes.at(link.To).Outgoing;
             const bool lift = std::ranges::any_of(begins, [&](PisteNetwork::Id id)

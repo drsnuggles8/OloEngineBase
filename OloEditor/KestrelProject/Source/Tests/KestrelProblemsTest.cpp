@@ -1093,7 +1093,9 @@ namespace Kestrel::Tests
         };
         snow({ .Old = 60'000 });
         EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
+        EXPECT_TRUE(Problems::OnFootFrom(scene, easy).starts_with("Guests walk from here to "));
         snow({ .Fresh = 80'000 });
+        EXPECT_EQ(Problems::OnFootFrom(scene, easy), "") << "not while the snow is too deep";
         const auto about = Problems::About(scene, tow);
         const auto* way = FindCause(about, Cause::ReturnClosed);
         ASSERT_NE(way, nullptr);

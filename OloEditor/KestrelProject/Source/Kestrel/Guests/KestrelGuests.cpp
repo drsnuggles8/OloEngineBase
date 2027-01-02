@@ -169,7 +169,7 @@ namespace Kestrel::Guests
             const u64 walks = static_cast<u64>(onFoot.Seconds) + (via && via->Walk ? via->Travel : 0);
             const u64 skis = static_cast<u64>(SkiToLift(cache, tier, lift, node)) - onFoot.Seconds - static_cast<u64>(onFoot.Carried) * Tuning::kFootReluctance +
                              (via && !via->Walk ? via->Travel : 0);
-            return walks + (skis > 0 || walks == 0 ? SpeedTravel(guest, skis) : 0);
+            return walks + SpeedTravel(guest, skis); // at least the second in which it joins the queue
         }
 
         i32 TravelPoints(u64 seconds)
@@ -1396,7 +1396,8 @@ namespace Kestrel::Guests
                     {
                         // On foot only where that is the quickest, and rather on skis: where a way without carrying them
                         // is as quick, that one.
-                        if (detour == 0 && (segment.OnSkis || FootToLift(cache, tier, static_cast<u32>(target), node).Carried > 0))
+                        if (detour == 0 && (FootToLift(cache, tier, static_cast<u32>(target), node).Carried > 0 ||
+                                            (segment.OnSkis && FootToLift(cache, tier, static_cast<u32>(target), segment.To).Carried == 0)))
                         {
                             context.Utilities.Add(-Tuning::kOnFootPoints);
                             context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
