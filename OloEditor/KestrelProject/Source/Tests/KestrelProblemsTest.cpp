@@ -1096,6 +1096,16 @@ namespace Kestrel::Tests
         auto& snow = Simulation::WorldEntity(scene).AddOrReplaceComponent<KestrelSnowpackComponent>().Mountain;
         snow.Operations.Add({ .Id = mountain.Run, .Asset = runRecord.Asset, .Kind = Snow::Service::Piste, .Cover = Snow::RunCover::Thin, .SnowMm = 50, .Result = Snow::Outcome::NoShift });
         EXPECT_TRUE(listed(Cause::NoSnow));
+        // A lift over a bare track is another matter than a piste that waits: a row each.
+        const auto& liftRecord = *std::ranges::find(C::Find(scene)->Records, mountain.Lift, &C::Record::Id);
+        snow.Operations.Insert({ .Id = mountain.Lift, .Asset = liftRecord.Asset, .Kind = Snow::Service::Track, .Result = Snow::Outcome::NoSnow }, 0);
+        std::vector<std::string> said;
+        for (const Problem& problem : Problems::Collect(scene))
+            if (problem.Cause == Cause::NoSnow)
+                said.emplace_back(problem.Why.ToView());
+        ASSERT_EQ(said.size(), 2u);
+        EXPECT_NE(said[0].contains("grass and stones"), said[1].contains("grass and stones")) << said[0] << " / " << said[1];
+        snow.Operations.RemoveAt(0);
         snow.Operations.Last().Cover = Snow::RunCover::Open;
         snow.Operations.Last().SnowMm = 300;
         EXPECT_FALSE(listed(Cause::NoSnow));

@@ -46,6 +46,9 @@ namespace Kestrel::Problems
     {
         using Construction::Record;
 
+        // It keeps running: the owner's decision of 2027-01-01.
+        constexpr std::string_view kBareTrack = "There is too little snow on its track: guests ride up over grass and stones.";
+
         // What it does or does not do, as it follows one name and several.
         struct Phrase
         {
@@ -498,10 +501,9 @@ namespace Kestrel::Problems
             }
             if (place.Shut)
                 Add(out, std::move(place.Lacks));
-            // It keeps running: the owner's decision of 2027-01-01.
             const auto track = reading.Mountain ? Snow::OperationOf(*reading.Mountain, record) : std::nullopt;
             if (track && track->Kind == Snow::Service::Track && track->Result == Snow::Outcome::NoSnow && reading.Phase == OperatingPhase::LiftsOpen)
-                Add(out, Make(Cause::NoSnow, Level::Warning, "There is too little snow on its track: guests ride up over grass and stones.", {}));
+                Add(out, Make(Cause::NoSnow, Level::Warning, kBareTrack, {}));
             if (!lift)
                 return;
             // Whether guests in this lift's area can reach any open food building over open lifts and pistes.
@@ -854,6 +856,9 @@ namespace Kestrel::Problems
 
         bool SameRow(const Problem& a, const Problem& b)
         {
+            // A lift that runs over grass and a piste that waits for snow are not one thing.
+            if ((a.Why == kBareTrack) != (b.Why == kBareTrack))
+                return false;
             // Every thin run has its own depth and date: one row for all of them (Join).
             if (a.Cause == Cause::NoSnow && b.Cause == Cause::NoSnow)
                 return a.Level == b.Level;
