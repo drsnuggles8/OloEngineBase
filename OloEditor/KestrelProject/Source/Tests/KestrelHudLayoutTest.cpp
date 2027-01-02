@@ -11,11 +11,16 @@
 #include "KestrelSceneSession.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
+#include "Kestrel/Presentation/BuildPreview.h"
+#include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/FirstDescent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -331,6 +336,106 @@ namespace Kestrel::Tests
                     }
                 }
             }
+        }
+
+        // The ground a ski school's classes would use is marked while the school is placed, and not any longer when the
+        // tool goes on to a hut or to a place where no school can stand.
+        TEST_F(KestrelHudLayout, TheMeadowIsMarkedOnlyWhileASchoolCanBePlaced)
+        {
+            const auto tech = ContentRef::FromId("kestrel.tech.ski_school");
+            const Research::ResearchCommand command{ tech, Content::ForScene(*m_Scene)->Find(tech)->GetInteger("ResearchCost").value() };
+            const auto receipt = m_Scene->GetGameState().Commands.Submit(*m_Scene, Research::kResearchCommand, command);
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            Steps(1);
+            const auto outcome = m_Scene->GetGameState().Commands.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << outcome.Reason;
+            GuestCrowd::Present(*m_Scene, kFixedStep, false);
+
+            const auto quoteAt = [&](const char* building, glm::vec2 at)
+            { return Construction::QuotePlacement(*m_Scene, Construction::BuildingAt(ContentRef::FromId(building), 0, at.x, at.y)); };
+            constexpr const char* kSchool = "kestrel.building.ski_school";
+            std::optional<glm::vec3> free, refused;
+            BuildPreview::Practice practice;
+            const glm::vec2 middle = FirstDescent::Metres(FirstDescent::kBase);
+            for (f32 out = 20.0f; out <= 600.0f && !(free && refused); out += 20.0f)
+            {
+                for (f32 angle = 0.0f; angle < 6.2f && !(free && refused); angle += 0.5f)
+                {
+                    const glm::vec2 at = middle + out * glm::vec2(std::sin(angle), std::cos(angle));
+                    const auto quote = quoteAt(kSchool, at);
+                    if (!quote.Verdict.Accepted)
+                    {
+                        refused = glm::vec3(at.x, free ? free->y : 0.0f, at.y);
+                        continue;
+                    }
+                    if (free || quote.Pads.IsEmpty() || !quoteAt("kestrel.building.hut", at).Verdict.Accepted)
+                        continue;
+                    const glm::vec3 place(at.x, quote.Pads[0].Level, at.y);
+                    practice = BuildPreview::PracticeAt(*m_Scene, ContentRef::FromId(kSchool), place, 0.0f);
+                    if (practice.Found())
+                        free = place;
+                }
+            }
+            ASSERT_TRUE(free);
+            ASSERT_TRUE(refused);
+
+            const auto plan = [&](const char* method, glm::vec3 at)
+            {
+                ScriptClass checks("Kestrel.UI", "ThemeChecks");
+                MonoMethod* point = checks.GetMethod(method, 4);
+                ASSERT_NE(point, nullptr);
+                f32 distance = 130.0f;
+                void* args[4] = { &at.x, &at.y, &at.z, &distance };
+                bool threw = false;
+                (void)checks.InvokeMethod(nullptr, point, args, &threw);
+                ASSERT_FALSE(threw);
+                Settle();
+            };
+            // How many corners of the meadow have a stake. The boxes round a building's own pad have the same name.
+            const auto stakes = [&]
+            {
+                u32 count = 0;
+                for (const auto& meadow : practice.Meadows)
+                {
+                    for (const glm::vec3& corner : meadow)
+                    {
+                        const glm::vec3 at = m_Scene->AbsoluteToRebased(corner);
+                        bool stands = false;
+                        for (const auto entity : m_Scene->GetAllEntitiesWith<TagComponent, TransformComponent>())
+                        {
+                            const Entity box{ entity, m_Scene.get() };
+                            stands |= box.GetComponent<TagComponent>().Tag == "Level ground preview" && glm::distance(box.GetComponent<TransformComponent>().Translation, at) < 1.0f;
+                        }
+                        count += stands ? 1 : 0;
+                    }
+                }
+                return count;
+            };
+            const auto saysLessons = [&]
+            {
+                for (i32 row = 0; row < 8; ++row)
+                {
+                    const Entity name = m_Scene->FindEntityByName(std::format("Build Card Name {}", row));
+                    if (name && name.GetComponent<UITextComponent>().m_Text == "Lessons")
+                        return true;
+                }
+                return false;
+            };
+            const auto corners = static_cast<u32>(4 * practice.Meadows.size());
+            ASSERT_NO_FATAL_FAILURE(Show(0, 14));
+            ASSERT_NO_FATAL_FAILURE(plan("PlanSchool", *free));
+            EXPECT_EQ(stakes(), corners);
+            EXPECT_TRUE(saysLessons());
+            ASSERT_NO_FATAL_FAILURE(plan("PlanHut", *free));
+            EXPECT_TRUE(BoxOf("Build Card"));
+            EXPECT_EQ(stakes(), 0u) << "a hut";
+            EXPECT_FALSE(saysLessons());
+            ASSERT_NO_FATAL_FAILURE(plan("PlanSchool", *free));
+            EXPECT_EQ(stakes(), corners) << "a school again";
+            ASSERT_NO_FATAL_FAILURE(plan("PlanSchool", *refused));
+            EXPECT_TRUE(BoxOf("Build Card"));
+            EXPECT_EQ(stakes(), 0u) << "a refused place";
+            EXPECT_FALSE(saysLessons());
         }
 
         // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
