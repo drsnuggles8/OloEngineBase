@@ -34,6 +34,8 @@ A click on a guest, somebody at work, a coach or a chair opens a small card at t
 
 - **Where they go, it goes:** in the queue, on the lift, down the run. On a tow it stands beside the rope. At a hut it waits outside, behind where they went in, until they come out, also if it looked through their eyes. When they leave the map, or what it follows is taken away, it ends by itself.
 - **Calm.** At the pace of life they keep their place in the picture; their turns, the chair's swing and their steps do not move the camera. At the clock's faster speeds the camera draws back and keeps its direction, and from about 45 metres a second of the player's own time the view through their eyes becomes the one from behind until it is slower again.
+- **A station, a tower or a house under the pointer** is what a click means from more than 60 metres, whoever stands before it. With the Guests overlay on, a click on a queue opens its lift. With a building tool in hand C does nothing.
+- **Somebody at work** is followed as long as they are there. When the patrol's crew changes, following a patroller ends.
 - **Never in anything:** ground, trees, houses, lift towers, coaches and other people.
 - It never starts or goes anywhere by itself. With the interface hidden (F10) it goes on, and C still changes the view.
 - There is no groomer to follow: none is drawn yet.
