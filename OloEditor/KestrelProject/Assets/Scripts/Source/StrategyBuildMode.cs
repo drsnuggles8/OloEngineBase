@@ -898,6 +898,9 @@ namespace Kestrel
             const string Turn = "R / Shift+R to turn";
             bool servesFood = BuildingService.ServesFood(definition.Id);
             string site = servesFood || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
+            bool showsMeadow = definition.Id == SkiSchoolView.Building && refusal == null;
+            if (!showsMeadow)
+                m_Meadow.Hide();
             if (servesFood && refusal == null)
             {
                 // The spot stands beside the price; the walk there goes to the tooltip, unless nobody comes by.
@@ -905,14 +908,12 @@ namespace Kestrel
                 if (spot.Known)
                     return spot.Passes > 0 ? $"{site}\n{build}   ·   {spot.Summary()}   ·   {Turn}" : $"{build}   ·   {spot.Summary()}   ·   {site}   ·   {Turn}";
             }
-            if (definition.Id == SkiSchoolView.Building && refusal == null)
+            if (showsMeadow)
             {
                 // Its pupils need open snow nearby (the owner, 1 January 2027).
                 if (m_Meadow.ShowFor(definition, absoluteBase, m_BuildingHeading, m_Construction.BuildingVersion, worldOrigin) is string meadow)
                     site = $"{meadow}   ·   {site}";
             }
-            else
-                m_Meadow.Hide();
             build += $"   ·   {Turn}";
             return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
         }
