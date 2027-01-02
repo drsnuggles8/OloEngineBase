@@ -191,6 +191,18 @@ vec3 oloSnowRunTravel(vec2 uv)
             rows[2 * z + 1][2 * x + 1] = four.y;
         }
     }
+    // At the map's edge both gathers of a pair took the same texels. Its last texel goes on beyond it.
+    for (int i = 0; i < 4; ++i)
+    {
+        if (base.x < 1.0)
+            rows[i][1] = rows[i][0];
+        if (base.x > size.x - 3.0)
+            rows[i][2] = rows[i][3];
+    }
+    if (base.y < 1.0)
+        rows[1] = rows[0];
+    if (base.y > size.y - 3.0)
+        rows[2] = rows[3];
     vec3 wx = vec3(0.5 * (1.0 - f.x) * (1.0 - f.x), 0.75 - (f.x - 0.5) * (f.x - 0.5), 0.5 * f.x * f.x);
     vec3 wz = vec3(0.5 * (1.0 - f.y) * (1.0 - f.y), 0.75 - (f.y - 0.5) * (f.y - 0.5), 0.5 * f.y * f.y);
     vec3 sum = vec3(0.0);
@@ -295,7 +307,13 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float runDiagonal = u_SnowMapInfo.w > 0.5 ? 1.41421356 / (length(u_SnowMapU.xy) * u_SnowMapInfo.w) : 1.0;
     float runKink = max(runDiagonal - abs(run.x), 0.0);
     if (runKink > 0.0 && run.z > -runDiagonal && run.z < 0.5 * runDiagonal)
-        runKink *= oloSnowRunTrust(length(oloSnowRunLateral(uv).yz));
+    {
+        // Four texels of one seed are one run, and this is its end: nothing to distrust.
+        vec2 runSize = vec2(textureSize(u_SnowRunMap, 0));
+        vec4 seeds = textureGather(u_SnowRunMap, clamp(floor(uv * runSize - 0.5) + 1.0, vec2(1.0), runSize - 1.0) / runSize, 3);
+        if (max(max(seeds.x, seeds.y), max(seeds.z, seeds.w)) - min(min(seeds.x, seeds.y), min(seeds.z, seeds.w)) > 1e-3)
+            runKink *= oloSnowRunTrust(length(oloSnowRunLateral(uv).yz));
+    }
     float edge = min(run.y - abs(run.x), run.z + runKink * runKink / (2.0 * runDiagonal));
     float inRun = smoothstep(-0.4, 0.4, edge + 0.7 * swell);
     // A cell is far wider than its run, and the spline smooths its neighbours into it, so a
@@ -374,6 +392,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             lateral = oloSnowRunLateral(uv);
         float lateralLength = length(lateral.yz);
 
+        vec3 along = vec3(0.0, 0.0, -1.0); // oloSnowRunTravel, read once at most
         float chop = worn * u_SnowLookRelief[0].w * (1.0 - 0.5 * groomed);
         if (chop > 0.02)
         {
@@ -384,7 +403,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             vec2 travel = vec2(down.x * down.x - down.y * down.y, 2.0 * down.x * down.y) / dot(down, down);
             if (inRun > 0.01)
             {
-                vec3 along = oloSnowRunTravel(uv);
+                along = oloSnowRunTravel(uv);
                 travel = mix(travel, along.xy / max(along.z, 1e-4), inRun * smoothstep(0.05, 0.3, along.z));
             }
             // A tile turned by a direction that changes across the ground would
@@ -453,7 +472,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             // The bank the blade leaves along the edge. Not where another run begins: there it
             // would come and go with the texels that know only one of the two.
             if (edge < 3.0 + width)
-                relief *= smoothstep(0.55, 0.9, oloSnowRunTravel(uv).z);
+                relief *= smoothstep(0.55, 0.9, along.z < 0.0 ? oloSnowRunTravel(uv).z : along.z);
             slope -= across * (sign(lateral.x) * relief * oloSnowRidgeSlope(edge + 0.2, 0.20, 0.55) * (1.0 - smoothstep(0.3, 1.2, width)));
             // Its shaded foot outlines the run from further off, where the slope no longer shows.
             float foot = (edge - 0.2) / (0.7 + 0.5 * width);

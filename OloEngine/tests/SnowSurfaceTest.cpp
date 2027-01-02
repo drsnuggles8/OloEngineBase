@@ -322,6 +322,23 @@ TEST(SnowSurfaceMap, TheGroundBetweenTwoNearRunsIsNoRun)
     }
 }
 
+// A lift's track is narrower than a texel: what is taken off between two runs must not cut it short at its own end.
+TEST(SnowSurfaceMap, ANarrowTrackReachesItsOwnEnd)
+{
+    for (const f32 degrees : { 0.0f, 17.0f, 40.0f, 75.0f, 130.0f })
+    {
+        const glm::vec2 along(std::cos(glm::radians(degrees)), std::sin(glm::radians(degrees)));
+        std::array<Map::Run, 1> runs;
+        runs[0].Points = { along * -200.0f, glm::vec2(0.0f) };
+        runs[0].HalfWidths = { 0.75f, 0.75f };
+        auto map = Mountain();
+        map->SetRuns(runs);
+        EXPECT_GT(map->SampleRun(along * -100.0f).Edge, 0.5f) << degrees << " degrees";
+        EXPECT_GT(map->SampleRun(along * -0.5f).Edge, 0.0f) << degrees << " degrees";
+        EXPECT_LT(map->SampleRun(along * 8.0f).Edge, 0.0f) << degrees << " degrees";
+    }
+}
+
 TEST(SnowSurfaceMap, GroundOutsideTheMapTakesItsHeightsDepth)
 {
     auto map = Mountain();
