@@ -242,6 +242,25 @@ namespace Kestrel::Tests
         }
     }
 
+    // Two pistes undone, the one on the other: taking away a lift that has nothing to do with them keeps both for redo.
+    TEST_F(KestrelTakingAway, AnUnrelatedLiftThatGoesKeepsUndonePistesForRedo)
+    {
+        StartResort(*m_Scene);
+        const auto west = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const auto east = BuildTow(*m_Scene, { 180, 40 }, { 180, 200 });
+        const u64 main = BuildPiste(*m_Scene, "Main", west.Top, 0, { { 6000, 20000 }, { 9000, 20500 }, { 12000, 12000 } });
+        const u64 branch = BuildPiste(*m_Scene, "Branch", RecordOf(*m_Scene, main).Trail.FirstNode + 2, 0, { { 12000, 12000 }, { 12500, 8000 }, { 12000, 4000 } });
+        for (const u64 piste : { branch, main })
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ piste }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ east.Record }));
+        ASSERT_EQ(C::Find(*m_Scene)->Redo.Num(), 2);
+        for (const u64 piste : { main, branch })
+        {
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{}));
+            EXPECT_TRUE(Stands(*m_Scene, piste));
+        }
+    }
+
     // The question before something goes: what closes with it is the same with people on the piste, and for the step
     // Ctrl+Z takes back.
     TEST_F(KestrelTakingAway, ThePlayerIsToldWhatClosesBeforeItGoes)
@@ -305,6 +324,23 @@ namespace Kestrel::Tests
         Guests::Ensure(*m_Scene).Occupancy.erase(segment);
         AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 120);
         EXPECT_FALSE(Stands(*m_Scene, first));
+        EXPECT_EQ(RecordOf(*m_Scene, below).Status, C::Lifecycle::Red);
+    }
+
+    // The lift goes while the piste from its top waits for its last people: what hangs on that piste closes at once.
+    TEST_F(KestrelTakingAway, TheLiftOfAWaitingPisteNamesWhatClosesAtOnce)
+    {
+        StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const u64 main = BuildPiste(*m_Scene, "Main", tow.Top, 0, { { 6000, 20000 }, { 9000, 20500 }, { 12000, 12000 } });
+        const u64 below = BuildPiste(*m_Scene, "Below", RecordOf(*m_Scene, main).Trail.FirstNode + 2, 0, { { 12000, 12000 }, { 12500, 8000 }, { 12000, 4000 } });
+        for (const u64 piste : { main, below })
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ piste }));
+        Guests::Ensure(*m_Scene).Occupancy[RecordOf(*m_Scene, main).Trail.FirstSegment] = 1;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ main }));
+        ASSERT_TRUE(RecordOf(*m_Scene, main).Leaving);
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, tow.Record, false).Closing, 1u);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ tow.Record }));
         EXPECT_EQ(RecordOf(*m_Scene, below).Status, C::Lifecycle::Red);
     }
 
