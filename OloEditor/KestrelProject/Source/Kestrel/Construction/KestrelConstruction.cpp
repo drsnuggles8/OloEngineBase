@@ -1334,14 +1334,19 @@ namespace Kestrel::Construction
             {
                 departure.Network.emplace();
                 departure.Waits = !departure.Network->TakeOut(scene, record, departure.Freed);
-                // The question before it goes counts no way up that is going already: it closes what hangs on both. The
-                // removal itself closes only what has no way up at that moment.
-                const bool asks = read == TerrainRead::Preview;
-                const auto before = PistesWithALift(site, *network, 0, asks);
-                const auto after = PistesWithALift(site, departure.Network->State, record.Id, asks);
+                const auto closing = [&](bool staying)
+                {
+                    return [before = PistesWithALift(site, *network, 0, staying),
+                            after = PistesWithALift(site, departure.Network->State, record.Id, staying)](u64 id)
+                    { return before.contains(id) && !after.contains(id); };
+                };
+                // The removal closes what has no way up at that moment. The question before it names that, and also what
+                // closes later because the other way up is going already.
+                const auto now = closing(false), later = closing(true);
                 for (const Record& other : site.Records)
                 {
-                    if (other.Present && other.Id != record.Id && other.Status == Lifecycle::Green && before.contains(other.Id) && !after.contains(other.Id))
+                    if (other.Present && other.Id != record.Id && other.Status == Lifecycle::Green &&
+                        (now(other.Id) || (read == TerrainRead::Preview && later(other.Id))))
                         departure.Closing.Add(other.Id);
                 }
                 if (departure.Waits)
@@ -1551,22 +1556,23 @@ namespace Kestrel::Construction
             site.Redo.Reset();
         }
 
-        // `network`: the piste network without the record, or null if it was not in it.
-        void RemoveDemolishedRecord(Site& site, u64 id, const PisteNetwork::Network* network)
+        // `before` and `network`: the piste network with and without the record, or null if it was not in it.
+        void RemoveDemolishedRecord(Site& site, u64 id, const PisteNetwork::Network* before, const PisteNetwork::Network* network)
         {
             std::unordered_set<u64> removed{ id };
-            // An undone piste names no lift newer than itself as what it relies on (TrailDraft), so the station it
-            // would join has to be there and not be the one that goes.
+            // An undone piste names no lift newer than itself as what it relies on (TrailDraft), so a station it
+            // would join must not go with this one. A place that was not there before belongs to something else that
+            // is undone, and comes back with it.
             const auto homeless = [&](const Record& record)
             {
                 const auto gone = [&](PisteNetwork::Id join)
                 {
-                    if (!join || (join & PisteNetwork::kCorridorSnapFlag))
+                    if (!join || (join & PisteNetwork::kCorridorSnapFlag) || !before->GetNodes().contains(join))
                         return false;
                     const auto node = network->GetNodes().find(join);
                     return node == network->GetNodes().end() || removed.contains(node->second.ConstructionObject);
                 };
-                return network && record.Trail.Piste && (gone(record.Trail.From) || gone(record.Trail.To));
+                return before && network && record.Trail.Piste && (gone(record.Trail.From) || gone(record.Trail.To));
             };
             // Recorded dependencies only point to older IDs. Walking in ID order
             // therefore catches indirect dependents in the same pass.
@@ -1852,7 +1858,7 @@ namespace Kestrel::Construction
             for (const u64 closing : departure.Closing)
                 FindRecord(transaction.Draft, closing)->Status = Lifecycle::Red;
             const bool trail = record.Trail.Piste != 0;
-            RemoveDemolishedRecord(transaction.Draft, id, departure.Network ? &departure.Network->State : nullptr);
+            RemoveDemolishedRecord(transaction.Draft, id, PisteNetwork::Find(scene), departure.Network ? &departure.Network->State : nullptr);
             if (trail)
                 transaction.Draft.ProjectedTrails = {};
             if (departure.Network)
