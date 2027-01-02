@@ -169,7 +169,7 @@ namespace Kestrel
         }
 
         private ulong m_AskedAway;
-        private long m_AskedAwayVersion;
+        private ulong m_AskedAwayVersion;
 
         // Nothing that only touches a building, a lift or a piste stops it from being taken away. The player
         // is asked once, and only where more goes with it: open pistes that lose their last way up.
@@ -178,10 +178,10 @@ namespace Kestrel
         {
             ulong target = InternalCalls.Construction_GetDeparture(id, undo ? 1u : 0u, out uint closing, out uint waits);
             InternalCalls.Construction_GetOperation(target, out _, out _, out uint state, out _);
-            if (closing > 0 && (m_AskedAway != target || m_AskedAwayVersion != m_Construction.Version))
+            if (closing > 0 && (m_AskedAway != target || m_AskedAwayVersion != m_Construction.BuiltVersion))
             {
                 m_AskedAway = target;
-                m_AskedAwayVersion = m_Construction.Version;
+                m_AskedAwayVersion = m_Construction.BuiltVersion;
                 m_Hud?.Notice((closing == 1 ? "One open piste has no other way up. It stays and closes." : $"{closing} open pistes have no other way up. They stay and close.")
                               + (undo ? " Undo it again to go on." : " Click Demolish again to go on."));
                 return;

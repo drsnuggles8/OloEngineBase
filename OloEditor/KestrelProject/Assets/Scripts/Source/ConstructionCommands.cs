@@ -155,6 +155,8 @@ namespace Kestrel
         /// <summary>A lift, a named piste or any building: what the player tests, opens and closes.</summary>
         public bool HasActions(ulong id) => IsRouteAsset(id) || IsBuilding(id);
         public long Version { get; private set; }
+        /// <summary>Changes only with what is built, opened or closed, not with the snow or the ski school's figures.</summary>
+        public ulong BuiltVersion => m_BuildingVersion;
         private ulong m_BuildingVersion, m_GivenNames;
         public uint Undo => m_Undo?[0] ?? 0;
         /// <summary>The undo steps that can still be undone: never opened, nothing relies on them.

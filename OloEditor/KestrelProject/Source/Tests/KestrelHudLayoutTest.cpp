@@ -791,6 +791,26 @@ namespace Kestrel::Tests
             EXPECT_GT(after->Max.x - after->Min.x, 1.5f * (before->Max.x - before->Min.x)) << "its word is drawn twice as wide";
         }
 
+        // The second click on Demolish goes through while the snow and everything else goes on: the question is about
+        // what is built. An hour passes with every step here.
+        TEST_F(KestrelHudLayout, TheSecondClickOnDemolishIsEnoughWhileTheClockRuns)
+        {
+            const auto& records = Construction::Find(*m_Scene)->Records;
+            ASSERT_FALSE(records.IsEmpty());
+            const u64 lift = records[0].Id;
+            ASSERT_EQ(records[0].Kind, Construction::Kind::Lift);
+            ASSERT_GT(Construction::PreviewDeparture(*m_Scene, lift, false).Closing, 0u);
+            ASSERT_NO_FATAL_FAILURE(Show(0, 8));
+            const auto snow = [&]
+            { return m_Scene->GetGameState().Views.GetVersion("Kestrel.SnowOperations"); };
+            const u64 before = snow();
+            ASSERT_NO_FATAL_FAILURE(Click("Route Remove"));
+            EXPECT_TRUE(Construction::QueryAvailability(*m_Scene, lift)) << "asked first";
+            ASSERT_NE(snow(), before) << "the snow has to change in between";
+            ASSERT_NO_FATAL_FAILURE(Click("Route Remove"));
+            EXPECT_FALSE(Construction::QueryAvailability(*m_Scene, lift)) << "asked again and again";
+        }
+
         // The middle scrolls and says so, and what is out of view cannot be pressed (#2097).
         TEST_F(KestrelHudLayout, ALongPanelScrollsItsMiddleAndKeepsItsTitleAndButtonsInView)
         {
