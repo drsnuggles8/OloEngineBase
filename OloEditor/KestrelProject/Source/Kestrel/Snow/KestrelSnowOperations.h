@@ -12,9 +12,19 @@ namespace Kestrel
     struct CalendarConfig;
 }
 
+namespace Kestrel
+{
+    struct KestrelConstructionComponent;
+}
+
 namespace Kestrel::Construction
 {
     struct Record;
+}
+
+namespace Kestrel::Weather
+{
+    struct MicroclimateGrid;
 }
 
 namespace Kestrel::Snow
@@ -45,9 +55,20 @@ namespace Kestrel::Snow
     [[nodiscard]] std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record);
 
     [[nodiscard]] i32 OutputPermille(f32 wetBulbC);
+    // What the crews are busy with in the night before Groom, as things stand now: how many crews, and on which
+    // pistes (construction records). The operations still tell of the morning before. Nothing is changed.
+    struct NightWork
+    {
+        i32 Crews = 0;
+        OloEngine::TArray<u64> Pistes;
+    };
+    [[nodiscard]] NightWork WorkTonight(const OloEngine::Scene& scene);
     void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 close);
     void OperateHour(OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
                      const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
+    // The track of every running surface lift: its operator treads it firm before the lifts open, and a
+    // new lift's at once. `running`: the lifts are open to guests. New snow at night buries it until the morning.
+    void TreadTracks(Field& field, const KestrelConstructionComponent& site, const Weather::MicroclimateGrid& terrain, bool running);
     // Measures every run and opens or closes it (KestrelRunSnow.h). `beforeOpening`:
     // the lifts have not opened today and nobody is left from yesterday.
     void SurveyRuns(const OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,

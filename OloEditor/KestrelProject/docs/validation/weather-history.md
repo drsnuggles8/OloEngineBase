@@ -103,47 +103,93 @@ days have a measured depth and 172 have measured temperature and precipitation. 
 
 | Mean depth, cm | Winters | Measured | Simulated | Error | A day is off by | A winter is off by | Correlation of winters | Days with 30 cm, measured / simulated |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| **Zell am See, 766 m** | 72 | 12.6 | 10.2 | −19% | 7.0 | 5.3 | 0.70 | 30 / 25 |
-| 1950–1959 | 10 | 14.3 | 13.6 | −5% | 6.0 | 1.5 | 0.97 | 43 / 34 |
-| 1960–1969 | 10 | 13.0 | 15.5 | +19% | 6.1 | 3.8 | 0.89 | 33 / 44 |
-| 1970–1983 | 13 | 11.0 | 14.2 | +29% | 7.6 | 5.6 | 0.82 | 25 / 36 |
-| 1984–1999 | 16 | 15.5 | 7.7 | −50% | 8.8 | 8.0 | 0.76 | 37 / 17 |
-| 2000–2012 | 11 | 14.1 | 6.7 | −52% | 9.2 | 8.7 | 0.76 | 28 / 18 |
-| 2013–2025 | 12 | 7.4 | 5.2 | −30% | 3.6 | 2.9 | 0.90 | 13 / 8 |
-| **Schmittenhöhe, 1,964 m** | 52 | 108.2 | 90.6 | −16% | 43.4 | 34.9 | 0.67 | 155 / 128 |
-| 1950–1959 | 10 | 128.5 | 73.3 | −43% | 62.2 | 55.2 | 0.78 | 157 / 128 |
-| 1960–1969 | 10 | 123.0 | 99.6 | −19% | 45.2 | 27.9 | 0.63 | 158 / 139 |
-| 1970–1983 | 11 | 108.2 | 136.9 | +27% | 41.0 | 33.4 | 0.95 | 160 / 151 |
-| 1984–1999 | 16 | 95.4 | 74.0 | −22% | 37.6 | 32.0 | 0.82 | 151 / 108 |
-| 2000–2012 | 5 | 79.2 | 58.9 | −26% | 25.8 | 21.2 | 0.41 | 142 / 123 |
+| **Zell am See, 766 m** | 72 | 12.6 | 15.1 | +20% | 8.0 | 6.0 | 0.68 | 30 / 40 |
+| 1950–1959 | 10 | 14.3 | 18.3 | +28% | 7.5 | 4.0 | 0.97 | 43 / 54 |
+| 1960–1969 | 10 | 13.0 | 19.8 | +52% | 8.9 | 7.1 | 0.85 | 33 / 58 |
+| 1970–1983 | 13 | 11.0 | 21.4 | +95% | 12.5 | 11.0 | 0.70 | 25 / 57 |
+| 1984–1999 | 16 | 15.5 | 12.7 | −18% | 7.4 | 5.0 | 0.81 | 37 / 32 |
+| 2000–2012 | 11 | 14.1 | 11.5 | −18% | 8.3 | 6.4 | 0.70 | 28 / 26 |
+| 2013–2025 | 12 | 7.4 | 8.2 | +10% | 3.6 | 2.6 | 0.92 | 13 / 17 |
+| **Schmittenhöhe, 1,964 m** | 52 | 108.2 | 103.8 | −4% | 41.6 | 33.0 | 0.68 | 155 / 137 |
+| 1950–1959 | 10 | 128.5 | 83.4 | −35% | 54.9 | 45.1 | 0.85 | 157 / 140 |
+| 1960–1969 | 10 | 123.0 | 110.9 | −10% | 41.5 | 26.7 | 0.66 | 158 / 142 |
+| 1970–1983 | 11 | 108.2 | 151.0 | +40% | 50.8 | 46.3 | 0.96 | 160 / 154 |
+| 1984–1999 | 16 | 95.4 | 88.8 | −7% | 33.4 | 26.7 | 0.84 | 151 / 122 |
+| 2000–2012 | 5 | 79.2 | 74.1 | −6% | 21.4 | 12.1 | 0.66 | 142 / 132 |
 
-**In short:** rich and poor winters come out in roughly their real order. The snow is about a sixth
-too shallow at both heights over the whole record. Single decades are off by up to half, and single
-winters by more: 1989/90 on Schmittenhöhe had 63 cm and gets 11, 1974/75 had 197 and gets 252.
+**In short:** rich and poor winters come out in roughly their real order. The mountain is right on average, the valley a
+fifth too deep. Single decades are off by up to a third on the mountain and single winters by more: 1989/90 on
+Schmittenhöhe had 63 cm and gets 15, 1974/75 had 197 and gets 283.
 
-### Where it is off, and why
+### What was wrong until 2027, and what is left
+
+The owner's pistes opened in January for want of snow, so the record was searched for where the snow goes (2027-01-01).
+Before, the two stations came out 19% and 16% too shallow. The days with new snow were never the cause: the weather a game
+draws has the right number of them in every month.
+
+| | Measured | Before | Now |
+|---|---|---|---|
+| Water that falls as snow at a daily mean of 0 to 1 °C, valley / mountain | 66% / 84% | 50% | about 60% |
+| The same at 1 to 2 °C | 52% / 80% | 31 to 37% | 50% |
+| Melt in three dry days of October to December at 1,964 m, daily mean 2 to 4 / 4 to 6 °C | at most 5 / 15 mm | 19 / 39 mm | 13 / 32 mm |
+| Depth gained in a cold storm of 11 to 15 mm, median | 10.0 cm | 5.8 cm | 7.0 cm |
+
+So the limit between rain and snow moved from −1…2 °C to 0…3 °C, warm air melts 100 g/m² an hour for each degree instead of 120,
+and dry snow settles three times as slowly. The melt of the sun stayed. More sun and even less warmth fits level ground as well,
+but on a sunny slope it opened the owner's runs later than before.
+
+Middle depth in cm. Enzingerboden (ID 15300, 1,480 m) is the station nearest to the pistes in height. Its February is the
+only month the model was ever compared with before. It is measured in 1961–1990, the years the climate stands for, and
+simulated with the climate's own weather:
+
+| | 15 Nov | 1 Dec | 15 Dec | 15 Jan | 15 Feb | 15 Mar | 15 Apr |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Enzingerboden, measured | 14 | 30 | 40 | 49 | 74 | 80 | 45 |
+| before | 3 | 5 | 16 | 43 | 67 | 76 | 58 |
+| now | 4 | 8 | 22 | 52 | 79 | 91 | 76 |
+| Schmittenhöhe, measured | 19 | 40 | 60 | 101 | 155 | 163 | 115 |
+| before | 8 | 21 | 31 | 66 | 107 | 128 | 123 |
+| now | 12 | 25 | 35 | 79 | 120 | 149 | 157 |
+
+**November and December are still too poor, and April too rich.** Why is not known. Less melt alone does not repair it:
+with half of it the valley gets almost twice its snow. The last snow on the mountain lies until 23 June, measured
+10 June. These two tables besides the rain and storm rows come from a port of the snow column outside the
+repository, which gives the same winter means as the game to 3%.
+
+What else is off:
 
 1. **The mountain's gauge.** The error on Schmittenhöhe follows the jump in catch described
    above: too little snow in the 1950s, too much in the 1970s. Depth gained on cold wet days
    (≤ −3 °C, ≥ 5 mm) confirms it: 1.3 cm per millimetre of gauge water in the 1950s, 0.8 in the
    1970s. The game's constant catch correction cannot follow that. Without it the bias would be
-   −39% (66.0 cm against 108.2 cm).
+   −30% (75.8 cm against 108.2 cm).
 2. **The valley sits at 0 °C.** Its winter mean is −0.2 °C in the 1950s and 1.7 °C in 1984–2025.
-   Lowering the valley readings by 0.5 °C raises the simulated snow of 1984–1999 by 42% (from
-   7.7 to 11.0 cm). The measured depth is 15.5 cm, so half a degree closes less than half of the
-   gap: the change of site explains a part of the error, not all of it.
-3. **Wet days near freezing.** On days with 5 mm or more and a mean of 0 to 1 °C (196 days) the
-   valley gained 0.30 cm per millimetre, and the simulation 0.03. The game gives a wet, overcast
-   day the same temperature range as a clear one, so its afternoon rains and melts.
-4. **Fresh snow settles too fast.** A cold storm day (≤ −3 °C, 11 to 15 mm, 234 days) raised the
-   measured depth on the mountain by 10 to 20 cm (median 10.0) and the simulated one by 3.1 to
-   9.9 cm (median 5.8). On the cold dry day after it (36 days), the simulated snow settled by
-   1.6 to 3.0 cm (median 2.5) while the measured depth had a median change of 0.0 cm
-   (interquartile range −5.0 to 0.0 cm).
+   Lowering the valley readings by 0.5 °C raises the simulated snow of 1984–1999 by 32% (from
+   12.7 to 16.8 cm; measured 15.5). So the change of site explains why the valley is too white before 1984 and too bare after.
+3. **Wet days near freezing in the valley.** On days with 5 mm or more and a mean of 0 to 1 °C (196 days) it
+   gained 0.30 cm per millimetre, and the simulation 0.06. The daily range of the temperature, which the game does not
+   lower on a wet day, is not the reason on the mountain: there a wet day swings 0.99 times as much as the average.
+4. **Fresh snow settles on the second day.** On the cold dry day after a storm (36 days) the simulated snow settled by
+   2.9 to 5.2 cm (median 3.7) while the measured depth had a median change of 0.0 cm (interquartile range −5.0 to 0.0 cm).
 
-Nothing was tuned here. Points 3 and 4 are properties of the model and can be improved for every
-weather source. Points 1 and 2 are properties of the record: a historical mode can only repair them by
+Points 1 and 2 are properties of the record: a historical mode can only repair them by
 correcting the readings against neighbouring stations, and that would be a choice to write down.
+
+`WaterFallsAsSnowWhereTheObserversSawSnow` and `MildAutumnDaysMeltNoMoreThanTheStationLost` hold the two causes in place.
+
+### The owner's resort
+
+His autosave of September 1952, run on for four winters with nobody building, making snow or topping up. The day the middle
+one of his runs holds 20 cm of packed snow at its thinnest place:
+
+| Winter | Before | Now |
+|---|---|---|
+| 1952/53 | 12 January | 1 January |
+| 1953/54 | 13 December | 13 December |
+| 1954/55 | 15 December | 14 December |
+| 1955/56 | 8 January | 23 December |
+
+In no winter was it one thin place: all places of a run were within 3 cm of each other. There was too little snow.
 
 ## Before a game may use it
 

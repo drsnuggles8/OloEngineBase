@@ -8,12 +8,14 @@
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftLine.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
@@ -126,12 +128,17 @@ namespace Kestrel::Construction
             };
             TArray<Footing> Footings;
             TArray<PisteNetwork::PisteFit> Pistes;
+            // Pistes that make room for this lift, and the network with them on their new lines.
+            std::vector<PisteNetwork::PisteYield> Yields;
+            std::optional<PisteNetwork::Network> Network;
         };
 
         // A request priced and checked against the current world.
         struct Quote
         {
             TerrainRead Read = TerrainRead::VerifySource;
+            // An undo that puts everything back as it was, so that it can be built again.
+            bool Returns = false;
             // A preview reports the grading and clearing the footprint lies on
             // (Required) instead of refusing a request that does not name them.
             bool AdoptRequiredUses = false;
@@ -642,6 +649,42 @@ namespace Kestrel::Construction
             return line;
         }
 
+        // The ground under the new lines of the pistes that make room, in the place of what was read under the old ones.
+        Verdict FootYields(const Scene& scene, const Site& site, const GroundChange& change, Quote& quote)
+        {
+            auto& around = quote.Around;
+            if (around.Yields.empty())
+            {
+                around.Network.reset();
+                return Verdict::Accept();
+            }
+            for (const auto& yield : around.Yields)
+            {
+                const Record& trail = *FindPresent(site, yield.Record);
+                for (i32 i = around.Pistes.Num() - 1; i >= 0; --i)
+                {
+                    if (around.Pistes[i].Piste == trail.Trail.Piste)
+                        around.Pistes.RemoveAt(i);
+                }
+                for (i32 i = around.Footings.Num() - 1; i >= 0; --i)
+                {
+                    if (around.Footings[i].Record == yield.Record)
+                        around.Footings.RemoveAt(i);
+                }
+                Record moved = trail;
+                moved.Shape = yield.Shape;
+                moved.Trail.WidthsCm = yield.WidthsCm;
+                GroundChange without = change;
+                without.Without = yield.Record;
+                const Footprint traced = TracedShape(moved);
+                GroundSample ground;
+                if (auto verdict = SampleFootprint(scene, site, { &traced, Anchor(moved), false, without }, ground, quote.Read); !verdict.Accepted)
+                    return verdict;
+                around.Footings.Add({ yield.Record, ground.Signature });
+            }
+            return Verdict::Accept();
+        }
+
         // Engineers a lift-kind request's line (#1741): its towers, its refusals and
         // its crossings with every other present lift, as built. The supports are
         // kept at the precision the record stores, so the quote, the record and every
@@ -719,13 +762,25 @@ namespace Kestrel::Construction
                     const LiftLine::CrossingLine existing{ &lines[i], &types[i], rows[i]->Shape.HalfWidth };
                     crossing = LiftLine::CheckCrossing(line, existing, name, ground, cells);
                 }
+                Record placed;
+                placed.Shape = quote.Shape;
+                const auto* network = PisteNetwork::Find(scene);
                 for (const Record& trail : site.Records)
                 {
                     if (crossing)
                         break;
                     if (!trail.Present || !trail.Trail.Piste)
                         continue;
-                    if (const auto problem = PisteNetwork::CheckTrailCrossing(trail, line, cells, ceiling); problem.Found())
+                    const auto problem = PisteNetwork::CheckTrailCrossing(trail, line, cells, ceiling, network, &placed);
+                    if (!problem.Found())
+                        continue;
+                    // A piste ends at the lift beside this one: it goes round the new station.
+                    if (network && !quote.Around.Network)
+                        quote.Around.Network = *network;
+                    auto yield = network ? PisteNetwork::YieldTo(scene, trail, line, placed, { height, cells, ceiling }, *quote.Around.Network) : std::nullopt;
+                    if (yield)
+                        quote.Around.Yields.push_back(std::move(*yield));
+                    else
                         crossing = PisteNetwork::DescribeUnderLift(problem.Conflict, *geometry, Names::Of(scene, trail));
                 } }, change);
             if (!read.Accepted)
@@ -734,6 +789,8 @@ namespace Kestrel::Construction
                 return refuse(result.Kind, std::move(result.Reason));
             if (crossing)
                 return refuse(LiftLine::Refusal::Crossing, std::move(*crossing));
+            if (auto verdict = FootYields(scene, site, change, quote); !verdict.Accepted)
+                return refuse(LiftLine::Refusal::Land, std::move(verdict.Reason));
             quote.Line = std::move(result.Line);
             return Verdict::Accept();
         }
@@ -1199,6 +1256,114 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
+        // What taking a lift, a building or a piste away changes around it (#22 of the playtest of 1 January).
+        // Nothing that merely touches it stands in the way: a piste keeps its line and is closed where it has
+        // lost its way up, and levelled ground a neighbour stands on stays.
+        struct Departure
+        {
+            // People are still on the piste: it closes, and goes when they are down.
+            bool Waits = false;
+            bool KeepsGround = false;
+            Neighbours Around;
+            std::optional<PisteNetwork::TrailDraft> Network;
+            TArray<PisteNetwork::FreedJoin> Freed;
+            // Open pistes no lift leads to any more.
+            TArray<u64> Closing;
+        };
+
+        // The pistes guests reach from the top of a lift; `staying` leaves out those that only wait for their last people.
+        std::unordered_set<u64> PistesWithALift(const Site& site, const PisteNetwork::Network& network, u64 without, bool staying)
+        {
+            const auto stands = [&](u64 id)
+            {
+                const Record* record = id && id != without ? FindPresent(site, id) : nullptr;
+                return record && !(staying && record->Leaving);
+            };
+            std::unordered_set<PisteNetwork::Id> seen;
+            std::vector<PisteNetwork::Id> pending;
+            const auto reach = [&](PisteNetwork::Id node)
+            {
+                if (seen.insert(node).second)
+                    pending.push_back(node);
+            };
+            const auto& graph = network.GetGraph();
+            for (const auto& [id, segment] : graph.Segments)
+            {
+                if (segment.Kind == PisteNetwork::SegmentKind::Lift && stands(segment.ConstructionObject))
+                    reach(segment.To);
+            }
+            std::unordered_set<u64> pistes;
+            while (!pending.empty())
+            {
+                const auto node = graph.Nodes.find(pending.back());
+                pending.pop_back();
+                if (node == graph.Nodes.end())
+                    continue;
+                for (const PisteNetwork::Id id : node->second.Outgoing)
+                {
+                    const auto& segment = graph.Segments.at(id);
+                    if (segment.Kind != PisteNetwork::SegmentKind::Ski || !stands(segment.ConstructionObject))
+                        continue;
+                    pistes.insert(segment.ConstructionObject);
+                    reach(segment.To);
+                }
+            }
+            return pistes;
+        }
+
+        Verdict PrepareDeparture(const Scene& scene, const Site& site, const Record& record, TerrainRead read, Departure& departure)
+        {
+            bool sharesGround = false;
+            for (const Record& other : site.Records)
+            {
+                if (!other.Present)
+                    continue;
+                if (other.Uses.Support == record.Id)
+                    return Verdict::Refuse(Named("Something else stands on this {}. Remove that first.", record.Kind));
+                if (other.Uses.TerrainSource == record.Id)
+                    return Verdict::Refuse("Something was built on this levelled ground. Remove that first.");
+                if (other.Uses.ForestSource == record.Id)
+                    return Verdict::Refuse("Something was built in this clearing. Remove that first.");
+                sharesGround |= other.GroundSources.Contains(record.Id);
+            }
+            if (site.RightHolder != kBook.Owner || record.RightHolder != site.RightHolder || record.Parcel != site.Parcel)
+                return Verdict::Refuse("This land has changed hands since, so it is not yours to clear.");
+            if (const auto verdict = CheckAsset(scene, record); !verdict.Accepted)
+                return verdict;
+            if (const auto* network = PisteNetwork::Find(scene); network && (record.Kind == Kind::Lift || record.Trail.Piste))
+            {
+                departure.Network.emplace();
+                departure.Waits = !departure.Network->TakeOut(scene, record, departure.Freed);
+                const auto closing = [&](bool staying)
+                {
+                    return [before = PistesWithALift(site, *network, 0, staying),
+                            after = PistesWithALift(site, departure.Network->State, record.Id, staying)](u64 id)
+                    { return before.contains(id) && !after.contains(id); };
+                };
+                // The removal closes what has no way up at that moment. The question before it names that, and also what
+                // closes later because the other way up is going already.
+                const auto now = closing(false), later = closing(true);
+                for (const Record& other : site.Records)
+                {
+                    if (other.Present && other.Id != record.Id && other.Status == Lifecycle::Green &&
+                        (now(other.Id) || (read == TerrainRead::Preview && later(other.Id))))
+                        departure.Closing.Add(other.Id);
+                }
+                if (departure.Waits)
+                {
+                    departure.Network.reset();
+                    departure.Freed.Reset();
+                    return Verdict::Accept();
+                }
+            }
+            if (!sharesGround)
+                sharesGround = !CheckGroundReturn(scene, site, record, departure.Around, read).Accepted;
+            departure.KeepsGround = sharesGround && !record.Terrain.IsEmpty();
+            if (departure.KeepsGround)
+                departure.Around = {};
+            return Verdict::Accept();
+        }
+
         Money Share(Money paid, u32 basisPoints)
         {
             return (paid / kFullRate) * basisPoints + (paid % kFullRate) * basisPoints / kFullRate;
@@ -1228,8 +1393,17 @@ namespace Kestrel::Construction
                 Draft.EffectStamp = NextEffectStamp();
                 for (const auto& footing : Around.Footings)
                     FindRecord(Draft, footing.Record)->Foundation = footing.Foundation;
+                for (auto& yield : Around.Yields)
+                {
+                    Record& trail = *FindRecord(Draft, yield.Record);
+                    trail.Shape = std::move(yield.Shape);
+                    trail.Trail.WidthsCm = std::move(yield.WidthsCm);
+                    Draft.ProjectedTrails = {};
+                }
                 m_Site = std::move(Draft);
                 m_Ledger = std::move(LedgerDraft);
+                if (Around.Network && !Around.Yields.empty())
+                    PisteNetwork::CommitTrail(m_Scene, std::move(*Around.Network));
                 PisteNetwork::CommitFits(m_Scene, Around.Pistes);
                 if (ledgerChanged)
                     Economy::RefreshDistressRecovery(m_Scene);
@@ -1382,16 +1556,31 @@ namespace Kestrel::Construction
             site.Redo.Reset();
         }
 
-        void RemoveDemolishedRecord(Site& site, u64 id)
+        // `before` and `network`: the piste network with and without the record, or null if it was not in it.
+        void RemoveDemolishedRecord(Site& site, u64 id, const PisteNetwork::Network* before, const PisteNetwork::Network* network)
         {
+            std::unordered_set<u64> removed{ id };
+            // An undone piste names no lift newer than itself as what it relies on (TrailDraft), so a station it
+            // would join must not go with this one. A place that was not there before belongs to something else that
+            // is undone, and comes back with it.
+            const auto homeless = [&](const Record& record)
+            {
+                const auto gone = [&](PisteNetwork::Id join)
+                {
+                    if (!join || (join & PisteNetwork::kCorridorSnapFlag) || !before->GetNodes().contains(join))
+                        return false;
+                    const auto node = network->GetNodes().find(join);
+                    return node == network->GetNodes().end() || removed.contains(node->second.ConstructionObject);
+                };
+                return before && network && record.Trail.Piste && (gone(record.Trail.From) || gone(record.Trail.To));
+            };
             // Recorded dependencies only point to older IDs. Walking in ID order
             // therefore catches indirect dependents in the same pass.
-            std::unordered_set<u64> removed{ id };
             for (const Record& record : site.Records)
             {
                 if (!record.Present && (removed.contains(record.Uses.Support) || removed.contains(record.Uses.TerrainSource) ||
                                         removed.contains(record.Uses.ForestSource) || removed.contains(record.Trail.FromOwner) ||
-                                        removed.contains(record.Trail.ToOwner) ||
+                                        removed.contains(record.Trail.ToOwner) || homeless(record) ||
                                         std::ranges::any_of(record.GroundSources, [&](u64 source)
                                                             { return removed.contains(source); })))
                     removed.insert(record.Id);
@@ -1490,7 +1679,7 @@ namespace Kestrel::Construction
         bool Undoable(const Scene& scene, const Site& site, const std::unordered_set<u64>& reliedOn, u64 id)
         {
             const Record* record = FindPresent(site, id);
-            if (record && CanStillUndoExtension(scene, *record))
+            if (record && (record->Leaving || CanStillUndoExtension(scene, *record)))
                 return true;
             if (!record || !GivesMoneyBack(scene, *record) || reliedOn.contains(id))
                 return false;
@@ -1566,13 +1755,21 @@ namespace Kestrel::Construction
             switch (action)
             {
                 case Action::Undo:
-                    if (CanStillUndoExtension(scene, *record))
+                {
+                    if (record->Leaving || CanStillUndoExtension(scene, *record))
                         return Verdict::Accept();
                     if (!GivesMoneyBack(scene, *record))
                         return Verdict::Refuse(Named("This {} has been open, so it cannot be undone. Demolish it instead.", record->Kind));
-                    if (const auto verdict = CheckCorrection(scene, *site, *record); !verdict.Accepted)
+                    quote.Returns = !PisteNetwork::JoinedByAPiste(scene, record->Id) && CheckCorrection(scene, *site, *record).Accepted &&
+                                    CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource).Accepted;
+                    if (quote.Returns)
+                        return Verdict::Accept();
+                    if (const auto verdict = CheckMountain(scene, *site, TerrainRead::VerifySource); !verdict.Accepted)
                         return verdict;
-                    return CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource);
+                    // Something has come to touch it since. It goes as a demolished one does, for its full price.
+                    Departure departure;
+                    return PrepareDeparture(scene, *site, *record, TerrainRead::VerifySource, departure);
+                }
                 case Action::Test:
                     if (record->Kind != Kind::Lift)
                         return Verdict::Refuse(Named("A {} needs no test. Choose Open.", record->Kind));
@@ -1601,17 +1798,107 @@ namespace Kestrel::Construction
                 case Action::Close:
                     return Verdict::Accept();
                 case Action::Demolish:
-                    if (!record->EverOpened)
-                        return Verdict::Refuse("This has never been open. Undo it instead: that gives the money back.");
-                    if (const auto verdict = CheckRemoval(scene, *site, *record); !verdict.Accepted)
+                {
+                    if (record->Leaving)
+                        return Verdict::Refuse("This piste is going already: it waits for the last people on it.");
+                    Departure departure;
+                    if (const auto verdict = PrepareDeparture(scene, *site, *record, TerrainRead::VerifySource, departure); !verdict.Accepted)
                         return verdict;
-                    if (const auto verdict = CheckGroundReturn(scene, *site, *record, quote.Around, TerrainRead::VerifySource); !verdict.Accepted)
-                        return verdict;
-                    return CheckCash(scene, Ledger::ToMinorUnits(site->DemolitionCost));
+                    return GivesMoneyBack(scene, *record) ? Verdict::Accept() : CheckCash(scene, Ledger::ToMinorUnits(site->DemolitionCost));
+                }
                 case Action::Redo:
                     break;
             }
             return Fault("unknown construction action");
+        }
+
+        // Takes a record away with everything PrepareDeparture found.
+        Verdict Depart(Scene& scene, Site& site, u64 id, Departure& departure, Ledger::LedgerMonth month)
+        {
+            Transaction transaction(scene, site, *Ledger::Find(scene));
+            transaction.Around = std::move(departure.Around);
+            Record& record = *FindRecord(transaction.Draft, id);
+            if (GivesMoneyBack(scene, record))
+            {
+                for (const auto& [asset, paid] : { std::pair{ record.ExtensionAsset, record.ExtensionPaid }, std::pair{ record.Asset, record.Paid } })
+                {
+                    if (!asset)
+                        continue;
+                    if (const auto verdict = Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, month, asset, Share(paid, site.RefundBasisPoints)));
+                        !verdict.Accepted)
+                        return verdict;
+                }
+            }
+            else
+            {
+                if (const auto verdict = Retire(transaction, record, month, site.RecoveryBasisPoints); !verdict.Accepted)
+                    return verdict;
+                if (site.DemolitionCost > 0)
+                {
+                    if (const auto verdict = Posted(Ledger::RecordExpense(transaction.LedgerDraft, kBook, month, Ledger::ExpenseCategory::OtherExpense,
+                                                                          Ledger::ToMinorUnits(site.DemolitionCost)));
+                        !verdict.Accepted)
+                        return verdict;
+                }
+            }
+            if (departure.KeepsGround)
+            {
+                for (TerrainDelta& delta : record.Terrain)
+                    transaction.Draft.Kept.Add({ id, std::move(delta) });
+                std::ranges::stable_sort(transaction.Draft.Kept, {}, &KeptGround::Record);
+                for (Record& other : transaction.Draft.Records)
+                    other.GroundSources.RemoveSingle(id);
+            }
+            for (const auto& freed : departure.Freed)
+            {
+                auto& trail = FindRecord(transaction.Draft, freed.Trail)->Trail;
+                (freed.Start ? trail.From : trail.To) = freed.Join;
+                (freed.Start ? trail.FromOwner : trail.ToOwner) = 0;
+            }
+            for (const u64 closing : departure.Closing)
+                FindRecord(transaction.Draft, closing)->Status = Lifecycle::Red;
+            const bool trail = record.Trail.Piste != 0;
+            RemoveDemolishedRecord(transaction.Draft, id, PisteNetwork::Find(scene), departure.Network ? &departure.Network->State : nullptr);
+            if (trail)
+                transaction.Draft.ProjectedTrails = {};
+            if (departure.Network)
+                PisteNetwork::CommitTrail(scene, std::move(departure.Network->State));
+            transaction.Commit();
+            return Verdict::Accept();
+        }
+
+        // Closes a piste with people on it until the last of them is down (ClockListener).
+        void LeaveLater(Site& site, u64 id)
+        {
+            Record& record = *FindRecord(site, id);
+            record.Leaving = true;
+            record.WasOpen = record.Status == Lifecycle::Green;
+            record.Status = Lifecycle::Red;
+            // The newest step is the first to be undone.
+            site.Undo.RemoveSingle(id);
+            site.Undo.Add(id);
+            ++site.Revision;
+        }
+
+        void StayAfterAll(Site& site, Record& record)
+        {
+            record.Status = record.WasOpen ? Lifecycle::Green : Lifecycle::Red;
+            record.Leaving = false;
+            record.WasOpen = false;
+            ++site.Revision;
+        }
+
+        Verdict Demolish(Scene& scene, Site& site, u64 id)
+        {
+            Departure departure;
+            if (const auto verdict = PrepareDeparture(scene, site, *FindRecord(site, id), TerrainRead::VerifySource, departure); !verdict.Accepted)
+                return verdict;
+            if (departure.Waits)
+            {
+                LeaveLater(site, id);
+                return Verdict::Accept();
+            }
+            return Depart(scene, site, id, departure, Month(scene));
         }
 
         Verdict ApplyFinancialAction(Scene& scene, Site& site, u64 id, Action action, const Quote& quote)
@@ -1701,18 +1988,6 @@ namespace Kestrel::Construction
                     transaction.Draft.Undo.Add(id);
                     break;
                 }
-                case Action::Demolish:
-                    if (const auto verdict = Retire(transaction, record, month, site.RecoveryBasisPoints); !verdict.Accepted)
-                        return verdict;
-                    if (site.DemolitionCost > 0)
-                    {
-                        if (const auto verdict = Posted(Ledger::RecordExpense(transaction.LedgerDraft, kBook, month, Ledger::ExpenseCategory::OtherExpense,
-                                                                              Ledger::ToMinorUnits(site.DemolitionCost)));
-                            !verdict.Accepted)
-                            return verdict;
-                    }
-                    RemoveDemolishedRecord(transaction.Draft, id);
-                    break;
                 default:
                     return Fault("this action is not a construction payment");
             }
@@ -1734,6 +2009,13 @@ namespace Kestrel::Construction
                 return verdict;
             Site& site = *FindWritable(scene);
             const u64 id = ActionTarget(scene, site, action, command.Id);
+            if (Record* leaving = FindRecord(site, id); leaving && leaving->Leaving && action == Action::Undo)
+            {
+                StayAfterAll(site, *leaving);
+                return Verdict::Accept();
+            }
+            if (action == Action::Demolish || (action == Action::Undo && !CanStillUndoExtension(scene, *FindRecord(site, id)) && !quote.Returns))
+                return Demolish(scene, site, id);
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
             Record& record = *FindRecord(site, id);
@@ -1752,6 +2034,9 @@ namespace Kestrel::Construction
             ++site.Revision;
             if (action == Action::Open)
             {
+                // A piste that waits for its last people stays.
+                record.Leaving = false;
+                record.WasOpen = false;
                 Snow::SurveyNewRuns(scene);
                 if (noRun)
                     Snow::TellAdvanceOfFirstRun(scene);
@@ -2114,6 +2399,17 @@ namespace Kestrel::Construction
             *origin = scene ? scene->GetWorldOrigin() : glm::vec3(0.0f);
         }
 
+        // What taking this away now would change: how many open pistes lose their last way up with it, and
+        // whether it is a piste that first waits for the people on it.
+        u64 GetDeparture(u64 id, u32 undo, u32* closing, u32* waits)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const auto preview = scene ? PreviewDeparture(*scene, id, undo != 0) : DeparturePreview{};
+            *closing = preview.Closing;
+            *waits = preview.Waits ? 1u : 0u;
+            return preview.Record;
+        }
+
         // The build mode's preview of a building at one point, new or in the place of
         // the record `replacement` (0: new): the refusal, or
         // null with the centre height. Either way the price with its earthworks, and
@@ -2400,6 +2696,8 @@ namespace Kestrel::Construction
                     return Verdict::Refuse("This piste is gone. Select another one to change.");
                 if (old->Status != Lifecycle::Red)
                     return Verdict::Refuse("Close this piste before you change it.");
+                if (old->Leaving)
+                    return Verdict::Refuse("This piste is being taken away. Choose Keep it first.");
                 if (auto result = CheckCorrection(scene, *site, *old, false); !result.Accepted)
                     return result;
                 if (auto result = draft.Network.Remove(scene, *old, false); !result.Accepted)
@@ -2510,6 +2808,27 @@ namespace Kestrel::Construction
         return site ? ActionTarget(scene, *site, Action::Undo, 0) : 0;
     }
 
+    DeparturePreview PreviewDeparture(const Scene& scene, u64 id, bool undo)
+    {
+        const auto* site = Find(scene);
+        if (!site)
+            return {};
+        const auto action = undo ? Action::Undo : Action::Demolish;
+        DeparturePreview preview{ .Record = ActionTarget(scene, *site, action, id) };
+        const Record* record = FindPresent(*site, preview.Record);
+        // What stays, and what is refused, closes nothing.
+        if (!record || record->Leaving || (undo && CanStillUndoExtension(scene, *record)))
+            return preview;
+        Quote quote;
+        Departure departure;
+        if (!ValidateAction(scene, { preview.Record }, action, quote).Accepted || quote.Returns ||
+            !PrepareDeparture(scene, *site, *record, TerrainRead::Preview, departure).Accepted)
+            return preview;
+        preview.Closing = static_cast<u32>(departure.Closing.Num());
+        preview.Waits = departure.Waits;
+        return preview;
+    }
+
     bool IsUndoable(const Scene& scene, u64 id)
     {
         const auto* site = Find(scene);
@@ -2601,6 +2920,9 @@ namespace Kestrel::Construction
         {
             if (!record.Present)
                 return Clock::kNever;
+            // Asks every minute whether the last of them is down.
+            if (record.Leaving)
+                return (from / 60 + 1) * 60;
             if (record.Kind == Kind::Lift && record.Status == Lifecycle::Yellow)
                 return record.TestReadyAt > from ? record.TestReadyAt : Clock::kNever;
             u64 next = Clock::kNever;
@@ -2610,7 +2932,7 @@ namespace Kestrel::Construction
                 next = std::min(next, record.ExtendedAt + kUndoSeconds);
             return next;
         };
-        static constexpr std::array writes{ kStateChannel, Ledger::kStateChannel };
+        static constexpr std::array writes{ kStateChannel, Ledger::kStateChannel, Guests::kStateChannel, Patrol::kStateChannel };
         return Clock::SceneListener{
             .Name = "Construction",
             .Writes = writes,
@@ -2632,11 +2954,17 @@ namespace Kestrel::Construction
                     return;
                 const auto date = Calendar::DateOf(start, config);
                 bool changed = false;
+                TArray<u64> leaving;
                 for (Record& record : site->Records)
                 {
                     const u64 end = start + seconds;
                     if (due(scene, record, start) > end)
                         continue;
+                    if (record.Leaving)
+                    {
+                        leaving.Add(record.Id);
+                        continue;
+                    }
                     const auto intoService = [&](u64 asset)
                     {
                         const auto verdict = AwaitsService(scene, asset)
@@ -2658,7 +2986,20 @@ namespace Kestrel::Construction
                     changed = true;
                 }
                 if (changed)
-                    ++site->Revision; },
+                    ++site->Revision;
+                for (const u64 id : leaving)
+                {
+                    Departure departure;
+                    auto verdict = PrepareDeparture(scene, *site, *FindRecord(*site, id), TerrainRead::VerifySource, departure);
+                    if (verdict.Accepted && !departure.Waits)
+                        verdict = Depart(scene, *site, id, departure, { date.Year, date.Month });
+                    if (verdict.Accepted)
+                        continue;
+                    OLO_ERROR("[Kestrel.Construction] Piste #{} could not be removed after its last skier: {} It stays, closed.", id, verdict.Reason);
+                    Record& record = *FindRecord(*site, id);
+                    record.WasOpen = false;
+                    StayAfterAll(*site, record);
+                } },
         };
     }
 
@@ -2696,6 +3037,7 @@ namespace Kestrel::Construction
         registry.AddStateView({ std::string(kSiteView), { { std::string(Ledger::kColumnResort), GameViewColumnType::U64 }, { std::string(Ledger::kColumnOwner), GameViewColumnType::U64 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetDeparture", reinterpret_cast<const void*>(&GetDeparture));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPreviewPad", reinterpret_cast<const void*>(&GetPreviewPad));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetWorldOrigin", reinterpret_cast<const void*>(&GetWorldOrigin));
 #endif

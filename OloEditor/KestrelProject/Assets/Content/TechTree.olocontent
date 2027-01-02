@@ -2,9 +2,11 @@
 # version 2, OloEditor/KestrelProject/docs/validation/content-definitions.md#technode.
 # How research reads it: OloEditor/KestrelProject/docs/gameplay/research.md.
 #
-# A node is researchable from its Year (the calendar year, P-11's slice rule) once
-# every prerequisite is unlocked. A node with ResearchCost 0 needs no research: it
-# is known as soon as its year and prerequisites are. ResearchCost is in whole
+# Year names the winter a node comes with: it is there from the 1 November before
+# that year begins (Year 1952: 1 November 1951), in time to build for the season.
+# A node is researchable from that day (P-11's slice rule) once every prerequisite
+# is unlocked. A node with ResearchCost 0 needs no research: it
+# is known as soon as its day and prerequisites have come. ResearchCost is in whole
 # currency units and posts to the ledger as a Research expense.
 #
 # PLACEHOLDER VALUES. The years follow the history loosely and every cost is an

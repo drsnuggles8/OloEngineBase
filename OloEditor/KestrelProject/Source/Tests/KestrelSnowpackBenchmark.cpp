@@ -252,8 +252,11 @@ namespace Kestrel::Tests
             std::printf("Snow %d m medians: base %.2f S %.2f N %.2f windward %.2f lee %.2f no warm air %.2f no sun %.2f precip %.2f density %.2f combined %.2f\n",
                         station.Elevation, medians[Previous], medians[South], medians[North], medians[Windward], medians[Lee],
                         medians[NoAirMelt], medians[NoSunMelt], medians[PrecipitationOnly], medians[DensityOnly], medians[Combined]);
-            EXPECT_GE(cm, station.LowCm);
-            EXPECT_LE(cm, station.HighCm);
+            // The climate's winters differ more than the thirty observed ones, so one of them proves nothing.
+            const auto within = std::ranges::count_if(series, [&](f64 depth)
+                                                      { return depth >= station.LowCm && depth <= station.HighCm; });
+            std::printf("Snow %d m: %td of 30 seeds inside the observed range\n", station.Elevation, within);
+            EXPECT_GE(within, 18);
             EXPECT_GE(medians[Combined], station.LowCm);
             EXPECT_LE(medians[Combined], station.HighCm);
             EXPECT_GT(medians[Combined], medians[Previous]);

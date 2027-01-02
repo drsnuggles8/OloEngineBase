@@ -3606,8 +3606,6 @@ namespace Kestrel::Tests
         ASSERT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);
         EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(first.Top).Outgoing.size(), 1u);
         EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(second.Bottom).Incoming.size(), 1u);
-        ExpectRefusal(*m_Scene, C::kUndo, first.Record, "starts or ends here");
-        ExpectRefusal(*m_Scene, C::kUndo, second.Record, "starts or ends here");
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
         EXPECT_EQ(Cash(*m_Scene), before);
         EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);

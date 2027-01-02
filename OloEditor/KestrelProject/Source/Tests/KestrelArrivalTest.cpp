@@ -1579,7 +1579,7 @@ namespace Kestrel::Tests
         {
             SCOPED_TRACE(watching ? "watch speed" : "other speeds");
             ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
-            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, watching ? At(10) : At(12)));
+            ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, watching ? At(12) : At(12, 30)));
             ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ Clock::kWatchSpeed, 0 }));
             GC::ProxyWorld world;
             world.Watching = watching;
@@ -1924,7 +1924,8 @@ namespace Kestrel::Tests
         EXPECT_GT(most, 20u) << "control: a queue to go round";
     }
 
-    // The same at the coach stop, in the morning when they get out and in the evening when they get in (#2377, step 2):
+    // The same at the coach stop, in the morning when they get out and when they get in to go home (#2377, step 2). Without
+    // food most go in the early afternoon:
     // nobody goes through a coach, and few through somebody who stands there.
     TEST(KestrelArrival, NobodyGoesThroughAnotherAtTheStop)
     {
@@ -1935,7 +1936,7 @@ namespace Kestrel::Tests
         constexpr f32 kBodies = 0.4f; // two people nearer than that are in each other
         u64 looked = 0, inCoach = 0, inEachOther = 0, most = 0;
         std::set<std::pair<u64, u64>> pairs;
-        for (const auto& [from, to] : { std::pair{ At(8, 50), At(9, 5) }, std::pair{ At(16, 0), At(16, 45) } })
+        for (const auto& [from, to] : { std::pair{ At(8, 50), At(9, 5) }, std::pair{ At(12, 45), At(13, 30) } })
         {
             ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 }));
             ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, from));
@@ -1996,8 +1997,8 @@ namespace Kestrel::Tests
         std::cout << "[Stop] looked at " << looked << " people, " << most << " at once: " << inCoach << " in a coach, " << inEachOther << " in each other, " << pairs.size() << " pairs\n";
         EXPECT_EQ(inCoach, 0u);
         EXPECT_GT(most, 10u) << "control: people to go round";
-        // 107 before; what is left stands close together behind the coach for the skis.
-        EXPECT_LT(inEachOther, 40u);
+        // 1 in 40 before #2377; what is left, 1 in 1,300, stands close together behind the coach for the skis.
+        EXPECT_LT(inEachOther * 500, looked);
     }
 
     // From an office's middle to a place before its front, turned with it, and back with the other sign.

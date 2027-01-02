@@ -659,4 +659,80 @@ namespace Kestrel::Tests
             PrintErrorBreakdown(*m_History, measuredWeather, noCatch, cooledValley);
         }
     }
+
+    // Observers in Zell am See and on Schmittenhöhe noted whether a day's water fell as rain or snow (GeoSphere Austria,
+    // klima-v2-1d, rra_manu). On days with a mean of 0 to 1 °C 66 and 84 % of it was snow, at 1 to 2 °C 52 and 80 %.
+    TEST_F(KestrelWeatherHistory, WaterFallsAsSnowWhereTheObserversSawSnow)
+    {
+        const auto share = [&](f32 mean)
+        {
+            f64 snow = 0.0;
+            for (u32 hour = 0; hour < 24; ++hour)
+            {
+                Climate::Hour at{};
+                at.Weather.TemperatureC = mean + 6.0f * Climate::PrepareHour(hour, {}).TemperatureWave;
+                at.Weather.PrecipitationMm = 1.0f;
+                const auto forcing = Snow::ForcingOf(at, 1000.0f);
+                snow += static_cast<f64>(forcing.Snow) / (forcing.Snow + forcing.Rain);
+            }
+            return snow / 24.0;
+        };
+        EXPECT_GT(share(0.5f), 0.60);
+        EXPECT_LT(share(0.5f), 0.84);
+        EXPECT_GT(share(1.5f), 0.45);
+        EXPECT_LT(share(1.5f), 0.80);
+        EXPECT_GT(share(-3.0f), 0.9);
+        EXPECT_LT(share(7.0f), 0.2);
+    }
+
+    // Three dry days of the real autumns from their measured depth. All that the snow sank is counted as if it had
+    // melted, at a dense 220 kg/m³: an upper limit, and the game's snow melted far more than that before 2027.
+    TEST_F(KestrelWeatherHistory, MildAutumnDaysMeltNoMoreThanTheStationLost)
+    {
+        constexpr i32 kDensity = 220;
+        const Weather::HistorySource history(*m_History);
+        auto run = Start(history, 1735);
+        std::vector<Climate::Day> days;
+        for (u32 index = 0; index < kRecordDays; ++index)
+            days.push_back(run.Open(RecordDate(index)).Weather);
+        const f32 altitude = m_Normals->Summit.AltitudeMetres;
+        f64 lost = 0.0;
+        f64 melted = 0.0;
+        u32 cases = 0;
+        for (u32 index = 1; index + 3 < kRecordDays; ++index)
+        {
+            const auto first = RecordDate(index);
+            const auto before = m_History->SnowDepthCm(HistoryStation::Summit, first);
+            const auto after = m_History->SnowDepthCm(HistoryStation::Summit, RecordDate(index + 3));
+            if (first.Month < 10 || !before || !after || *before < 15.0f || *after <= 0.0f)
+                continue;
+            f32 mean = 0.0f;
+            bool dry = true;
+            // The depth is read at seven in the morning: the last night is part of it, and has to be dry too.
+            for (u32 day = index; day <= index + 3; ++day)
+                dry = dry && days[day].Summit.PrecipitationMm <= 0.1f && m_History->MeasuredOn(RecordDate(day)).Summit.TemperatureC;
+            for (u32 day = index; day < index + 3; ++day)
+                mean += days[day].Summit.TemperatureC / 3.0f;
+            if (!dry || mean < 2.0f || mean > 8.0f)
+                continue;
+            const auto mass = static_cast<i32>(*before * 10.0f) * kDensity;
+            Snowpack::Column snow{ .Old = mass, .OldDensity = kDensity };
+            for (u32 day = index; day <= index + 3; ++day)
+            {
+                const auto date = RecordDate(day);
+                const auto site = Weather::PrepareSiteDay(days[day], *m_Normals, date.Month - 1, altitude, {}, {});
+                for (u32 hour = day == index ? 7 : 0; hour < (day == index + 3 ? 7u : 24u); ++hour)
+                {
+                    const auto sky = Climate::PrepareHour(hour, { .DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u)), .LatitudeDegrees = 47.36f, .NorthOffsetDegrees = 180.0f, .MirrorAzimuth = true });
+                    (void)Snowpack::AdvanceHour(snow, Snow::ForcingOf(Climate::SampleHour(days[day], sky, site), altitude), Snow::kAlpine);
+                }
+            }
+            lost += (*before - *after) * 10.0 * kDensity;
+            melted += mass - snow.Mass();
+            ++cases;
+        }
+        EXPECT_GT(cases, 100u);
+        EXPECT_LT(melted, lost) << cases << " spells";
+        EXPECT_GT(melted, 0.2 * lost);
+    }
 } // namespace Kestrel::Tests

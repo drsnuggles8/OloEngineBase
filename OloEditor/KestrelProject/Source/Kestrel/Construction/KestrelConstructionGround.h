@@ -69,6 +69,9 @@ namespace Kestrel::Construction
         Preview,
     };
 
+    // Whether the terrain can be read and is the one pinned at world start.
+    [[nodiscard]] OloEngine::GameCommandVerdict CheckMountain(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, TerrainRead read);
+
     // Validates and reads the ground under a footprint: inside the parcel, finite
     // heights, buildable when asked, on the terrain pinned at world start.
     [[nodiscard]] OloEngine::GameCommandVerdict SampleFootprint(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,

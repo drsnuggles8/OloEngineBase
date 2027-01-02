@@ -17,6 +17,7 @@
 #include "OloEngine/Serialization/ArchiveExtensions.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <string>
 #include <unordered_map>
@@ -60,6 +61,24 @@ namespace Kestrel::Research
             const auto* clock = Clock::Find(scene);
             const CalendarDate date = Calendar::DateOf(clock ? clock->State.Now : 0, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
             return { date.Year, date.Month };
+        }
+
+        // The day a node of `year` comes.
+        struct Arrival
+        {
+            i32 Year;
+            u32 Month = kArrivalMonth;
+            u32 Day = kArrivalDay;
+        };
+        Arrival ArrivalOf(const ContentDefinition& node)
+        {
+            return { static_cast<i32>(node.GetInteger("Year").value()) - 1 };
+        }
+
+        std::string Words(i32 year, u32 month, u32 day)
+        {
+            static constexpr std::array kMonths{ "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December" };
+            return std::format("{} {} {}", day, kMonths[month - 1], year);
         }
 
         bool MonthClosePending(const Scene& scene)
@@ -131,12 +150,15 @@ namespace Kestrel::Research
         };
 
         // Why `node` cannot be researched or used yet, in words for the player.
-        std::string Explain(Statuses& statuses, const ContentDefinition& node, NodeStatus status, i32 year)
+        std::string Explain(Statuses& statuses, const ContentDefinition& node, NodeStatus status)
         {
             switch (status)
             {
                 case NodeStatus::NeedsYear:
-                    return std::format("{} becomes available in {}; it is {}.", NameOf(node), node.GetInteger("Year").value(), year);
+                {
+                    const Arrival arrival = ArrivalOf(node);
+                    return std::format("{} becomes available on {}.", NameOf(node), Words(arrival.Year, arrival.Month, arrival.Day));
+                }
                 case NodeStatus::NeedsPrerequisite:
                     if (const FString* missing = statuses.MissingPrerequisite(node))
                     {
@@ -211,7 +233,7 @@ namespace Kestrel::Research
             ++research.Revision;
         }
 
-        bool PublishNodes(GameStateViewStore& views, const ContentDatabase& content, const Component& research, Statuses& statuses)
+        bool PublishNodes(GameStateViewStore& views, const ContentDatabase& content, const Component& research, Statuses& statuses, const CalendarConfig& calendar)
         {
             const auto nodes = content.GetDefinitions(Content::kTechNode);
             auto rows = views.BeginPublish(kNodesView, static_cast<u32>(nodes.Num()));
@@ -219,7 +241,7 @@ namespace Kestrel::Research
                 return false;
             const auto keys = rows.Column<u64>("NodeKey");
             const auto status = rows.Column<u32>("Status");
-            const auto years = rows.Column<i32>("Year");
+            const auto firstDays = rows.Column<i32>("FirstDay");
             const auto costs = rows.Column<i64>("Cost");
             const auto researchedAt = rows.Column<u64>("ResearchedAt");
             const auto blocking = rows.Column<u64>("MissingPrerequisite");
@@ -229,7 +251,10 @@ namespace Kestrel::Research
                 const ResearchRecord* record = FindRecord(research, node.Id.ToView());
                 keys[row] = ContentRef::FromId(node.Id.ToView()).Value;
                 status[row] = static_cast<u32>(statuses.Of(node.Id.ToView()));
-                years[row] = static_cast<i32>(node.GetInteger("Year").value());
+                // No day is earlier than the world: SecondsOf gives its first second for one.
+                const Arrival arrival = ArrivalOf(node);
+                const CalendarDate first = Calendar::DateOf(Calendar::SecondsOf(arrival.Year, arrival.Month, arrival.Day, 0, calendar), calendar);
+                firstDays[row] = first.Year * 10'000 + static_cast<i32>(first.Month * 100 + first.Day);
                 costs[row] = node.GetInteger("ResearchCost").value();
                 researchedAt[row] = record ? record->ResearchedAt : 0;
                 const FString* missingPrerequisite = statuses.MissingPrerequisite(node);
@@ -280,14 +305,15 @@ namespace Kestrel::Research
             if (!content)
                 return;
             auto& views = scene.GetGameState().Views;
-            const i32 year = CurrentYear(scene);
+            const i32 year = TechYear(scene);
             if (research->PublishedRevision == research->Revision && research->PublishedYear == year && views.GetVersion(kNodesView) != 0)
                 return;
 
             // Each view is written by its own writer, which publishes when it ends:
             // a view that cannot be published never leaves the other half-filled.
             Statuses statuses(*content, research, year);
-            const bool nodes = PublishNodes(views, *content, *research, statuses);
+            const auto* clock = Clock::Find(scene);
+            const bool nodes = PublishNodes(views, *content, *research, statuses, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
             const bool unlocks = PublishUnlocks(views, *content, statuses);
             if (!nodes || !unlocks)
             {
@@ -327,9 +353,11 @@ namespace Kestrel::Research
         return Simulation::WorldEntity(scene).AddComponent<Component>();
     }
 
-    i32 CurrentYear(const Scene& scene)
+    i32 TechYear(const Scene& scene)
     {
-        return Month(scene).Year;
+        const auto* clock = Clock::Find(scene);
+        const CalendarDate date = Calendar::DateOf(clock ? clock->State.Now : 0, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
+        return date.Year + (date.Month > kArrivalMonth || (date.Month == kArrivalMonth && date.Day >= kArrivalDay) ? 1 : 0);
     }
 
     NodeStatus StatusOf(const ContentDatabase& content, const KestrelResearchComponent* research, std::string_view nodeId, i32 year)
@@ -342,7 +370,7 @@ namespace Kestrel::Research
     {
         if (requiredTech.empty())
             return true;
-        const i32 year = CurrentYear(scene);
+        const i32 year = TechYear(scene);
         Statuses statuses(content, Find(scene), year);
         for (const FString& required : requiredTech)
         {
@@ -352,7 +380,7 @@ namespace Kestrel::Research
             if (outReason)
             {
                 const ContentDefinition* node = content.Find(required.ToView());
-                *outReason = node ? std::format("Needs research: {}", Explain(statuses, *node, status, year))
+                *outReason = node ? std::format("Needs research: {}", Explain(statuses, *node, status))
                                   : std::format("Needs research: '{}' is not in this world's content.", required.ToView());
             }
             return false;
@@ -373,7 +401,7 @@ namespace Kestrel::Research
         if (cost != command.QuotedCost)
             return Verdict::Refuse("The research cost changed. Refresh the research panel and try again.");
 
-        const i32 year = CurrentYear(scene);
+        const i32 year = TechYear(scene);
         const Component* research = Find(scene);
         Statuses statuses(*content, research, year);
         const NodeStatus status = statuses.Of(node->Id.ToView());
@@ -384,7 +412,7 @@ namespace Kestrel::Research
                                        : std::format("{} is already known; it needs no research.", NameOf(*node)));
         }
         if (status != NodeStatus::Available)
-            return Verdict::Refuse(Explain(statuses, *node, status, year));
+            return Verdict::Refuse(Explain(statuses, *node, status));
         if (MonthClosePending(scene))
             return Verdict::Refuse(std::string(kMonthClosePending));
 
@@ -453,7 +481,7 @@ namespace Kestrel::Research
         registry.AddStateView({ std::string(kNodesView),
                                 { { "NodeKey", GameViewColumnType::U64 },
                                   { "Status", GameViewColumnType::U32 },
-                                  { "Year", GameViewColumnType::I32 },
+                                  { "FirstDay", GameViewColumnType::I32 },
                                   { "Cost", GameViewColumnType::I64 },
                                   { "ResearchedAt", GameViewColumnType::U64 },
                                   { "MissingPrerequisite", GameViewColumnType::U64 } } });

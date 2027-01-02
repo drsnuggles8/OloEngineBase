@@ -64,6 +64,7 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), 
 | `CrossingClearanceMetres` | number 0–100 | the vertical gap a crossing needs between the upper line's carriers and the lower line ([AUD-23](../gameplay/construction.md#aud-23)) |
 | `MaxTowerSlopePercent` | number 1–1000 | the steepest ground a tower stands on |
 | `CorridorHalfWidthMetres` | number 0.5–50 | the line's corridor either side; a lift-kind record's half width is at least this |
+| `TrackWidthMetres` | number 0–10, optional, presentation only | surface lifts: the [packed track](../gameplay/snowpack.md#the-tracks-of-surface-lifts) riders go up in; 0 for none |
 | `CostPerTower` | integer ≥ 0 | whole currency units per tower, added to the lift record's price |
 | `StationPadWidthMetres`, `StationPadLengthMetres` | number 1–50 | the level ground a station stands on, across and along the line, before the margin |
 | `MaxStationSlopePercent` | number 1–300 | the steepest ground a station is levelled on |
@@ -104,14 +105,17 @@ without one cannot place either. The values are first values for the owner's pla
 
 ### PisteRule
 
-IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention. Schema version 2.
+IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention. Schema version 3.
 
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation |
 | `Convention` | case-sensitive identifier string | names the regional convention. All three of a piste's rules must share the same nonempty identifier. |
 | `Rank` | integer 1–10 | easiest first within the convention |
-| `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
+| `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows: the mean over any `SustainedMetres` of the line |
+| `SustainedMetres` | number 5–1000 | optional, default 100 |
+| `ShortGradientPercent` | number 0–200 | optional, default 0. What the mean over any `ShortMetres` may reach instead; below `MaxGradientPercent` there is no exception for short stretches |
+| `ShortMetres` | number 5–1000 | optional, default 25 |
 | `OpenSnowCm` | integer 3–1000 | optional, default 30. A run closed for want of snow opens again when its thinnest place holds this much |
 | `CloseSnowCm` | integer 3–1000 | optional, default 15. An open run closes before the morning's opening when its thinnest place holds less. A value above `OpenSnowCm` counts as `OpenSnowCm` |
 | `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |
@@ -126,7 +130,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 | `Name` | string | presentation |
 | `Branch` | string | optional, presentation; its row on the Research page |
 | `About` | string | optional, presentation; what it brings, a sentence or two for the player |
-| `Year` | integer 1900–2100 | first calendar year it can be researched (the slice's year gate) |
+| `Year` | integer 1900–2100 | the winter it comes with: it can be researched from 1 November of the year before ([research](../gameplay/research.md#the-tree-is-content)) |
 | `ResearchCost` | integer ≥ 0 | whole currency units; 0 makes the node known once its year and prerequisites have come |
 | `Prerequisites` | list of `TechNode` IDs | optional; must not form a cycle |
 

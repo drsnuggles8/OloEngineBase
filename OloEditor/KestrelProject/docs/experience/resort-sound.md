@@ -22,7 +22,7 @@ The code is `Source/Kestrel/Presentation/ResortSound.*` on the engine's
 | LiftMotor | each lift's bottom station, by its electrical power | the lift turns |
 | LiftSheaves | points along each line | the lift turns |
 | LiftClatter | both stations of a chairlift, by chairs per second; rope tows and T-bars have none | the lift turns |
-| Groomer | the runs the night shift packed, whole or in part, one vehicle per crew | from rollers on; crews on foot are not heard |
+| Groomer | the runs the crews pack this night: open, not left natural, with snow a crew can pack, one vehicle per crew, in the eight hours before the lifts open | from rollers on; crews on foot are not heard |
 
 Rules that hold for all of them:
 
@@ -33,8 +33,11 @@ Rules that hold for all of them:
 - **Reaction.** From the frame a lift's state changes, at every simulation speed, its motor comes on or
   cuts out within a tenth of a second. The rope follows in real time (about one and two seconds): the
   sheaves and chairs run up or down with it, and so does the pitch.
-- **Pause.** While the clock or the game is paused, only the weather is heard. Nothing that stands
-  still makes a sound.
+- **Pause.** While the clock or the game is paused, nothing is heard: the snow stands in the air, and so
+  does its sound. Interface sounds are not beds and are not affected.
+- **Skipping time.** Every picture of an advance is another day, with its own rain, gusts and people. None of
+  it is heard: the beds fade within a second, stay silent over the gaps between two days of one advance, and
+  the day it ends on comes up over three seconds.
 - **Speed.** A faster clock changes how fast the levels move, never the pitch.
 
 ## Joining single responses (#2170)
@@ -79,5 +82,5 @@ these questions are left. The test renders the files to `OloEditor/assets/tests/
 | `KestrelResortSound_BusyStorm.wav` | Is the busiest moment full without being tiring? |
 | the clips in `Assets/Audio/Beds/` | Which ones sound artificial? Start with Crowd, Skis and LiftClatter. |
 
-Two choices to confirm in play: silence but for the weather while paused, and the camera (rather than
+Two choices to confirm in play: silence while paused, and the camera (rather than
 the point it looks at) as the ear.

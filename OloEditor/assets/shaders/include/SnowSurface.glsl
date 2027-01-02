@@ -155,6 +155,79 @@ vec3 oloSnowRunLateral(vec2 uv)
     return vec3(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), perU * u_SnowMapU.xy + perV * u_SnowMapV.xy);
 }
 
+// Between two runs the texels belong to different centre lines, and the distance read from them
+// means nothing. A distance changes by a metre a metre, so the length of its gradient tells.
+// SnowSurfaceMap::SampleRun does the same.
+float oloSnowRunTrust(float gradient)
+{
+    return 1.0 - smoothstep(0.1, 0.35, abs(gradient - 1.0));
+}
+
+// The way people ski along the run here, as a vector of twice its angle: a track has no
+// sign, and twice the angle can be averaged. xy is as long as the directions around agree,
+// z says how much of a run there is to read one from.
+//
+// Between four texels the lateral distance has one gradient, and the next four have another:
+// taken as it is, the direction jumps every texel (KESTREL: 4.9 m) where a run bends. Where two
+// runs meet, the gradient means nothing (oloSnowRunTrust). This is a quadratic spline over the
+// nine gradients around, those left out.
+vec3 oloSnowRunTravel(vec2 uv)
+{
+    vec2 size = vec2(textureSize(u_SnowRunMap, 0));
+    vec2 texel = uv * size - 0.5;
+    vec2 base = floor(texel);
+    vec2 f = texel - base;
+    mat4 rows; // [z][x]: the four by four laterals around
+    for (int z = 0; z < 2; ++z)
+    {
+        for (int x = 0; x < 2; ++x)
+        {
+            // The corner the four gathered texels share, so no rounding picks others.
+            vec2 corner = clamp(base + vec2(2 * x, 2 * z), vec2(1.0), size - 1.0);
+            vec4 four = textureGather(u_SnowRunMap, corner / size, 0);
+            rows[2 * z][2 * x] = four.w;
+            rows[2 * z][2 * x + 1] = four.z;
+            rows[2 * z + 1][2 * x] = four.x;
+            rows[2 * z + 1][2 * x + 1] = four.y;
+        }
+    }
+    // At the map's edge both gathers of a pair took the same texels. Its last texel goes on beyond it.
+    for (int i = 0; i < 4; ++i)
+    {
+        if (base.x < 1.0)
+            rows[i][1] = rows[i][0];
+        if (base.x > size.x - 3.0)
+            rows[i][2] = rows[i][3];
+    }
+    if (base.y < 1.0)
+        rows[1] = rows[0];
+    if (base.y > size.y - 3.0)
+        rows[2] = rows[3];
+    vec3 wx = vec3(0.5 * (1.0 - f.x) * (1.0 - f.x), 0.75 - (f.x - 0.5) * (f.x - 0.5), 0.5 * f.x * f.x);
+    vec3 wz = vec3(0.5 * (1.0 - f.y) * (1.0 - f.y), 0.75 - (f.y - 0.5) * (f.y - 0.5), 0.5 * f.y * f.y);
+    vec3 sum = vec3(0.0);
+    for (int z = 0; z < 3; ++z)
+    {
+        for (int x = 0; x < 3; ++x)
+        {
+            float a = rows[z][x];
+            float b = rows[z][x + 1];
+            float c = rows[z + 1][x];
+            float d = rows[z + 1][x + 1];
+            vec2 g = 0.5 * size.x * (b - a + d - c) * u_SnowMapU.xy + 0.5 * size.y * (c - a + d - b) * u_SnowMapV.xy;
+            float len = length(g);
+            float trust = wx[x] * wz[z] * oloSnowRunTrust(len);
+            if (trust > 0.0)
+            {
+                g /= len;
+                // Along the run, at right angles to the gradient: twice the angle is turned half round.
+                sum += trust * vec3(g.y * g.y - g.x * g.x, -2.0 * g.x * g.y, 1.0);
+            }
+        }
+    }
+    return sum;
+}
+
 // A bank or groove of the given height and width across `distance`: its slope.
 float oloSnowRidgeSlope(float across, float height, float width)
 {
@@ -233,6 +306,14 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // SnowSurfaceMap::SampleRun explains the two distances.
     float runDiagonal = u_SnowMapInfo.w > 0.5 ? 1.41421356 / (length(u_SnowMapU.xy) * u_SnowMapInfo.w) : 1.0;
     float runKink = max(runDiagonal - abs(run.x), 0.0);
+    if (runKink > 0.0 && run.z > -runDiagonal && run.z < 0.5 * runDiagonal)
+    {
+        // Four texels of one seed are one run, and this is its end: nothing to distrust.
+        vec2 runSize = vec2(textureSize(u_SnowRunMap, 0));
+        vec4 seeds = textureGather(u_SnowRunMap, clamp(floor(uv * runSize - 0.5) + 1.0, vec2(1.0), runSize - 1.0) / runSize, 3);
+        if (max(max(seeds.x, seeds.y), max(seeds.z, seeds.w)) - min(min(seeds.x, seeds.y), min(seeds.z, seeds.w)) > 1e-3)
+            runKink *= oloSnowRunTrust(length(oloSnowRunLateral(uv).yz));
+    }
     float edge = min(run.y - abs(run.x), run.z + runKink * runKink / (2.0 * runDiagonal));
     float inRun = smoothstep(-0.4, 0.4, edge + 0.7 * swell);
     // A cell is far wider than its run, and the spline smooths its neighbours into it, so a
@@ -240,10 +321,14 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // that the combed snow still lies open. A cell the crew left out, between two it groomed,
     // reads 2/9: none. A negative seed: no machine works here.
     float groomed = run.w >= 0.0 ? smoothstep(0.23, 0.46, ground.Groomed) * inRun : 0.0;
+    // A lift's track, two more in the seed: everybody goes up in the same metre or two, so it
+    // is firm whatever lies on the cell around it.
+    float trodden = smoothstep(1.2, 1.9, run.w) * inRun;
+    groomed *= 1.0 - trodden;
     // For the same reason what was skied was mostly the run.
-    float worn = ground.Worn * mix(0.3, 1.0, inRun);
-    float powder = ground.Powder * (1.0 - groomed) * (1.0 - worn);
-    float wind = ground.Wind * (1.0 - groomed) * (1.0 - 0.8 * worn) * (1.0 - 0.7 * powder);
+    float worn = ground.Worn * mix(0.3, 1.0, inRun) * (1.0 - trodden);
+    float powder = ground.Powder * (1.0 - groomed) * (1.0 - worn) * (1.0 - trodden);
+    float wind = ground.Wind * (1.0 - groomed) * (1.0 - trodden) * (1.0 - 0.8 * worn) * (1.0 - 0.7 * powder);
     float wet = ground.Wet;
     // Ice shows in patches, more of them as its share grows.
     float ice = ground.Ice <= 0.0 ? 0.0
@@ -253,7 +338,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
 
     vec4 look = u_SnowLook[1];
     look = mix(look, u_SnowLook[0], powder);
-    look = mix(look, u_SnowLook[2], groomed);
+    look = mix(look, u_SnowLook[2], max(groomed, trodden));
     look = mix(look, u_SnowLook[3], worn * (1.0 - 0.5 * groomed));
     look = mix(look, u_SnowLook[4], ice);
     look = mix(look, u_SnowLook[5], wet);
@@ -265,7 +350,7 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     float lost = 0.0;
     if (detail > 0)
     {
-        float softness = mix(0.55, 1.0, powder) * (1.0 - 0.85 * groomed) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
+        float softness = mix(0.55, 1.0, powder) * (1.0 - 0.85 * max(groomed, trodden)) * mix(u_SnowLookRelief[0].y, u_SnowLookRelief[0].x, powder);
         // Every tile goes before its repeat is small enough on screen to read as a grid of
         // squares, and the swells calm down with distance. Not too much: in a low sun they are
         // the only shape a snowfield has.
@@ -301,30 +386,40 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             albedo *= 1.0 - 0.10 * melt * (1.0 - r.z);
         }
 
-        // Which way people ski here: along the run inside one, down the slope elsewhere.
         vec3 lateral = vec3(run.x, 0.0, 0.0);
         bool combed = groomed > 0.02 && footprint < 5.0;
-        if (inRun > 0.01 && (combed || worn > 0.02))
+        if (inRun > 0.01 && combed)
             lateral = oloSnowRunLateral(uv);
         float lateralLength = length(lateral.yz);
 
+        vec3 along = vec3(0.0, 0.0, -1.0); // oloSnowRunTravel, read once at most
         float chop = worn * u_SnowLookRelief[0].w * (1.0 - 0.5 * groomed);
         if (chop > 0.02)
         {
-            vec2 travel = geoN.xz + vec2(1e-4, 0.0);
-            if (inRun > 0.5 && lateralLength > 0.5)
-                travel = vec2(-lateral.z, lateral.y);
+            // Which way people ski here: along the run inside one, down the slope elsewhere.
+            // As twice the angle, so the two pass over into each other; the run takes over
+            // across its edge.
+            vec2 down = geoN.xz + vec2(1e-4, 0.0);
+            vec2 travel = vec2(down.x * down.x - down.y * down.y, 2.0 * down.x * down.y) / dot(down, down);
+            if (inRun > 0.01)
+            {
+                along = oloSnowRunTravel(uv);
+                travel = mix(travel, along.xy / max(along.z, 1e-4), inRun * smoothstep(0.05, 0.3, along.z));
+            }
             // A tile turned by a direction that changes across the ground would
             // smear. Two fixed directions out of eight, cross-faded, do not.
-            float turn = atan(travel.y, travel.x) * 2.5464791; // 8 / pi: a track has no sign
+            // They go half round, and the ninth is the first again: same tile, same place.
+            float turn = atan(travel.y, travel.x + 1e-5) * 1.2732395 + 4.0; // 4 / pi: eight to the whole turn of twice the angle
             float first = floor(turn);
             float blend = smoothstep(0.25, 0.75, turn - first);
-            float angle0 = first / 2.5464791;
-            float angle1 = (first + 1.0) / 2.5464791;
+            float way0 = mod(first, 8.0);
+            float way1 = mod(first + 1.0, 8.0);
+            float angle0 = (way0 - 4.0) / 2.5464791; // 8 / pi
+            float angle1 = (way1 - 4.0) / 2.5464791;
             // Neighbours read the tile from two places. The place belongs to the direction, not
             // to its turn in this pair: the second of one pair is the first of the next, and must
-            // look the same there. Sixteen directions go round, so it also closes at the half turn.
-            float place0 = 11.3 * mod(first, 2.0);
+            // look the same there.
+            float place0 = 11.3 * mod(way0, 2.0);
             float place1 = 11.3 - place0;
             // The tile's tracks run along its +y, which is `side` of the axis.
             vec4 r0 = oloSnowRelief(2.0, OLO_SNOW_TILE_TRACKS, p + place0, dx, dy, vec2(sin(angle0), -cos(angle0)));
@@ -334,6 +429,26 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             lost += chop * chop * r.w;
             // Snow thrown out of a track is bright, the scraped bed is not.
             albedo *= 1.0 + 0.16 * chop * (r.z - 0.6);
+        }
+
+        if (trodden > 0.02)
+        {
+            // Packed snow between higher, untouched snow: seen from afar as a faint grey line.
+            albedo *= 1.0 - 0.07 * trodden;
+            vec3 across = footprint < 1.0 ? oloSnowRunLateral(uv) : vec3(0.0);
+            float len = length(across.yz);
+            if (len > 0.5)
+            {
+                vec2 aside = across.yz / len;
+                float width = abs(dot(dx, aside)) + abs(dot(dy, aside));
+                // Each rider's two skis run in two grooves; on a T-bar two stand side by side.
+                float rider = abs(across.x) - (run.y > 0.9 ? 0.42 : 0.0);
+                float groove = abs(rider) - 0.11;
+                float turned = (rider < 0.0 ? -1.0 : 1.0) * (across.x < 0.0 ? -1.0 : 1.0);
+                slope += aside * (turned * trodden * oloSnowRidgeSlope(groove, -0.018, 0.05) * (1.0 - smoothstep(0.03, 0.12, width)));
+                // The snow beside it stands higher.
+                slope -= aside * (sign(across.x) * trodden * oloSnowRidgeSlope(edge + 0.15, 0.10, 0.30) * (1.0 - smoothstep(0.2, 0.8, width)));
+            }
         }
 
         if (combed && lateralLength > 0.5)
@@ -354,7 +469,10 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
             float toSeam = (fract(lane + 0.5) - 0.5) * u_SnowSurfaceShape.w;
             slope += across * (relief * clamp(0.55 + 2.2 * swell, 0.0, 1.0) * oloSnowRidgeSlope(toSeam, 0.024, 0.16) * (1.0 - smoothstep(0.08, 0.3, width)));
             albedo *= 1.0 + 0.05 * relief * (mod(floor(lane + 0.5), 2.0) * 2.0 - 1.0) * (1.0 - smoothstep(1.2, 3.5, footprint));
-            // The bank the blade leaves along the edge.
+            // The bank the blade leaves along the edge. Not where another run begins: there it
+            // would come and go with the texels that know only one of the two.
+            if (edge < 3.0 + width)
+                relief *= smoothstep(0.55, 0.9, along.z < 0.0 ? oloSnowRunTravel(uv).z : along.z);
             slope -= across * (sign(lateral.x) * relief * oloSnowRidgeSlope(edge + 0.2, 0.20, 0.55) * (1.0 - smoothstep(0.3, 1.2, width)));
             // Its shaded foot outlines the run from further off, where the slope no longer shows.
             float foot = (edge - 0.2) / (0.7 + 0.5 * width);

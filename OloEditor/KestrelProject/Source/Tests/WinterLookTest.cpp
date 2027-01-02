@@ -5,6 +5,7 @@
 
 #include "KestrelConstructionTestSupport.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -423,6 +424,47 @@ namespace Kestrel::Tests
         ASSERT_GT(std::abs(moved.y), 1.0f);
         EXPECT_NEAR(map->GetOutsideRange().x, heights.x + moved.y, 0.01f) << "the horizon's snow line stayed behind";
         EXPECT_NEAR(map->GetOutsideRange().y, heights.y + moved.y, 0.01f);
+    }
+
+    TEST_F(KestrelWinterLookScene, ADemolishedLiftTakesItsTrackWithItAtOnce)
+    {
+        ASSERT_NO_FATAL_FAILURE(StartValley(*m_Scene));
+        auto& scene = *m_Scene;
+        auto sites = scene.GetAllEntitiesWith<KestrelConstructionComponent>();
+        ASSERT_NE(sites.begin(), sites.end());
+        auto& site = sites.get<KestrelConstructionComponent>(*sites.begin());
+        Construction::Record tow;
+        tow.Id = 7;
+        tow.Asset = 70;
+        tow.Kind = C::Kind::Lift;
+        tow.Present = true;
+        tow.Status = Construction::Lifecycle::Green;
+        tow.Definition = FString("kestrel.lift.rope_tow");
+        tow.Shape.Points = { glm::vec2(40, 30), glm::vec2(40, 120) };
+        site.Records.Add(tow);
+        ++site.Revision;
+        auto& field = Mountain(scene);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            field.Grid[i].Snow = { .Old = 90'000, .OldDensity = 330 };
+        ++field.Revision;
+        field.Operations.Add({ .Id = 7, .Kind = Snow::Service::Track, .Result = Snow::Outcome::Packed, .Units = 90 });
+        const auto track = [&]
+        {
+            // Long enough for the map to be built again.
+            for (i32 frame = 0; frame < 8; ++frame)
+                WinterLook::Present(scene, 0.25f);
+            for (f32 x = 34.0f; x < 46.0f; x += 0.25f)
+                if (const auto run = scene.GetSnowSurface()->SampleRun({ x, 75.0f }); run.Edge > 0.0f && run.Seed > 1.5f)
+                    return true;
+            return false;
+        };
+        EXPECT_TRUE(track());
+        const u64 map = Overlays::Revision(scene, Overlays::Kind::SnowQuality);
+        // The clock stands still: nothing but the record changes.
+        site.Records.Last().Present = false;
+        ++site.Revision;
+        EXPECT_FALSE(track());
+        EXPECT_NE(Overlays::Revision(scene, Overlays::Kind::SnowQuality), map) << "the quality map is drawn again";
     }
 
     // Every load counts its snowpack's revision from the start, so two games loaded one after the

@@ -195,6 +195,16 @@ namespace OloEngine
         m_SaveVersionSet = true;
     }
 
+    void GameModuleRegistry::AddLoadedContent(std::string fingerprint)
+    {
+        if (fingerprint.empty())
+        {
+            RecordError("older content is named by its fingerprint, which is not empty");
+            return;
+        }
+        m_LoadedContent.push_back(std::move(fingerprint));
+    }
+
     std::string GameModuleRegistry::DescribeLoadedSaveVersions() const
     {
         return m_OldestSaveVersion == m_SaveVersion ? std::to_string(m_SaveVersion) : std::format("{} to {}", m_OldestSaveVersion, m_SaveVersion);

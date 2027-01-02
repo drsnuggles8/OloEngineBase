@@ -14,6 +14,9 @@ namespace Kestrel
                                                                 out long earthworks, out long clearing, out float clearedArea, out float halfWidth, out float length, out float rise, out int capacity,
                                                                 out int towers, out float leastClearance, out int refusal,
                                                                 out ulong terrainSource, out ulong forestSource);
+        // Moves a point to the end of a piste without a lift or beside a lift's station, and says where the top station belongs then.
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern bool Construction_GetLiftSnap(ulong type, int hasBottom, float bottomX, float bottomZ, ref Vector3 at, out Vector3 top, out int hasTop, out ulong beside);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern int Construction_GetLiftGuestsADay(ulong type, float lengthMetres);
         // Days a winter on which the wind would stop it, or -1 where there is no weather, and in the windiest winter.
@@ -213,6 +216,9 @@ namespace Kestrel
 
         public void RaiseClearance(float metres) => m_Margin = Math.Max(0, Math.Min(MaxMargin, m_Margin + metres));
 
+        /// <summary>What is known of the line under the pointer, for the card, or null while there is none.</summary>
+        internal BuildFacts Facts { get; private set; }
+
         /// <summary>What the cursor shows and what a click does, for one frame. `hit` is the cursor's
         /// absolute terrain point, or null off the terrain. Returns the status line; a confirmed build
         /// comes back as `receipt`.</summary>
@@ -222,6 +228,7 @@ namespace Kestrel
             receipt = null;
             completion = null;
             ClickRefused = false;
+            Facts = null;
             RefreshIfStale();
             LiftTypeDefinition type = Selected;
             if (type == null)
@@ -230,6 +237,27 @@ namespace Kestrel
                 return "";
             }
             string margin = m_Margin > 0 ? $"   Towers +{m_Margin:0} m" : "";
+            // Beside a lift the station goes where the two run side by side, and on the end of a piste that has lost its lift.
+            string snapped = null;
+            Vector3 beside = Vector3.Zero;
+            int parallel = 0;
+            if (!m_HasTop && hit is Vector3 cursor &&
+                InternalCalls.Construction_GetLiftSnap(type.Reference, m_HasBottom ? 1 : 0, m_Bottom.X, m_Bottom.Z, ref cursor, out beside, out parallel, out ulong lift))
+            {
+                hit = cursor;
+                snapped = lift != 0 ? $"Side by side with {GivenNames.Of(lift, $"Lift #{lift}")}" : "On the end of the piste";
+            }
+            if (!m_HasBottom && parallel != 0 && !click)
+            {
+                // The whole lift is shown where it would run, before the first click.
+                m_Bottom = hit.Value;
+                Quote offer = QuoteLine(type, beside, worldOrigin, false);
+                m_Pads.Show(worldOrigin, offer.Refusal == null ? KestrelStyle.Preview : KestrelStyle.Invalid);
+                Facts = new BuildFacts { Title = type.Name, Refusal = offer.Refusal, Price = offer.Cost > 0 ? KestrelMoney.FormatMoney(offer.Cost) : "", Hint = "Click for the bottom station." };
+                Facts.Add("Place", snapped);
+                Facts.Add("Line", $"{offer.Length:0} m long, {offer.Rise:0} m up");
+                return $"{type.Name}\n{snapped}: click for the bottom station";
+            }
             if (!m_HasBottom)
             {
                 HideGhosts();
@@ -302,6 +330,20 @@ namespace Kestrel
             if (walk.Length > 0)
                 stats += $"\n{walk}";
             string clearingNote = quote.Clearing > 0 ? $", {KestrelMoney.FormatMoney(quote.Clearing)} to clear {quote.ClearedArea:0} m² of forest" : "";
+            Facts = new BuildFacts { Title = type.Name, Refusal = refusal, Price = engineered && cost > 0 ? KestrelMoney.FormatMoney(cost) : "" };
+            Facts.Add("Place", snapped);
+            Facts.Add("Line", $"{length:0} m long, {rise:0} m up");
+            Facts.Add("Carries", $"{HudFormat.Number(capacity)} people an hour");
+            if (engineered)
+                Facts.Add("Towers", (towers == 0 ? "None" : $"{towers}") + $", rope {least:0.0} m above the ground at least" + (m_Margin > 0 ? $", raised by {m_Margin:0} m" : "")
+                                    + (m_HasTop ? $", {m_Pins.Count} of {MaxPins} pinned" : ""));
+            if (quote.Earthworks > 0)
+                Facts.Add("Levelling", $"{KestrelMoney.FormatMoney(quote.Earthworks)} of the price");
+            if (quote.Clearing > 0)
+                Facts.Add("Forest", $"{KestrelMoney.FormatMoney(quote.Clearing)} of the price for clearing {quote.ClearedArea:0} m²");
+            Facts.Add("Wind", wind);
+            Facts.Add("Way here", walk);
+            Facts.Hint = refusal == null ? (m_HasTop ? "Click to build it.   Shift+click the line pins a tower." : "Click to build it.   Shift+click keeps the top station.") : "";
             // The last line is the one that always shows; the rest is under the pointer.
             if (refusal == null)
                 return $"{stats}\nClick to build it for {KestrelMoney.FormatMoney(cost)}{clearingNote}   ·   {length:0} m, {rise:0} m up, {capacity}/h{(wind.Length > 0 ? "   ·   " : "")}{wind}";

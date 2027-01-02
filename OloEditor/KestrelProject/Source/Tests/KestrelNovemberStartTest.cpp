@@ -514,7 +514,7 @@ namespace Kestrel::Tests
     // the open runs has to notice: the patrol once did not, held the run every morning, and nobody ever came.
     TEST(KestrelNovemberStart, GuestsComeOnceSnowOpensTheRunAfterTheSeasonBegan)
     {
-        auto scene = NewGame(Json::object(), 725'839);
+        auto scene = NewGame(Json::object(), 725'804);
         World::OpenResort(*scene);
         scene->OnUpdateRuntime(Timestep{ 0.0f });
         const auto apply = [&](std::string_view command, const auto& payload)
@@ -565,8 +565,8 @@ namespace Kestrel::Tests
             std::string_view Rating;
             bool OpensByDay;
         };
-        // The first gets its snow in the evening of 15 December, the second at midday.
-        for (const Winter winter : { Winter{ 725'839, "kestrel.piste_rule.eu_red", false }, Winter{ 100'005, "kestrel.piste_rule.eu_blue", true } })
+        // The first gets its snow in the evening, the second at midday.
+        for (const Winter winter : { Winter{ 725'804, "kestrel.piste_rule.eu_red", false }, Winter{ 300'051, "kestrel.piste_rule.eu_blue", true } })
         {
             SCOPED_TRACE(winter.Number);
             Ref<Scene> scene;
@@ -646,7 +646,7 @@ namespace Kestrel::Tests
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
     // The same as a player does it: a new game from the start scene with its own scripts, never saved, and the HUD's
-    // dialog. In this winter the run opens on 23 December at two in the morning. The HUD's script runs before the
+    // dialog. In this winter the run gets its snow in the night to 23 December. The HUD's script runs before the
     // build mode's here, whose copy of the snow's report was a frame old: the clock stood on the 24th.
     TEST(KestrelNovemberStart, InANewGameTheHudsAdvanceStopsOnTheMorningTheFirstRunIsOpen)
     {

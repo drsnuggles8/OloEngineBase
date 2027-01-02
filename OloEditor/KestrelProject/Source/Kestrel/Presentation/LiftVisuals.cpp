@@ -1536,6 +1536,11 @@ namespace Kestrel::LiftVisuals
         }
     } // namespace
 
+    f32 GaugeOf(const Lifts::Machine& machine)
+    {
+        return PartsFor(machine).Gauge;
+    }
+
     SupportParts SupportPartsFor(const Lifts::Machine& machine)
     {
         const Parts& parts = PartsFor(machine);

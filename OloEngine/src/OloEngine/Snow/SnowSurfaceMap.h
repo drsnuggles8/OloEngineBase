@@ -72,11 +72,14 @@ namespace OloEngine
             TArray<f32> HalfWidths;
             // False for a run no machine works: Groomed cells do not comb it.
             bool Combed = true;
+            // A lift's track: trodden firm by many skis in the same place, whatever its cells say.
+            bool Trodden = false;
         };
 
         // What the run map holds at a point. Lateral is the signed distance from
         // the centre line, Edge the distance inside the run's edge (negative outside).
-        // Seed is in (0, 1] and differs from run to run, negative when not Combed.
+        // Seed is in (0, 1] and differs from run to run, negative when not Combed, and 2 more
+        // for a Trodden track.
         struct RunSample
         {
             f32 Lateral = 0.0f;

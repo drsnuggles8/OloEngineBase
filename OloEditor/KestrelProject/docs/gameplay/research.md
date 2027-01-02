@@ -15,10 +15,16 @@ named by the content that needs them. Code: `Source/Kestrel/Research/` (`Kestrel
 ## The tree is content
 
 Every technology is a `TechNode` definition ([content definitions](../validation/content-definitions.md#technode)),
-in `Assets/Content/TechTree.olocontent`: a first `Year`, a `ResearchCost` in whole currency units and
+in `Assets/Content/TechTree.olocontent`: a `Year`, a `ResearchCost` in whole currency units and
 optional `Prerequisites`. A `Building` or `LiftType` names the technologies it needs in `RequiresTech`.
 Adding a node, moving its year or making a building need it is a data edit; a running world keeps the
 content it pinned at its start ([D-1](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990)).
+
+**`Year` names the winter a technology comes with: it is there from 1 November of the year before.** A node of 1952
+comes on 1 November 1951, before the season, so the player can build with it for that winter (owner decision,
+2027-01-01, [D-37](time-and-history.md#d-37)). `kArrivalMonth` and `kArrivalDay` in `KestrelResearch.h` are the only
+place that holds the day; the page and the message read it from the view. A new game begins on 1 November 1950 with the
+nodes of 1950 only, as before: the tree has none of 1951, so the first winter is unchanged.
 
 The slice tree, with placeholder costs:
 
@@ -31,13 +37,13 @@ The slice tree, with placeholder costs:
 
 ## Statuses
 
-A node's status follows from the world's researched list, its pinned content and the calendar year (the
+A node's status follows from the world's researched list, its pinned content and the date (the
 clock's, never a wall clock). In this order:
 
 | Status | When |
 |---|---|
-| `Unlocked` | researched; or `ResearchCost` 0, its year has come and every prerequisite is unlocked (known to every resort) |
-| `NeedsYear` | the calendar year is before `Year`, whatever the prerequisites |
+| `Unlocked` | researched; or `ResearchCost` 0, its day has come and every prerequisite is unlocked (known to every resort) |
+| `NeedsYear` | its 1 November has not come, whatever the prerequisites |
 | `NeedsPrerequisite` | a prerequisite is not unlocked |
 | `Available` | everything else: it can be researched now, if the resort can pay |
 
@@ -55,7 +61,7 @@ again when applied, each change nothing:
 - `QuotedCost` is not the pinned `ResearchCost` (in minor units): the player is never charged an amount
   they were not shown;
 - it is already unlocked ("already researched", or "already known" for a free node);
-- `NeedsYear` ("Double chairlifts becomes available in 1958; it is 1957.") or `NeedsPrerequisite`
+- `NeedsYear` ("Double chairlifts becomes available on 1 November 1957.") or `NeedsPrerequisite`
   ("Single chairlifts needs T-bar lifts researched first.");
 - the previous month's close is pending (as for construction);
 - the book's cash is less than the cost.
@@ -69,10 +75,10 @@ the simulated second and the amount paid.
 
 | View | Rows | Columns |
 |---|---|---|
-| `Kestrel.Research` | one per `TechNode`, ID ascending | `NodeKey` u64 (the node's `ContentRef`), `Status` u32, `Year` i32, `Cost` i64 (minor units), `ResearchedAt` u64 (simulated second of the research; 0 also when not researched, so read `Status`), `MissingPrerequisite` u64 (first prerequisite not unlocked, else 0) |
+| `Kestrel.Research` | one per `TechNode`, ID ascending | `NodeKey` u64 (the node's `ContentRef`), `Status` u32, `FirstDay` i32 (the first day it can be had in this world, as 19511101), `Cost` i64 (minor units), `ResearchedAt` u64 (simulated second of the research; 0 also when not researched, so read `Status`), `MissingPrerequisite` u64 (first prerequisite not unlocked, else 0) |
 | `Kestrel.Unlocks` | one per definition of a type with `RequiresTech`, ID ascending | `DefinitionKey` u64, `Available` u32 (1 or 0), `MissingTech` u64 (first required node not unlocked, else 0) |
 
-The publisher republishes when the researched list or the calendar year changes. C# reads them through
+The publisher republishes when the researched list changes and on each 1 November. C# reads them through
 `ResearchView` and `ResearchAvailability` (`Assets/Scripts/Source/Research/`); the build tools offer only
 available buildings and pick up an unlock on the next frame. `ResearchAvailability` has the shape of the
 build menu's `IBuildAvailability` (#1754): `Revision` and `LockedReason(definitionId)`.
@@ -91,9 +97,13 @@ writes the same three fields per record; a world without the component digests a
 
 The HUD's **Research** button opens the page (#2288, sketch 9 of 2026-12-25, approved as a starting point): a row for
 each `Branch` of the content, the years from left to right with the year now as a red line, and each technology where it
-can first be had. Under its name stands `known`, its price, `from 1958` or `needs Snow rollers`; lines lead from what it
+can first be had. Under its name stands `known`, its price, `from 1 Nov 1957` or `needs Snow rollers`; lines lead from what it
 needs to itself. Below, the chosen one: its `About`, what can then be built, the button with its price, and what is left
 of the funds after that or how much is missing. The page starts with the first technology the player can research.
+Under the funds it says what comes next: "Next, from 1 November 1954: Single chairlifts."
+
+On 1 November a message names what is new, "New for winter 1951/52: Snow rollers", and a click on it opens the page. There is
+none when nothing is new. After an advance over several years there is one for each winter that brought something.
 
 Where the years have no room side by side (large text), the technologies of a row follow each other under its name.
 `ResearchPanel.MostNodes` and `MostRows` are what the scene has widgets for; `ResearchChecks.BeforeResearch` fails when the content outgrows

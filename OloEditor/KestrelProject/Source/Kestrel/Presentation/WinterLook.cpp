@@ -2,7 +2,11 @@
 
 #include "Kestrel/Presentation/WinterLook.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/LiftVisuals.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
@@ -371,15 +375,60 @@ namespace Kestrel::WinterLook
             return found != field.Operations.end() && Snow::WasGroomed(*found);
         }
 
+        // The tracks of the surface lifts, each under the rope going up.
+        void AddTracks(TArray<SnowSurfaceMap::Run>& runs, const Scene& scene, const Snow::Field& field)
+        {
+            const auto* site = Construction::Find(scene);
+            const auto content = Content::ForScene(scene);
+            if (!site || !content)
+                return;
+            for (const auto& op : field.Operations)
+            {
+                if (op.Kind != Snow::Service::Track || op.Result != Snow::Outcome::Packed)
+                    continue;
+                const auto record = std::ranges::find(site->Records, op.Id, &Construction::Record::Id);
+                // Demolished or undone, it has its operation until the next hour.
+                const auto* type = record == site->Records.end() || !record->Present ? nullptr : content->Find(record->Definition.ToView());
+                const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
+                const auto width = type ? type->GetNumber("TrackWidthMetres") : std::nullopt;
+                if (!machine || !width || *width <= 0.0 || record->Shape.Points.Num() < 2)
+                    continue;
+                const glm::vec2 bottom = record->Shape.Points[0];
+                const glm::vec2 along = record->Shape.Points.Last() - bottom;
+                const f32 length = glm::length(along);
+                if (length < 1.0f)
+                    continue;
+                const glm::vec2 aside = glm::vec2(along.y, -along.x) / length * (0.5f * LiftVisuals::GaugeOf(*machine));
+                auto& run = runs.Add_GetRef({});
+                run.Trodden = true;
+                for (const f32 end : { 0.0f, 1.0f })
+                {
+                    const glm::vec2 at = bottom + along * end + aside;
+                    const glm::vec3 placed = scene.AbsoluteToRebased(glm::vec3(at.x, 0.0f, at.y));
+                    run.Points.Add({ placed.x, placed.z });
+                    run.HalfWidths.Add(static_cast<f32>(0.5 * *width));
+                }
+            }
+        }
+
         void BuildRuns(Mountain& map, const Scene& scene, const Snow::Field& field)
         {
             const auto* network = PisteNetwork::Find(scene);
+            const auto* site = Construction::Find(scene);
             CanonicalHasher hash;
             hash.WriteU64(PisteNetwork::RevisionOf(scene));
             if (network)
             {
                 for (const auto& [key, corridor] : network->GetCorridors())
                     hash.WriteBool(Combed(field, corridor.Edge.ConstructionObject));
+            }
+            for (const auto& op : field.Operations)
+            {
+                if (op.Kind != Snow::Service::Track || op.Result != Snow::Outcome::Packed || !site)
+                    continue;
+                const auto record = std::ranges::find(site->Records, op.Id, &Construction::Record::Id);
+                if (record != site->Records.end() && record->Present)
+                    hash.WriteU64(op.Id);
             }
             const u64 key = hash.Finish();
             if (map.RunsKey == key)
@@ -401,6 +450,7 @@ namespace Kestrel::WinterLook
                     }
                 }
             }
+            AddTracks(runs, scene, field);
             map.SetRuns({ runs.GetData(), static_cast<sizet>(runs.Num()) });
         }
     } // namespace

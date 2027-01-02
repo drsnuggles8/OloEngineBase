@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
+using Kestrel.UI;
 using OloEngine;
 
 namespace Kestrel
@@ -21,7 +22,9 @@ namespace Kestrel
         public string Id { get; }
         public ulong Reference { get; }
         public string Name { get; }
-        public int Year { get; }
+        /// <summary>The first day it can be had in this world, as the simulation publishes it: the one source of the
+        /// date for every word and every place on the page.</summary>
+        public ResortDate From { get; }
         /// <summary>Ledger minor units (hundredths).</summary>
         public long Cost { get; }
         public ResearchStatus Status { get; }
@@ -42,13 +45,13 @@ namespace Kestrel
         /// <summary>Known to every resort, without research.</summary>
         public bool IsFree => Cost == 0;
 
-        public ResearchNode(string id, ulong reference, string name, int year, long cost, ResearchStatus status, ulong researchedAt,
+        public ResearchNode(string id, ulong reference, string name, ResortDate from, long cost, ResearchStatus status, ulong researchedAt,
                             string[] prerequisites, string missingPrerequisite, string[] unlocks, string[] prerequisiteIds = null, string branch = "Other", string about = "")
         {
             Id = id;
             Reference = reference;
             Name = name;
-            Year = year;
+            From = from;
             Cost = cost;
             Status = status;
             ResearchedAt = researchedAt;
@@ -58,6 +61,39 @@ namespace Kestrel
             PrerequisiteIds = prerequisiteIds ?? Array.Empty<string>();
             Branch = branch;
             About = about ?? "";
+        }
+    }
+
+    /// <summary>What a winter brings: a message for each day on which new technology came since the last look, so an
+    /// advance over years tells of each winter once. The first look at a world, and one after the clock went back,
+    /// only learns the day.</summary>
+    internal sealed class ResearchNews
+    {
+        private int m_Last;
+
+        /// <summary>The day as the native view writes it: 19511101.</summary>
+        public static int NumberOf(ResortDate date) => date.Year * 10_000 + date.Month * 100 + date.Day;
+        public static ResortDate DateOf(int number) => new ResortDate(number / 10_000, number / 100 % 100, number % 100, 0);
+
+        public List<(ResortDate When, string Text)> Update(IReadOnlyList<ResearchNode> nodes, ResortDate today)
+        {
+            var news = new List<(ResortDate, string)>();
+            int now = NumberOf(today), last = m_Last;
+            if (now == last || (nodes.Count == 0 && last != 0))
+                return news;
+            m_Last = now;
+            if (last == 0 || now < last)
+                return news;
+            var days = new SortedSet<int>();
+            foreach (ResearchNode node in nodes)
+            {
+                int day = NumberOf(node.From);
+                if (day > last && day <= now)
+                    days.Add(day);
+            }
+            foreach (int day in days)
+                news.Add((DateOf(day), ResearchText.News(nodes, DateOf(day))));
+            return news;
         }
     }
 
@@ -91,7 +127,7 @@ namespace Kestrel
 
         private ulong[] m_Keys, m_ResearchedAt, m_Missing;
         private uint[] m_Status;
-        private int[] m_Years;
+        private int[] m_FirstDays;
         private long[] m_Costs;
         private ulong m_ViewVersion;
         private ulong m_ContentRevision = ulong.MaxValue;
@@ -174,7 +210,7 @@ namespace Kestrel
         {
             int count = GameState.ReadColumn(NodesView, "NodeKey", ref m_Keys);
             count = Math.Min(count, GameState.ReadColumn(NodesView, "Status", ref m_Status));
-            count = Math.Min(count, GameState.ReadColumn(NodesView, "Year", ref m_Years));
+            count = Math.Min(count, GameState.ReadColumn(NodesView, "FirstDay", ref m_FirstDays));
             count = Math.Min(count, GameState.ReadColumn(NodesView, "Cost", ref m_Costs));
             count = Math.Min(count, GameState.ReadColumn(NodesView, "ResearchedAt", ref m_ResearchedAt));
             count = Math.Min(count, GameState.ReadColumn(NodesView, "MissingPrerequisite", ref m_Missing));
@@ -199,7 +235,7 @@ namespace Kestrel
                 string[] unlocks = m_UnlocksById.TryGetValue(id, out List<string> list) ? list.ToArray() : Array.Empty<string>();
                 string missingId = m_Missing[i] != 0 ? IdOf(m_Missing[i]) : null;
                 string missing = missingId != null ? GameContent.GetString(missingId, "Name") : null;
-                nodes.Add(new ResearchNode(id, m_Keys[i], GameContent.GetString(id, "Name"), m_Years[i], m_Costs[i],
+                nodes.Add(new ResearchNode(id, m_Keys[i], GameContent.GetString(id, "Name"), ResearchNews.DateOf(m_FirstDays[i]), m_Costs[i],
                                            (ResearchStatus)m_Status[i], m_ResearchedAt[i], names, missing, unlocks, prerequisites,
                                            GameContent.GetString(id, "Branch"), GameContent.GetString(id, "About")));
             }

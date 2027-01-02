@@ -205,7 +205,8 @@ namespace Kestrel::Tests
                         results[station].Wind[month].Add(conditions.WindMetresPerSecond);
                         monthlyTemperature[station] += conditions.TemperatureC;
                         monthlyPrecipitation[station] += conditions.PrecipitationMm;
-                        if ((month >= 9 || month <= 3) && Climate::Kind(conditions) == Climate::Precipitation::Snow)
+                        // As the observations were summed: the water of days at or below -1 C.
+                        if ((month >= 9 || month <= 3) && conditions.TemperatureC <= -1.0f)
                             winterSnow[station] += conditions.PrecipitationMm;
                     }
                 }
@@ -283,7 +284,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v35@f58eaf2ff11b031b:f7fcf884b082f3be");
+        EXPECT_EQ(digest, "kestrel-state-v36@85833bf3ec37fc28:4a2ac7b999b6ecea");
         RecordProperty("weather_digest", digest);
     }
 
