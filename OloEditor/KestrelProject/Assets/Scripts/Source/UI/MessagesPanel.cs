@@ -477,7 +477,7 @@ namespace Kestrel.UI
                 m_Visibility.Place(m_DismissIcon[i]?.Entity, new Vector2((dismiss - xIcon) * 0.5f, (dismiss - xIcon) * 0.5f), new Vector2(xIcon, xIcon));
             }
 
-            bool open = IsOpen(message), shows = open && message.HasPlace;
+            bool open = IsOpen(message), shows = open && message.Opens;
             m_Visibility.SetShown(m_More[i]?.Entity, open);
             m_Visibility.SetShown(m_Show[i], shows);
             if (open)

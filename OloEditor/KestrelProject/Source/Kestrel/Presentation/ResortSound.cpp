@@ -101,6 +101,14 @@ namespace Kestrel::ResortSound
         constexpr f32 kClipRopeSpeed = 2.0f;
         constexpr f32 kStillPitch = 0.45f; // a machine about to stop
 
+        // An advance shows another day with every picture, and each has its own rain, gusts, people and lifts:
+        // heard, that is a flutter of noises. So it is quiet, and the day it ends on comes up slowly. The
+        // player's advance may go from evening to evening: the moment between two of them is part of it.
+        constexpr u64 kJump = 1'800; // simulated seconds within one picture: no playing speed does that
+        constexpr f32 kAfterAdvance = 0.7f;
+        constexpr f32 kOpens = 3.0f;
+        constexpr f32 kHush = 8.0f; // times as fast as a bed fades by itself
+
         constexpr f32 kCountSeconds = 0.2f; // between two counts of the waiting guests
 
         constexpr f32 kRollerStrength = 0.5f;
@@ -382,7 +390,7 @@ namespace Kestrel::ResortSound
         }
     }
 
-    void Remember(const Scene& scene, Memory& memory, const Audio::AmbientListener& listener, const f32 realSeconds, const bool running)
+    void Remember(const Scene& scene, Memory& memory, const Audio::AmbientListener& listener, const f32 realSeconds, const bool running, const bool advancing)
     {
         if (const auto* site = Construction::Find(scene))
         {
@@ -391,6 +399,12 @@ namespace Kestrel::ResortSound
         }
 
         const f32 seconds = std::isfinite(realSeconds) ? std::max(realSeconds, 0.0f) : 0.0f;
+        const u64 now = Clock::Now(scene);
+        const bool jumped = memory.HeardAt && now > *memory.HeardAt + kJump;
+        memory.HeardAt = now;
+        memory.SinceAdvance = advancing || jumped ? 0.0f : std::min(memory.SinceAdvance + seconds, 1.0e9f);
+        memory.Opened = memory.SinceAdvance < kAfterAdvance ? 0.0f : std::min(memory.Opened + seconds / kOpens, 1.0f);
+
         const auto* lifts = Lifts::Find(scene);
         if (!lifts)
             memory.Machines.clear();
@@ -436,12 +450,14 @@ namespace Kestrel::ResortSound
     {
         Mix mix;
         mix.Pitch.fill(1.0f);
-        HearWeather(scene, memory, listener, mix);
-        if (running)
+        if (running && memory.Opened > 0.0f)
         {
+            HearWeather(scene, memory, listener, mix);
             HearPeople(scene, map, memory, listener, mix);
             HearLifts(scene, map, memory, listener, mix);
             HearGrooming(scene, map, listener, mix);
+            for (auto& bed : mix.Beds)
+                bed.Level *= memory.Opened;
         }
         return mix;
     }
@@ -465,11 +481,11 @@ namespace Kestrel::ResortSound
         const auto* clock = Clock::Find(scene);
         const bool running = clock && (clock->Pacing.Advancing || clock->Pacing.Speed > 0) && !scene.IsPaused();
         Refresh(scene, state->Map);
-        Remember(scene, state->Past, listener, realSeconds, running);
+        Remember(scene, state->Past, listener, realSeconds, running, clock && clock->Pacing.Advancing);
         const Mix mix = Listen(scene, state->Map, state->Past, listener, running);
         for (u32 bed = 0; bed < kBedCount; ++bed)
             state->Player.SetTarget(state->Index[bed], mix.Beds[bed], mix.Pitch[bed]);
-        state->Player.Update(realSeconds);
+        state->Player.Update(running && state->Past.Opened > 0.0f ? realSeconds : realSeconds * kHush);
     }
 
     void PresentFrame(Scene& scene, const f32 frameSeconds)

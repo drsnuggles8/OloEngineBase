@@ -7,6 +7,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
+#include "Kestrel/Network/KestrelPisteGrade.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/ScriptText.h"
 #include "Kestrel/Snow/KestrelSnowOperations.h"
@@ -23,6 +24,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace Kestrel::PisteReport
 {
@@ -122,7 +124,7 @@ namespace Kestrel::PisteReport
         };
         TArray<Place> line;
         Shape shape;
-        f64 steepestAt = 0.0;
+        std::vector<PisteNetwork::GradePoint> run;
         u32 narrowest = ~0u, widest = 0;
         const PisteNetwork::Sample* previous = nullptr;
         for (const PisteNetwork::Id segment : named->Segments)
@@ -137,25 +139,29 @@ namespace Kestrel::PisteReport
                 Place place{ line.IsEmpty() ? 0.0 : line.Last().Along, sample.Height / 100.0 };
                 if (previous)
                 {
-                    const f64 run = std::hypot(static_cast<f64>(sample.Position.X) - previous->Position.X, static_cast<f64>(sample.Position.Z) - previous->Position.Z) / 100.0;
+                    const f64 step = std::hypot(static_cast<f64>(sample.Position.X) - previous->Position.X, static_cast<f64>(sample.Position.Z) - previous->Position.Z) / 100.0;
                     // Two sections share the sample where they meet.
-                    if (!(run > 0.0))
+                    if (!(step > 0.0))
                         continue;
-                    place.Along += run;
-                    const f64 grade = 100.0 * std::abs(place.Height - line.Last().Height) / run;
-                    if (grade > shape.Steepest)
-                    {
-                        shape.Steepest = static_cast<f32>(grade);
-                        steepestAt = place.Along - run * 0.5;
-                    }
+                    place.Along += step;
                 }
                 line.Add(place);
+                run.push_back({ place.Along, place.Height });
                 previous = &sample;
             }
         }
         if (line.Num() < 2)
             return std::nullopt;
 
+        // As steep as its colour says: the same measure gave it.
+        f64 steepestAt = 0.0;
+        const auto content = Content::ForScene(scene);
+        if (const auto* rule = content ? content->Find(named->Assessed.ToView()) : nullptr)
+        {
+            const auto reading = PisteNetwork::ReadGrade(*rule, run);
+            shape.Steepest = static_cast<f32>(reading.Percent);
+            steepestAt = run[static_cast<sizet>(reading.At)].Along;
+        }
         const f64 length = line.Last().Along;
         shape.Length = static_cast<f32>(length);
         shape.Top = static_cast<f32>(line[0].Height);

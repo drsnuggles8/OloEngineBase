@@ -210,7 +210,6 @@ namespace Kestrel::Tests
         EXPECT_EQ(piste.Current.ToView(), piste.Assessed.ToView());
         EXPECT_EQ(network->GetCorridors().at(1).Samples[5].Width, 700u);
         EXPECT_FALSE(network->FindPath({ 1, 4 }, Trails::MakeAvailabilitySnapshot(*m_Scene, *network)));
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "starts or ends here");
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
         EXPECT_EQ(Cash(*m_Scene), cash - main.QuotedCost);
         EXPECT_EQ(Trails::Find(*m_Scene)->GetGraph().Segments.size(), 3u);
@@ -410,7 +409,6 @@ namespace Kestrel::Tests
         Refuses(*m_Scene, run, "A station of the rope tow is in the way");
         run.From = station.Key;
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kBuildTrail, run));
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "starts or ends here");
         const auto* network = Trails::Find(*m_Scene);
         ASSERT_TRUE(network);
         EXPECT_EQ(network->GetGraph().Nodes.at(station.Key).Outgoing.size(), 1u);
@@ -477,8 +475,8 @@ namespace Kestrel::Tests
         }
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
 
-        // A second constructed feeder lets the original free one go, but
-        // then removing that construction would disconnect the first run.
+        // A second constructed feeder lets the original free one go. An undo
+        // that picks its own target then leaves the feeder alone.
         auto feeder = DrawRun(*m_Scene);
         feeder.Count = 2;
         feeder.To = 10;
@@ -494,7 +492,6 @@ namespace Kestrel::Tests
         };
         EXPECT_EQ(undoable(), 1u) << "the feeder can go while the free corridor still feeds the junction";
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, Trails::kRemove, Trails::Removal{ 1, Trails::ElementKind::Segment }));
-        ExpectRefusal(*m_Scene, C::kUndo, 2, "only way on");
 
         // PR #2034 review: a network-only edit refreshes the count, and an
         // automatic undo passes over the feeder the network still needs.
@@ -520,10 +517,13 @@ namespace Kestrel::Tests
         detach.Points[1] = { 4000, 9000 };
         detach.QuotedCost = C::GetTrailPreview(*m_Scene, detach).Cost;
         Refuses(*m_Scene, detach, "only way on");
-        ExpectRefusal(*m_Scene, C::kUndo, 2, "only way on");
+        // Asked for by name it goes, and the run it fed keeps its start (#22 of the playtest of 1 January).
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 }));
+        EXPECT_EQ(Trails::Find(*m_Scene)->GetPistes().size(), 1u);
+        EXPECT_TRUE(Trails::Find(*m_Scene)->GetNodes().contains(10));
     }
 
-    TEST_F(KestrelTrails, GuestOccupancyBlocksEditingUndoingAndDemolishingAPiste)
+    TEST_F(KestrelTrails, GuestOccupancyBlocksEditingAPiste)
     {
         SetupConstructionSite(*m_Scene);
         auto run = DrawRun(*m_Scene);
@@ -542,13 +542,12 @@ namespace Kestrel::Tests
         edit.Name = {};
         std::ranges::copy(std::string_view("Clear Ridge"), edit.Name.begin());
         Refuses(*m_Scene, edit, "wait until they are down");
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "wait until they are down");
 
-        // Opening and closing preserves the occupancy check for paid edits and demolition.
+        // Opening and closing preserves the occupancy check for paid edits. Taking it
+        // away waits for them by itself (KestrelTakingAway).
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 }));
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ 1 }));
         Refuses(*m_Scene, edit, "wait until they are down");
-        ExpectRefusal(*m_Scene, C::kDemolish, 1, "wait until they are down");
 
         guests.Occupancy.erase(segment);
         const auto quote = C::GetTrailPreview(*m_Scene, edit);
@@ -569,8 +568,8 @@ namespace Kestrel::Tests
             fs::copy_file(ProjectDirectory() / "Assets" / "Content" / file, dir / "Assets" / file);
         std::ofstream(dir / "Assets" / "Diamond.olocontent")
             << "Definitions:\n"
-               "  - {Type: PisteRule, Id: kestrel.piste_rule.square, SchemaVersion: 2, Convention: Diamond, Name: Square, Rank: 1, MaxGradientPercent: 30}\n"
-               "  - {Type: PisteRule, Id: kestrel.piste_rule.double, SchemaVersion: 2, Convention: Diamond, Name: Double black, Rank: 2, MaxGradientPercent: 80}\n";
+               "  - {Type: PisteRule, Id: kestrel.piste_rule.square, SchemaVersion: 3, Convention: Diamond, Name: Square, Rank: 1, MaxGradientPercent: 30}\n"
+               "  - {Type: PisteRule, Id: kestrel.piste_rule.double, SchemaVersion: 3, Convention: Diamond, Name: Double black, Rank: 2, MaxGradientPercent: 80}\n";
         const auto path = dir / "slope.pgm";
         std::ofstream(path, std::ios::binary) << "P5\n2 2\n255\n"
                                               << '\xff' << '\0' << '\xff' << '\0';

@@ -708,20 +708,20 @@ namespace Kestrel::Tests
                 continue;
             f32 mean = 0.0f;
             bool dry = true;
-            for (u32 day = index; day < index + 3; ++day)
-            {
+            // The depth is read at seven in the morning: the last night is part of it, and has to be dry too.
+            for (u32 day = index; day <= index + 3; ++day)
                 dry = dry && days[day].Summit.PrecipitationMm <= 0.1f && m_History->MeasuredOn(RecordDate(day)).Summit.TemperatureC;
+            for (u32 day = index; day < index + 3; ++day)
                 mean += days[day].Summit.TemperatureC / 3.0f;
-            }
             if (!dry || mean < 2.0f || mean > 8.0f)
                 continue;
             const auto mass = static_cast<i32>(*before * 10.0f) * kDensity;
             Snowpack::Column snow{ .Old = mass, .OldDensity = kDensity };
-            for (u32 day = index; day < index + 3; ++day)
+            for (u32 day = index; day <= index + 3; ++day)
             {
                 const auto date = RecordDate(day);
                 const auto site = Weather::PrepareSiteDay(days[day], *m_Normals, date.Month - 1, altitude, {}, {});
-                for (u32 hour = 0; hour < 24; ++hour)
+                for (u32 hour = day == index ? 7 : 0; hour < (day == index + 3 ? 7u : 24u); ++hour)
                 {
                     const auto sky = Climate::PrepareHour(hour, { .DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u)), .LatitudeDegrees = 47.36f, .NorthOffsetDegrees = 180.0f, .MirrorAzimuth = true });
                     (void)Snowpack::AdvanceHour(snow, Snow::ForcingOf(Climate::SampleHour(days[day], sky, site), altitude), Snow::kAlpine);

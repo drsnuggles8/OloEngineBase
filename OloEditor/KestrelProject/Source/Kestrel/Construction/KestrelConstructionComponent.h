@@ -136,6 +136,13 @@ namespace OloEngine
 
 namespace Kestrel::Construction
 {
+    // Ground a record moved and left behind when it was taken away, because a neighbour stands on it.
+    struct KeptGround
+    {
+        u64 Record = 0; // the one that is gone
+        TerrainDelta Delta;
+    };
+
     // The forest change of a clear-kind record: the parcel height-field samples
     // (z * resolution + x) it clears, ascending. A lift-kind
     // record's is the exact ground cleared at its two stations, bottom first
@@ -248,6 +255,10 @@ namespace Kestrel::Construction
         Lifecycle Status = Lifecycle::Red;
         bool EverOpened = false;
         bool Present = true;
+        // A piste the player wants gone while people are still on it: it is closed, and goes by itself
+        // once the last of them is down. WasOpen: taking that back opens it again.
+        bool Leaving = false;
+        bool WasOpen = false;
         // A hut with more room inside, on the same spot (#2318). The extension is an asset of its own.
         bool Extended = false;
         u64 ExtensionAsset = 0;
@@ -263,6 +274,13 @@ namespace OloEngine
     {
         static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Samples)> &&
                                       TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::ForestDelta::Areas)>;
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<Kestrel::Construction::KeptGround>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::KeptGround::Record)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Kestrel::Construction::KeptGround::Delta)>;
     };
 
     template<>
@@ -296,7 +314,8 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Row::BuiltAt)> &&
             TIsTriviallyRelocatable_V<decltype(Row::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Row::Closures)> &&
             TIsTriviallyRelocatable_V<decltype(Row::Status)> && TIsTriviallyRelocatable_V<decltype(Row::EverOpened)> &&
-            TIsTriviallyRelocatable_V<decltype(Row::Present)> && TIsTriviallyRelocatable_V<decltype(Row::Extended)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::Present)> &&
+            TIsTriviallyRelocatable_V<decltype(Row::Leaving)> && TIsTriviallyRelocatable_V<decltype(Row::WasOpen)> && TIsTriviallyRelocatable_V<decltype(Row::Extended)> &&
             TIsTriviallyRelocatable_V<decltype(Row::ExtensionAsset)> && TIsTriviallyRelocatable_V<decltype(Row::ExtensionPaid)> &&
             TIsTriviallyRelocatable_V<decltype(Row::ExtendedAt)>;
     };
@@ -325,6 +344,9 @@ namespace Kestrel
         OloEngine::TArray<u64> Undo;
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<u64> Redo;
+        // Levelled ground of records that are gone, ascending by record.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Construction::KeptGround> Kept;
         OLO_SERIALIZE(Skip)
         u64 NextId = 1;
         // Not state: the stamp of the records' current effects (NextEffectStamp).

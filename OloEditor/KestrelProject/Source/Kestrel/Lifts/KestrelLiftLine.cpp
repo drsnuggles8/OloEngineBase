@@ -1236,6 +1236,33 @@ namespace Kestrel::LiftLine
         }
     } // namespace
 
+    f64 LeastSideBySide(const Geometry& type, f64 halfWidth, const CrossingLine& other, bool right)
+    {
+        const Layout& b = *other.Line;
+        const glm::dvec2 up = b.Direction();
+        const glm::dvec2 aside = (right ? 1.0 : -1.0) * glm::dvec2(-up.y, up.x);
+        const f64 reach = SweptHalfWidth(type, halfWidth) + SweptHalfWidth(*other.Type, other.HalfWidth) + kSideBySideMargin;
+        const std::array<std::pair<bool, const Geometry::StationClear*>, 2> mine{ { { false, &type.BottomStation }, { true, &type.TopStation } } };
+        const std::array<std::pair<bool, const Geometry::StationClear*>, 2> theirs{ { { false, &other.Type->BottomStation }, { true, &other.Type->TopStation } } };
+        const auto clear = [&](f64 metres)
+        {
+            Layout moved;
+            moved.Bottom = b.Bottom + aside * metres;
+            moved.Top = b.Top + aside * metres;
+            moved.Horizontal = b.Horizontal;
+            return std::ranges::none_of(mine, [&](const auto& own)
+                                        { return own.second->HasArea() && std::ranges::any_of(theirs, [&](const auto& its)
+                                                                                              { return its.second->HasArea() && QuadsOverlap(StationClearQuad(moved, *own.second, own.first), StationClearQuad(b, *its.second, its.first)); }); });
+        };
+        // To the decimetre, like the distance a refusal names.
+        for (f64 metres = std::ceil(reach * 10.0 - 1e-6) / 10.0; metres <= 60.0; metres += 0.1)
+        {
+            if (clear(metres))
+                return metres;
+        }
+        return 0.0;
+    }
+
     std::optional<std::string> CheckCrossing(const CrossingLine& line, const CrossingLine& other, std::string_view otherName,
                                              const TerrainProfile::HeightQuery& ground, const Breaks& breaks)
     {

@@ -13,6 +13,8 @@
 
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
@@ -70,7 +72,7 @@ namespace Kestrel::Tests
             const char* Panel; // the panel it opens, or null
         };
         // KestrelHud.SetVisualStage's numbers.
-        constexpr std::array<Stage, 27> kStages{ {
+        constexpr std::array<Stage, 29> kStages{ {
             { 14, "Normal", nullptr },
             { 15, "Events", nullptr },
             { 16, "Events and a tool", nullptr },
@@ -98,6 +100,8 @@ namespace Kestrel::Tests
             { 36, "Goals beside the build menu", "Build Menu" },
             { 37, "Goals over a lift's panel", "Lift Panel" },
             { 38, "Goals over the problems", "Problems Panel" },
+            { 41, "A hut's card", nullptr },
+            { 42, "A hut that cannot stand there", nullptr },
         } };
 
         struct Box
@@ -137,10 +141,10 @@ namespace Kestrel::Tests
                     m_Scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
             }
 
-            void Show(i32 theme, i32 stage)
+            void Show(i32 theme, i32 stage, u64 selected = 0)
             {
-                u64 lift = 0;
-                if (const auto* site = Construction::Find(*m_Scene); site && !site->Records.IsEmpty())
+                u64 lift = selected;
+                if (const auto* site = Construction::Find(*m_Scene); lift == 0 && site && !site->Records.IsEmpty())
                 {
                     lift = site->Records[0].Id;
                     // These two show a piste.
@@ -228,7 +232,7 @@ namespace Kestrel::Tests
             [[nodiscard]] std::vector<Box> Loose()
             {
                 std::vector<Box> boxes;
-                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "Feed Row 4", "Feed Bell", "Feed Newest" })
+                for (const char* name : { "Undo Button", "Redo Button", "Build Readout", "Build Card", "Feed Row 0", "Feed Row 1", "Feed Row 2", "Feed Row 3", "Feed Row 4", "Feed Bell", "Feed Newest" })
                 {
                     if (const auto box = BoxOf(name))
                         boxes.push_back(*box);
@@ -301,6 +305,36 @@ namespace Kestrel::Tests
             std::optional<u32> m_Speed;
         };
 
+        // At the largest text the card of what is being built still keeps clear of the tools and the speeds.
+        TEST_F(KestrelHudLayout, TheBuildCardStandsInTheFreeRoomAtThreeTimesTheTextSize)
+        {
+            SetTextSize(3.0f);
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const i32 stage : { 22, 41, 42 }) // a lift with the goals beside it, and a hut
+                {
+                    SCOPED_TRACE(std::format("theme {}, stage {}", theme, stage));
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, stage));
+                    const auto card = BoxOf("Build Card");
+                    ASSERT_TRUE(card);
+                    ExpectOnScreen(*card);
+                    if (stage == 22)
+                        ASSERT_TRUE(BoxOf("HUD Goals"));
+                    for (i32 speed = 0; speed < 7; ++speed)
+                    {
+                        const auto button = BoxOf(std::format("Speed Button {}", speed).c_str());
+                        ASSERT_TRUE(button) << speed;
+                        ExpectApart(*card, *button);
+                    }
+                    for (const char* name : { "HUD Goals", "Dock Build", "Dock Slope", "Dock Runs", "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button", "Advance Button", "Undo Button", "Redo Button" })
+                    {
+                        if (const auto box = BoxOf(name))
+                            ExpectApart(*card, *box);
+                    }
+                }
+            }
+        }
+
         // Not at 300 %: with the seventh speed (#2182) and the undo buttons (#2207) the tools reach the lower edge in
         // Glacier Instrument, and the build menu, research, resort and finance panels cover the speeds in the others.
         TEST_F(KestrelHudLayout, EveryPanelFitsItsWordsAndTheScreenUpToTwiceTheTextSize)
@@ -352,21 +386,22 @@ namespace Kestrel::Tests
                         // The undo buttons, a tool's line and the messages keep clear of each other, of the tools and
                         // of a panel at the right edge, and nothing at all stands in the frame rate's corner.
                         const auto lower = Loose();
-                        const bool tool = BoxOf("Build Readout").has_value(), events = BoxOf("Feed Row 0").has_value();
+                        const bool tool = BoxOf("Build Readout").has_value() || BoxOf("Build Card").has_value(), events = BoxOf("Feed Row 0").has_value();
                         ASSERT_TRUE(BoxOf("Undo Button") && BoxOf("Redo Button"));
-                        EXPECT_EQ(tool, stage.Id == 16 || stage.Id == 35) << "the box at the lower left is there only while a tool is active (#2207)";
+                        EXPECT_EQ(tool, stage.Id == 16 || stage.Id == 35 || stage.Id == 41 || stage.Id == 42) << "the box at the lower left is there only while a tool is active (#2207)";
                         // The clock runs, and a queue that grows is an event at any stage.
                         EXPECT_TRUE(events || (stage.Id != 15 && stage.Id != 16)) << "the messages are there when something happened";
                         // The cold, the hungry and the queue, one below the other.
                         for (const char* row : { "Feed Row 0", "Feed Row 1", "Feed Row 2" })
                             EXPECT_TRUE(stage.Id != 24 || BoxOf(row)) << row << " tells its own problem";
                         // The goals stand at the right edge; a panel that opens there leaves them their title (#2285).
+                        const bool hasGoals = stage.Id >= 30 && stage.Id <= 40;
                         const auto goals = BoxOf("HUD Goals");
-                        EXPECT_TRUE(goals || stage.Id < 30) << "the goals are shown";
-                        EXPECT_TRUE(!goals || stage.Id >= 30) << "a world in its season has no goals";
+                        EXPECT_TRUE(goals || !hasGoals) << "the goals are shown";
+                        EXPECT_TRUE(!goals || hasGoals) << "a world in its season has no goals";
                         EXPECT_EQ(BoxOf("Goal Text 1").has_value(), stage.Id == 31 || stage.Id == 35 || stage.Id == 36) << "only the second step has two, folded up over a panel";
                         // An image without an icon is a filled square, so what has nothing to show is away.
-                        EXPECT_EQ(BoxOf("Goals Fold").has_value(), stage.Id >= 30 && stage.Id != 37 && stage.Id != 38);
+                        EXPECT_EQ(BoxOf("Goals Fold").has_value(), hasGoals && stage.Id != 37 && stage.Id != 38);
                         EXPECT_EQ(BoxOf("Goal Check 0").has_value(), stage.Id == 31);
                         EXPECT_FALSE(BoxOf("Goal Check 1"));
                         // The figures on the dial are bare: what a disc has beside its fill would cover them.
@@ -563,6 +598,96 @@ namespace Kestrel::Tests
             EXPECT_TRUE(usable("Lift Crew More")) << "and can be raised";
         }
 
+        // "There's no way to set ticket prices?" (owner, 1 January 2027): it was only under Finance. The ticket office
+        // sets both, and leads to the rest.
+        TEST_F(KestrelHudLayout, TheTicketOfficeSetsThePricesAndLeadsToTheFinances)
+        {
+            ASSERT_TRUE(Ledger::Find(*m_Scene));
+            auto& queue = m_Scene->GetGameState().Commands;
+            const auto placed = queue.Submit(*m_Scene, Construction::kPlace, FirstDescent::Restaurant(*m_Scene, "kestrel.building.ticket_office"));
+            ASSERT_TRUE(placed.Accepted) << placed.Reason;
+            Steps(1);
+            const u64 office = Construction::Find(*m_Scene)->Records.Last().Id;
+            const auto text = [this](const std::string& name)
+            { return m_Scene->FindEntityByName(name).GetComponent<UITextComponent>().m_Text; };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 8, office));
+                    const auto panel = BoxOf("Lift Panel");
+                    ASSERT_TRUE(panel);
+                    ExpectOnScreen(*panel);
+                    std::vector<Box> rows;
+                    for (const char* name : { "Ticket Price 0 Name", "Ticket Price 0 Note", "Ticket Price 0 Fewer", "Ticket Price 0 More", "Ticket Price 1 Name", "Ticket Price 1 Note", "Ticket Price 1 Fewer", "Ticket Price 1 More", "Route Edit" })
+                    {
+                        const auto box = BoxOf(name);
+                        ASSERT_TRUE(box) << name;
+                        for (const Box& other : rows)
+                            ExpectApart(*box, other);
+                        rows.push_back(*box);
+                    }
+                }
+            }
+            SetTextSize(1.0f);
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8, office));
+            for (const i32 pass : { 0, 1 })
+            {
+                const std::string name = std::format("Ticket Price {} Name", pass), before = text(name);
+                ASSERT_NO_FATAL_FAILURE(Click(std::format("Ticket Price {} More", pass).c_str()));
+                const std::string dearer = text(name);
+                EXPECT_NE(dearer, before);
+                EXPECT_TRUE(text(std::format("Ticket Price {} Note", pass)).starts_with("Above the usual")) << text(std::format("Ticket Price {} Note", pass));
+                ASSERT_NO_FATAL_FAILURE(Click(std::format("Ticket Price {} Fewer", pass).c_str()));
+                EXPECT_EQ(text(name), before);
+            }
+            EXPECT_FALSE(BoxOf("Finance Panel"));
+            ASSERT_NO_FATAL_FAILURE(Click("Route Edit"));
+            EXPECT_TRUE(BoxOf("Finance Panel"));
+            EXPECT_TRUE(BoxOf("Finance Pass 0")) << "on the page with the prices";
+
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8)); // a lift sells no tickets
+            EXPECT_FALSE(BoxOf("Ticket Price 0 Name"));
+        }
+
+        // A price asked for while the other one is on its way was shown and never charged.
+        TEST_F(KestrelHudLayout, EveryPriceTheTicketOfficeShowsIsCharged)
+        {
+            auto& queue = m_Scene->GetGameState().Commands;
+            ASSERT_TRUE(queue.Submit(*m_Scene, Construction::kPlace, FirstDescent::Restaurant(*m_Scene, "kestrel.building.ticket_office")).Accepted);
+            Steps(1);
+            const u64 office = Construction::Find(*m_Scene)->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8, office));
+            const auto text = [this](const std::string& name)
+            { return m_Scene->FindEntityByName(name).GetComponent<UITextComponent>().m_Text; };
+            const auto charged = [this](const char* product)
+            { return Economy::EffectivePassPrice(*m_Scene, product); };
+            const auto day = charged("kestrel.pass.day_pass"), season = charged("kestrel.pass.season_pass");
+
+            // Both in one tick: the second click comes while the first one's command waits.
+            for (const auto state : { UIButtonState::Pressed, UIButtonState::Hovered, UIButtonState::Normal })
+            {
+                for (const char* name : { "Ticket Price 0 More", "Ticket Price 1 More" })
+                    m_Scene->FindEntityByName(name).GetComponent<UIButtonComponent>().m_State = state;
+                Steps(1);
+            }
+            Settle();
+            EXPECT_GT(charged("kestrel.pass.day_pass"), day);
+            EXPECT_GT(charged("kestrel.pass.season_pass"), season) << "shown as " << text("Ticket Price 1 Name");
+
+            // A refusal is said under the pass it is about, and is gone when the office is looked at anew.
+            ASSERT_TRUE(queue.Submit(*m_Scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), Economy::kMaxPassPrice }).Accepted);
+            Settle();
+            ASSERT_NO_FATAL_FAILURE(Click("Ticket Price 0 More"));
+            EXPECT_TRUE(text("Ticket Price 0 Note").starts_with("Pass price must be between")) << text("Ticket Price 0 Note");
+            EXPECT_TRUE(text("Ticket Price 1 Note").starts_with("Above the usual")) << text("Ticket Price 1 Note");
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8));
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8, office));
+            EXPECT_TRUE(text("Ticket Price 0 Note").starts_with("Above the usual")) << text("Ticket Price 0 Note");
+        }
+
         // The card at the pointer says why a thing does not work (#2177): whole and on the screen.
         TEST_F(KestrelHudLayout, TheCardAtThePointerShowsAllOfItsWords)
         {
@@ -756,6 +881,26 @@ namespace Kestrel::Tests
             const auto after = BoxOf("Advance Button");
             ASSERT_TRUE(before && after);
             EXPECT_GT(after->Max.x - after->Min.x, 1.5f * (before->Max.x - before->Min.x)) << "its word is drawn twice as wide";
+        }
+
+        // The second click on Demolish goes through while the snow and everything else goes on: the question is about
+        // what is built. An hour passes with every step here.
+        TEST_F(KestrelHudLayout, TheSecondClickOnDemolishIsEnoughWhileTheClockRuns)
+        {
+            const auto& records = Construction::Find(*m_Scene)->Records;
+            ASSERT_FALSE(records.IsEmpty());
+            const u64 lift = records[0].Id;
+            ASSERT_EQ(records[0].Kind, Construction::Kind::Lift);
+            ASSERT_GT(Construction::PreviewDeparture(*m_Scene, lift, false).Closing, 0u);
+            ASSERT_NO_FATAL_FAILURE(Show(0, 8));
+            const auto snow = [&]
+            { return m_Scene->GetGameState().Views.GetVersion("Kestrel.SnowOperations"); };
+            const u64 before = snow();
+            ASSERT_NO_FATAL_FAILURE(Click("Route Remove"));
+            EXPECT_TRUE(Construction::QueryAvailability(*m_Scene, lift)) << "asked first";
+            ASSERT_NE(snow(), before) << "the snow has to change in between";
+            ASSERT_NO_FATAL_FAILURE(Click("Route Remove"));
+            EXPECT_FALSE(Construction::QueryAvailability(*m_Scene, lift)) << "asked again and again";
         }
 
         // The middle scrolls and says so, and what is out of view cannot be pressed (#2097).

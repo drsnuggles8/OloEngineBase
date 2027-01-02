@@ -166,6 +166,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(tread(true).Result, Snow::Outcome::NoSnow);
         const auto other = std::ranges::find(field.Operations, 8u, &Snow::Operation::Id);
         EXPECT_TRUE(other == field.Operations.end() || other->Kind == Snow::Service::None);
+        site.Records[0].Present = false;
+        Snow::TreadTracks(field, site, *Weather::Find(scene)->Microclimate, true);
+        EXPECT_EQ(std::ranges::find(field.Operations, 7u, &Snow::Operation::Id), field.Operations.end()) << "demolished, the only one there was";
     }
 
     TEST(KestrelSnowOverlay, APlaceSaysWhatItNeeds)
@@ -213,5 +216,66 @@ namespace Kestrel::Tests
         EXPECT_TRUE(said.contains("Ridge")) << said;
         EXPECT_TRUE(said.contains("froze")) << said;
         EXPECT_EQ(Overlays::DescribeSnowAt(scene, { 90, 0, 60 }), "");
+        Cover(scene, { .Old = 120'000, .Crust = 100, .OldDensity = 330 });
+        auto& field = Mountain(scene);
+        for (auto& wear : field.Wear)
+            wear = 900;
+        EXPECT_TRUE(Overlays::DescribeSnowAt(scene, { 40, 0, 60 }).contains("scraped")) << "a thin crust is not why it is ice";
+
+        // A tow across the piste: the piste is drawn over its track, and the words are the piste's too.
+        auto& site = scene.GetAllEntitiesWith<KestrelConstructionComponent>().get<KestrelConstructionComponent>(*scene.GetAllEntitiesWith<KestrelConstructionComponent>().begin());
+        Construction::Record tow;
+        tow.Id = 7;
+        tow.Asset = 70;
+        tow.Kind = C::Kind::Lift;
+        tow.Present = true;
+        tow.Status = Construction::Lifecycle::Green;
+        tow.Definition = FString("kestrel.lift.rope_tow");
+        tow.Shape.Points = { glm::vec2(20, 60), glm::vec2(90, 60) };
+        site.Records.Add(tow);
+        field.Operations.Add({ .Id = 7, .Kind = Snow::Service::Track, .Result = Snow::Outcome::Packed, .Units = 70 });
+        ASSERT_TRUE(Overlays::BuildField(scene, Overlays::Kind::SnowQuality, map, id, reason)) << reason;
+        EXPECT_EQ(map.At(static_cast<u32>(uv->x * static_cast<f32>(map.Width)), static_cast<u32>(uv->y * static_cast<f32>(map.Height))), static_cast<u8>(Overlays::Need::Ice));
+        EXPECT_TRUE(Overlays::DescribeSnowAt(scene, { 40, 0, 60 }).contains("Ridge"));
+        EXPECT_TRUE(Overlays::DescribeSnowAt(scene, { 70, 0, 60 }).contains("trodden firm"));
+        field.Operations.Last().Result = Snow::Outcome::NoSnow;
+        EXPECT_TRUE(Overlays::DescribeSnowAt(scene, { 70, 0, 60 }).contains("Too little snow")) << "bare somewhere on its way";
+        field.Operations.Last().Result = Snow::Outcome::Waiting;
+        EXPECT_TRUE(Overlays::DescribeSnowAt(scene, { 70, 0, 60 }).contains("Not trodden yet"));
+        Cover(scene, { .Fresh = 20'000, .Old = 120'000, .OldDensity = 330 });
+        EXPECT_TRUE(Overlays::DescribeSnowAt(scene, { 70, 0, 60 }).contains("New snow"));
+        // Closed, its track needs nothing.
+        site.Records.Last().Status = Construction::Lifecycle::Red;
+        EXPECT_EQ(Overlays::DescribeSnowAt(scene, { 70, 0, 60 }), "");
+
+        // Each place of the map says what its colour says, also where the snow changes in the middle of a piste.
+        site.Records.RemoveAt(site.Records.Num() - 1);
+        field.Operations.RemoveAt(field.Operations.Num() - 1);
+        for (auto& wear : field.Wear)
+            wear = 0;
+        const auto edge = Weather::TerrainUV(*Weather::Find(scene)->Microclimate, { 40, 55 });
+        ASSERT_TRUE(edge);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            if (static_cast<f32>(field.Grid[i].Z) >= edge->y * static_cast<f32>(Snow::kResolution))
+                field.Grid[i].Snow = {};
+        ASSERT_TRUE(Overlays::BuildField(scene, Overlays::Kind::SnowQuality, map, id, reason)) << reason;
+        for (const f32 z : { 36.0f, 45.0f, 50.0f, 52.0f, 53.0f, 54.0f, 56.0f, 57.0f, 58.0f, 65.0f, 80.0f })
+        {
+            const auto place = Weather::TerrainUV(*Weather::Find(scene)->Microclimate, { 40, z });
+            ASSERT_TRUE(place);
+            const u8 color = map.At(static_cast<u32>(place->x * static_cast<f32>(map.Width)), static_cast<u32>(place->y * static_cast<f32>(map.Height)));
+            const bool thin = color == static_cast<u8>(Overlays::Need::Snow);
+            EXPECT_EQ(Overlays::DescribeSnowAt(scene, { 40, 0, z }).contains("Too thin"), thin) << z;
+            if (std::abs(z - 55.0f) > 5.0f)
+                EXPECT_EQ(thin, z > 55.0f) << z;
+        }
+
+        // The terrain moved in a paused game: the pistes did not, so the map is drawn again.
+        const u64 before = Overlays::Revision(scene, Overlays::Kind::SnowQuality);
+        auto terrain = scene.TryGetEntityWithUUID(UUID(site.Parcel));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().Translation.x += 10.0f;
+        scene.OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_NE(Overlays::Revision(scene, Overlays::Kind::SnowQuality), before);
     }
 } // namespace Kestrel::Tests

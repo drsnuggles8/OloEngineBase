@@ -662,6 +662,13 @@ namespace Kestrel::Tests
         shift();
         ASSERT_EQ(field.Operations.Num(), 1);
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);
+        // Slush further down does not hide that most of it is too steep.
+        for (const i32 z : { Address(scene, 128, 55).y, Address(scene, 128, 58).y })
+            field.Grid[field.Grid.Index(Address(scene, 128, 30).x, z)].Snow = { .Old = 120'000, .Liquid = 6'000, .OldDensity = 320 };
+        shift();
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            field.Grid[i].Snow = { .Fresh = 20'000 };
         ResearchNode(scene, "kestrel.tech.roller_packing");
         shift();
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);

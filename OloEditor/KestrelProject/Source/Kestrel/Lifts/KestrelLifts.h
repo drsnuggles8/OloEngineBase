@@ -234,6 +234,8 @@ namespace Kestrel::Lifts
     // The outgoing month cannot close with lift expenses still due.
     [[nodiscard]] bool SettleExpenses(OloEngine::Scene& scene, i32 year, u32 month);
     [[nodiscard]] const Lift* FindLift(const KestrelLiftsComponent& lifts, u64 id);
+    // The lifts that stand. A demolished one stays registered: its figures and its ID are history.
+    [[nodiscard]] u32 StandingCount(const OloEngine::Scene& scene);
     // Whether a registered lift follows this construction record (#1990): such
     // a record is not replaced under it, and no second lift registers on it.
     [[nodiscard]] bool RunsOn(const OloEngine::Scene& scene, u64 constructionObject);

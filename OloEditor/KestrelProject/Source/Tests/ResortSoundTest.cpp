@@ -6,7 +6,7 @@
 // device-free audio engine: nothing plays, every level is measured. Zooming from
 // the massif to a busy lift station fades machinery and murmur in one way only;
 // twenty thousand guests take no more voices than there are beds; a lift that
-// stops is heard stopping at once; a paused world is quiet but for its weather;
+// stops is heard stopping at once; a paused world and days that are skipped are silent;
 // and listening changes nothing the digest covers.
 //
 // The runs write what they rendered to OloEditor/assets/tests/visual/
@@ -27,12 +27,18 @@
 #include "Kestrel/Research/KestrelResearchComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Audio/Ambience/AmbientBeds.h"
 #include "OloEngine/Audio/AudioEngine.h"
 #include "OloEngine/Audio/VoiceManager.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 
 #include <nlohmann/json.hpp>
@@ -385,29 +391,100 @@ namespace Kestrel::Tests
         EXPECT_GT(chairs, 0u);
     }
 
-    TEST_F(ResortSoundTest, APausedWorldKeepsOnlyItsWeatherAndTheMenuPauseToo)
+    // Playtest of 2027-01-01: skipping days sounded like water, and something never stopped.
+    // Every picture of an advance is another day; none of them may be heard.
+    TEST_F(ResortSoundTest, AnAdvanceIsQuietAndTheDayItEndsOnComesUpSlowly)
     {
         ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
         const glm::vec3 station = BusiestStation();
         const auto listener = LookingAt(station + glm::vec3(10.0f, 12.0f, 20.0f), station);
-        const auto expectOnlyWeather = [&]
+        const auto rain = [&](f32 intensity)
+        {
+            auto& weather = m_Scene->GetPrecipitationSettings();
+            weather.Enabled = intensity > 0.0f;
+            weather.Type = PrecipitationType::Rain;
+            weather.Intensity = intensity;
+        };
+        const auto loudest = [&]
+        {
+            f32 gain = 0.0f;
+            for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+                gain = std::max(gain, Gain(static_cast<RS::Bed>(bed)));
+            return gain;
+        };
+        std::vector<f32> all = Hold(listener, 4.0f);
+        const f64 before = Rms(std::span(all).last(2 * kRate));
+        ASSERT_GT(Decibels(before), -60.0);
+
+        // Six days from evening to evening as the interface asks for them, with a moment between two,
+        // and every second day wet.
+        auto& clock = *Clock::Find(*m_Scene);
+        std::vector<f32> skipped;
+        for (u32 day = 0; day < 6; ++day)
+        {
+            const u64 evening = (Clock::Now(*m_Scene) / 86'400 + 1) * 86'400 + 18 * 3'600;
+            auto& commands = m_Scene->GetGameState().Commands;
+            ASSERT_TRUE(commands.Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ evening, 0, 0 }).Accepted);
+            for (u32 picture = 0; picture < 400 && Clock::Now(*m_Scene) < evening; ++picture)
+            {
+                m_Scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
+                rain(day % 2 == 0 ? 0.8f : 0.0f);
+                Frame(listener, skipped);
+            }
+            ASSERT_EQ(Clock::Now(*m_Scene), evening);
+            clock.Pacing.Speed = 1;
+            for (u32 picture = 0; picture < 20; ++picture)
+                Frame(listener, skipped);
+            // The first two days fade what was heard before; from then on there is silence.
+            if (day > 1)
+                EXPECT_LT(loudest(), 1.0e-3f) << "after day " << day + 1;
+        }
+        all.insert(all.end(), skipped.begin(), skipped.end());
+        EXPECT_LT(Decibels(Rms(std::span(skipped).last(skipped.size() / 2))), -90.0);
+
+        // Afterwards the evening it is comes up over seconds: here a dry one, so no rain at all.
+        rain(0.0f);
+        std::vector<f32> after = Hold(listener, 1.2f);
+        EXPECT_LT(Decibels(Rms(after)), Decibels(before) - 10.0) << "it does not start with a bang";
+        const auto rest = Hold(listener, 10.0f);
+        after.insert(after.end(), rest.begin(), rest.end());
+        EXPECT_GT(Gain(RS::Bed::Wind), 0.0f);
+        EXPECT_EQ(Gain(RS::Bed::Rain), 0.0f);
+        EXPECT_EQ(Gain(RS::Bed::Snowfall), 0.0f);
+        all.insert(all.end(), after.begin(), after.end());
+        WriteWav("SkippingDays", all);
+    }
+
+    TEST_F(ResortSoundTest, APausedWorldIsSilentAndTheMenuPauseToo)
+    {
+        ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
+        auto& weather = m_Scene->GetPrecipitationSettings();
+        weather.Enabled = true;
+        weather.Type = PrecipitationType::Rain;
+        weather.Intensity = 0.8f;
+        const glm::vec3 station = BusiestStation();
+        const auto listener = LookingAt(station + glm::vec3(10.0f, 12.0f, 20.0f), station);
+        const auto expectSilence = [&]
         {
             (void)Hold(listener, 8.0f);
-            EXPECT_GT(Gain(RS::Bed::Wind), 0.0f);
-            for (const auto bed : { RS::Bed::Crowd, RS::Bed::Skis, RS::Bed::LiftMotor, RS::Bed::LiftSheaves, RS::Bed::LiftClatter })
-                EXPECT_EQ(Gain(bed), 0.0f) << RS::NameOf(bed);
+            for (u32 bed = 0; bed < RS::kBedCount; ++bed)
+                EXPECT_EQ(Gain(static_cast<RS::Bed>(bed)), 0.0f) << RS::NameOf(static_cast<RS::Bed>(bed));
+            EXPECT_LT(Decibels(Rms(Hold(listener, 1.0f))), -90.0);
         };
-        (void)Hold(listener, 2.0f);
+        (void)Hold(listener, 4.0f);
         const f32 crowd = Gain(RS::Bed::Crowd);
+        const f32 rain = Gain(RS::Bed::Rain);
         ASSERT_GT(crowd, 0.0f);
+        ASSERT_GT(rain, 0.0f);
 
         Clock::Find(*m_Scene)->Pacing.Speed = 0;
-        expectOnlyWeather();
+        expectSilence();
         Clock::Find(*m_Scene)->Pacing.Speed = 1;
-        (void)Hold(listener, 4.0f);
+        (void)Hold(listener, 6.0f);
         EXPECT_NEAR(Gain(RS::Bed::Crowd), crowd, 0.1f * crowd);
+        EXPECT_NEAR(Gain(RS::Bed::Rain), rain, 0.1f * rain);
         m_Scene->SetPaused(true);
-        expectOnlyWeather();
+        expectSilence();
         m_Scene->SetPaused(false);
     }
 

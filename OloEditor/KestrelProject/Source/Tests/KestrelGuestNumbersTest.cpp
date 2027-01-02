@@ -139,7 +139,8 @@ namespace Kestrel::Tests
         EXPECT_GE(Median(workdays[1]), 8.0);
         // 12 until #2358: nearly everybody then stood at the top for four and a half minutes after every ride, and was not
         // in the queue meanwhile. Now most ski on at once, and the longer queue stays (owner decision, 2027-01-01).
-        // The middle of nine winters; five, without the stormy ones, came to 14.
+        // The middle of nine winters is 15.0, of 45 it is 15.3, and single winters lie between 5 and 17: the middle
+        // of five falls on either side of 15 by chance. In the same 28 winters the snow of #2442 adds 0.1 minutes.
         EXPECT_LE(Median(workdays[1]), 16.0);
         EXPECT_GE(Median(saturdays[1]), 15.0);
         EXPECT_LE(Median(saturdays[1]), 20.0);

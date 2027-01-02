@@ -166,9 +166,9 @@ namespace OloEngine
             // Particles are CAMERA-FACING quads: their winding is whatever the
             // billboard basis happens to produce, and it is not a statement
             // about facing (issue #1171). This pass never had an opinion on
-            // culling, so it inherited the previous pass's — and under Vulkan's
-            // flipped clip-space Y the same quad that is front-facing on OpenGL
-            // comes out BACK-facing, so every particle in the scene was culled.
+            // culling, so it inherited the previous pass's, and every particle on
+            // Vulkan was culled: its camera block missed the projection seam then,
+            // which drew the quads upside down and so back-facing.
             // Nothing warned: the draws were issued, never dropped, and simply
             // produced no fragments. Say it explicitly, and withdraw it below
             // like the blend and depth opinions around it (issue #896).
@@ -220,9 +220,9 @@ namespace OloEngine
             // Particles are CAMERA-FACING quads: their winding is whatever the
             // billboard basis happens to produce, and it is not a statement
             // about facing (issue #1171). This pass never had an opinion on
-            // culling, so it inherited the previous pass's — and under Vulkan's
-            // flipped clip-space Y the same quad that is front-facing on OpenGL
-            // comes out BACK-facing, so every particle in the scene was culled.
+            // culling, so it inherited the previous pass's, and every particle on
+            // Vulkan was culled: its camera block missed the projection seam then,
+            // which drew the quads upside down and so back-facing.
             // Nothing warned: the draws were issued, never dropped, and simply
             // produced no fragments. Say it explicitly, and withdraw it below
             // like the blend and depth opinions around it (issue #896).

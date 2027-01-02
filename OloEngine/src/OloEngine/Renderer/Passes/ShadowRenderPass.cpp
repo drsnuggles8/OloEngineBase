@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
+#include "OloEngine/Renderer/Shadow/CascadeLayout.h"
 #include "OloEngine/Renderer/Shadow/ShadowCasterTransform.h"
 #include "OloEngine/Renderer/Shadow/TerrainShadowRevision.h"
 #include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
@@ -24,7 +25,9 @@
 #include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
+#include "OloEngine/Terrain/Foliage/FoliageInteraction.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Wind/WindSystem.h"
 #include "OloEngine/Groom/GroomShadowWidening.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
@@ -696,11 +699,37 @@ namespace OloEngine
             // Collect the cascades that will render this frame — the region's
             // items, in cascade order — before any of them records.
             const bool cascadesAreSampled = m_ShadowMap->IsDirectionalShadowRequested();
+            const bool savingsEnabled = Levers::ShadowSavings() != Levers::Tristate::Off;
+            // Water mirrors and realtime probes sample the cascades at places
+            // the camera does not see: their casters must all be there.
+            const bool useVisibleCull = savingsEnabled && !Renderer3D::IsCullingCameraFrozen() && !Renderer3D::HasOffscreenShadowReceivers();
+            const glm::mat4& camView = Renderer3D::GetViewMatrix();
+            const glm::mat4& camProj = Renderer3D::GetProjectionMatrix();
+            const glm::vec4 splitDistances = m_ShadowMap->GetCascadePlaneDistances();
+            const f32 lightShaftReach = Renderer3D::GetLightShaftReach();
+            const ShadowSettings& sampling = m_ShadowMap->GetSettings();
+            const auto receiverPad = [&](const u32 cascade)
+            {
+                return CascadeLayout::ReceiverPadTexels(sampling.SoftShadows, sampling.Softness, sampling.NormalBiasTexels,
+                                                        sampling.NormalBias, m_ShadowMap->GetCascadeTexelWorldSize(cascade));
+            };
             m_ActiveViews.Reset();
             for (u32 cascade = 0; cascade < ShadowMap::MAX_CSM_CASCADES; ++cascade)
             {
                 const glm::mat4& lightVP = m_ShadowMap->GetCSMMatrix(cascade);
-                const Frustum cascadeFrustum(lightVP);
+                const f32 nearSplit = (cascade == 0u) ? 0.0f
+                                                      : splitDistances[static_cast<i32>(cascade - 1u)] * CascadeLayout::kVisibleSliceNear;
+                f32 farSplit = splitDistances[static_cast<i32>(cascade)] * CascadeLayout::kVisibleSliceFar;
+                // No surface is shadowed beyond the last split, but the fog's light shafts are, as far
+                // as the last cascade's map reaches (fogCsmShadowTap in FroxelFogScatter.comp).
+                if (cascade + 1u == ShadowMap::MAX_CSM_CASCADES)
+                    farSplit = std::max(farSplit, lightShaftReach);
+                const glm::mat4 cullVP =
+                    useVisibleCull
+                        ? CascadeLayout::BuildVisibleCascadeCullVP(lightVP, camView, camProj, nearSplit, farSplit, resolution,
+                                                                   receiverPad(cascade))
+                        : lightVP;
+                const Frustum cascadeFrustum(cullVP);
 
                 // Skip cascade if no bounded casters pass the frustum test and no unbounded
                 // casters (terrain, foliage, voxel, VIRTUAL GEOMETRY) exist.
@@ -763,16 +792,17 @@ namespace OloEngine
                         continue; // No work for this cascade — skip all GL state changes
                 }
 
-                m_ActiveViews.Add({ cascade, lightVP, cascadeFrustum });
+                m_ActiveViews.Add({ cascade, lightVP, cascadeFrustum, ShadowCacheLayer::All, true, cullVP });
             }
 
             if (!m_ActiveViews.IsEmpty())
             {
                 resolveCasterShaders();
-                // A cached cascade's moving half whose target was not selected
+                // A cascade whose target was not selected in the main region
                 // (#2091): FinishCachedCascades invalidates it. The items may
                 // record on workers, each with its own cascade bit.
                 std::atomic<u32> movingNotSelected{ 0u };
+                std::atomic<u32> anyNotSelected{ 0u };
                 const auto selectLayer = [&](const ActiveShadowView& view)
                 {
                     const bool cached = view.Layer == ShadowCacheLayer::DynamicOnly;
@@ -789,6 +819,7 @@ namespace OloEngine
                     {
                         return true;
                     }
+                    anyNotSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
                     if (cached)
                         movingNotSelected.fetch_or(1u << view.Index, std::memory_order_relaxed);
                     return false;
@@ -816,8 +847,10 @@ namespace OloEngine
                 // when the backend threw any of its recorded work away: a draw
                 // is not attributed to the item that asked for it.
                 u32 regionCachedMask = 0u;
+                u32 regionDrawnMask = 0u;
                 for (const ActiveShadowView& view : m_ActiveViews)
                 {
+                    regionDrawnMask |= 1u << view.Index;
                     if (view.Layer == ShadowCacheLayer::DynamicOnly)
                         regionCachedMask |= 1u << view.Index;
                 }
@@ -860,10 +893,14 @@ namespace OloEngine
                 if (cachedCascades)
                 {
                     u32 lostMask = movingNotSelected.load(std::memory_order_relaxed);
+                    u32 stillLostMask = anyNotSelected.load(std::memory_order_relaxed);
                     // A failed crowd cull drew no guest, like a dropped draw.
                     if (RenderCommand::GetRecordingFaultCount() != regionFaultsBefore || m_CrowdCullFailed)
+                    {
                         lostMask |= regionCachedMask;
-                    FinishCachedCascades(lostMask);
+                        stillLostMask |= regionDrawnMask;
+                    }
+                    FinishCachedCascades(lostMask, stillLostMask);
                 }
             }
         }
@@ -901,7 +938,7 @@ namespace OloEngine
                     continue;
 
                 const glm::mat4& lightVP = m_ShadowMap->GetAtlasEntryMatrix(entry);
-                m_ActiveViews.Add({ entry, lightVP, Frustum(lightVP) });
+                m_ActiveViews.Add({ entry, lightVP, Frustum(lightVP), ShadowCacheLayer::All, true, lightVP });
             }
 
             // An atlas that could not be attached runs neither half: the groom
@@ -1079,7 +1116,7 @@ namespace OloEngine
                     // shadows, which reads as a lighting bug rather than as the
                     // debug tool doing something.
                     FoliageGPUCuller::ViewInputs inputs = caster.renderer->MakeCullInputs(
-                        m_ActiveViews[first + slot].LightVP, Renderer3D::GetCullViewPosition());
+                        slotView.CullVP, Renderer3D::GetCullViewPosition());
                     // A batch reuses the four slots, so the view's own index
                     // keys its sizing record, not the slot (#1911); the atlas
                     // region's views after the cascades', so the two regions'
@@ -1142,20 +1179,30 @@ namespace OloEngine
                 viewCount;
             u64 work = unculled;
             u32 tests = 0;
-            const auto countVisible = [&](const auto& casters) -> bool
+            const auto countVisible = [&](const auto& casters, const TArray64<u8>* staticFlags) -> bool
             {
                 for (u32 v = firstView; v < firstView + viewCount; ++v)
                 {
-                    const Frustum& frustum = m_ActiveViews[v].CullFrustum;
-                    const u8 cascadeBit = (type == ShadowPassType::CSM && m_ActiveViews[v].Index < 8u)
-                                              ? static_cast<u8>(1u << m_ActiveViews[v].Index)
+                    const ActiveShadowView& view = m_ActiveViews[v];
+                    const Frustum& frustum = view.CullFrustum;
+                    const u8 cascadeBit = (type == ShadowPassType::CSM && view.Index < 8u)
+                                              ? static_cast<u8>(1u << view.Index)
                                               : 0u;
-                    for (const auto& caster : casters)
+                    for (sizet i = 0; i < static_cast<sizet>(casters.Num()); ++i)
                     {
+                        const auto& caster = casters[static_cast<i64>(i)];
                         if (work >= cap || tests >= kShadowWorkTestCap)
                             return false;
                         if (type == ShadowPassType::CSM && (caster.cascadeMask & cascadeBit) == 0u)
                             continue;
+                        if (view.Layer != ShadowCacheLayer::All)
+                        {
+                            const bool isStatic = staticFlags != nullptr &&
+                                                  static_cast<i64>(i) < staticFlags->Num() &&
+                                                  (*staticFlags)[static_cast<i64>(i)] != 0u;
+                            if (!CacheLayerDraws(view.Layer, isStatic))
+                                continue;
+                        }
                         if constexpr (requires { caster.cascadesOnly; })
                         {
                             if (type != ShadowPassType::CSM && caster.cascadesOnly)
@@ -1168,8 +1215,8 @@ namespace OloEngine
                 }
                 return true;
             };
-            if (opaque && countVisible(m_MeshCasters))
-                (void)countVisible(m_SkinnedCasters);
+            if (opaque && countVisible(m_MeshCasters, &m_MeshCasterStatic))
+                (void)countVisible(m_SkinnedCasters, nullptr);
             // A region whose culling alone exhausts the budget is large work
             // for its items whatever survives, so the default forks it. An
             // explicit override is taken literally: the pairs counted so far.
@@ -1192,7 +1239,7 @@ namespace OloEngine
             {
                 std::array<glm::mat4, CrowdShadowCaster::kMaxViews> views{};
                 for (u32 slot = 0; slot < count; ++slot)
-                    views[slot] = m_ActiveViews[first + slot].LightVP;
+                    views[slot] = m_ActiveViews[first + slot].CullVP;
                 if (!CullCrowdViews(std::span<const glm::mat4>(views.data(), count)))
                     m_CrowdCullFailed = true;
             }
@@ -1218,9 +1265,23 @@ namespace OloEngine
                     return;
                 if (clearPerItem && view.Clear)
                     RenderCommand::ClearDepthOnly();
+                // A cached cascade's moving casters write only the texels the
+                // next frame restores, whatever their bounds say and whether
+                // or not the GPU could cull them: what hangs over that rect is
+                // outside the picture, and would stay behind in the layer.
+                const bool scissored = view.Layer == ShadowCacheLayer::DynamicOnly;
+                if (scissored)
+                {
+                    const CachedCascade& cascade = m_CachedCascades[view.Index];
+                    const TexelRect rect = cascade.DrawsDynamic ? cascade.Next : TexelRect{};
+                    RenderCommand::EnableScissorTest();
+                    RenderCommand::SetScissorBox(static_cast<i32>(rect.X), static_cast<i32>(rect.Y), rect.Width, rect.Height);
+                }
                 RenderCascadeOrFace(view.LightVP, type, view.Index, &view.CullFrustum, shaders, m_ItemResources[item],
                                     recordingInstancedDraws ? &m_ItemTallies[item] : nullptr,
                                     virtualCasters ? &m_VirtualItemResources[item] : nullptr, slot, nullptr, view.Layer);
+                if (scissored)
+                    RenderCommand::DisableScissorTest();
             };
             const bool estimate = count >= 2u && minWorkToFork > 0u && RenderCommand::SupportsParallelRecording();
             const u32 work = estimate ? estimateBatchWork(first, count) : 0u;
@@ -1480,10 +1541,17 @@ namespace OloEngine
                    CacheLayerDraws(cacheLayer, index < static_cast<sizet>(flags.Num()) && flags[static_cast<i64>(index)] != 0u);
         };
 
+        const bool csmMainCascade =
+            type == ShadowPassType::CSM && !familyVsm && cacheLayer != ShadowCacheLayer::StaticOnly &&
+            layerOrLight < ShadowMap::MAX_CSM_CASCADES;
+        const char* cascadeBracketName = ShadowBrackets::CsmCascadeName(layerOrLight);
+
         // ── Static meshes (auto-batched by shared VAO + index range) ──
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kMeshCasters,
                                                 drawOpaque && shaders.Mesh && !m_MeshCasters.IsEmpty());
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName,
+                                                       csmMainCascade && drawOpaque && shaders.Mesh && !m_MeshCasters.IsEmpty());
             const Ref<Shader>& shadowShader = shaders.Mesh;
             if (drawOpaque && shadowShader && !m_MeshCasters.IsEmpty())
             {
@@ -1598,6 +1666,7 @@ namespace OloEngine
         if (drawOpaque && drawMoving && !m_SkinnedCasters.IsEmpty())
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kSkinnedCasters, shaders.Skinned != nullptr);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade && shaders.Skinned != nullptr);
             const Ref<Shader>& skinnedShadowShader = shaders.Skinned;
             if (skinnedShadowShader)
             {
@@ -1652,6 +1721,7 @@ namespace OloEngine
             const Ref<Shader>& crowdShader = shaders.Crowd;
             const bool drawCrowds = crowdShader && crowdShader->IsReady() && resources.Crowd;
             const ShadowBrackets::Scope bracket(ShadowBrackets::kCrowdCasters, drawCrowds);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade && drawCrowds);
             if (drawCrowds)
             {
                 crowdShader->Bind();
@@ -1681,6 +1751,7 @@ namespace OloEngine
         if (drawOpaque && !m_VoxelCasters.IsEmpty())
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kVoxelCasters);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade);
             const Ref<Shader>& voxelDepthShader = shaders.Voxel;
             const Ref<Shader>& voxelQuadDepthShader = shaders.VoxelQuad;
             const Shader* boundDepthShader = nullptr;
@@ -1765,6 +1836,7 @@ namespace OloEngine
             if (terrainDepthShader)
             {
                 const ShadowBrackets::Scope bracket(ShadowBrackets::kTerrainCasters);
+                const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade);
                 terrainDepthShader->Bind();
                 // A heightfield is an open surface: front-face culling removes
                 // its entire upper side under an overhead light.
@@ -1855,7 +1927,9 @@ namespace OloEngine
         // Its own GPU bracket, like the grooms' (#1533 E4): a lawn's share of
         // the shadow pass is otherwise folded into every other caster's.
         std::optional<ShadowBrackets::Scope> foliageBracket;
+        std::optional<ShadowBrackets::Scope> foliageCascadeBracket;
         foliageBracket.emplace(ShadowBrackets::kFoliageCasters, drawOpaque && !m_FoliageCasters.IsEmpty());
+        foliageCascadeBracket.emplace(cascadeBracketName, csmMainCascade && drawOpaque && !m_FoliageCasters.IsEmpty());
         if (drawOpaque && !m_FoliageCasters.IsEmpty())
             RenderCommand::DisableCulling();
         for (sizet foliageIndex = 0; foliageIndex < static_cast<sizet>(m_FoliageCasters.Num()); ++foliageIndex)
@@ -1879,6 +1953,7 @@ namespace OloEngine
                                                m_FoliageCardCutover);
             }
         }
+        foliageCascadeBracket.reset();
         foliageBracket.reset();
         if (drawOpaque && !m_FoliageCasters.IsEmpty())
         {
@@ -1899,6 +1974,7 @@ namespace OloEngine
         if (drawOpaque && drawStill && virtualResources)
         {
             const ShadowBrackets::Scope bracket(ShadowBrackets::kVirtualGeometry);
+            const ShadowBrackets::Scope cascadeBracket(cascadeBracketName, csmMainCascade);
             u32 const shadowViewResolution = (type == ShadowPassType::CSM)
                                                  ? shadowMap.GetResolution()
                                                  : shadowMap.GetAtlasEntryRect(layerOrLight).Size;
@@ -3218,11 +3294,23 @@ namespace OloEngine
             m_CsmInvalidateAll = true;
         m_MeshCasterStatic.SetNum(m_MeshCasters.Num(), EAllowShrinking::No);
         u32 staticMeshes = 0;
+        u64 allMeshHash = 1469598103934665603ull;
+        bool anyDeformingMesh = false;
         for (i64 i = 0; i < m_MeshCasters.Num(); ++i)
         {
             const ShadowMeshCaster& caster = m_MeshCasters[i];
             const RHI::ResourceHandle drawVao = caster.shadowVaoID.IsValid() ? caster.shadowVaoID : caster.vaoID;
             const u64 geometry = (static_cast<u64>(drawVao.Generation) << 32) | drawVao.Index;
+            if (caster.deforming)
+            {
+                anyDeformingMesh = true;
+            }
+            else
+            {
+                const u64 fullId = CascadeShadowCache::MeshCasterIdentity(
+                    geometry, caster.indexCount, caster.baseIndex, caster.twoSided, caster.transform, caster.cascadeMask);
+                allMeshHash = (allMeshHash ^ fullId) * 1099511628211ull;
+            }
             bool entered = false;
             // A deforming mesh's identity does not see its vertices change, so
             // it never ages into the static set. A caster no cached cascade
@@ -3242,6 +3330,8 @@ namespace OloEngine
             staticMeshes += isStatic ? 1u : 0u;
         }
         m_StaticMeshTracker.EndFrame(staticAfter, invalidate);
+        m_AllMeshSignature = allMeshHash;
+        m_AnyDeformingMesh = anyDeformingMesh;
         m_CascadeCacheStats.StaticMeshCasters = staticMeshes;
         m_CascadeCacheStats.DynamicMeshCasters = static_cast<u32>(m_MeshCasters.Num()) - staticMeshes;
 
@@ -3389,11 +3479,109 @@ namespace OloEngine
         return hash;
     }
 
+    bool ShadowRenderPass::FoliageStillSignature(u64& outSignature) const
+    {
+        if (FoliageInteractionField::GetActiveCount() > 0u)
+            return false;
+        u64 hash = 1469598103934665603ull;
+        const auto mix = [&hash](const void* bytes, const sizet size)
+        {
+            const auto* p = static_cast<const u8*>(bytes);
+            for (sizet i = 0; i < size; ++i)
+                hash = (hash ^ p[i]) * 1099511628211ull;
+        };
+        for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
+        {
+            const ShadowFoliageCaster& caster = m_FoliageCasters[i];
+            const auto renderer = reinterpret_cast<uintptr_t>(caster.renderer);
+            const RHI::ResourceHandle shader = caster.depthShader ? caster.depthShader->GetRHIHandle() : RHI::ResourceHandle{};
+            mix(&renderer, sizeof(renderer));
+            mix(&shader, sizeof(shader));
+            mix(&m_FoliageRevisions[i], sizeof(u64));
+            mix(&caster.time, sizeof(caster.time));
+            if (caster.renderer != nullptr)
+            {
+                const f32 time = caster.renderer->GetTime();
+                const f32 prevTime = caster.renderer->GetPreviousTime();
+                mix(&time, sizeof(time));
+                mix(&prevTime, sizeof(prevTime));
+            }
+        }
+        if (!m_FoliageCasters.IsEmpty())
+        {
+            const std::array<glm::vec3, 3> eyes = FoliageShadowEyes();
+            mix(eyes.data(), sizeof(eyes));
+            const auto wind = WindSystem::GetGPUData();
+            mix(&wind.DirectionAndSpeed, sizeof(wind.DirectionAndSpeed));
+            mix(&wind.GustAndTurbulence, sizeof(wind.GustAndTurbulence));
+            mix(&wind.TimeAndFlags.y, sizeof(wind.TimeAndFlags.y));
+            const f32 ppm = Renderer3D::GetViewPixelsPerMetre();
+            const f32 prevPpm = Renderer3D::GetPreviousViewPixelsPerMetre();
+            mix(&ppm, sizeof(ppm));
+            mix(&prevPpm, sizeof(prevPpm));
+        }
+        outSignature = hash;
+        return true;
+    }
+
+    bool ShadowRenderPass::HasMovingFamiliesInCascade(const ActiveShadowView& view) const
+    {
+        const u8 cascadeBit = view.Index < 8u ? static_cast<u8>(1u << view.Index) : 0u;
+        for (const auto& caster : m_SkinnedCasters)
+        {
+            if ((caster.cascadeMask & cascadeBit) != 0u && !ShouldCull(caster.WorldBounds, view.CullFrustum))
+                return true;
+        }
+        for (const auto& caster : m_CrowdCasters)
+        {
+            if (caster.caster && (caster.cascadeMask & cascadeBit) != 0u && !ShouldCull(caster.WorldBounds, view.CullFrustum))
+                return true;
+        }
+        for (const auto& caster : m_GroomCasters)
+        {
+            if (!ShouldCull(caster.WorldBounds, view.CullFrustum))
+                return true;
+        }
+        for (i64 i = 0; i < m_TerrainCasters.Num(); ++i)
+        {
+            if (m_TerrainCasterStatic[i] == 0u && !ShouldCullCascadeTerrain(m_TerrainCasters[i].WorldBounds, view.CullFrustum))
+                return true;
+        }
+        for (i64 i = 0; i < m_VoxelCasters.Num(); ++i)
+        {
+            if (m_VoxelCasterStatic[i] == 0u && !ShouldCull(m_VoxelCasters[i].WorldBounds, view.CullFrustum))
+                return true;
+        }
+        return false;
+    }
+
     bool ShadowRenderPass::DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const
     {
+        // `box`: casters the CPU culls one by one. Each is drawn whole.
+        // `field`: plants and guests, which the GPU culls one by one. They
+        // stand all around the camera, so they are cut to the visible slice:
+        // no receiver in the picture samples beyond it.
+        // The moving half is scissored to the result, so a box too small here
+        // cuts a shadow off and never leaves one behind.
         BoundingBox box = NoBounds;
+        BoundingBox field = NoBounds;
         bool any = false;
+        bool anyField = false;
         bool whole = false;
+        bool wholeField = false;
+        const auto addField = [&](const BoundingBox& bounds)
+        {
+            if (bounds.Min.x >= std::numeric_limits<f32>::max())
+            {
+                wholeField = true;
+                anyField = true;
+                return;
+            }
+            if (ShouldCull(bounds, view.CullFrustum))
+                return;
+            field = anyField && !wholeField ? field.Union(bounds) : bounds;
+            anyField = true;
+        };
         const auto add = [&](const BoundingBox& bounds, const bool terrain = false)
         {
             if (bounds.Min.x >= std::numeric_limits<f32>::max())
@@ -3432,8 +3620,17 @@ namespace OloEngine
         }
         for (i64 i = 0; i < m_FoliageCasters.Num(); ++i)
         {
-            if (m_FoliageCasters[i].renderer != nullptr && !FoliageStaticIn(static_cast<u32>(i), view.Index))
-                add(m_FoliageCasters[i].renderer->GetShadowBounds());
+            const auto* renderer = m_FoliageCasters[i].renderer;
+            if (renderer == nullptr || FoliageStaticIn(static_cast<u32>(i), view.Index))
+                continue;
+            // The layers' boxes hold the plants at rest.
+            BoundingBox bounds = renderer->GetShadowBounds();
+            if (bounds.Min.x < std::numeric_limits<f32>::max())
+            {
+                const glm::vec3 sway(renderer->GetShadowMaximumDisplacement());
+                bounds = { bounds.Min - sway, bounds.Max + sway };
+            }
+            addField(bounds);
         }
         for (const auto& caster : m_GroomCasters)
             add(caster.WorldBounds);
@@ -3442,20 +3639,102 @@ namespace OloEngine
         for (const auto& caster : m_CrowdCasters)
         {
             if (caster.caster && (caster.cascadeMask & cascadeBit) != 0u)
-                add(caster.WorldBounds);
+                addField(caster.WorldBounds);
         }
-        if (!any)
+        if (!any && !anyField)
             return false;
         const u32 side = m_ShadowMap->GetResolution();
-        if (whole)
+        // The casters drawn whole.
+        u32 bx = 0;
+        u32 by = 0;
+        u32 bw = side;
+        u32 bh = side;
+        const bool boxed = any && (whole || ShadowReceiverTexelRect(box, view.LightVP, 0u, 0u, side, bx, by, bw, bh));
+        u32 rx = 0;
+        u32 ry = 0;
+        u32 rw = side;
+        u32 rh = side;
+        bool fielded = anyField && (wholeField || ShadowReceiverTexelRect(field, view.LightVP, 0u, 0u, side, rx, ry, rw, rh));
+        if (fielded && !Math::BitwiseEqual(view.CullVP, view.LightVP))
         {
-            x = 0;
-            y = 0;
-            width = side;
-            height = side;
-            return true;
+            const glm::mat4 invCull = glm::inverse(view.CullVP);
+            const glm::mat4 sampleVP = RHI::AdjustProjectionForShaderReconstruction(view.LightVP);
+            f32 uMin = 1.0f;
+            f32 uMax = 0.0f;
+            f32 vMin = 1.0f;
+            f32 vMax = 0.0f;
+            bool ok = true;
+            for (const f32 sx : { -1.0f, 1.0f })
+            {
+                for (const f32 sy : { -1.0f, 1.0f })
+                {
+                    const glm::vec4 world = invCull * glm::vec4(sx, sy, 0.0f, 1.0f);
+                    if (!std::isfinite(world.w) || std::abs(world.w) < 1e-6f)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    const glm::vec4 clip = sampleVP * (world / world.w);
+                    if (!std::isfinite(clip.x) || !std::isfinite(clip.y) || !std::isfinite(clip.w) ||
+                        std::abs(clip.w) < 1e-6f)
+                    {
+                        ok = false;
+                        break;
+                    }
+                    const f32 u = (clip.x / clip.w) * 0.5f + 0.5f;
+                    const f32 v = (clip.y / clip.w) * 0.5f + 0.5f;
+                    uMin = std::min(uMin, u);
+                    uMax = std::max(uMax, u);
+                    vMin = std::min(vMin, v);
+                    vMax = std::max(vMax, v);
+                }
+            }
+            if (ok && uMax > uMin && vMax > vMin)
+            {
+                const auto fSide = static_cast<f32>(side);
+                // The slice already holds the filter's reach (ReceiverPadTexels).
+                constexpr f32 pad = 2.0f;
+                const u32 vx0 = static_cast<u32>(std::clamp(std::floor(uMin * fSide) - pad, 0.0f, fSide));
+                const u32 vy0 = static_cast<u32>(std::clamp(std::floor(vMin * fSide) - pad, 0.0f, fSide));
+                const u32 vx1 = static_cast<u32>(std::clamp(std::ceil(uMax * fSide) + pad, 0.0f, fSide));
+                const u32 vy1 = static_cast<u32>(std::clamp(std::ceil(vMax * fSide) + pad, 0.0f, fSide));
+                const u32 ix0 = std::max(rx, vx0);
+                const u32 iy0 = std::max(ry, vy0);
+                const u32 ix1 = std::min(rx + rw, vx1);
+                const u32 iy1 = std::min(ry + rh, vy1);
+                fielded = ix1 > ix0 && iy1 > iy0;
+                if (fielded)
+                {
+                    rx = ix0;
+                    ry = iy0;
+                    rw = ix1 - ix0;
+                    rh = iy1 - iy0;
+                }
+            }
         }
-        return ShadowReceiverTexelRect(box, view.LightVP, 0u, 0u, side, x, y, width, height);
+        if (!boxed && !fielded)
+            return false;
+        if (!boxed)
+        {
+            bx = rx;
+            by = ry;
+            bw = rw;
+            bh = rh;
+        }
+        else if (fielded)
+        {
+            const u32 right = std::max(bx + bw, rx + rw);
+            const u32 bottom = std::max(by + bh, ry + rh);
+            bx = std::min(bx, rx);
+            by = std::min(by, ry);
+            bw = right - bx;
+            bh = bottom - by;
+        }
+        x = bx;
+        y = by;
+        width = bw;
+        height = bh;
+        return true;
     }
 
     bool ShadowRenderPass::PrepareCachedCascades(const ShadowCasterShaders& shaders, const bool recordingInstancedDraws,
@@ -3491,27 +3770,60 @@ namespace OloEngine
         const bool programsReloaded = StaticLayerProgramsReloaded(shaders);
         const bool ignoreEdits = Levers::FaultCsmStaticCacheNoInvalidation();
         const bool rebuildAll = Levers::CsmStaticCacheRebuildEveryFrame();
+        const bool savings = Levers::ShadowSavings() != Levers::Tristate::Off;
         const i32 refresh = CSC::RefreshCascade(cachedMask, frame, settings.RefreshPeriodFrames);
         const bool holdFar = CSC::HoldsFarCascade(frame, settings.FarCascadeUpdatePeriod);
+
+        m_StillReusedMask = 0u;
+        m_StillFoliageSignature = 0u;
+        m_StillFoliageAvailable = FoliageStillSignature(m_StillFoliageSignature);
 
         m_CsmAllViews = m_ActiveViews;
         bool anyCached = false;
         for (ActiveShadowView& view : m_CsmAllViews)
         {
-            if (((cachedMask >> view.Index) & 1u) == 0u)
-                continue;
-            anyCached = true;
-            CachedCascade& cascade = m_CachedCascades[view.Index];
-            const u64 foliage = FoliageStaticSignature(view.Index);
+            // Static layers hold the FULL cascade sphere (the camera may turn),
+            // so static edits are tested against the untightened LightVP frustum.
+            const Frustum fullCascadeFrustum(view.LightVP);
             const auto staticEdit = [&]()
             {
                 if (m_CsmInvalidateAll)
                     return true;
                 return std::ranges::any_of(m_CsmInvalidations, [&](const BoundingBox& box)
-                                           { return !ShouldCull(box, view.CullFrustum); }) ||
+                                           { return !ShouldCull(box, fullCascadeFrustum); }) ||
                        std::ranges::any_of(m_CsmTerrainInvalidations, [&](const BoundingBox& box)
-                                           { return !ShouldCullCascadeTerrain(box, view.CullFrustum); });
+                                           { return !ShouldCullCascadeTerrain(box, fullCascadeFrustum); });
             };
+            StillCascadeState& stillState = m_StillCascades[view.Index];
+            const bool canReuseStill =
+                savings &&
+                CSC::CanReuseStillCascade({
+                    .PreviouslyValid = stillState.Valid,
+                    .ConsecutiveFrame = stillState.LastFrame + 1u == frame,
+                    .ResourcesUnchanged = !resourcesChanged,
+                    .MatrixUnchanged = Math::BitwiseEqual(stillState.Matrix, view.LightVP) &&
+                                       Math::BitwiseEqual(stillState.CullVP, view.CullVP),
+                    .OriginUnchanged = !originChanged,
+                    .ProgramsUnchanged = !programsReloaded,
+                    .NoStaticEdits = ignoreEdits || !staticEdit(),
+                    .MeshesUnchanged = ignoreEdits || (!m_AnyDeformingMesh && m_AllMeshSignature == stillState.MeshSignature),
+                    .NoMovingFamilies = !HasMovingFamiliesInCascade(view),
+                    .FoliageUnchanged = ignoreEdits || (m_StillFoliageAvailable && m_StillFoliageSignature == stillState.FoliageSignature),
+                    .NotForced = !rebuildAll && !keepEmptyViews && refresh != static_cast<i32>(view.Index),
+                });
+
+            if (((cachedMask >> view.Index) & 1u) == 0u)
+            {
+                if (canReuseStill)
+                {
+                    m_StillReusedMask |= 1u << view.Index;
+                    stillState.LastFrame = frame;
+                }
+                continue;
+            }
+            anyCached = true;
+            CachedCascade& cascade = m_CachedCascades[view.Index];
+            const u64 foliage = FoliageStaticSignature(view.Index);
             const char* reason = nullptr;
             if (!cascade.Valid)
                 reason = "first frame";
@@ -3540,7 +3852,8 @@ namespace OloEngine
             cascade.Action = CSC::Decide({ .Invalid = reason != nullptr,
                                            .LiveDirty = cascade.Dirty.Width > 0u && cascade.Dirty.Height > 0u,
                                            .HoldThisFrame = view.Index + 1u == ShadowMap::MAX_CSM_CASCADES && holdFar &&
-                                                            !keepEmptyViews });
+                                                            !keepEmptyViews,
+                                           .Still = canReuseStill });
             cascade.LastFrame = frame;
             if (cascade.Action == CSC::Action::Rebuild)
             {
@@ -3553,15 +3866,27 @@ namespace OloEngine
             view.Layer = ShadowCacheLayer::DynamicOnly;
             view.Clear = false;
             cascade.Next = {};
-            cascade.DrawsDynamic = cascade.Action != CSC::Action::Hold &&
-                                   DynamicTexelRect(view, cascade.Next.X, cascade.Next.Y, cascade.Next.Width, cascade.Next.Height);
+            if (reason == nullptr && canReuseStill)
+            {
+                m_StillReusedMask |= 1u << view.Index;
+                stillState.LastFrame = frame;
+                cascade.DrawsDynamic = false;
+            }
+            else
+            {
+                cascade.DrawsDynamic = cascade.Action != CSC::Action::Hold &&
+                                       DynamicTexelRect(view, cascade.Next.X, cascade.Next.Y, cascade.Next.Width, cascade.Next.Height);
+            }
             ++m_CascadeCacheStats.CachedCascades;
         }
+        m_CascadeCacheStats.StillReusedMask = m_StillReusedMask;
         if (!anyCached)
             return false;
 
         // THE STATIC LAYERS that must be redrawn: a region of their own, the
         // static casters only, then each is copied whole into the cache.
+        // Static layers MUST use the full untightened LightVP frustum because
+        // the camera may turn while the static layer is reused.
         m_ActiveViews.Reset();
         for (const ActiveShadowView& view : m_CsmAllViews)
         {
@@ -3570,6 +3895,8 @@ namespace OloEngine
                 ActiveShadowView rebuild = view;
                 rebuild.Layer = ShadowCacheLayer::StaticOnly;
                 rebuild.Clear = true;
+                rebuild.CullVP = rebuild.LightVP;
+                rebuild.CullFrustum = Frustum(rebuild.LightVP);
                 m_ActiveViews.Add(rebuild);
             }
         }
@@ -3689,7 +4016,8 @@ namespace OloEngine
         {
             if (view.Layer != ShadowCacheLayer::DynamicOnly)
             {
-                m_ActiveViews.Add(view);
+                if (((m_StillReusedMask >> view.Index) & 1u) == 0u || keepEmptyViews)
+                    m_ActiveViews.Add(view);
                 continue;
             }
             const CachedCascade& cascade = m_CachedCascades[view.Index];
@@ -3701,16 +4029,37 @@ namespace OloEngine
         return true;
     }
 
-    void ShadowRenderPass::FinishCachedCascades(const u32 lostMask)
+    void ShadowRenderPass::FinishCachedCascades(const u32 lostMask, const u32 stillLostMask)
     {
+        const u64 frame = m_CsmCacheFrame;
         // What the moving casters drew this frame is what the next one
-        // restores. A held cascade drew nothing and keeps its old rect.
+        // restores. A held or still-reused cascade drew nothing and keeps its
+        // old rect so unpausing restores under the last active frame's movers.
         for (const ActiveShadowView& view : m_CsmAllViews)
         {
+            const bool stillReused = ((m_StillReusedMask >> view.Index) & 1u) != 0u;
+            const bool stillLost = ((stillLostMask >> view.Index) & 1u) != 0u ||
+                                   ((m_CascadeCacheStats.RebuildFailedMask >> view.Index) & 1u) != 0u ||
+                                   !m_StillFoliageAvailable ||
+                                   // It holds a guest, an animal or a deforming mesh: should
+                                   // they be gone next frame, no signature would say that it
+                                   // must be redrawn.
+                                   m_AnyDeformingMesh || HasMovingFamiliesInCascade(view);
             if (view.Layer != ShadowCacheLayer::DynamicOnly)
+            {
+                if (!stillReused)
+                {
+                    m_StillCascades[view.Index] =
+                        stillLost
+                            ? StillCascadeState{}
+                            : StillCascadeState{ view.LightVP, view.CullVP, frame, m_AllMeshSignature, m_StillFoliageSignature, true };
+                }
                 continue;
+            }
             CachedCascade& cascade = m_CachedCascades[view.Index];
             if (cascade.Action == CascadeShadowCache::Action::Hold)
+                continue;
+            if (stillReused)
                 continue;
             if (((lostMask >> view.Index) & 1u) != 0u)
             {
@@ -3718,6 +4067,7 @@ namespace OloEngine
                 // this frame's were not all drawn: neither rect describes the
                 // live layer. Invalid, the next frame rebuilds it, hold or not.
                 cascade = CachedCascade{};
+                m_StillCascades[view.Index] = StillCascadeState{};
                 m_CascadeCacheStats.MovingLostMask |= 1u << view.Index;
                 if (((m_CascadeLossWarned >> view.Index) & 1u) == 0u)
                 {
@@ -3729,6 +4079,10 @@ namespace OloEngine
                 continue;
             }
             cascade.Dirty = cascade.DrawsDynamic ? cascade.Next : TexelRect{};
+            m_StillCascades[view.Index] =
+                stillLost
+                    ? StillCascadeState{}
+                    : StillCascadeState{ view.LightVP, view.CullVP, frame, m_AllMeshSignature, m_StillFoliageSignature, true };
             m_CascadeLossWarned &= ~(1u << view.Index);
         }
         m_CsmAllViews.Reset();
@@ -3786,6 +4140,8 @@ namespace OloEngine
     {
         for (CachedCascade& cascade : m_CachedCascades)
             cascade = CachedCascade{};
+        m_StillCascades = {};
+        m_StillReusedMask = 0u;
         m_StaticMeshTracker.Clear();
         m_CsmCachePrograms.Clear();
         for (ShadowFamilyCache& cache : m_CsmFamilyCaches)

@@ -1183,6 +1183,50 @@ namespace Kestrel::Tests
         ExpectConserved(*m_Scene);
     }
 
+    // #22 of the playtest of 1 January 2027: a lift is demolished in the middle of the day, with people in its
+    // queue and on its rope. The queue turns back, those on the way up get off at the top, and everyone is home
+    // in the evening, also after a save just behind it.
+    TEST_F(KestrelGuests, ALiftDemolishedWithPeopleOnItLosesNobody)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 40'000, 10'000);
+        mountain.Node(21, 40'000, 90'000);
+        const u64 first = mountain.Lift(101, 10, 11, "kestrel.lift.rope_tow");
+        mountain.Lift(102, 20, 21, "kestrel.lift.t_bar");
+        for (const N::Id bottom : { N::Id{ 10 }, N::Id{ 20 } })
+        {
+            mountain.Run(200 + bottom, kHome, bottom, 60, 1);
+            mountain.Run(250 + bottom, bottom, kHome, 60, 1);
+            mountain.Run(300 + bottom, bottom + 1, bottom, 300, 1);
+        }
+        Arrivals(*m_Scene, 1'200);
+        RunUntil(*m_Scene, At(10, 30));
+        ASSERT_GT(L::FindLift(*L::Find(*m_Scene), 101)->QueueLength(), 0u);
+        ASSERT_GT(L::FindLift(*L::Find(*m_Scene), 101)->OnLine(), 0u);
+
+        Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ first });
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, first));
+        RunUntil(*m_Scene, At(10, 32));
+        EXPECT_TRUE(RidersByLift(*m_Scene)[101].empty());
+        EXPECT_GT(GuestsOf(*m_Scene).TurnedAwayToday, 0u);
+        ExpectConserved(*m_Scene);
+
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+
+        RunUntil(*m_Scene, At(20));
+        EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, 0u);
+        EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u) << "everyone got home";
+        EXPECT_EQ(GuestsOf(*m_Scene).LeftToday[static_cast<sizet>(G::Departure::Recovered)], 0u) << "on their own: staff fetched nobody";
+        ExpectConserved(*m_Scene);
+    }
+
     // Acceptance: a long queue diverts some guests to other lifts. Guests choose
     // their next lift from the posted average waits (G-08) and see the real queue
     // only when they reach its bottom station; a long queue there sends some of

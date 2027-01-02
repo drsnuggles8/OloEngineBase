@@ -114,6 +114,9 @@ namespace OloEngine
         // version of the save blocks above; a save carries both (#1755).
         Kestrel::StateDigest::RegisterStateDigest(registry);
         registry.SetSaveVersion(Kestrel::kSaveVersion, Kestrel::kOldestSaveVersion);
+        // The content of the owner's resorts of 1 January 2027, which the tests load. Only limits and texts
+        // have changed since; every ID is still there.
+        registry.AddLoadedContent("kestrel-content-v1:bdd829b2bb85f793");
         // How a world begins (the one starting-state path) and what trace
         // recording and replay read from it (issue #1849).
         Kestrel::World::Register(registry);

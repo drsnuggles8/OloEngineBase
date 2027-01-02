@@ -95,7 +95,7 @@ namespace Kestrel::Snow
         bool Known(const Scene& scene, std::string_view node)
         {
             const auto content = Content::ForScene(scene);
-            return content && Research::StatusOf(*content, Research::Find(scene), node, Research::CurrentYear(scene)) == Research::NodeStatus::Unlocked;
+            return content && Research::StatusOf(*content, Research::Find(scene), node, Research::TechYear(scene)) == Research::NodeStatus::Unlocked;
         }
 
         bool Pay(Scene& scene, const CalendarDate& date, Ledger::ExpenseCategory category, i64 amount)
@@ -380,7 +380,9 @@ namespace Kestrel::Snow
                     continue;
                 if (refused == Outcome::Soaked)
                 {
-                    op.Result = Outcome::Soaked;
+                    // Of several reasons the one that more crews or another machine would change is said.
+                    if (op.Result == Outcome::NoSnow)
+                        op.Result = Outcome::Soaked;
                     continue;
                 }
                 shift.Reserved[address] = true;
@@ -967,8 +969,11 @@ namespace Kestrel::Snow
 
     void TreadTracks(Field& field, const KestrelConstructionComponent& site, const MicroclimateGrid& terrain, bool running)
     {
+        // One that was demolished still has its operation, which Refresh drops.
         if (!std::ranges::any_of(site.Records, [](const Record& record)
-                                 { return KindOf(record) == Service::Track; }))
+                                 { return KindOf(record) == Service::Track; }) &&
+            !std::ranges::any_of(field.Operations, [](const Operation& op)
+                                 { return op.Kind == Service::Track; }))
             return;
         const auto records = Refresh(field, site);
         for (i32 i = 0; i < records.Num(); ++i)

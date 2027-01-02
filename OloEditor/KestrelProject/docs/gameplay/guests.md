@@ -285,7 +285,7 @@ on the building [is full at noon](problems.md#what-is-checked), or was full toda
 
 ### A good spot
 
-Before the player pays for a hut or restaurant, the tool's line shows beside the price what the place under the pointer is worth (#2318):
+Before the player pays for a hut or restaurant, the tool's card shows what the place under the pointer is worth (#2318):
 
 - **Sun on the terrace**: how many of the seven hours from 9:00 to 16:00 it gets today (`Guests::LookAtSpot`). The sun's path is that of the date. An
   hour is lost when the ground rises above the sun within 3.4 km, or when trees within 100 m hide it from most of the terrace. They are the

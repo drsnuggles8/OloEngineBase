@@ -195,7 +195,7 @@ namespace OloEngine
             // Golden-ratio steps: neighbouring runs get clearly different seeds.
             const f32 number01 = std::max(glm::fract(static_cast<f32>(++number) * 0.61803399f), 0.01f);
             const f32 seed = run.Trodden ? 2.0f + number01 : run.Combed ? number01
-                                                                          : -number01;
+                                                                        : -number01;
             const i32 count = std::min(run.Points.Num(), run.HalfWidths.Num());
             for (i32 i = 1; i < count; ++i)
             {
@@ -339,12 +339,13 @@ namespace OloEngine
         // edge distance rounds off. How much is bounded: filtering |x| over cells
         // of diagonal D adds at most (D - |x|)^2 / 2D. A larger difference is the
         // false centre line that appears where the nearest run changes; there the
-        // distance does not change by a metre a metre, and nothing is added. Runs at
-        // least three texels apart never touch.
+        // distance does not change by a metre a metre, and nothing is added. At a run's own end
+        // it does not either, but there the four texels are of one run: each has its own seed.
         const f32 diagonal = std::numbers::sqrt2_v<f32> * glm::length(m_EdgeU) / static_cast<f32>(m_RunColumns);
         const glm::vec2 gradient = std::lerp(b.x - a.x, d.x - c.x, t.y) * static_cast<f32>(m_RunColumns) * glm::vec2(m_WorldToU) +
                                    std::lerp(c.x - a.x, d.x - b.x, t.x) * static_cast<f32>(m_RunRows) * glm::vec2(m_WorldToV);
-        const f32 trust = 1.0f - glm::smoothstep(0.1f, 0.35f, std::abs(glm::length(gradient) - 1.0f));
+        const auto [least, most] = std::minmax({ a.w, b.w, c.w, d.w });
+        const f32 trust = most - least > 1e-3f ? 1.0f - glm::smoothstep(0.1f, 0.35f, std::abs(glm::length(gradient) - 1.0f)) : 1.0f;
         const f32 kink = trust * std::max(diagonal - std::abs(value.x), 0.0f);
         return { value.x, value.y, std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)), value.w };
     }

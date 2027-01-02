@@ -1676,6 +1676,13 @@ namespace OloEngine
         // Rayleigh extinction at 650, 550 and 450 nm over that at 550: wavelength^-4.
         static constexpr glm::vec3 kAirExtinction{ 0.51f, 1.0f, 2.23f };
 
+        // The view depth the froxel volume ends at, before the camera's far plane limits it.
+        // An End that is no number counts as the default.
+        [[nodiscard]] f32 GetFroxelReach() const
+        {
+            return std::clamp(std::isnan(End) ? FogSettings{}.End : End, 20.0f, 500.0f);
+        }
+
         // FogUBOData::AirParams: each colour's density over Density, and whether they differ.
         // `left` is the part of AirShare the weather leaves (RendererSceneState::FogAirLeft).
         [[nodiscard]] glm::vec4 PackAirParams(f32 left = 1.0f) const
@@ -1829,6 +1836,13 @@ namespace OloEngine
         // and none does because the camera pulls back or tilts (PrecipitationView.h). Off: it falls
         // through the world as it is, also up the picture below the point straight under the camera.
         bool FallsDownTheScreen = false;
+        // Metres a second snow and sleet fall; 0: as gravity and drag have it, about 6. Real flakes fall at
+        // about 1. What falls farther in a frame than its neighbour is away seems to go any way, also up.
+        // As many are in the air as without it, in a lower layer around the camera.
+        f32 SnowFallSpeed = 0.0f;
+        // Draws each particle as the way it came since the last frame, as a film does, so that the next
+        // picture begins where this one ends: at a low frame rate the eye can follow it.
+        bool MotionStreaks = false;
         f32 DragCoefficient = 0.3f;
         f32 TurbulenceStrength = 0.8f;
         f32 TurbulenceFrequency = 0.5f;

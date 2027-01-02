@@ -297,6 +297,29 @@ TEST(PrecipitationEmitter, StandingWeatherFillsTheAirAtEveryAge)
     EXPECT_TRUE(PrecipitationEmitter::GenerateStanding(camera, PrecipitationSettings{}, 0.0f, PrecipitationLayer::NearField, wind, 6.0f).empty());
 }
 
+// Snow falls as fast as the scene says, rain as ever, and as many flakes are in each cubic metre.
+TEST(PrecipitationEmitter, SnowFallsAsFastAsTheSceneSaysAndAsManyAreInTheAir)
+{
+    const glm::vec3 wind(1.0f, 0.0f, 0.0f);
+    for (const auto type : { PrecipitationType::Snow, PrecipitationType::Sleet, PrecipitationType::Rain })
+    {
+        auto settings = PrecipitationSettings::GetDefaultsForType(type);
+        const f32 before = PrecipitationEmitter::SteadyVelocity(settings, wind, 8.0f).y;
+        const auto many = PrecipitationEmitter::GenerateStanding({}, settings, 0.8f, PrecipitationLayer::FarField, wind, 0.0f).size();
+        settings.SnowFallSpeed = 1.5f;
+        const f32 now = PrecipitationEmitter::SteadyVelocity(settings, wind, 8.0f).y;
+        const auto after = PrecipitationEmitter::GenerateStanding({}, settings, 0.8f, PrecipitationLayer::FarField, wind, 0.0f).size();
+        EXPECT_EQ(after, many);
+        if (type == PrecipitationType::Rain)
+        {
+            EXPECT_FLOAT_EQ(now, before);
+            continue;
+        }
+        EXPECT_LT(before, -4.0f) << "control: gravity and drag alone";
+        EXPECT_NEAR(now, -1.5f, 1e-4f);
+    }
+}
+
 // A camera that looks down sees a flake climb the screen when it is carried away faster than it falls
 // times the cotangent of the angle it is seen at. The limit keeps it below that at any wind, down to
 // the lower edge of a 45 degree view tilted by 55 (#2281).
