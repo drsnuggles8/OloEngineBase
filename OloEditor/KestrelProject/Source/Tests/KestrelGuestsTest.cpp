@@ -2823,14 +2823,16 @@ namespace Kestrel::Tests
         const auto link = std::ranges::find_if(links, [](const G::FootLink& way)
                                                { return way.From == 20 && way.To == 10; });
         ASSERT_NE(link, links.end());
-        mountain.Run(401, 20, 45, 300, 1);
+        mountain.Run(401, 20, 45, 300, 1, 0, 1); // easy and crowded: not what an expert likes, but on skis
         mountain.Run(402, 45, 10, link->Seconds + G::Tuning::kFootReluctance - 300, 1);
-        Arrivals(*m_Scene, 300);
-        u64 carried = 0;
+        Arrivals(*m_Scene, 300, 0, 0);
+        u64 carried = 0, skied = 0;
         RunSampled(*m_Scene, At(12), [&]
                    { carried += static_cast<u64>(std::ranges::count_if(GuestsOf(*m_Scene).Present, [](const G::Guest& guest)
-                                                                       { return guest.About == G::Errand::Across && guest.Where == 20 && guest.Destination == 10; })); });
-        EXPECT_EQ(carried, 0u);
+                                                                       { return guest.About == G::Errand::Across && guest.Where == 20 && guest.Destination == 10; }));
+                     skied += GuestsOf(*m_Scene).Occupancy.contains(401) ? GuestsOf(*m_Scene).Occupancy.at(401) : 0u; });
+        EXPECT_EQ(carried, 0u) << skied << " on the piste instead";
+        EXPECT_GT(skied, 0u);
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 101)->BoardedToday, 50u);
     }
 
