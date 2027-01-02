@@ -1,0 +1,8 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      e: Te
+      Actions:
+        - Name: e
+          Bindings:
+          -   Type:   ÊNa   15
