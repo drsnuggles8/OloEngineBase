@@ -522,6 +522,7 @@ namespace Kestrel::Tests
         auto& cells = field.Runs.AddDefaulted_GetRef();
         cells.Asset = kTrail;
         cells.Metres = 2000.0f;
+        cells.Addresses.SetNumZeroed(64); // as many as the shift works
         Snow::Operation shift;
         shift.Id = kTrail;
         shift.Kind = Snow::Service::Piste;
