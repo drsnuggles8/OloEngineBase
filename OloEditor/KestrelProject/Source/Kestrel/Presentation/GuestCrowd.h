@@ -236,6 +236,7 @@ namespace Kestrel::GuestCrowd
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
         u64 LiftsKey = ~0ull;
+        bool Busy = false; // what was built is still being worked in, or took this picture's time
         u64 LinksKey = 0; // of the lifts and the places they join, when LiftsKey was set
         u64 SeatsAt = ~0ull; // the tick RecallSeats last ran at
     };

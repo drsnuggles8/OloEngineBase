@@ -1386,7 +1386,7 @@ namespace Kestrel::LiftVisuals
                 Line& line = world.Lines.at(world.Drawn[i]);
                 auto& queue = laid[static_cast<sizet>(i)];
                 const auto same = [](const auto& a, const auto& b, sizet count)
-                { return std::memcmp(a, b, count * sizeof(*a)) == 0; };
+                { return count == 0 || std::memcmp(a, b, count * sizeof(*a)) == 0; };
                 if (line.QueueKey == 0 || line.Bottom.Queue.Count != queue.Queue.Count || line.Bottom.Nearby.Num() != queue.Nearby.Num() ||
                     !same(line.Bottom.Queue.Points.data(), queue.Queue.Points.data(), queue.Queue.Count) ||
                     !same(line.Bottom.Nearby.GetData(), queue.Nearby.GetData(), static_cast<sizet>(queue.Nearby.Num())))

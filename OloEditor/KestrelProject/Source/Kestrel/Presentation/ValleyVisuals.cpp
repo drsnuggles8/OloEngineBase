@@ -300,7 +300,8 @@ namespace Kestrel::ValleyVisuals
 
         [[nodiscard]] f32 RoadRise(const World& world, const GroundAt& ground, glm::vec2 point, f32 edge)
         {
-            return RoadRiseAt(world, ground(point), point, edge, 1, world.Road.Points.Num());
+            const World::RoadCell* cell = RoadCellAt(world, point);
+            return RoadRiseAt(world, ground(point), point, std::min(edge, kRoadReach), cell ? std::max(cell->First, 1) : 1, cell ? cell->Last : 1);
         }
 
         // The road is level across. On a hillside it lies on a bank, as high as the ground at
@@ -530,14 +531,21 @@ namespace Kestrel::ValleyVisuals
             world.Spots.Reset();
             const glm::vec2 middle(world.Platform.Position.x, world.Platform.Position.z), circle(world.Circle.x, world.Circle.z);
             const std::array things{ ByPlatform(world, kSignAt), ByPlatform(world, kBenchAt) };
+            // The road there, not all of it: it is asked for twelve thousand times.
+            std::vector<glm::vec2> beside;
+            for (const glm::vec3& road : world.Road.Points)
+            {
+                if (glm::distance(middle, glm::vec2(road.x, road.z)) < kCrowd + kHalfRoad + 2.1f)
+                    beside.push_back({ road.x, road.z });
+            }
             const auto free = [&](glm::vec2 point)
             {
                 // Not where coaches drive or their doors open, and not in the sign.
                 return glm::distance(point, middle) <= kCrowd && glm::distance(point, circle) >= kTurn + 3.6f &&
                        std::ranges::none_of(things, [&](glm::vec2 thing)
                                             { return glm::distance(point, thing) < 1.6f; }) &&
-                       std::ranges::none_of(world.Road.Points, [&](const glm::vec3& road)
-                                            { return glm::distance(point, glm::vec2(road.x, road.z)) < kHalfRoad + 2.0f; });
+                       std::ranges::none_of(beside, [&](glm::vec2 road)
+                                            { return glm::distance(point, road) < kHalfRoad + 2.0f; });
             };
             const auto towards = [&](glm::vec2 from, const glm::vec3& to)
             { return std::atan2(to.x - from.x, to.z - from.y); };
@@ -561,6 +569,8 @@ namespace Kestrel::ValleyVisuals
                     const f32 kind = close ? 0.0f : Unit(lot, 83), turned = 2.0f * kPi * Unit(lot, 84);
                     const u32 count = kind < 0.50f ? 1 : kind < 0.82f ? 2
                                                                       : 3;
+                    if (count == 1 && !free(heart))
+                        continue;
                     // Most of those alone look to where the coach comes from, or to the one that stands there.
                     const f32 looks = close                  ? world.Platform.Yaw + 0.3f * (Unit(lot, 85) - 0.5f)
                                       : Unit(lot, 86) < 0.2f ? turned
@@ -721,7 +731,7 @@ namespace Kestrel::ValleyVisuals
         {
             Entity entity = scene.CreateEntity(name);
             scene.MarkRuntimeOwned(entity);
-            world.Owners.Add(static_cast<u64>(entity.GetUUID()));
+            world.Owners[world.Part].Add(static_cast<u64>(entity.GetUUID()));
             return entity;
         }
 
@@ -964,6 +974,7 @@ namespace Kestrel::ValleyVisuals
             return changed;
         }
 
+        // The stretches of World::Part, or its round places.
         void BuildRoad(Scene& scene, World& world, const GroundAt& ground)
         {
             const auto& road = world.Road;
@@ -1019,6 +1030,8 @@ namespace Kestrel::ValleyVisuals
                 const bool snow = SnowAt(world, flat(road.At(middle).Position));
                 while (world.Banked.Num() < road.Points.Num() && (road.Along[world.Banked.Num()] <= to || to >= length - 0.01f))
                     world.Banked.Add(snow);
+                if (world.Part != std::min(static_cast<u32>(middle / length * static_cast<f32>(World::kRoadParts)), World::kRoadParts - 1))
+                    continue;
                 const f32 wide = half + kSheetMargin;
                 // Without snow it is down on the ground before its sheet ends.
                 const f32 foot = half + (snow ? kSheetMargin : 0.6f * kSheetMargin);
@@ -1079,6 +1092,9 @@ namespace Kestrel::ValleyVisuals
                 if (snow)
                     AddMesh(scene, world, "Valley road banks", std::move(banks), origin, kLooseSnow);
             }
+
+            if (world.Part != World::kPlacesPart)
+                return;
 
             // A round place, laid on the ground from its middle outwards.
             constexpr u32 kSpokes = 96;
@@ -1577,14 +1593,21 @@ namespace Kestrel::ValleyVisuals
                 OLO_ERROR("[Kestrel] The stop's '{}' did not load; it is not drawn", model.Path);
         }
 
-        void Clear(Scene& scene, World& world)
+        void ClearPart(Scene& scene, World& world)
         {
-            for (const u64 id : world.Owners)
+            for (const u64 id : world.Owners[world.Part])
             {
                 if (auto owner = scene.TryGetEntityWithUUID(UUID(id)))
                     scene.DestroyEntity(*owner);
             }
-            world.Owners.Reset();
+            world.Owners[world.Part].Reset();
+        }
+
+        void Clear(Scene& scene, World& world)
+        {
+            for (world.Part = 0; world.Part < world.Owners.size(); ++world.Part)
+                ClearPart(scene, world);
+            world.Part = 0;
             world.Movers.Reset();
             world.Built = false;
         }
@@ -2174,6 +2197,29 @@ namespace Kestrel::ValleyVisuals
             while (room < kLongestLine && !blocked({ 0.0f, kFirstInLine + room + 0.5f }, 0.8f))
                 room += 0.5f;
             office.Spacing = std::clamp(room / kLongestLine, 0.5f, 1.0f) * kInLine;
+            // Whoever waits where something was built goes to a place that nobody has.
+            std::array<std::array<bool, static_cast<sizet>(World::Office::kBeside)>, 2> held = office.Taken;
+            std::vector<u64> homeless;
+            for (const auto& [guest, turn] : world.Turns)
+            {
+                if (turn.Place != known.first)
+                    continue;
+                const auto side = static_cast<sizet>(SideOf(turn, guest)), at = static_cast<sizet>(turn.Beside);
+                if (office.Taken[side][at])
+                    homeless.push_back(guest);
+                held[side][at] = true;
+            }
+            std::ranges::sort(homeless);
+            for (const u64 guest : homeless)
+            {
+                auto& turn = world.Turns.at(guest);
+                auto& places = held[static_cast<sizet>(SideOf(turn, guest))];
+                if (const auto free = std::ranges::find(places, false); free != places.end())
+                {
+                    turn.Beside = static_cast<i32>(free - places.begin());
+                    *free = true;
+                }
+            }
         }
     }
 
@@ -2408,6 +2454,9 @@ namespace Kestrel::ValleyVisuals
         coaches.Append(overdue);
         world.CoachesWere.Reset();
         world.CoachesWere.Append(coaches);
+        // In the order they drive in, or a later run that is overdue as well would be let go before the one ahead of it.
+        std::ranges::stable_sort(world.CoachesWere, {}, [](const Coach& coach)
+                                 { return std::pair(coach.Run, coach.Index); });
         std::erase_if(world.Aboard, [&](const auto& one)
                       { return std::ranges::find(coaches, one.second.first, &Coach::Run) == coaches.end(); });
     }
@@ -2743,6 +2792,7 @@ namespace Kestrel::ValleyVisuals
         world.GroundSeen = seen;
         world.GroundKey = KeyOfGround(scene, *site, world);
         world.Built = false;
+        world.Part = 0;
         world.Ways.clear();
         world.Points.clear();
         world.OfficesKey = ~0ull;
@@ -2756,26 +2806,49 @@ namespace Kestrel::ValleyVisuals
         return depth >= needs;
     }
 
-    void Build(Scene& scene, World& world)
+    void Build(Scene& scene, World& world, bool gradual)
     {
+        const bool stands = std::ranges::any_of(world.Owners, [](const auto& part)
+                                                { return !part.IsEmpty(); });
         if (!world.Valley || world.Drive.Points.IsEmpty())
         {
-            if (!world.Owners.IsEmpty())
+            if (stands)
                 Clear(scene, world);
             return;
         }
         if (ReadCovers(scene, world))
+        {
             world.Built = false;
+            world.Part = 0;
+        }
         if (world.Built)
             return;
-        Clear(scene, world);
-        world.Built = OnGround(scene, world, [&](const GroundAt& ground)
-                               {
-            BuildRoad(scene, world, ground);
-            BuildGallery(scene, world, ground);
-            BuildStop(scene, world, ground);
-            BuildMovers(scene, world);
-            BuildVillage(scene, world, ground); });
+        do
+        {
+            // The coaches and sleds stay as they are.
+            const bool kept = world.Part == World::kMoversPart && !world.Movers.IsEmpty();
+            if (!kept)
+            {
+                ClearPart(scene, world);
+                if (!OnGround(scene, world, [&](const GroundAt& ground)
+                              {
+                    if (world.Part <= World::kPlacesPart)
+                        BuildRoad(scene, world, ground);
+                    else if (world.Part == World::kStopPart)
+                    {
+                        BuildGallery(scene, world, ground);
+                        BuildStop(scene, world, ground);
+                    }
+                    else if (world.Part == World::kVillagePart)
+                        BuildVillage(scene, world, ground);
+                    else
+                        BuildMovers(scene, world); }))
+                    return;
+            }
+            world.Built = ++world.Part > World::kMoversPart;
+        } while (!world.Built && !(gradual && stands));
+        if (world.Built)
+            world.Part = 0;
         // The houses stand on more ground than the road: what moves there counts from now on.
         if (const auto* site = Construction::Find(scene))
             world.GroundKey = KeyOfGround(scene, *site, world);
@@ -3321,6 +3394,12 @@ namespace Kestrel::ValleyVisuals
             taken[static_cast<sizet>(spot)] = true;
             world.StandsOn.emplace(guest, spot);
         }
+    }
+
+    void ReadOffices(const Scene& scene, World& world)
+    {
+        if (const auto* site = Construction::Find(scene); site && world.Valley)
+            LayOffices(scene, *site, world);
     }
 
     void LayWays(const Scene& scene, World& world, const KestrelGuestsComponent& guests)

@@ -210,7 +210,11 @@ namespace Kestrel::ValleyVisuals
         std::unordered_map<u64, Turn> Turns;       // by guest
         std::vector<std::pair<f64, u64>> Arriving; // GiveSpots' scratch
 
-        OloEngine::TArray<u64> Owners;
+        // What stands there is built in parts: the road in kRoadParts and its round places, the gallery with the stop, the
+        // village, and what drives, which no ground changes.
+        static constexpr u32 kRoadParts = 4, kPlacesPart = kRoadParts, kStopPart = kRoadParts + 1, kVillagePart = kRoadParts + 2, kMoversPart = kRoadParts + 3;
+        std::array<OloEngine::TArray<u64>, kMoversPart + 1> Owners;
+        u32 Part = 0; // the one that is built next, while not Built
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
 
@@ -247,7 +251,9 @@ namespace Kestrel::ValleyVisuals
     void CollectBuildings(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::Area>& out);
     // Where people wait by themselves, which a queue keeps off: before the ticket offices' windows and at the coach stop.
     void CollectForecourts(const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
-    // Gives nobody at a ticket office a place on any of `keepOut`.
+    // Finds the ticket offices again when something was built: before FitOffices and CollectForecourts.
+    void ReadOffices(const OloEngine::Scene& scene, World& world);
+    // Gives nobody at a ticket office a place on any of `keepOut`, and no two the same one while there are others.
     void FitOffices(World& world, std::span<const LiftBoarding::KeepOut> keepOut);
 
     // How somebody on the way in or out is drawn.
@@ -299,7 +305,8 @@ namespace Kestrel::ValleyVisuals
     // Whether snow is shown where it lies `depth` metres deep, and was shown before: from 5 cm on, and until less than 2 cm.
     [[nodiscard]] bool ShowsSnow(f32 depth, bool known, bool before);
     // Puts road, gallery, stop and village into the scene when they are not there.
-    void Build(OloEngine::Scene& scene, World& world);
+    // With `gradual` one part in each call where there is something already: what stands is replaced part by part.
+    void Build(OloEngine::Scene& scene, World& world, bool gradual = false);
     // Writes the coaches and sleds of this frame.
     void Draw(OloEngine::Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds);
 

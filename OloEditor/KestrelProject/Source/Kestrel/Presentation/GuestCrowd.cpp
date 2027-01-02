@@ -2707,6 +2707,7 @@ namespace Kestrel::GuestCrowd
         world.Buildings.Reset();
         ValleyVisuals::CollectBuildings(scene, world.Valley, world.Buildings);
         ValleyVisuals::CollectKeepOuts(scene, world.Valley, world.KeepOut, &world.Aprons);
+        ValleyVisuals::ReadOffices(scene, world.Valley);
         ValleyVisuals::FitOffices(world.Valley, { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) });
         ValleyVisuals::CollectForecourts(world.Valley, world.Aprons);
         // By what is there: most new revisions of the network move no piste.
@@ -3110,6 +3111,7 @@ namespace Kestrel::GuestCrowd
         u64 classKey = Mix(groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
         if (world.ClassKey != ~0ull && later())
             classKey = world.ClassKey;
+        world.Busy = later() || classKey != world.ClassKey;
         if (classKey != world.ClassKey)
         {
             world.ClassKey = classKey;
@@ -3816,7 +3818,7 @@ namespace Kestrel::GuestCrowd
             if (!ground || proxy.Snow <= 0.0f)
                 return;
             // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
-            // Guests walking up to 80 m across a slope to a hut follow the ground over the whole walk.
+            // Guests walking up to 80 m across a slope to a hut or a class follow the ground over the whole walk.
             const auto& eye = world.Cableways.Eye;
             const f32 weight = alwaysNear || !eye ? 1.0f : 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades);
             FollowGroundWithin(*ground, weight, maxGap, proxy, &world.Valley);
@@ -3890,7 +3892,8 @@ namespace Kestrel::GuestCrowd
             {
                 if (guest.About != Guests::Errand::None)
                     proxy.Snow = std::max(proxy.Snow, onSnow(proxy.Position));
-                if (guest.Act == Guests::Activity::Resting)
+                // These walk a way of which only the ends and corners are known.
+                if (guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Learning)
                     place(stable, nullptr, 25.0f, true);
                 else
                     place(stable);
@@ -4171,8 +4174,10 @@ namespace Kestrel::GuestCrowd
         PisteMarks::Present(scene, state.Marks, loadModels);
         Signs::Present(scene, state.Signposts, loadModels);
         Refresh(scene, state.World);
-        if (loadModels)
-            ValleyVisuals::Build(scene, state.World.Valley);
+        // The road last: its snow lies a little other than the ground for some pictures, and nobody stands in anything.
+        const bool gradual = state.World.Cableways.Gradual;
+        if (loadModels && !(gradual && state.World.Busy && !state.World.Valley.Movers.IsEmpty()))
+            ValleyVisuals::Build(scene, state.World.Valley, gradual);
         const auto drawValley = [&]
         {
             const auto& coaches = state.Scratch.Coaches;

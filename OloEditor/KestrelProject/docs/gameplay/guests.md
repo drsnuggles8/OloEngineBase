@@ -476,7 +476,10 @@ has now, a few seconds ahead, and everything below is timed backwards from the c
 
 Nobody waits, rests or has a lesson on a road or in a building, nor, where there is any other room, on a piste (#2358, #2377).
 `ValleyVisuals::CollectKeepOuts` is the one list of that ground, for queues, people by a station, breaks, the ticket offices'
-lines and the ski schools' classes. It is read again when anything is built, so a house put on a queue moves the queue.
+lines and the ski schools' classes. It is read again when anything is built, so a house put on a queue moves the queue. In the game that takes some pictures, so that a click
+does not hold the picture up: one queue, or the groups at four queues, in each, only where something near them changed
+(`LiftVisuals::World::Laying`), then everybody's place, the classes and the valley road's snow. Until the last queue has its
+place all stay where they are. Whoever steps the time itself (tests, films) gets all of it in the next picture.
 It leaves out the last 12 m of a piste before a station, where people come together; a queue keeps off those too, and off the
 ticket offices' windows and the coach stop, where there is another way.
 
