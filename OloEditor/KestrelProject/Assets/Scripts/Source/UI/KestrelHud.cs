@@ -1548,6 +1548,7 @@ namespace Kestrel.UI
                 if (m_Piste != null)
                     m_Piste.Tab = 0;
                 m_PanelIsNewer = false;
+                m_Finance?.ForgetPriceRefusals();
             }
             m_SelectedLift = liftId;
             m_SelectedBuilding = buildingId;
