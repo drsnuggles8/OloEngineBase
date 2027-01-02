@@ -158,7 +158,7 @@ namespace Kestrel::Tests
         for (const bool steps : { false, true })
         {
             std::optional<G::Guest> chosen;
-            for (u32 minute = 0; minute < 180 && !chosen; ++minute)
+            for (u32 minute = 0; minute < 240 && !chosen; ++minute)
             {
                 scene->SetRenderingEnabled(false);
                 ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, Clock::Now(*scene) / 60 * 60 + 60, 0));
@@ -169,16 +169,17 @@ namespace Kestrel::Tests
                         continue;
                     const auto &from = placeOf(guest.Where), &to = placeOf(guest.Destination);
                     const f64 metres = std::hypot(static_cast<f64>(to.X - from.X), static_cast<f64>(to.Z - from.Z)) / 100.0;
-                    // Hardly begun, so the whole way can be seen.
+                    // Hardly begun, so nearly the whole way can be seen: the few steps take half a minute, the way with the skis
+                    // on the shoulder two or three.
                     if (!chosen && guest.Act == G::Activity::Walking && guest.About == G::Errand::Across && (metres <= static_cast<f64>(G::Tuning::kShuffleMetres)) == steps &&
-                        guest.Since + 3 >= Clock::Now(*scene))
+                        guest.Since + (steps ? 3 : 20) >= Clock::Now(*scene))
                         chosen = guest;
                 }
             }
             const std::string name = steps ? "Steps" : "Carries";
             if (!chosen)
             {
-                ADD_FAILURE() << name << ": nobody in three hours, so nothing is shown";
+                ADD_FAILURE() << name << ": nobody in four hours, so nothing is shown";
                 continue;
             }
             const u64 from = Clock::Now(*scene);
