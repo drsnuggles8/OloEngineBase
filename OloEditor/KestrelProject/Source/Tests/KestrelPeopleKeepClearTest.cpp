@@ -612,6 +612,81 @@ namespace Kestrel::Tests
         EXPECT_EQ(through(LB::WayToQueue(plan, from, to)), 0u);
     }
 
+    // Two huts with less than a metre between them: whoever comes from any side to any other goes round both.
+    TEST(KestrelPeopleKeepClear, NobodyWalksThroughHousesThatStandCloseTogether)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 1, 50'000'000);
+        auto& scene = *resort.Valley;
+        GuestCrowd::Present(scene, 0.01f, false);
+        const auto hut = ContentRef::FromId("kestrel.building.hut");
+        const auto place = [&](glm::vec2 at)
+        {
+            auto command = Construction::BuildingAt(hut, 0, at.x, at.y);
+            const auto quote = Construction::QuotePlacement(scene, command);
+            command.QuotedCost = quote.Cost;
+            command.Uses = quote.Required;
+            return std::pair{ command, quote.Verdict.Accepted };
+        };
+        const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
+        std::optional<glm::vec2> middle;
+        f32 apart = 0.0f;
+        for (f32 out = 60.0f; out < 400.0f && !middle; out += 20.0f)
+        {
+            for (f32 angle = 0.0f; angle < 6.2f && !middle; angle += 0.5f)
+            {
+                const glm::vec2 at = base + out * glm::vec2(std::sin(angle), std::cos(angle));
+                const auto [first, accepted] = place(at);
+                if (!accepted)
+                    continue;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, first));
+                apart = Construction::Find(scene)->Records.Last().Size.x + 0.7f;
+                const auto [second, beside] = place(at + glm::vec2(apart, 0.0f));
+                if (!beside)
+                    continue;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, second));
+                middle = at + glm::vec2(0.5f * apart, 0.0f);
+            }
+        }
+        ASSERT_TRUE(middle) << "no ground takes two huts side by side";
+        GuestCrowd::Present(scene, 0.01f, false);
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(scene, valley);
+        u32 passed = 0;
+        for (f32 angle = 0.0f; angle < 6.2f; angle += 0.26f)
+        {
+            const glm::vec2 from = *middle + 25.0f * glm::vec2(std::sin(angle), std::cos(angle)), to = *middle - 25.0f * glm::vec2(std::sin(angle), std::cos(angle));
+            const auto packed = [](glm::vec2 at)
+            { return Arrival::Pack({ static_cast<i32>(at.x * 100.0f), static_cast<i32>(at.y * 100.0f) }); };
+            Guests::Guest walker;
+            walker.Act = Guests::Activity::Walking;
+            walker.About = Guests::Errand::Home;
+            walker.Where = packed(from);
+            walker.Destination = packed(to);
+            ValleyVisuals::LayWay(scene, valley, walker);
+            const auto way = valley.Ways.find({ walker.Where, walker.Destination });
+            ASSERT_NE(way, valley.Ways.end());
+            f32 nearest = 100.0f;
+            for (f32 along = 0.0f; along < way->second.Length(); along += 0.25f)
+            {
+                const glm::vec3 at = way->second.At(along).Position;
+                for (const auto& record : Construction::Find(scene)->Records)
+                {
+                    if (record.Kind != Construction::Kind::Building || !record.Present)
+                        continue;
+                    const glm::vec2 offset(at.x - record.Center.x, at.z - record.Center.z);
+                    const f32 c = std::cos(record.TargetHeight), s = std::sin(record.TargetHeight);
+                    const glm::vec2 local = glm::abs(glm::vec2(offset.x * c - offset.y * s, offset.x * s + offset.y * c)) - 0.5f * glm::vec2(record.Size.x, record.Size.z);
+                    if (glm::distance(glm::vec2(at.x, at.z), from) > 3.0f && glm::distance(glm::vec2(at.x, at.z), to) > 3.0f)
+                        nearest = std::min(nearest, std::max(local.x, local.y));
+                }
+            }
+            // So far people walk beside the middle of their way.
+            passed += nearest < 4.0f;
+            EXPECT_GT(nearest, 1.9f) << "from " << glm::degrees(angle) << " degrees";
+        }
+        EXPECT_GT(passed, 10u) << "control: the huts are in the way";
+    }
+
     // A restaurant built where people queue already: they stand beside it from the next picture on.
     TEST(KestrelPeopleKeepClear, AHouseBuiltOnAQueueMovesTheQueue)
     {

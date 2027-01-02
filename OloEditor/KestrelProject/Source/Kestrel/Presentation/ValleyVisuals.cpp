@@ -3260,6 +3260,70 @@ namespace Kestrel::ValleyVisuals
                 }
                 round = std::move(tight);
             }
+            // Each point went out of one house after the other. Between two that stand close together there is no room for that:
+            // round both of them, and round what stands by the lift at either end. Nor does a stretch between two points cut a corner.
+            TArray<LiftBoarding::Area> houses;
+            for (const auto& record : site.Records)
+            {
+                if (!record.Present || record.Kind != Construction::Kind::Building)
+                    continue;
+                // As wide as people walk beside each other.
+                const glm::vec2 half = 0.5f * glm::vec2(record.Size.x, record.Size.z) + kAbreast + 0.45f;
+                houses.Add({ { record.Center.x, record.Center.z }, { std::sin(record.TargetHeight), std::cos(record.TargetHeight) }, { -half.x, -half.y, half.x, half.y } });
+            }
+            const auto inHouse = [&](glm::vec2 point)
+            {
+                return glm::distance(point, begins) >= 2.0f && glm::distance(point, ends) >= 2.0f &&
+                       std::ranges::any_of(houses, [&](const LiftBoarding::Area& house)
+                                           { return house.Contains(point); });
+            };
+            const auto cuts = [&](glm::vec2 a, glm::vec2 b)
+            {
+                return std::ranges::any_of(houses, [&](const LiftBoarding::Area& house)
+                                           { return !house.Contains(a) && !house.Contains(b) && house.Crosses(a, b, -0.1f); });
+            };
+            bool through = std::ranges::any_of(round, inHouse);
+            for (i32 i = 1; !through && i < round.Num(); ++i)
+                through = cuts(round[i - 1], round[i]);
+            if (through)
+            {
+                TArray<glm::vec2> beside;
+                for (i32 i = 0; i < round.Num(); ++i)
+                {
+                    if (i > 0 && i + 1 < round.Num() && inHouse(round[i]))
+                        continue;
+                    if (i > 0 && (inHouse(round[i - 1]) || cuts(beside.Last(), round[i])))
+                    {
+                        const glm::vec2 last = beside.Last(), middle = 0.5f * (last + round[i]);
+                        std::vector<LiftBoarding::Area> solids;
+                        for (const LiftBoarding::Area& house : houses)
+                        {
+                            if (glm::distance(house.Origin, middle) < 40.0f + 0.5f * glm::distance(last, round[i]))
+                                solids.push_back(house);
+                        }
+                        for (const u64 place : { guest.Where, guest.Destination })
+                        {
+                            if (const auto* station = StationAt(world, place); station && glm::distance(station->At, middle) < 60.0f)
+                                solids.insert(solids.end(), station->Solids.begin(), station->Solids.end());
+                        }
+                        TArray<glm::vec2> corners;
+                        (void)LiftBoarding::RoundAreas(solids, last, round[i], corners);
+                        corners.Add(round[i]);
+                        // In pieces, so that it follows the ground.
+                        for (const glm::vec2 corner : corners)
+                        {
+                            const glm::vec2 from = beside.Last();
+                            const i32 pieces = std::max(static_cast<i32>(std::ceil(glm::distance(from, corner) / kWayStep)), 1);
+                            for (i32 piece = 1; piece < pieces; ++piece)
+                                beside.Add(glm::mix(from, corner, static_cast<f32>(piece) / static_cast<f32>(pieces)));
+                            beside.Add(corner);
+                        }
+                        continue;
+                    }
+                    beside.Add(round[i]);
+                }
+                round = std::move(beside);
+            }
             rounded = std::move(round);
             Track track = Laid(rounded, [&](glm::vec2 point)
                                { return ground(point) + RoadRise(world, ground, point, 2.5f); });
