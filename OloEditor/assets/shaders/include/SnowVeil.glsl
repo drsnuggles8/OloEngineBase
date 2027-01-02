@@ -72,7 +72,7 @@ float snowFlakesAt(vec2 at, uint seed, float share)
     return max(1.0 - dot(away, away), 0.0) * smoothstep(0.0, 0.15, share - random.z);
 }
 
-// `screen` in half heights of the picture from its middle, y up. `fine`: with a grid of flakes half the size.
+// `screen` in half heights of the picture from its middle, y along the rows of its texture, as u_FogSnowScroll has it. `fine`: with a grid of flakes half the size.
 float snowSheet(vec2 screen, float distanceToSheet, vec2 moved, float share, uint seed, bool fine)
 {
     float cells = distanceToSheet / 1.5; // 1 / PrecipitationVeil::CellSize

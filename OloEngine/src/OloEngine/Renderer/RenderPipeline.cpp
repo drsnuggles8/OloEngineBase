@@ -2931,7 +2931,9 @@ namespace OloEngine
                     if (veil.IsVisible() || gpu.SnowSheets.x > 0.0f || gpu.SnowSheets.y > 0.0f || gpu.SnowBanks.w > 0.0f)
                     {
                         gpu.SnowSheets = veil.GetSheets();
-                        gpu.SnowScroll = veil.GetScroll();
+                        // The veil counts up the picture, the shader along the rows of its texture, and Vulkan's run down.
+                        const f32 up = RHI::RenderTargetRowsAreBottomUp() ? 1.0f : -1.0f;
+                        gpu.SnowScroll = veil.GetScroll() * glm::vec4(1.0f, up, 1.0f, up);
                         gpu.SnowBanks = veil.GetBanks();
                         data.SceneEffectsGPU.Fog->SetData(&gpu, FogUBOData::GetSize());
                         data.SceneEffectsGPU.Fog->Bind();
