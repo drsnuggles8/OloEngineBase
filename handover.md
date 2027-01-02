@@ -5,7 +5,22 @@ Delete this file before the pull request. Branch `feature/kestrel-piste-levellin
 ## Where it stands
 - Nothing in the game levels a piste yet. The branch holds only a test that builds the sample for the owner: `OloEditor/KestrelProject/Source/Tests/KestrelPisteBenchVisualEvidenceTest.cpp`.
 - It lays one 12 m piste, 155 m long and falling 12 %, across an even slope of about 45 % at (4240, 2950) to (4200, 3100), and takes the same pictures of it three times: as it is, levelled on today's height field (9.8 m between heights), levelled on a field four times finer (2.4 m). Each from three places, bare and with snow: 18 pictures.
-- It builds (2 January, 06:59). Its run on the graphics card has not happened yet: it still waited in the queue on 2 January at 08:35. No picture exists.
+- It builds (2 January, 06:59). It ran on 2 January at 08:52 on Vulkan and passed. The OpenGL pictures are not taken.
+
+## Result
+`levelling-samples.jpg` beside this file (delete it too before the pull request).
+
+| | slope left across the piste | largest cut and fill | ground moved | at 4 a cubic metre |
+|---|---|---|---|---|
+| as it is | 44 % on average, 48 % at most | | | |
+| today's ground | 13 %, 17 % at most | 3.0 m, the limit | 12,400 m3 | about 50,000 |
+| finer ground | 10 %, 10 % at most | 2.9 m | 5,000 m3 | about 20,000 |
+
+- Today's ground comes out as a broad, soft shelf; better than the plan below expected, but it needs 2.5 times the digging.
+- The finer ground gives a clear shelf of the piste's own width with visible banks.
+- The two boulders on the finer ground come from its rock placement, not from the levelling.
+- The volume is measured at the field's posts. The 155 m piste itself costs about 300.
+- The snow is undisturbed snow, not a groomed piste, and no trees were cut beside the strip.
 
 ## To run it
 1. Make the finer field (it is not in git, 13 MB):
@@ -25,7 +40,7 @@ Image.fromarray(np.round(t).astype(np.uint16)).save(p)
 
    It adds heights between the real ones, so the mountain itself keeps its shape.
 2. `OLO_KESTREL_BENCH=vulkan`, `OLO_KESTREL_BENCH_FINE=<that copy>/SliceValley.terrain.json`, then `Kestrel-Tests --gtest_filter=KestrelPisteBenchVisualEvidence.*` from the repo root. It prints cut, fill, cubic metres and the slope left across the piste.
-3. The pictures land in `OloEditor/assets/tests/visual/piste_bench/`. Look at them, then put them side by side for the owner. He chooses the way; nothing further is built before that.
+3. The pictures land in `OloEditor/assets/tests/visual/piste_bench/`. The owner chooses the way; nothing further is built before that.
 
 ## What to know
 - The whole valley at 2.4 m is only for the sample. In the game the finer field would exist only where pistes and stations are (way 2 below); its cost in memory and drawing has not been measured.
