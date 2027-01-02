@@ -1,10 +1,18 @@
-# KESTREL piste classification rules (issue #1843). Schema: PisteRule version 2,
+# KESTREL piste classification rules (issue #1843). Schema: PisteRule version 3,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#pisterule.
 #
-# PLACEHOLDER VALUES. The piste network uses these gradient limits. They follow
-# the common European guideline (blue up to about 25 %, red up to about 40 %),
-# but difficulty must also weigh geometry, visibility and conditions
-# (gameplay/construction.md), and the exact rules remain open.
+# The limits are those of the norms. OENORM S 4611, as quoted in the report of the
+# Tyrolean piste quality mark (Land Tirol, "Tiroler Pisten-Guetesiegel", section
+# 12.2.2), and DIN 32912: blue up to 25 %, red up to 40 %, "with the exception of
+# short stretches in open terrain". The Swiss SKUS guideline gives 15 and 25 degrees
+# with the same exception. No norm says how long a short stretch is, or how steep.
+#
+# Ours, for the owner's playtest: the limit holds for the mean over any
+# SustainedMetres of the line a guest skis, and a stretch of ShortMetres may reach
+# ShortGradientPercent, which is the limit of the next harder colour. So the bend
+# of a zigzag does not colour a blue piste, and a real drop does. 100 m is ten
+# seconds on skis.
+# Difficulty must also weigh width, visibility and conditions (gameplay/construction.md).
 #
 # OpenSnowCm and CloseSnowCm are the snow a run needs at its thinnest place (the
 # owner's decision of 2026-12-22, #2169). The depths are proposals: a steeper run
@@ -12,29 +20,35 @@
 Definitions:
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_blue
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Blue
     Convention: European
     Rank: 1
     MaxGradientPercent: 25
+    SustainedMetres: 100
+    ShortGradientPercent: 40
+    ShortMetres: 25
     OpenSnowCm: 20
     CloseSnowCm: 10
     Color: [0.10, 0.35, 0.85, 1]
 
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_red
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Red
     Convention: European
     Rank: 2
     MaxGradientPercent: 40
+    SustainedMetres: 100
+    ShortGradientPercent: 60
+    ShortMetres: 25
     OpenSnowCm: 30
     CloseSnowCm: 15
     Color: [0.85, 0.10, 0.10, 1]
 
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_black
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Black
     Convention: European
     Rank: 3

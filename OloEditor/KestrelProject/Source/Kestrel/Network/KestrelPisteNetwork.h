@@ -279,6 +279,9 @@ namespace Kestrel::PisteNetwork
     [[nodiscard]] std::string_view AddLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
     // Takes back a lift line AddLiftLine just added, in the same command, when a
     // later step of that command refuses: its segment, then its two stations.
+    // An end of a piste that stands on its own since its lift is gone, at this very place: what a new
+    // station here takes over. Zero where there is none.
+    [[nodiscard]] Id FreeEndAt(const OloEngine::Scene& scene, Point at);
     void RemoveLiftLine(OloEngine::Scene& scene, const LiftLineEdit& edit);
 
     class Network
@@ -344,8 +347,7 @@ namespace Kestrel::PisteNetwork
         void Apply(const Removal& removal);
         void Apply(const TrafficEdit& traffic);
         void EraseSegment(Id key);
-        void ValidateGeometry(const Corridor& corridor, u32 minimumWidthCm, std::optional<f64> maxGradient,
-                              OloEngine::TArray<GeometryIssue>& issues) const;
+        void ValidateGeometry(const Corridor& corridor, u32 minimumWidthCm, OloEngine::TArray<GeometryIssue>& issues) const;
         [[nodiscard]] std::optional<u64> Search(const RouteRequest& request, const AvailabilityProvider& availability,
                                                 std::map<Id, Id>* predecessors, QueryWork* work) const;
 

@@ -89,6 +89,7 @@ namespace Kestrel::Construction
         const TerrainDelta* Delta = nullptr;
         u64 Record = 0;
         bool Grading = false;
+        bool Kept = false; // that record is gone, its ground stayed
     };
 
     // The present records' terrain and forest deltas, and a hash of them: rebuilt
@@ -473,25 +474,35 @@ namespace Kestrel::Construction
                 }
                 ground.Composition.Reset();
                 CanonicalHasher key;
+                const auto move = [&](const TerrainDelta& delta, u64 record, bool grading, bool kept)
+                {
+                    set.Moved.Add({ &delta, record, grading, kept });
+                    key.WriteU64(record);
+                    HashDelta(key, delta);
+                    // A delta made for another height field (a file replaced under
+                    // the running world) is refused with the fingerprint.
+                    if (delta.X0 + delta.Width > ground.Resolution || delta.Z0 + delta.Depth > ground.Resolution)
+                        return;
+                    ForEachMovedSample(delta, ground.Resolution, [&](u32 sample, f32 offset)
+                                       {
+                        ground.Composed[static_cast<i32>(sample)] += offset;
+                        if (!std::exchange(ground.Touched[static_cast<i32>(sample)], u8{ 1 }))
+                            ground.Composition.Add(sample); });
+                };
+                // Ground that stayed keeps its place in the order the ground was moved in.
+                i32 kept = 0;
+                const auto keptBefore = [&](u64 record)
+                {
+                    for (; kept < site.Kept.Num() && site.Kept[kept].Record < record; ++kept)
+                        move(site.Kept[kept].Delta, site.Kept[kept].Record, false, true);
+                };
                 for (const Record& record : site.Records)
                 {
+                    keptBefore(record.Id);
                     if (!record.Present)
                         continue;
                     for (const TerrainDelta& delta : record.Terrain)
-                    {
-                        set.Moved.Add({ &delta, record.Id, record.Kind == Kind::Grade });
-                        key.WriteU64(record.Id);
-                        HashDelta(key, delta);
-                        // A delta made for another height field (a file replaced under
-                        // the running world) is refused with the fingerprint.
-                        if (delta.X0 + delta.Width > ground.Resolution || delta.Z0 + delta.Depth > ground.Resolution)
-                            continue;
-                        ForEachMovedSample(delta, ground.Resolution, [&](u32 sample, f32 offset)
-                                           {
-                            ground.Composed[static_cast<i32>(sample)] += offset;
-                            if (!std::exchange(ground.Touched[static_cast<i32>(sample)], u8{ 1 }))
-                                ground.Composition.Add(sample); });
-                    }
+                        move(delta, record.Id, record.Kind == Kind::Grade, false);
                     if (!record.Forest.Samples.IsEmpty())
                     {
                         set.Clears.Add(&record);
@@ -500,6 +511,7 @@ namespace Kestrel::Construction
                             key.WriteU32(sample);
                     }
                 }
+                keptBefore(std::numeric_limits<u64>::max());
                 set.Key = key.Finish();
             }
             CanonicalHasher key;
@@ -906,6 +918,12 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
     } // namespace
+
+    GameCommandVerdict CheckMountain(const Scene& scene, const KestrelConstructionComponent& site, TerrainRead read)
+    {
+        return WithParcel(scene, site, read, [](const Parcel&, GroundCache&)
+                          { return Verdict::Accept(); });
+    }
 
     GameCommandVerdict SampleFootprint(const Scene& scene, const KestrelConstructionComponent& site, const FootprintQuery& query,
                                        GroundSample& result, TerrainRead read)
@@ -1518,7 +1536,9 @@ namespace Kestrel::Construction
                 const auto source = [&](u32 sample)
                 {
                     m_Parcel.ForEachDeltaAt(m_Overlay, X(sample), Z(sample), [&](const MovedGround& moved)
-                                            { AddUnique(m_Result.Sources, moved.Record); });
+                                            {
+                        if (!moved.Kept)
+                            AddUnique(m_Result.Sources, moved.Record); });
                 };
                 for (const u32 sample : level)
                     source(sample);
@@ -1577,7 +1597,9 @@ namespace Kestrel::Construction
                     {
                         for (const u32 cornerX : { x, x + 1 })
                             parcel.ForEachDeltaAt(overlay, cornerX, cornerZ, [&](const MovedGround& moved)
-                                                  { AddUnique(sources, moved.Record); });
+                                                  {
+                                if (!moved.Kept)
+                                    AddUnique(sources, moved.Record); });
                     }
                     return Verdict::Accept(); }, true);
             }
@@ -1621,6 +1643,8 @@ namespace Kestrel::Construction
             for (const TerrainDelta& delta : record.Terrain)
                 present.Add({ delta.X0, delta.Z0, delta.Width, delta.Depth });
         }
+        for (const KeptGround& kept : site.Kept)
+            present.Add({ kept.Delta.X0, kept.Delta.Z0, kept.Delta.Width, kept.Delta.Depth });
         if (present.IsEmpty() && projected.Regions.IsEmpty())
         {
             projected.Field = fieldOf();
