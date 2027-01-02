@@ -774,6 +774,41 @@ namespace Kestrel::Tests
         }
     }
 
+    // Every height of a tower is a mesh of its own, made while the player places a lift. Putting its triangles in
+    // order again took most of that time; what the model found out holds for every height.
+    TEST(KestrelLiftModels, AFittedTowerKeepsTheOrderOfItsModel)
+    {
+        const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/DoubleChair/DoubleChairTower.gltf");
+        ASSERT_TRUE(result.Succeeded()) << result.Error;
+        auto& model = *result.Source;
+        if (!model.IsPreOptimized())
+        {
+            ASSERT_TRUE(MeshOptimization::OptimizeMesh(model));
+            model.SetPreOptimized(true);
+        }
+        ASSERT_TRUE(model.HasShadowIndices());
+        const auto fitted = LiftVisuals::BuildFittedTowerMesh(model, 10.91f, 14.0f);
+        EXPECT_TRUE(fitted->IsPreOptimized());
+        const auto& order = fitted->GetIndices();
+        const auto& shadow = fitted->GetShadowIndices();
+        const auto& vertices = fitted->GetVertices();
+        ASSERT_EQ(order.Num(), model.GetIndices().Num());
+        ASSERT_EQ(shadow.Num(), order.Num());
+        i32 moved = 0;
+        for (i32 i = 0; i < order.Num(); ++i)
+        {
+            ASSERT_EQ(order[i], model.GetIndices()[i]);
+            // The codec may turn a triangle, so a corner is looked for in its whole triangle.
+            const glm::vec3 at = vertices[order[i]].Position;
+            const i32 first = i - i % 3;
+            const bool found = glm::distance(at, vertices[shadow[first]].Position) < 1e-5f || glm::distance(at, vertices[shadow[first + 1]].Position) < 1e-5f ||
+                               glm::distance(at, vertices[shadow[first + 2]].Position) < 1e-5f;
+            ASSERT_TRUE(found) << "the shadow's triangle " << i / 3 << " is another one";
+            moved += glm::distance(at, model.GetVertices()[order[i]].Position) > 0.5f ? 1 : 0;
+        }
+        EXPECT_GT(moved, 1000) << "the tower was not fitted";
+    }
+
     TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)
     {
         const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/TBar/TBarCarrier.gltf");

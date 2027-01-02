@@ -413,13 +413,19 @@ namespace Kestrel::LiftVisuals
 
         // The rigid instancing path uses one material for every section.
         // Keep every triangle, but submit the combined index range once.
-        Ref<MeshSource> RigidMesh(TArray<Vertex> vertices, TArray<u32> indices)
+        // `ordered`: the optimised mesh these triangles were taken from whole and in order.
+        Ref<MeshSource> RigidMesh(TArray<Vertex> vertices, TArray<u32> indices, const MeshSource* ordered = nullptr)
         {
             Submesh whole;
             whole.m_IndexCount = static_cast<u32>(indices.Num());
             whole.m_VertexCount = static_cast<u32>(vertices.Num());
             auto mesh = Ref<MeshSource>::Create(std::move(vertices), std::move(indices));
             mesh->AddSubmesh(whole);
+            if (ordered)
+            {
+                mesh->GetShadowIndices() = ordered->GetShadowIndices();
+                mesh->SetPreOptimized(true);
+            }
             mesh->Build();
             return mesh;
         }
@@ -1679,7 +1685,10 @@ namespace Kestrel::LiftVisuals
         TArray<Vertex> vertices(source.GetVertices());
         if (std::abs(nominal - height) >= 1e-4f)
             FitTowerVertices(vertices, nominal, height);
-        return RigidMesh(std::move(vertices), source.GetIndices());
+        // Fitting moves points and keeps those together that were, so the order of the triangles and the merged
+        // points of the shadow pass stay right. Finding them again took most of the time a new lift costs.
+        const bool ordered = (source.IsBuilt() || source.IsPreOptimized()) && source.HasShadowIndices();
+        return RigidMesh(std::move(vertices), source.GetIndices(), ordered ? &source : nullptr);
     }
 
     f32 GroundGrid::ColumnX(i32 column) const
