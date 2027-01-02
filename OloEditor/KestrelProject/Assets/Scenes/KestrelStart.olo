@@ -61,7 +61,9 @@ SnowSettings:
     TreeAlbedo: [0.90, 0.92, 0.94]
 # The strategy camera has no lens that gets wet: no flakes or streaks across the picture (#2204).
 # Nor do flakes climb the picture (#2308), at any tilt and however the camera moves; the wind carries them at 1.5 m/s at most (#2281).
-PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5, FallsDownTheScreen: true }
+# Snowflakes fall at about 1 m/s, rimed ones a third faster (Locatelli and Hobbs 1974). At the 6 m/s of before and 30 pictures a second one jumped past
+# its neighbours, so the eye lost it.
+PrecipitationSettings: { ScreenStreaksEnabled: false, LensImpactsEnabled: false, WindDriftLimit: 1.5, FallsDownTheScreen: true, SnowFallSpeed: 1.2, MotionStreaks: true }
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -804,6 +806,29 @@ Entities:
       Children:
         - 173000000000006
         - 173000000000008
+        - 270102000000001
+        - 270102000000002
+        - 270102000000003
+        - 270102000000004
+        - 270102000000005
+        - 270102000000006
+        - 270102000000007
+        - 270102000000008
+        - 270102000000009
+        - 270102000000010
+        - 270102000000011
+        - 270102000000012
+        - 270102000000013
+        - 270102000000014
+        - 270102000000015
+        - 270102000000016
+        - 270102000000017
+        - 270102000000018
+        - 270102000000019
+        - 270102000000020
+        - 270102000000021
+        - 270102000000022
+        - 270102000000023
         - 220900000000001
         - 220900000000002
         - 220900000000003
@@ -855,6 +880,389 @@ Entities:
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
+  - Entity: 270102000000001
+    TagComponent:
+      Tag: Build Card
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.075, 0.095, 0.88]
+  - Entity: 270102000000002
+    TagComponent:
+      Tag: Build Card Rule
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.075, 0.095, 0.88]
+  - Entity: 270102000000003
+    TagComponent:
+      Tag: Build Card Title
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000004
+    TagComponent:
+      Tag: Build Card Price
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000005
+    TagComponent:
+      Tag: Build Card Name 0
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000006
+    TagComponent:
+      Tag: Build Card Value 0
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000007
+    TagComponent:
+      Tag: Build Card Name 1
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000008
+    TagComponent:
+      Tag: Build Card Value 1
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000009
+    TagComponent:
+      Tag: Build Card Name 2
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000010
+    TagComponent:
+      Tag: Build Card Value 2
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000011
+    TagComponent:
+      Tag: Build Card Name 3
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000012
+    TagComponent:
+      Tag: Build Card Value 3
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000013
+    TagComponent:
+      Tag: Build Card Name 4
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000014
+    TagComponent:
+      Tag: Build Card Value 4
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000015
+    TagComponent:
+      Tag: Build Card Name 5
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000016
+    TagComponent:
+      Tag: Build Card Value 5
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000017
+    TagComponent:
+      Tag: Build Card Name 6
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000018
+    TagComponent:
+      Tag: Build Card Value 6
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000019
+    TagComponent:
+      Tag: Build Card Name 7
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000020
+    TagComponent:
+      Tag: Build Card Value 7
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000021
+    TagComponent:
+      Tag: Build Card Problem Icon
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UIImageComponent:
+      Color: [0.68, 0.12, 0.10, 1]
+      IconName: "problems"
+  - Entity: 270102000000022
+    TagComponent:
+      Tag: Build Card Problem
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270102000000023
+    TagComponent:
+      Tag: Build Card Hint
+    RelationshipComponent:
+      ParentHandle: 173000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [100000, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 1]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 0
   - Entity: 220900000000001
     TagComponent:
       Tag: Arrival Bus
@@ -10137,6 +10545,14 @@ Entities:
         - 228800000000294
         - 228800000000295
         - 228800000000297
+        - 270101000000000
+        - 270101000000001
+        - 270101000000002
+        - 270101000000004
+        - 270101000000010
+        - 270101000000011
+        - 270101000000012
+        - 270101000000014
         - 228800000000299
     UIRectTransformComponent:
       AnchorMin: [0, 0]
@@ -20434,6 +20850,210 @@ Entities:
       FontSize: 12
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 270101000000000
+    TagComponent:
+      Tag: Ticket Price 0 Name
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000001
+    TagComponent:
+      Tag: Ticket Price 0 Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000002
+    TagComponent:
+      Tag: Ticket Price 0 Fewer
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000003
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000003
+    TagComponent:
+      Tag: Ticket Price 0 Fewer Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 270101000000004
+    TagComponent:
+      Tag: Ticket Price 0 More
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000005
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000005
+    TagComponent:
+      Tag: Ticket Price 0 More Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 270101000000010
+    TagComponent:
+      Tag: Ticket Price 1 Name
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000011
+    TagComponent:
+      Tag: Ticket Price 1 Note
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 270101000000012
+    TagComponent:
+      Tag: Ticket Price 1 Fewer
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000013
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000013
+    TagComponent:
+      Tag: Ticket Price 1 Fewer Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000012
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
+  - Entity: 270101000000014
+    TagComponent:
+      Tag: Ticket Price 1 More
+    RelationshipComponent:
+      ParentHandle: 209500000000049
+      Children:
+        - 270101000000015
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 270101000000015
+    TagComponent:
+      Tag: Ticket Price 1 More Icon
+    RelationshipComponent:
+      ParentHandle: 270101000000014
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [10, 10]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 0]
+      IconName: ""
   - Entity: 228800000000301
     TagComponent:
       Tag: HUD Trend

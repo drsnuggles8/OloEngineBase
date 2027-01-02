@@ -108,7 +108,13 @@ namespace Kestrel::ValleyVisuals
     {
         // Null outside the start valley: then there is nothing to show.
         const Arrival::Valley* Valley = nullptr;
-        u64 GroundKey = ~0ull;
+        u64 GroundKey = ~0ull;  // of the ground the road and the village are laid on: GroundRead
+        u64 GroundSeen = ~0ull; // of all the mountain's, when that was last looked at
+        // The squares of the mountain, kGroundSquare metres wide, whose height was read for them.
+        static constexpr i32 kGroundSquares = 625;
+        static constexpr f32 kGroundSquare = 16.0f;
+        OloEngine::TArray<u8> GroundRead;
+        u32 TimesLaid = 0; // how often the road was laid
 
         Track Road;                     // its middle, from the valley's lower edge upwards
         f32 StopAlong = 0;              // where the coaches' part of it ends
@@ -142,9 +148,11 @@ namespace Kestrel::ValleyVisuals
             glm::vec3 At{ 0.0f };
             f32 Yaw = 0.0f;
             i32 Group = 0;
+            bool Free = true; // no building there, nor between there and the middle of the stop
         };
         OloEngine::TArray<Standing> Spots; // where people can stand there; the first WideSpots with room for skis
         i32 WideSpots = 0;
+        u64 SpotsKey = ~0ull;        // the construction revision whose buildings they are clear of (Standing::Free)
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
         std::vector<u64> Here;       // its scratch
         // Whether snow lies there, as the simulation has it: at the stop, in the village and along the road. What stands
@@ -181,6 +189,10 @@ namespace Kestrel::ValleyVisuals
             f32 Boards = 0.0f; // the duckboards at the windows
             std::array<f32, static_cast<sizet>(kAcross* kDeep)> Ground{};
             std::array<std::vector<std::pair<f64, u64>>, 2> Lines; // per window: from when it is whose turn, in order
+            // FitOffices: the places beside the lines that are not free, and how far apart people stand in the lines.
+            static constexpr i32 kBeside = 60;
+            std::array<std::array<bool, static_cast<sizet>(kBeside)>, 2> Taken{};
+            f32 Spacing = 1.0f;
         };
         std::map<u64, Office> Offices; // by the place where the simulation has people pay
         u64 OfficesKey = ~0ull;
@@ -198,7 +210,11 @@ namespace Kestrel::ValleyVisuals
         std::unordered_map<u64, Turn> Turns;       // by guest
         std::vector<std::pair<f64, u64>> Arriving; // GiveSpots' scratch
 
-        OloEngine::TArray<u64> Owners;
+        // What stands there is built in parts: the road in kRoadParts and its round places, the gallery with the stop, the
+        // village, and what drives, which no ground changes.
+        static constexpr u32 kRoadParts = 4, kPlacesPart = kRoadParts, kStopPart = kRoadParts + 1, kVillagePart = kRoadParts + 2, kMoversPart = kRoadParts + 3;
+        std::array<OloEngine::TArray<u64>, kMoversPart + 1> Owners;
+        u32 Part = 0;                               // the one that is built next, while not Built
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
 
@@ -227,8 +243,18 @@ namespace Kestrel::ValleyVisuals
     [[nodiscard]] f32 SurfaceRise(const World& world, glm::vec2 point, f32 rawHeight);
 
     // Appends where nobody waits, rests or has a lesson: the road with its banks, the turning circle and the yard as
-    // `valley` has laid them (null: by the line they follow), and every piste but its last metres at a station.
-    void CollectKeepOuts(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
+    // `valley` has laid them (null: by the line they follow), every building and village house, and every piste but its
+    // last metres at a station. Those go to `aprons`: people come together there, but no queue needs to lie across them.
+    void CollectKeepOuts(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out,
+                         OloEngine::TArray<LiftBoarding::KeepOut>* aprons = nullptr);
+    // Every building that stands, and every house of the village, as its box on the ground.
+    void CollectBuildings(const OloEngine::Scene& scene, const World& valley, OloEngine::TArray<LiftBoarding::Area>& out);
+    // Where people wait by themselves, which a queue keeps off: before the ticket offices' windows and at the coach stop.
+    void CollectForecourts(const World& valley, OloEngine::TArray<LiftBoarding::KeepOut>& out);
+    // Finds the ticket offices again when something was built: before FitOffices and CollectForecourts.
+    void ReadOffices(const OloEngine::Scene& scene, World& world);
+    // Gives nobody at a ticket office a place on any of `keepOut`, and no two the same one while there are others.
+    void FitOffices(World& world, std::span<const LiftBoarding::KeepOut> keepOut);
 
     // How somebody on the way in or out is drawn.
     enum class Look : u8
@@ -279,7 +305,8 @@ namespace Kestrel::ValleyVisuals
     // Whether snow is shown where it lies `depth` metres deep, and was shown before: from 5 cm on, and until less than 2 cm.
     [[nodiscard]] bool ShowsSnow(f32 depth, bool known, bool before);
     // Puts road, gallery, stop and village into the scene when they are not there.
-    void Build(OloEngine::Scene& scene, World& world);
+    // With `gradual` one part in each call where there is something already: what stands is replaced part by part.
+    void Build(OloEngine::Scene& scene, World& world, bool gradual = false);
     // Writes the coaches and sleds of this frame.
     void Draw(OloEngine::Scene& scene, World& world, std::span<const Coach> coaches, std::span<const Sled> sleds);
 

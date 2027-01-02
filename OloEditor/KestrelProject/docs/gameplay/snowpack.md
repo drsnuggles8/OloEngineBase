@@ -30,13 +30,16 @@ occupies pore space. A completely melted column drains and resets.
   pooling. Above Schmittenhöhe, local precipitation rises toward the
   Rudolfshütte estimate. The hour's sky is computed once. Its projection onto the local normal
   distinguishes aspect and steepness, with attenuation for clouds.
-- The solid fraction falls linearly from 1 at −1 °C to 0 at 2 °C. Above 1,400 m
+- The solid fraction falls linearly from 1 at 0 °C to 0 at 3 °C, as the observers of both stations
+  [recorded it](../validation/weather-history.md#simulated-against-measured-snow-depth), and the sky shows the same kind of
+  precipitation (`Climate::kAllSnowC`, `kAllRainC`). Above 1,400 m
   the provisional solid input rises by 5% per 100 m, capped at 50%. This models
   the tendency of exposed gauges to miss snow. [Maier et al.](https://hess.copernicus.org/articles/30/5901/2026/)
   motivate the direction. The coefficients are game tuning, not measured station
   corrections. This factor does not affect rain. Inputs are rounded to whole g/m². The
   adapter caps extreme content at 10,000 mm of precipitation in one hour.
-- Settling raises density and moves fresh water to the old layer. Air exchange,
+- Settling raises density and moves fresh water to the old layer. What settles on a crust buries it for good, so an
+  old crust never comes back to the surface as ice. Air exchange,
   incident sunlight, radiative loss and sensible heat from rain first change the
   thermal state, then melt snow or freeze retained liquid. Only the upper 40 mm
   of water equivalent supplies thermal inertia. Excess water drains. The
@@ -78,7 +81,11 @@ wear. All 1,600 tiles can split. A tile never coarsens. Each descent counts once
 
 Choose **Depth** or **Quality** on the left dock. Choose it again to close the
 map. The depth bands end at 10, 30, 60, 100 and 150 cm, with separate bare and
-deeper classes. Quality distinguishes bare, powder, packed, crud, ice, slush and
+deeper classes. **Quality** colours only the pistes and the tracks of surface lifts, by what the player can do there:
+good, needs grooming (loose new snow or bumps), icy, wet, too thin. The mountain beside them keeps its own look. Point
+at a piste and the label says how deep its snow is and why it is so (`Overlays::NeedAt`, `DescribeSnowAt`).
+
+Underneath, `Snow::Classify` distinguishes bare, powder, packed, crud, ice, slush and
 wet. Liquid takes precedence, enough fresh cover hides crust, and heavy wear
 can expose ice. Both maps have named patterns as well as colours. They refresh
 on the existing map poll. Neither a map nor its display thresholds open a run.
@@ -91,13 +98,13 @@ numbers are open under EXP-06 and EXP-14.
 
 Select a piste on the map or in **Built**. **Groom every night** in its panel switches between
 normal service and natural snow, the box under it gives it first priority, and the line beside it says what
-the last shift did and cost. Check **Quality** after
-the lifts close. A powder lane left natural can still turn to crud under traffic.
+the last shift did and cost. Look at **Quality** when
+the lifts open. A powder lane left natural can still turn to crud under traffic.
 
-At `LiftsClose` the planner reserves natural areas, then serves first priority
+At `LiftsOpen`, before the first guest, the planner reserves natural areas, then serves first priority
 and normal routes in construction order. Open, unblocked trails share the
 same ground. Each covers its authored width, around the outside of bends too.
-Only dry snow can be packed. Crews break crust, raise the minimum
+Moist snow is packed like dry snow. Slush is left alone, and the panel says so. Crews break crust, raise the minimum
 density to 320 kg/m³ and clear wear. Total water stays constant. A shift lasts
 up to eight hours or until reopening. One crew is included and each open
 depot adds one from the roller era. Research upgrades the fleet together.
@@ -135,6 +142,15 @@ water or a crew starts a pass. Inspect the Snowmaking and Grooming accounts.
 publishes each service's status, wet bulb, water in litres, work and cost.
 The [save](../validation/save-and-resume.md) and [digest](../validation/deterministic-core.md)
 include orders and reports. The hourly collector has no independent timer.
+
+## The tracks of surface lifts
+
+Riders of a rope tow or a T-bar go up in a packed track under the rope (`Snow::TreadTracks`). Every surface lift has one
+from the hour it runs: its operator treads it, at no cost and without the night crews. 3 cm of new snow in the night
+bury it until the lifts open again. With under 3 cm of packed snow at its thinnest place it has no track. The lift keeps
+running then and its panel warns about it (the owner's decision of 2027-01-01). The width is `TrackWidthMetres` of the
+[LiftType](../validation/content-definitions.md): 1.5 m for one rider and 2.0 m for two side by side, after the Austrian
+ministry's drag lift guideline of 1999 (Schleppliftrichtlinien).
 
 ## Runs need snow
 

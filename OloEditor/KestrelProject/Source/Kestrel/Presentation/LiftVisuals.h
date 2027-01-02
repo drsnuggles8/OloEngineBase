@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace OloEngine
 {
@@ -31,6 +32,9 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kStrapTop = 0.16f;
     inline constexpr f32 kStrapEnd = 0.33f;
     inline constexpr f32 kHandleDrop = 0.42f;
+
+    // Metres between the rope going up and the one coming back, in the machine's model.
+    [[nodiscard]] f32 GaugeOf(const Lifts::Machine& machine);
 
     // A chair hangs by its weight, turned about the grip with its seat to the front: radians,
     // empty (13 degrees, the models' surfaces weighed) and with somebody in it (6).
@@ -197,6 +201,7 @@ namespace Kestrel::LiftVisuals
         f32 Yaw = 0.0f;                      // the line's heading
         u64 GroundRevision = ~0ull;          // the construction site's when Stations were read
         f32 GroundBehind = 0.0f;             // metres behind the valley station they were read
+        u32 GroundNearby = 0;                // and under how many of Bottom.Nearby
         u64 QueueKey = 0;                    // World's when the queue was laid, 0 before it is
         LiftBoarding::Valley Bottom;
         LiftBoarding::Summit Top;
@@ -258,11 +263,26 @@ namespace Kestrel::LiftVisuals
         // far ahead of its own time each queue's departures are worked out.
         const std::unordered_map<u64, OloEngine::TArray<LiftBoarding::Joiner>>* Joining = nullptr;
         f64 ForecastSeconds = kForecastSeconds;
-        // Roads and pistes, which no queue stands on, set before Present, and a key of all of them.
+        // Roads, buildings and pistes, which no queue stands on, the last metres of the pistes, which it keeps off where it
+        // can, and the buildings again, which the ways to it go round: set before Present, with a key of all of them.
         std::span<const LiftBoarding::KeepOut> KeepOut;
+        std::span<const LiftBoarding::KeepOut> Aprons;
+        std::span<const LiftBoarding::Area> Buildings;
         u64 KeepOutKey = 0;
-        u64 QueueKey = 0;             // of those and every lift drawn: where the queues are laid goes by it
-        OloEngine::TArray<u64> Drawn; // the lifts with a layout, in the order they were built
+        u64 QueueKey = 0; // of those and every lift drawn, when the queues were laid: where they are goes by it
+        // Set before Present: that what was built may take some pictures to show in the queues. Laying one takes milliseconds,
+        // so each picture lays a part of those that change, and until the last one has its place all stay where they are.
+        bool Gradual = false;
+        bool Laying = false; // that is going on
+        u64 QueueWanted = 0; // the key they are laid for
+        struct LaidQueue
+        {
+            u64 FitKey = 0, WaitKey = 0;
+            LiftBoarding::Valley Fit, Whole; // without and with the groups nearby
+        };
+        std::unordered_map<u64, LaidQueue> Laid; // what every lift's came to, to be laid again only where something changed
+        u32 Fits = 0, Waits = 0;                 // how many queues, and groups near their ends, were laid in all
+        OloEngine::TArray<u64> Drawn;            // the lifts with a layout, in the order they were built
         OloEngine::TArray<Attendant> Attendants;
         OloEngine::TArray<SymbolSlot> SymbolCandidates;
         OloEngine::TArray<SymbolSlot> PlacedSymbols; // on screen this frame
@@ -285,6 +305,13 @@ namespace Kestrel::LiftVisuals
     [[nodiscard]] glm::mat4 SupportFrame(const LiftLine::Layout& layout, const LiftLine::Support& support);
     void FitTowerVertices(OloEngine::TArray<OloEngine::Vertex>& vertices, f32 nominal, f32 height);
     [[nodiscard]] OloEngine::Ref<OloEngine::MeshSource> BuildFittedTowerMesh(const OloEngine::MeshSource& source, f32 nominal, f32 height);
+
+    // Where the queue of every lift in World::Drawn stands, in that order, with these places to keep off: what Present
+    // lays, and what it would lay if something else were built (the preview of a ski school's meadow).
+    // `added` is the one building that is not there yet: a queue it does not touch stays as it is laid.
+    [[nodiscard]] std::vector<LiftBoarding::Valley> PlanQueues(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                                               std::span<const LiftBoarding::Area> buildings,
+                                                               const LiftBoarding::Area* added = nullptr);
 
     // The same CPU path is used by the headless contract tests. loadModels
     // controls only asset and GPU access, never the pose or simulation.

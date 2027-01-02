@@ -50,6 +50,7 @@ that has some: there [the snow passes over](#between-the-tiles).
 | Wet | Liquid share of the column |
 | Ice | Refrozen crust with little new snow on it, or a lane worn to its bed |
 | Tracks | Wear, strongest inside runs |
+| Lift tracks | The track of a running surface lift, two ski grooves for each rider |
 | Comb lines | Old snow packed past 295 to 318 kg/m³ with little wear, only in a run whose last night shift worked cells |
 | Wind crests | Snow carried out of the sector in the last 72 hours |
 | Snow in the trees | Fresh mass, so it settles, blows out and melts with the column. A thaw drops it sooner. In lasting cold a trace stays |

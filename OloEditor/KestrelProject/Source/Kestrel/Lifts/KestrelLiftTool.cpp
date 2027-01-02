@@ -21,9 +21,11 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
+#include <tuple>
 
 namespace Kestrel::LiftTool
 {
@@ -64,6 +66,11 @@ namespace Kestrel::LiftTool
             edit.Line.Capacity = static_cast<u32>(std::clamp(carriers * machine.CarrierCapacity, 1.0, static_cast<f64>(std::numeric_limits<u32>::max())));
             edit.Line.ConstructionObject = record;
             PisteNetwork::AssignLiftLineIds(PisteNetwork::Find(scene), edit);
+            // The pistes of a lift that was demolished here belong to this one now.
+            if (const auto end = PisteNetwork::FreeEndAt(scene, edit.Bottom.Position))
+                edit.Bottom.Key = edit.Line.From = end;
+            if (const auto end = PisteNetwork::FreeEndAt(scene, edit.Top.Position))
+                edit.Top.Key = edit.Line.To = end;
             // An operated lift keeps its ID after its segment is removed: the new
             // segment takes an ID no lift has either (a lift's ID is its segment's).
             if (const auto* lifts = Lifts::Find(scene); lifts && !lifts->Operated.IsEmpty() && lifts->Operated.Last().Id >= edit.Line.Key)
@@ -75,6 +82,69 @@ namespace Kestrel::LiftTool
         u32 Metres(f64 value)
         {
             return static_cast<u32>(std::clamp(std::llround(value), 0ll, static_cast<long long>(std::numeric_limits<u32>::max())));
+        }
+
+        // How much farther aside than it must the tool looks for a place the ground allows.
+        constexpr f64 kMostAside = 12.0;
+
+        // A lift's place beside another one: metres aside of it, and how much farther up the line than that lift's
+        // its bottom and its top station stand.
+        struct BesidePlace
+        {
+            f64 Aside = 0.0;
+            f64 Bottom = 0.0;
+            f64 Top = 0.0;
+
+            [[nodiscard]] glm::dvec2 BottomAt(const LiftLine::Layout& line, glm::dvec2 aside) const
+            {
+                return line.Bottom + aside * Aside + line.Direction() * Bottom;
+            }
+            [[nodiscard]] glm::dvec2 TopAt(const LiftLine::Layout& line, glm::dvec2 aside) const
+            {
+                return line.Top + aside * Aside + line.Direction() * Top;
+            }
+        };
+
+        // The nearest place beside a lift, from `least` metres aside on, at which a line of this type can be built:
+        // station beside station first, then with one of them or both farther up or down the line, as twin lifts are
+        // where the ground beside the old station does not take one. Station beside station at `least` when there is
+        // none, so that the player sees why. The answer holds until something is built, unless it was no matter of the place.
+        BesidePlace BesideOn(const Scene& scene, const KestrelConstructionComponent& site, ContentRef type, f32 halfWidth, u64 lift,
+                             const LiftLine::Layout& line, glm::dvec2 aside, f64 least, bool right)
+        {
+            struct Known
+            {
+                const Scene* World = nullptr;
+                u64 Stamp = 0;
+                std::map<std::tuple<u64, u64, bool>, BesidePlace> Places;
+            };
+            static Known s_Known; // one build tool per process, as for its preview
+            if (s_Known.World != &scene || s_Known.Stamp != site.EffectStamp)
+                s_Known = { &scene, site.EffectStamp, {} };
+            const std::tuple key{ type.Value, lift, right };
+            if (const auto found = s_Known.Places.find(key); found != s_Known.Places.end())
+                return found->second;
+            const auto find = [&]() -> std::optional<BesidePlace>
+            {
+                constexpr std::array<glm::dvec2, 13> kShifts{ { { 0, 0 }, { 10, 0 }, { 0, -10 }, { 10, -10 }, { -10, 0 }, { 0, 10 }, { -10, 10 }, { 20, 0 }, { 0, -20 }, { 20, -20 }, { -20, 0 }, { 0, 20 }, { 32, -32 } } };
+                for (const glm::dvec2 shift : kShifts)
+                {
+                    for (f64 metres = least; metres <= least + kMostAside; metres += 1.0)
+                    {
+                        const BesidePlace place{ metres, shift.x, shift.y };
+                        const std::array points{ glm::vec2(place.BottomAt(line, aside)), glm::vec2(place.TopAt(line, aside)) };
+                        const auto quote = Construction::QuotePlacement(scene, Construction::ShapeAt(Construction::Kind::Lift, type, 0, points, halfWidth, 0.0f));
+                        if (quote.Verdict.Accepted || quote.LiftRefusal == LiftLine::Refusal::Cost)
+                            return place;
+                        // It is no matter of the place: this lift is not researched yet, or last month is being closed.
+                        if (quote.LiftRefusal == LiftLine::Refusal::None)
+                            return std::nullopt;
+                    }
+                }
+                return BesidePlace{ least };
+            };
+            const auto place = find();
+            return place ? s_Known.Places.emplace(key, *place).first->second : BesidePlace{ least };
         }
     } // namespace
 
@@ -190,6 +260,92 @@ namespace Kestrel::LiftTool
             }
         }
         return std::nullopt;
+    }
+
+    std::optional<StationSnap> SnapStation(const Scene& scene, ContentRef type, glm::vec2 cursor, std::optional<glm::vec2> bottom)
+    {
+        // A station is as big as a house: this close the player means the place beside the other one.
+        constexpr f32 kToEnd = 18.0f, kToBottom = 15.0f, kToTop = 30.0f, kToLine = 12.0f;
+        constexpr f32 kFarthest = 34.0f; // from the place right beside a lift to the one the ground allows
+        const auto* site = Construction::Find(scene);
+        const auto* network = PisteNetwork::Find(scene);
+        const auto* definition = TypeOf(scene, type);
+        const auto geometry = definition ? LiftLine::GeometryOf(*definition) : std::nullopt;
+        const auto content = Content::ForScene(scene);
+        if (!site || !geometry || !content)
+            return std::nullopt;
+
+        std::optional<StationSnap> best;
+        f32 nearest = std::numeric_limits<f32>::max();
+        const auto offer = [&](const StationSnap& snap, f32 reach)
+        {
+            const f32 distance = glm::length(snap.At - cursor);
+            if (distance > reach || distance >= nearest)
+                return;
+            nearest = distance;
+            best = snap;
+        };
+        if (network)
+        {
+            for (const Construction::Record& row : site->Records)
+            {
+                if (!row.Present || !row.Trail.Piste)
+                    continue;
+                // A bottom station takes the end of a piste, a top station the start of one.
+                const PisteNetwork::Id end = bottom ? row.Trail.From : row.Trail.To;
+                const auto node = end ? network->GetNodes().find(end) : network->GetNodes().end();
+                if (node != network->GetNodes().end() && node->second.ConstructionObject == 0)
+                    offer({ glm::vec2(glm::dvec2(node->second.Position.X, node->second.Position.Z) / 100.0) }, kToEnd);
+            }
+        }
+        if (best)
+            return best;
+
+        const f32 halfWidth = static_cast<f32>(geometry->CorridorHalfWidth);
+        for (const Construction::Record& row : site->Records)
+        {
+            if (!row.Present || row.Kind != Construction::Kind::Lift)
+                continue;
+            const auto line = Construction::LiftLineOf(scene, row.Id);
+            const auto* other = content->Find(row.Definition.ToView());
+            const auto otherType = other ? LiftLine::GeometryOf(*other) : std::nullopt;
+            if (!line || !otherType || line->Horizontal < 1.0)
+                continue;
+            const glm::dvec2 up = line->Direction(), right(-up.y, up.x);
+            // Far from both of its stations and its line there is nothing to read the ground for.
+            if (LiftLine::DistanceToLine(*line, glm::dvec2(cursor)) > 90.0)
+                continue;
+            for (const bool onRight : { true, false })
+            {
+                const glm::dvec2 aside = onRight ? right : -right;
+                const f64 least = LiftLine::LeastSideBySide(*geometry, halfWidth, { &*line, &*otherType, row.Shape.HalfWidth }, onRight);
+                if (least <= 0.0)
+                    continue;
+                const auto place = glm::length(bottom ? glm::dvec2(*bottom) - line->Bottom : glm::dvec2(cursor) - line->Bottom - aside * least) > kToBottom + kFarthest
+                                       ? std::optional<BesidePlace>{}
+                                       : BesideOn(scene, *site, type, halfWidth, row.Id, *line, aside, least, onRight);
+                if (!place)
+                    continue;
+                if (bottom)
+                {
+                    // The bottom station stands beside this lift's: the top one belongs beside its top, or on the way there.
+                    const glm::dvec2 from = glm::dvec2(*bottom) - line->Bottom;
+                    const f64 away = glm::dot(from, aside);
+                    const bool there = glm::length(glm::dvec2(*bottom) - place->BottomAt(*line, aside)) < 0.5;
+                    if (!there && (std::abs(glm::dot(from, up)) > 0.5 || away < least - 0.05 || away > least + kMostAside + 0.05))
+                        continue;
+                    const StationSnap top{ glm::vec2(there ? place->TopAt(*line, aside) : line->Top + aside * away), row.Id };
+                    const f64 along = glm::dot(glm::dvec2(cursor - *bottom), up);
+                    offer(top, kToTop);
+                    if (!best && along > 20.0)
+                        offer({ *bottom + glm::vec2(up * along), row.Id }, kToLine);
+                    continue;
+                }
+                const glm::vec2 at(place->BottomAt(*line, aside));
+                offer({ at, row.Id, glm::vec2(place->TopAt(*line, aside)) }, kToBottom + static_cast<f32>(glm::length(glm::dvec2(at) - line->Bottom - aside * least)));
+            }
+        }
+        return best;
     }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -314,6 +470,25 @@ namespace Kestrel::LiftTool
             return nullptr;
         }
 
+        // SnapStation for the script, with the ground's height where it snapped to. False: the pointer is free.
+        bool GetLiftSnap(u64 type, i32 hasBottom, f32 bottomX, f32 bottomZ, glm::vec3* at, glm::vec3* top, i32* hasTop, u64* beside)
+        {
+            *hasTop = 0;
+            *beside = 0;
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            const auto snap = scene ? SnapStation(*scene, ContentRef{ type }, { at->x, at->z }, hasBottom ? std::optional(glm::vec2(bottomX, bottomZ)) : std::nullopt) : std::nullopt;
+            if (!snap)
+                return false;
+            *at = { snap->At.x, Construction::GroundHeight(*scene, snap->At).value_or(at->y), snap->At.y };
+            *beside = snap->Beside;
+            if (snap->Top)
+            {
+                *top = { snap->Top->x, Construction::GroundHeight(*scene, *snap->Top).value_or(at->y), snap->Top->y };
+                *hasTop = 1;
+            }
+            return true;
+        }
+
         // About how many guests a day a lift of this type and length keeps moving without a
         // long queue (Guests::GuestsADay), for the build menu; 0 for an unknown type.
         i32 GetLiftGuestsADay(u64 type, f32 lengthMetres)
@@ -370,6 +545,7 @@ namespace Kestrel::LiftTool
                                                             { return Apply(scene, command); });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftQuote", reinterpret_cast<const void*>(&GetLiftQuote));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftSnap", reinterpret_cast<const void*>(&GetLiftSnap));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftGuestsADay", reinterpret_cast<const void*>(&GetLiftGuestsADay));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftWindDays", reinterpret_cast<const void*>(&GetLiftWindDays));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetLiftPreviewSupport", reinterpret_cast<const void*>(&GetLiftPreviewSupport));

@@ -59,6 +59,7 @@ namespace Kestrel
 
         private Entity m_Terrain;
         private readonly PadOutline m_Pad = new PadOutline();
+        private readonly SchoolMeadow m_Meadow = new SchoolMeadow();
         private UIPanelComponent m_Readout;
         private UITextComponent m_Status;
         private int m_StyledVersion = -1;
@@ -147,10 +148,8 @@ namespace Kestrel
                     Track(ConstructionCommands.Extend(id), "Hut extended", id);
                     break;
                 case "Undo":
-                    Track(ConstructionCommands.Undo(id), "Construction undone", id);
-                    break;
                 case "Demolish":
-                    Track(ConstructionCommands.Demolish(id), "Construction demolished", id);
+                    TakeAway(action == "Undo", id);
                     break;
                 case "Edit":
                     if (!m_Trail.Edit(id))
@@ -168,6 +167,33 @@ namespace Kestrel
                     m_Hud?.Notice("Drag a point to move it, or click the piste to add one. Click Change to keep it.");
                     break;
             }
+        }
+
+        private ulong m_AskedAway;
+        private ulong m_AskedAwayVersion;
+
+        // Nothing that only touches a building, a lift or a piste stops it from being taken away. The player
+        // is asked once, and only where more goes with it: open pistes that lose their last way up.
+        // Undo without an ID takes the newest step back, as Ctrl+Z does.
+        private void TakeAway(bool undo, ulong id)
+        {
+            ulong target = InternalCalls.Construction_GetDeparture(id, undo ? 1u : 0u, out uint closing, out uint waits);
+            InternalCalls.Construction_GetOperation(target, out _, out _, out uint state, out _);
+            if (closing > 0 && (m_AskedAway != target || m_AskedAwayVersion != m_Construction.BuiltVersion))
+            {
+                m_AskedAway = target;
+                m_AskedAwayVersion = m_Construction.BuiltVersion;
+                m_Hud?.Notice((closing == 1 ? "One open piste has no other way up. It stays and closes." : $"{closing} open pistes have no other way up. They stay and close.")
+                              + (undo ? " Undo it again to go on." : " Click Demolish again to go on."));
+                return;
+            }
+            m_AskedAway = 0;
+            if (undo)
+                Track(ConstructionCommands.Undo(id), state == InfoPanel.Leaving ? "The piste stays" : "Construction undone", id);
+            else
+                Track(ConstructionCommands.Demolish(id), waits != 0 ? "The piste is closed. It goes when the last people on it are down." : "Construction demolished", id);
+            if (waits != 0 && m_Request.State != BuildRequestState.Refused)
+                m_Hud?.Notice("The piste closes now. It goes by itself when the last people on it are down.");
         }
 
         internal void SelectTrail()
@@ -295,6 +321,16 @@ namespace Kestrel
             }
         }
 
+        /// <summary>For a visual evidence stage: a building being planned so many metres from where guests arrive.</summary>
+        internal void PlanBuildingFromBase(string type, Vector2 from)
+        {
+            Vector3 origin = ConstructionCommands.WorldOrigin;
+            var above = new Vector3(m_Base.X + from.X - origin.X, GroundTop, m_Base.Y + from.Y - origin.Z);
+            float height = TryTerrainRay(above, s_Down, GroundTop - GroundBottom, out RaycastHit hit) ? hit.Position.Y : 0;
+            if (SelectBuilding(type))
+                m_PointAt = new Vector3(above.X + origin.X, height + origin.Y, above.Z + origin.Z);
+        }
+
         /// <summary>For a visual evidence stage: a building being planned at an absolute place.</summary>
         internal void PlanBuilding(string type, Vector3 at, float distance)
         {
@@ -343,6 +379,8 @@ namespace Kestrel
             ViewFrom(m_Valley ? OpeningDistance : 600);
             m_Readout = FindEntityByName("Build Readout")?.GetComponent<UIPanelComponent>();
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
+            m_Card = new BuildCard(FindEntityByName, m_Visibility);
+            m_Card.HideAtStart();
             m_Arrival.Find(FindEntityByName);
             m_TrailSign.Find(FindEntityByName);
             ApplyStyle();
@@ -403,6 +441,7 @@ namespace Kestrel
             KestrelChrome.Strong(m_Status);
             if (KestrelChrome.HasForm && m_Status != null)
                 m_Status.Color = KestrelChrome.Paint(UiPart.Station, UiPaint.Title).Ink;
+            m_Card.ApplyStyle();
             m_LaidReadout = default;
             LayReadout();
             m_TrailSign.ApplyStyle();
@@ -411,9 +450,24 @@ namespace Kestrel
         private (string Line, float Growth, int Layout) m_LaidReadout;
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
 
+        private BuildCard m_Card;
+        // What is known of the building under the pointer in this frame, or null while there is only something to say.
+        private BuildFacts m_Facts;
+
         // A tool's last line says what to do next; what stands before it is for the tooltip.
         private void ShowLine(string detail)
         {
+            if (m_Facts != null)
+            {
+                m_Line = "";
+                m_LineInfo = "";
+                m_Visibility.SetShown(m_Readout?.Entity, false);
+                m_Visibility.SetShown(m_Status?.Entity, false);
+                m_Card.Show(m_Facts);
+                m_LaidReadout = default;
+                return;
+            }
+            m_Card.Hide();
             int cut = detail.LastIndexOf('\n');
             m_LineInfo = cut < 0 ? "" : detail.Substring(0, cut);
             string line = cut < 0 ? detail : detail.Substring(cut + 1);
@@ -456,7 +510,8 @@ namespace Kestrel
             IsPointerOverReadout(cursor, viewport) || m_TrailSign.Contains(cursor, viewport);
 
         private bool IsPointerOverReadout(Vector2 cursor, Vector2 viewport) =>
-            m_Line.Length > 0 && CanvasRect.Contains(m_Readout?.Entity, cursor, viewport, KestrelStyle.CanvasSize);
+            m_Card?.IsShown == true ? CanvasRect.Contains(m_Card.Panel, cursor, viewport, KestrelStyle.CanvasSize)
+                                    : m_Line.Length > 0 && CanvasRect.Contains(m_Readout?.Entity, cursor, viewport, KestrelStyle.CanvasSize);
 
         /// <summary>What the line leaves out while the pointer is on it: the numbers and the tool's keys.</summary>
         internal string LineTooltip(Vector2 cursor, Vector2 viewport)
@@ -489,7 +544,7 @@ namespace Kestrel
             if (InternalCalls.Names_GetUndo(selected) is ulong renamed && renamed != 0)
                 Track(GivenNames.Undo(renamed), "Old name restored", renamed);
             else
-                Track(ConstructionCommands.Undo(selected), "Construction undone", selected);
+                TakeAway(true, selected);
         }
 
         internal void RedoStep()
@@ -548,6 +603,7 @@ namespace Kestrel
             UpdateToolAndHistory(overViewport && !naming, dt);
 
             m_ClickRefused = false;
+            m_Facts = null;
             string detail = "";
             // A field of the HUD takes the keys; the name of the piste being drawn is the tool's own.
             bool toolKeys = overViewport && !HudKeyboard.IsTaken;
@@ -601,7 +657,13 @@ namespace Kestrel
             else if (m_Catalog.Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
-                HideGhost();
+            {
+                ulong selected = m_Hud?.SelectedBuildingId ?? 0;
+                bool school = selected != 0 && m_Construction.SkiSchool.Has(selected);
+                HideGhost(meadow: !school);
+                if (school)
+                    m_Meadow.ShowOf(selected, m_Construction.BuildingVersion, ConstructionCommands.WorldOrigin);
+            }
 
             ShowTrailSign();
             if (m_Trail.Active && !m_Trail.Naming && m_Trail.EditRefusal == null && m_Trail.Count >= 2 && !m_Trail.CanBuild)
@@ -886,20 +948,24 @@ namespace Kestrel
             if (!shown && m_Pad.Boxes == 0)
                 m_Pad.ShowBox(new Vector3(absoluteBase.X - worldOrigin.X, absoluteBase.Y - worldOrigin.Y, absoluteBase.Z - worldOrigin.Z),
                               new Vector2(definition.Size.X, definition.Size.Z), m_BuildingHeading, outlineColor);
-            string build = $"Click to build the {definition.Name.ToLowerInvariant()} for {KestrelMoney.FormatMoney(quote.Cost)}" +
-                           (quote.Earthworks > 0 ? $", {KestrelMoney.FormatMoney(quote.Earthworks)} of it for levelling the ground" : "");
-            const string Turn = "R / Shift+R to turn";
+            var facts = new BuildFacts { Title = definition.Name, Refusal = refusal, Price = quote.Cost > 0 ? KestrelMoney.FormatMoney(quote.Cost) : "" };
+            if (quote.Earthworks > 0)
+                facts.Add("Levelling", $"{KestrelMoney.FormatMoney(quote.Earthworks)} of the price");
             bool servesFood = BuildingService.ServesFood(definition.Id);
-            string site = servesFood || definition.Id == SkiSchoolView.Building ? BuildingService.SiteHint(FoodStop.At(absoluteHit)) : null;
             if (servesFood && refusal == null)
+                SpotAt(absoluteBase, m_BuildingHeading).AddTo(facts);
+            if (servesFood || definition.Id == SkiSchoolView.Building)
+                facts.Add("Way here", BuildingService.SiteHint(FoodStop.At(absoluteHit)));
+            if (definition.Id == SkiSchoolView.Building && refusal == null)
             {
-                // The spot stands beside the price; the walk there goes to the tooltip, unless nobody comes by.
-                FoodSpot spot = SpotAt(absoluteBase, m_BuildingHeading);
-                if (spot.Known)
-                    return spot.Passes > 0 ? $"{site}\n{build}   ·   {spot.Summary()}   ·   {Turn}" : $"{build}   ·   {spot.Summary()}   ·   {site}   ·   {Turn}";
+                // Its pupils need open snow nearby (the owner, 1 January 2027).
+                facts.Add("Lessons", m_Meadow.ShowFor(definition, absoluteBase, m_BuildingHeading, m_Construction.BuildingVersion, worldOrigin));
             }
-            build += $"   ·   {Turn}";
-            return refusal != null ? $"{definition.Name}\n{refusal}" : string.IsNullOrEmpty(site) ? build : $"{build}   ·   {site}";
+            else
+                m_Meadow.Hide();
+            facts.Hint = refusal == null ? "Click to build it.   R or Shift+R turns it." : "R or Shift+R turns it.";
+            m_Facts = facts;
+            return refusal ?? facts.Hint;
         }
 
         // The spot under the pointer, looked at again every two metres and twice a second: the horizon and the trees
@@ -934,6 +1000,9 @@ namespace Kestrel
             bool shift = Input.IsKeyDown(KeyCode.LeftShift) || Input.IsKeyDown(KeyCode.RightShift);
             string status = m_Lifts.Update(hit, worldOrigin, confirm, shift, m_Request.IsPending, out CommandReceipt? receipt, out string completion);
             m_ClickRefused = !hit.HasValue || m_Lifts.ClickRefused;
+            m_Facts = m_Lifts.Facts;
+            if (nobody)
+                m_Facts?.Add("Guests", "Nobody walks here from the coach. Start the first lift where they can.");
             if (receipt.HasValue)
                 Track(receipt.Value, nobody && !placing ? $"{completion}   ·   {note}" : completion);
             if (nobody && placing)
@@ -997,8 +1066,10 @@ namespace Kestrel
                 m_BuildingHeading = 0.0f;
         }
 
-        private void HideGhost()
+        private void HideGhost(bool meadow = true)
         {
+            if (meadow)
+                m_Meadow.Hide();
             InternalCalls.BuildPreview_HideBuilding();
             m_Pad.Hide();
         }

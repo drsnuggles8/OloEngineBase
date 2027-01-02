@@ -48,6 +48,14 @@ A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader ad
   notices that the map was replaced.
 - **Read the run map's lateral distance with `oloSnowRunLateral`.** Hardware filtering places a sample
   to 1/256 of a texel, two centimetres here, and tears comb lines of 4.5 cm.
+- **Read the way people ski with `oloSnowRunTravel`.** The gradient of the lateral distance is constant between four
+  texels, so a direction taken straight from it jumps every 4.9 m where a run bends, and is meaningless between two runs.
+  Each jump cut the ski tracks along a straight line.
+- **The line half way between two runs is no run's edge.** There the lateral distance jumps from one run to the other and
+  filtering invents a place in between. The length of its gradient tells: 1 on a run, far from 1 on that line.
+  `oloSnowRunTrust` and `SnowSurfaceMap::SampleRun` fade the bank and the bend by it.
+- **A lift's track is a run with 2 added to its seed** (`Run::Trodden`). It looks firm whatever its cells say, since a
+  cell is thirty times as wide as the track.
 - **Never turn a relief by a direction that changes across the ground.** It smears far from the origin.
   Cross-fade two fixed directions, as the tracks do, and let each direction read the tile from its own
   place: a place that belongs to the first or second of the pair jumps where the pair moves on.

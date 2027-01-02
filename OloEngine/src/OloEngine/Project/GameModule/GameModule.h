@@ -211,6 +211,12 @@ namespace OloEngine
         // compared only if the module's digest has not changed since either.
         void SetSaveVersion(u32 version, u32 oldest = 0);
 
+        // The fingerprint (ContentFingerprint::ToString) of older content whose saves the
+        // module still loads, onto the content it has now. A save pinned to any other
+        // content is refused. Name one only when every ID it had is still there and means
+        // the same.
+        void AddLoadedContent(std::string fingerprint);
+
         // Initialize authoritative inputs after the scene has been loaded and its
         // transforms propagated, before runtime script callbacks.
         void SetWorldStart(GameWorldStartFn start);
@@ -350,6 +356,12 @@ namespace OloEngine
             return version >= m_OldestSaveVersion && version <= m_SaveVersion;
         }
 
+        // The older content whose saves it loads (AddLoadedContent).
+        [[nodiscard]] std::span<const std::string> GetLoadedContent() const
+        {
+            return m_LoadedContent;
+        }
+
         [[nodiscard]] const GameFixtureHooks& GetFixtureHooks() const
         {
             return m_FixtureHooks;
@@ -408,6 +420,7 @@ namespace OloEngine
         GameStateDigestFn m_StateDigest;
         u32 m_SaveVersion = 1;
         u32 m_OldestSaveVersion = 1;
+        std::vector<std::string> m_LoadedContent;
         bool m_SaveVersionSet = false;
         GameWorldStartFn m_WorldStart = nullptr;
         GameWorldRebaseFn m_WorldRebase = nullptr;

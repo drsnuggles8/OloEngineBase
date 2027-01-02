@@ -66,8 +66,8 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            static_assert(StateDigest::kVersion == 35, "a new digest version: bring this definition up to it, then this line");
-            hasher.WriteU32(35); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169); 29: the guests' coaches (#2209); 31: guests' breaks and word of mouth (#2293); 32: seats in restaurants and huts (#2318); 33: a lift's speed in wind and when its riders got on (#1864); 34: a guest's strength (#2358); 35: a hut's extension, each kitchen's meals and the stops guests came to (#2318)
+            static_assert(StateDigest::kVersion == 36, "a new digest version: bring this definition up to it, then this line");
+            hasher.WriteU32(36); // 16, 17: snowpack (#1737); 18: guest experience (#1746); 19: a lift's supports (#1741); 20: trail authoring (#1742); 21: economy (#1751); 22: operator contracts (#1750); 23: snow operations (#1738); 24: market size and business days (#1866); 25: boarding by the second (#2191); 26: patrol (#1857), reputation (#1860) and ski school (#1859); 27: level pads (#2157); 28: each run's snow (#2169); 29: the guests' coaches (#2209); 31: guests' breaks and word of mouth (#2293); 32: seats in restaurants and huts (#2318); 33: a lift's speed in wind and when its riders got on (#1864); 34: a guest's strength (#2358); 35: a hut's extension, each kitchen's meals and the stops guests came to (#2318); 36: pistes on their way out and ground that stays after its building
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -322,7 +322,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v35@f58eaf2ff11b031b:a073f944dbb19f73");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v36@85833bf3ec37fc28:e5169f0ca8d9104b");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

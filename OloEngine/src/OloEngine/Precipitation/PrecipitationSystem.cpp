@@ -37,7 +37,7 @@ namespace OloEngine
     {
         GPUSimParams p = {};
         p.DeltaTime = deltaTime;
-        p.Gravity = glm::vec3(0.0f, -9.81f * settings.GravityScale, 0.0f);
+        p.Gravity = glm::vec3(0.0f, -PrecipitationEmitter::Pull(settings), 0.0f);
         p.DragCoefficient = settings.DragCoefficient;
         p.EnableGravity = 1;
         p.EnableDrag = 1;
@@ -295,6 +295,8 @@ namespace OloEngine
         }
 
         f32 deltaTime = static_cast<f32>(dt);
+        if (!settings.MotionStreaks)
+            s_Data.m_StreakSeconds = 0.0f; // also while it stands: in a pause nothing below is reached
         if (standing)
         {
             Stand(settings, view, windDir, windSpeed, deltaTime);
@@ -315,6 +317,7 @@ namespace OloEngine
             return params;
         };
         s_Data.m_AccumulatedTime += deltaTime;
+        s_Data.m_StreakSeconds = settings.MotionStreaks ? deltaTime : 0.0f;
 
         if (!settings.Enabled)
         {
@@ -607,10 +610,10 @@ namespace OloEngine
         }();
 
         // Render near-field particles (detailed, closer)
-        ParticleBatchRenderer::RenderGPUBillboards(*s_Data.m_NearFieldSystem, tex);
+        ParticleBatchRenderer::RenderGPUBillboards(*s_Data.m_NearFieldSystem, tex, s_Data.m_StreakSeconds);
 
         // Render far-field particles (atmospheric, dimmer)
-        ParticleBatchRenderer::RenderGPUBillboards(*s_Data.m_FarFieldSystem, tex);
+        ParticleBatchRenderer::RenderGPUBillboards(*s_Data.m_FarFieldSystem, tex, s_Data.m_StreakSeconds);
     }
 
     void PrecipitationSystem::UpdateScreenEffectsUBO(const PrecipitationSettings& settings,

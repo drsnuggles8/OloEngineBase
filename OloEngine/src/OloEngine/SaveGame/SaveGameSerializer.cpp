@@ -302,7 +302,7 @@ namespace OloEngine
         ar << s.NearFieldSpeedMin << s.NearFieldSpeedMax << s.NearFieldLifetime;
         ar << s.FarFieldExtent << s.FarFieldParticleSize;
         ar << s.FarFieldSpeedMin << s.FarFieldSpeedMax << s.FarFieldLifetime << s.FarFieldAlphaMultiplier;
-        // WindDriftLimit and FallsDownTheScreen are the scene's own, like its camera: a loaded game keeps what the scene file says.
+        // WindDriftLimit, FallsDownTheScreen, SnowFallSpeed and MotionStreaks are the scene's own, like its camera: a loaded game keeps what the scene file says.
         ar << s.GravityScale << s.WindInfluence << s.DragCoefficient;
         ar << s.TurbulenceStrength << s.TurbulenceFrequency;
         ar << s.GroundCollisionEnabled << s.GroundY << s.CollisionBounce << s.CollisionFriction;
@@ -1256,7 +1256,13 @@ namespace OloEngine
                 return SaveGameRestoreResult::Refused;
             }
             restoredContent = GameModuleHost::GetActiveContent();
-            if (!restoredContent->Database || savedFingerprint.ToView() != restoredContent->Database->GetFingerprint().ToString())
+            const bool same = restoredContent->Database && savedFingerprint.ToView() == restoredContent->Database->GetFingerprint().ToString();
+            if (!same && restoredContent->Database && std::ranges::contains(module->GetLoadedContent(), savedFingerprint.ToView()))
+            {
+                OLO_CORE_WARN("[SaveGameSerializer] This save was made with the older game content {}. It goes on with today's, {}.",
+                              savedFingerprint.ToView(), restoredContent->Database->GetFingerprint().ToString());
+            }
+            else if (!same)
             {
                 OLO_CORE_ERROR("[SaveGameSerializer] Checkpoint content {} is unavailable in this project. Restore matching definitions to continue.",
                                savedFingerprint.ToView());

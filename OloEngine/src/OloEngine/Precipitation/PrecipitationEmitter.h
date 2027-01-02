@@ -69,6 +69,9 @@ namespace OloEngine
             const glm::vec3& windDir,
             f32 windSpeed);
 
+        /// What pulls a particle down, metres a second squared: gravity, or what keeps SnowFallSpeed against the drag.
+        [[nodiscard]] static f32 Pull(const PrecipitationSettings& settings);
+
         /// The velocity at which gravity, drag and wind balance (Particle_Simulate.comp).
         [[nodiscard]] static glm::vec3 SteadyVelocity(const PrecipitationSettings& settings, const glm::vec3& windDir, f32 windSpeed);
 

@@ -131,9 +131,11 @@ namespace OloEngine
         // Flush pending trail quads
         static void FlushTrails();
 
-        // Render GPU particles using indirect draw (SSBO-based, no CPU instance data)
+        // Render GPU particles using indirect draw (SSBO-based, no CPU instance data).
+        // `streakSeconds`: each is drawn as long as the way it came in that time, and as much fainter; 0 as it is.
         static void RenderGPUBillboards(GPUParticleSystem& gpuSystem,
-                                        const Ref<Texture2D>& texture);
+                                        const Ref<Texture2D>& texture,
+                                        f32 streakSeconds = 0.0f);
 
         struct Statistics
         {

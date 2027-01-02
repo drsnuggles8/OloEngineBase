@@ -82,6 +82,18 @@ namespace Kestrel::LiftBoarding
         [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 margin = 0.0f) const;
     };
 
+    // Ground nobody waits on: a rectangle in a station's frame.
+    struct Area
+    {
+        glm::vec2 Origin{ 0.0f }; // world XZ
+        glm::vec2 Forward{ 0.0f, 1.0f };
+        glm::vec4 Bounds{ 0.0f }; // x0, z0, x1, z1
+
+        [[nodiscard]] bool Contains(glm::vec2 world) const;
+        // Whether the straight line between two points leads through it; `room` metres wider on every side.
+        [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 room = 0.0f) const;
+    };
+
     // ── The valley station ──────────────────────────────────────────────────
 
     struct Valley
@@ -109,7 +121,15 @@ namespace Kestrel::LiftBoarding
         // FitQueue: how close people stand (1: as usual), and whether there was too little room for that.
         f32 Tightness = 1.0f;
         bool Cramped = false;
-        u32 Head = 0; // of a folded Queue: the point its first lane ends at. 0: it goes straight back
+        u32 Head = 0;      // of a folded Queue: the point its first lane ends at. 0: it goes straight back
+        bool Ends = false; // what lies past the end of Queue is not free
+        // Whoever finds no place in it stands in a loose group nearby (WaitNearby) until there is one: x, z and heading
+        // in the station's frame, one place after the other, kLooseGroup of them to a group.
+        OloEngine::TArray<glm::vec3> Nearby;
+        u32 Holds = 0; // the last place, counted from 0, that is still in the queue while there are some of those
+        // Buildings nearby, in the station's frame (KeepHouses): nobody goes to the queue through them.
+        std::array<Area, 6> Houses{};
+        u32 HouseCount = 0;
         // Where on a folded Queue few stand, metres along it: from where to where, round each corner.
         std::array<glm::vec2, 16> Corners{};
         u32 CornerCount = 0;
@@ -133,8 +153,31 @@ namespace Kestrel::LiftBoarding
     // Where the ground straight behind the station is not free, folds `plan.Queue` into lanes beside what is in the
     // way: one joined line, square to the station, no lane nearer to another than people need. With too little
     // room for that people stand closer (Tightness) and Cramped is set; a queue that has no room even then goes on
-    // over the piste, never over the road.
-    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, f32 room = kQueueRoom);
+    // over the piste, never over the road. Where there is another way it also keeps off `better`: the last metres of a
+    // piste, where others ski in. No queue, however long, goes on past the ground that was found free (Valley::Ends).
+    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, std::span<const KeepOut> better = {}, f32 room = kQueueRoom);
+
+    // Places for the people a laid queue has no room for: loose groups on free ground around its end, the nearest
+    // first, off everything in `keepOut`, so that up to kMostInLine people find a place of their own. Lay every queue
+    // before it: `keepOut` holds the others, and the groups of the lifts that had their turn.
+    inline constexpr u32 kLooseGroup = 4;
+    inline constexpr u32 kMostInLine = 800;
+    void WaitNearby(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut);
+    // The first `most` of those places as ground that others keep off.
+    void AddNearby(const Valley& plan, glm::vec2 origin, glm::vec2 forward, u32 most, OloEngine::TArray<KeepOut>& out);
+
+    // What the answers of the two go by, as a number: where it is the same, so is what they lay. Of `plan` as it is before
+    // the call, and of what there is near enough to be in the way.
+    [[nodiscard]] u64 FitKey(const Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, std::span<const KeepOut> better = {}, f32 room = kQueueRoom);
+    [[nodiscard]] u64 WaitKey(const Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut);
+    // Gives `plan` the queue that was laid for `laid`: all that FitQueue, WaitNearby and KeepHouses set.
+    void TakeQueue(Valley& plan, const Valley& laid);
+
+    // `area` as ground that nobody stands on, like a road.
+    [[nodiscard]] KeepOut Solid(const Area& area);
+
+    // The buildings round the station that the ways to its queue go round (Valley::Houses), the nearest first.
+    void KeepHouses(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const Area> buildings);
 
     // What the queue of a lift beside this one keeps off: what is built at the station, the line going up and the head of
     // its queue, or with `laid` all of the queue that FitQueue makes room for.
@@ -335,18 +378,6 @@ namespace Kestrel::LiftBoarding
 
     // ── Beside a station ────────────────────────────────────────────────────
 
-    // Ground nobody waits on: a rectangle in a station's frame.
-    struct Area
-    {
-        glm::vec2 Origin{ 0.0f }; // world XZ
-        glm::vec2 Forward{ 0.0f, 1.0f };
-        glm::vec4 Bounds{ 0.0f }; // x0, z0, x1, z1
-
-        [[nodiscard]] bool Contains(glm::vec2 world) const;
-        // Whether the straight line between two points leads through it; `room` metres wider on every side.
-        [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 room = 0.0f) const;
-    };
-
     // At the top of a lift: what is built there and the line coming up, for the queue of a lift that begins beside it.
     void AddKeepOuts(const Summit& plan, glm::vec2 origin, glm::vec2 forward, OloEngine::TArray<KeepOut>& out);
 
@@ -381,6 +412,8 @@ namespace Kestrel::LiftBoarding
         glm::vec2 Offset{ 0.0f };
         f32 Yaw = 0.0f;
     };
+    // No further from the node than this.
+    inline constexpr f32 kBesideMetres = 13.0f;
     [[nodiscard]] Place PlaceBeside(u64 guest, glm::vec2 node, std::span<const Area> areas, std::span<const glm::vec2> from = {},
                                     std::span<const KeepOut> keepOut = {});
 

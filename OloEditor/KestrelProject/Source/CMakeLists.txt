@@ -87,6 +87,7 @@ olo_add_game_module(Kestrel
         Kestrel/Names/KestrelNames.h
         Kestrel/Names/KestrelNamesComponent.h
         Kestrel/Network/KestrelPisteGeometry.cpp
+        Kestrel/Network/KestrelPisteGrade.cpp
         Kestrel/Network/KestrelPisteNetwork.cpp
         Kestrel/Network/KestrelPisteNetwork.h
         Kestrel/Network/KestrelPisteNetworkComponent.h
@@ -266,6 +267,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelConstructionRecordsTest.cpp
         Tests/KestrelTrailToolTest.cpp
         Tests/KestrelTrailFitTest.cpp
+        Tests/KestrelBuildSideBySideTest.cpp
+        Tests/KestrelTakingAwayTest.cpp
         Tests/KestrelPisteVisualEvidenceTest.cpp
         Tests/PisteMarksTest.cpp
         Tests/KestrelConstructionTestSupport.h
@@ -328,6 +331,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelWeatherHistoryTest.cpp
         Tests/KestrelSnowOperationsTest.cpp
         Tests/KestrelRunSnowTest.cpp
+        Tests/KestrelSnowWhereRiddenTest.cpp
         Tests/KestrelSnowpackTest.cpp
         Tests/KestrelSnowpackBenchmark.cpp
         Tests/KestrelReputationTest.cpp
@@ -339,11 +343,13 @@ olo_add_game_module(Kestrel
         Tests/KestrelPatrolTest.cpp
         Tests/KestrelStandingAboutTest.cpp
         Tests/KestrelGuestsWhereTheyStandTest.cpp
+        Tests/KestrelPeopleKeepClearTest.cpp
         Tests/KestrelPatrolVisualEvidenceTest.cpp
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftWindTest.cpp
         Tests/KestrelLiftWindTestSupport.h
         Tests/KestrelHutSpotVisualEvidenceTest.cpp
+        Tests/KestrelTwoLiftsVisualEvidenceTest.cpp
         Tests/KestrelLiftWindVisualEvidenceTest.cpp
         Tests/KestrelSkiSchoolTest.cpp
         Tests/KestrelSkiSchoolLabTest.cpp

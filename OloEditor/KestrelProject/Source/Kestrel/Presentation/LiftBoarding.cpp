@@ -3,6 +3,8 @@
 #include "Kestrel/Presentation/LiftBoarding.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -31,8 +33,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kUntidyAlong = 0.24f;
         constexpr f32 kUntidyYaw = 0.22f;
         constexpr f32 kCornerRadius = 0.6f;
-        constexpr f32 kLaneCorner = 1.8f;    // likewise where a folded queue turns, four abreast
-        constexpr f32 kCornerStretch = 4.0f; // how many times more room a row has there
+        constexpr f32 kLaneCorner = 1.8f;  // likewise where a folded queue turns, four abreast
+        constexpr f32 kCornerHolds = 0.6f; // and how many metres of a straight queue have room there: one row at most
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
         constexpr f32 kWavePerPlace = 0.2f;
@@ -87,7 +89,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kChairApartSeconds = 0.7f;
         // People waiting by a station stand in this ring, or in the narrower one by a plain junction.
         constexpr f32 kRingInner = 5.0f;
-        constexpr f32 kRingOuter = 13.0f;
+        constexpr f32 kRingOuter = kBesideMetres;
         constexpr f32 kJunctionInner = 2.0f;
         constexpr f32 kJunctionOuter = 6.0f;
         constexpr u32 kPlaceTries = 12;
@@ -380,12 +382,90 @@ namespace Kestrel::LiftBoarding
         return SegmentToSegmentDistSq(from, to, A, B) < r * r;
     }
 
-    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, f32 room)
+    namespace
+    {
+        // KeepOuts with the box each reaches, asked for many short ways: most are nowhere near.
+        struct Nearby
+        {
+            struct Box
+            {
+                glm::vec2 Low, High;
+                f32 HalfWidth;
+                bool Road;
+            };
+            std::vector<KeepOut> All;
+            std::vector<Box> Boxes;
+            // Which of them reach into each square of the ground around the station; what lies outside belongs to the outermost.
+            static constexpr i32 kSquares = 32;
+            static constexpr f32 kSquare = 12.0f;
+            std::array<std::vector<u32>, static_cast<sizet>(kSquares* kSquares)> Squares;
+
+            // Calls fn(index) for those near the rectangle, some of them more than once, until it says true.
+            template<typename Fn>
+            [[nodiscard]] static bool AnySquare(glm::vec2 low, glm::vec2 high, const Fn& fn)
+            {
+                const auto square = [](f32 at)
+                { return static_cast<i32>(std::clamp(std::floor(at / kSquare) + 0.5f * static_cast<f32>(kSquares), 0.0f, static_cast<f32>(kSquares - 1))); };
+                const i32 right = square(high.x), top = square(high.y);
+                for (i32 y = square(low.y); y <= top; ++y)
+                {
+                    for (i32 x = square(low.x); x <= right; ++x)
+                    {
+                        if (fn(static_cast<sizet>(y * kSquares + x)))
+                            return true;
+                    }
+                }
+                return false;
+            }
+
+            void Add(const KeepOut& one)
+            {
+                All.push_back(one);
+                const Box box{ glm::min(one.A, one.B) - one.HalfWidth, glm::max(one.A, one.B) + one.HalfWidth, one.HalfWidth, one.Road };
+                (void)AnySquare(box.Low, box.High, [&](sizet square)
+                                {
+                    Squares[square].push_back(static_cast<u32>(Boxes.size()));
+                    return false; });
+                Boxes.push_back(box);
+            }
+            // Whether one of them for which `counts(box)` is true crosses the way.
+            template<typename Counts>
+            [[nodiscard]] bool Crosses(glm::vec2 from, glm::vec2 to, f32 margin, const Counts& counts) const
+            {
+                const glm::vec2 low = glm::min(from, to) - margin, high = glm::max(from, to) + margin;
+                return AnySquare(low, high, [&](sizet square)
+                                 { return std::ranges::any_of(Squares[square], [&](u32 i)
+                                                              {
+                    const Box& box = Boxes[i];
+                    return box.Low.x <= high.x && box.High.x >= low.x && box.Low.y <= high.y && box.High.y >= low.y && counts(box) && All[i].Crosses(from, to, margin); }); });
+            }
+            [[nodiscard]] bool Contains(glm::vec2 at, f32 margin) const
+            {
+                return AnySquare(at - margin, at + margin, [&](sizet square)
+                                 { return std::ranges::any_of(Squares[square], [&](u32 i)
+                                                              {
+                    const Box& box = Boxes[i];
+                    return at.x >= box.Low.x - margin && at.x <= box.High.x + margin && at.y >= box.Low.y - margin && at.y <= box.High.y + margin && All[i].Contains(at, margin); }); });
+            }
+        };
+
+        constexpr f32 kFarthest = 60.0f; // metres to a side: nobody looks for the end of the queue farther away
+        constexpr f32 kLongest = 140.0f; // of a queue that goes straight back, some 350 people: more stand near its end (WaitNearby)
+        // How far from the station FitQueue looks at what is in the way.
+        [[nodiscard]] f32 FitReach(f32 room)
+        {
+            return std::max(room + kFarthest, kLongest + 20.0f);
+        }
+    } // namespace
+
+    void FitQueue(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, std::span<const KeepOut> better, f32 room)
     {
         plan.Cramped = false;
+        plan.Ends = false;
         plan.Tightness = 1.0f;
         plan.CornerCount = 0;
-        if (keepOut.empty() || plan.Queue.Count < 2)
+        plan.Nearby.Reset();
+        if ((keepOut.empty() && better.empty()) || plan.Queue.Count < 2)
             return;
 
         // Everything in the station's own frame, and only what the queue can reach.
@@ -393,16 +473,20 @@ namespace Kestrel::LiftBoarding
         const glm::vec2 right(ahead.y, -ahead.x);
         const auto toLocal = [&](glm::vec2 at)
         { return glm::vec2(glm::dot(at - origin, right), glm::dot(at - origin, ahead)); };
-        constexpr f32 kFarthest = 60.0f; // metres to a side: nobody looks for the end of the queue farther away
-        std::vector<KeepOut> around;
-        for (const KeepOut& one : keepOut)
+        Nearby around, feet;
+        const auto gather = [&](std::span<const KeepOut> all, f32 within, Nearby& out)
         {
-            KeepOut local = one;
-            local.A = toLocal(one.A);
-            local.B = toLocal(one.B);
-            if (PointToSegmentDistSq(glm::vec2(0.0f), local.A, local.B) < std::pow(room + kFarthest + one.HalfWidth, 2.0f))
-                around.push_back(local);
-        }
+            for (const KeepOut& one : all)
+            {
+                KeepOut local = one;
+                local.A = toLocal(one.A);
+                local.B = toLocal(one.B);
+                if (PointToSegmentDistSq(glm::vec2(0.0f), local.A, local.B) < std::pow(within + one.HalfWidth, 2.0f))
+                    out.Add(local);
+            }
+        };
+        gather(keepOut, FitReach(room), around);
+        gather(better, room + kFarthest, feet);
 
         // The way out of the station stays; only the last piece, straight back, is laid again.
         const Way whole = plan.Queue;
@@ -419,8 +503,8 @@ namespace Kestrel::LiftBoarding
             // Straight back from the head is as the station was laid out.
             const bool laid = std::abs(a.x - from.x) < 0.01f && std::abs(b.x - from.x) < 0.01f && std::max(a.y, b.y) < from.y + 0.01f;
             return (laid || (!station.Crosses(a, b, half) && !(plan.Ramp.z > plan.Ramp.x && heap.Crosses(a, b, half)) && !track.Crosses(a, b, half))) &&
-                   std::ranges::none_of(around, [&](const KeepOut& one)
-                                        { return (one.Road || !roadsOnly) && one.Crosses(a, b, half); });
+                   !around.Crosses(a, b, half, [&](const Nearby::Box& one)
+                                   { return one.Road || !roadsOnly; });
         };
         // How many metres from `at` are free that way, up to `most`.
         const auto reach = [&](glm::vec2 at, glm::vec2 way, f32 most)
@@ -442,20 +526,39 @@ namespace Kestrel::LiftBoarding
             std::array<glm::vec2, kMostCornersOfQueue> At{};
             sizet Count = 0;
             f32 Length = 0.0f;
+            f32 InTheWay = 0.0f; // metres of it on `better`
+        };
+        const auto inTheWay = [&](glm::vec2 a, glm::vec2 b)
+        {
+            if (feet.All.empty())
+                return 0.0f;
+            const f32 length = glm::distance(a, b);
+            const i32 steps = static_cast<i32>(std::ceil(length));
+            i32 on = 0;
+            for (i32 i = 0; i < steps; ++i)
+            {
+                const glm::vec2 at = glm::mix(a, b, (static_cast<f32>(i) + 0.5f) / static_cast<f32>(steps));
+                on += feet.Contains(at, half);
+            }
+            return steps > 0 ? length * static_cast<f32>(on) / static_cast<f32>(steps) : 0.0f;
         };
         // A lane more, and before it a corner, where few stand.
         const auto extend = [](Lanes& lanes, glm::vec2 last, glm::vec2 to)
         {
             if (lanes.Count > 0)
-                lanes.Length -= 2.0f * kLaneCorner * (1.0f - 1.0f / kCornerStretch);
+                lanes.Length -= 2.0f * kLaneCorner - kCornerHolds;
             lanes.At[lanes.Count++] = to;
             lanes.Length += glm::distance(last, to);
         };
+        constexpr f32 kCornerCosts = 1.5f;
         // From `at` in lanes along `way`, each next one `gap` further to `aside`, until there is enough.
-        const auto fold = [&](Lanes lanes, glm::vec2 at, glm::vec2 way, glm::vec2 aside, f32 gap, f32 needs)
+        // Nothing where that cannot be worth more than `worth`: every further corner costs the same.
+        const auto fold = [&](Lanes lanes, glm::vec2 at, glm::vec2 way, glm::vec2 aside, f32 gap, f32 needs, f32 worth) -> Lanes
         {
             while (lanes.Length < needs && lanes.Count + 2 <= lanes.At.size())
             {
+                if (needs - kCornerCosts * static_cast<f32>(lanes.Count + 1) <= worth && lanes.Length - kCornerCosts * static_cast<f32>(lanes.Count) <= worth)
+                    return {};
                 const f32 lane = reach(at, way, std::min(kLongestLane, needs - lanes.Length));
                 if (lane < kShortestLane)
                     break;
@@ -480,6 +583,11 @@ namespace Kestrel::LiftBoarding
         };
 
         constexpr f32 kEnough = 0.98f;
+        // Right behind the station a piste that ends there cannot be avoided.
+        constexpr f32 kCannotHelp = 3.0f;
+        // Enough room first, then the foot of no piste, then few corners.
+        const auto worthOf = [&](const Lanes& lanes, f32 needs)
+        { return std::min(lanes.Length, needs) - lanes.InTheWay - kCornerCosts * static_cast<f32>(lanes.Count); };
         const auto search = [&](f32 tightness, f32 needs) -> Lanes
         {
             half = (1.5f * kFileWidth + kRowAside + 0.35f) * tightness;
@@ -487,11 +595,18 @@ namespace Kestrel::LiftBoarding
             const f32 depth = reach(from, back, needs);
             Lanes best;
             f32 bestWorth = 0.0f;
-            const auto offer = [&](const Lanes& lanes)
+            const auto offer = [&](Lanes lanes)
             {
-                // Enough room first, then few corners.
-                const f32 worth = std::min(lanes.Length, needs) - 1.5f * static_cast<f32>(lanes.Count);
-                if (lanes.Count > 0 && worth > bestWorth)
+                f32 worth = worthOf(lanes, needs);
+                if (lanes.Count == 0 || worth <= bestWorth)
+                    return;
+                glm::vec2 last = from;
+                for (const glm::vec2 at : std::span(lanes.At).first(lanes.Count))
+                {
+                    lanes.InTheWay += inTheWay(last, at);
+                    last = at;
+                }
+                if (worth = worthOf(lanes, needs); worth > bestWorth)
                 {
                     best = lanes;
                     bestWorth = worth;
@@ -501,7 +616,7 @@ namespace Kestrel::LiftBoarding
             // a lane fits between a piste's end and the station.
             for (const f32 tilt : { 0.0f, 0.2f, -0.2f, 0.4f, -0.4f, 0.6f, -0.6f })
             {
-                if (best.Length >= kEnough * needs)
+                if (best.Length >= kEnough * needs && best.InTheWay <= kCannotHelp)
                     break;
                 const glm::vec2 behind(std::sin(tilt), -std::cos(tilt));
                 for (const f32 side : { 1.0f, -1.0f })
@@ -509,7 +624,7 @@ namespace Kestrel::LiftBoarding
                     const glm::vec2 aside = side * glm::vec2(-behind.y, behind.x);
                     // Straight back as far as it goes, and up and down beside that.
                     if (tilt == 0.0f)
-                        offer(fold({}, from, back, aside, gap, needs));
+                        offer(fold({}, from, back, aside, gap, needs, bestWorth));
                     // Or aside first, past what is there, and then up and down.
                     for (f32 first = 0.0f; first <= std::min(depth, 24.0f); first += first < 4.0f ? 0.5f : 2.0f)
                     {
@@ -518,13 +633,13 @@ namespace Kestrel::LiftBoarding
                         if (first > 0.0f)
                             extend(begun, from, turn);
                         // Up and down the lanes across: one behind the other.
-                        offer(fold(begun, turn, aside, behind, gap, needs));
+                        offer(fold(begun, turn, aside, behind, gap, needs, bestWorth));
                         const f32 most = reach(turn, aside, kFarthest);
                         for (f32 out = gap; out <= most; out += 4.0f)
                         {
                             Lanes beside = begun;
                             extend(beside, turn, turn + out * aside);
-                            offer(fold(beside, turn + out * aside, behind, aside, gap, needs));
+                            offer(fold(beside, turn + out * aside, behind, aside, gap, needs, bestWorth));
                         }
                     }
                 }
@@ -533,9 +648,30 @@ namespace Kestrel::LiftBoarding
         };
 
         half = 1.5f * kFileWidth + kRowAside + 0.35f;
+        Lanes straight;
         if (free(from, from + room * back))
-            return;
+        {
+            extend(straight, from, from + room * back);
+            straight.InTheWay = inTheWay(from, from + room * back);
+        }
+        // As far as it is free, and nobody past that.
+        const auto goStraight = [&]
+        {
+            const f32 most = std::min(kLongest, whole.Points[head].At.z < from.y ? from.y - whole.Points[head].At.z : room);
+            const f32 length = reach(from, back, most);
+            Way queue;
+            for (u32 i = 0; i < head; ++i)
+                queue.Add(whole.Points[i]);
+            queue.Add(Snow(from.x, from.y - length));
+            plan.Queue = queue;
+            plan.Ends = true;
+        };
+        if (straight.Count > 0 && straight.InTheWay <= kCannotHelp)
+            return goStraight();
         Lanes lanes = search(1.0f, room);
+        half = 1.5f * kFileWidth + kRowAside + 0.35f;
+        if (straight.Count > 0 && (lanes.Length < kEnough * room || worthOf(straight, room) >= worthOf(lanes, room)))
+            return goStraight();
         if (lanes.Length < kEnough * room)
         {
             constexpr f32 kTight = 0.72f;
@@ -558,18 +694,295 @@ namespace Kestrel::LiftBoarding
             queue.Add(Snow(at.x, at.y));
         plan.Queue = queue;
         plan.Head = head;
+        plan.Ends = true;
         // Once, and not for everybody who stands in it in every picture.
         const auto direction = [&](u32 i)
         { return glm::normalize(queue.Points[i + 1].At - queue.Points[i].At); };
         f32 ends = 0.0f; // of the last corner
         for (u32 i = std::max(head, 2u) - 1; i + 1 < queue.Count; ++i)
         {
-            if (glm::dot(direction(i - 1), direction(i)) > 0.9f)
+            const f32 straight = glm::dot(direction(i - 1), direction(i));
+            if (straight > 0.9f)
                 continue;
-            const f32 begins = std::max(queue.Along[i] - kLaneCorner, ends);
-            ends = queue.Along[i] + kLaneCorner;
+            // The innermost file comes back over its own ground for this long: the more, the sharper the corner.
+            const f32 inner = (1.5f * kFileWidth + kRowAside + 0.3f) * plan.Tightness * std::sqrt((1.0f - straight) / std::max(1.0f + straight, 0.05f)) + 0.4f;
+            const f32 reaches = std::max(kLaneCorner, inner);
+            const f32 begins = std::max(queue.Along[i] - reaches, ends);
+            ends = queue.Along[i] + reaches;
             plan.Corners[plan.CornerCount++] = { begins, ends };
         }
+    }
+
+    static f32 PastCorners(const Valley& plan, f32 distance);
+
+    namespace
+    {
+        constexpr f32 kGroupRound = 1.2f;    // from the middle of a loose group to each of its people, who look at each other
+        constexpr f32 kGroupMetres = 4.6f;   // from one group to the next: the skis reach out behind them
+        constexpr f32 kGroupReach = 2.2f;    // from its middle to the tails of their skis
+        constexpr f32 kGroupsWithin = 80.0f; // from the end of the queue
+    } // namespace
+
+    void WaitNearby(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut)
+    {
+        plan.Nearby.Reset();
+        if (!plan.Ends)
+            return;
+        // Half a row before the end: that is how deep one stands.
+        const f32 length = plan.Queue.Length() - 0.5f * kFileSpacing * plan.Tightness;
+        u32 low = 0, high = kMostInLine;
+        while (high - low > 1)
+        {
+            const u32 middle = (low + high) / 2;
+            (PastCorners(plan, QueueDistance(plan, static_cast<f32>(middle))) <= length ? low : high) = middle;
+        }
+        plan.Holds = low;
+        if (high == kMostInLine)
+            return;
+
+        const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+        const auto toLocal = [&](glm::vec2 at)
+        { return glm::vec2(glm::dot(at - origin, right), glm::dot(at - origin, ahead)); };
+        const glm::vec3& last = plan.Queue.Points[plan.Queue.Count - 1].At;
+        const glm::vec2 end(last.x, last.z);
+        Nearby around;
+        for (const KeepOut& one : keepOut)
+        {
+            KeepOut local = one;
+            local.A = toLocal(one.A);
+            local.B = toLocal(one.B);
+            if (PointToSegmentDistSq(end, local.A, local.B) < std::pow(kGroupsWithin + kGroupReach + one.HalfWidth, 2.0f))
+                around.Add(local);
+        }
+        // The lift itself, those who go up with it and the queue.
+        const Area self{ glm::vec2(0.0f), glm::vec2(0.0f, 1.0f), glm::vec4(0.0f) };
+        for (const glm::vec4& bounds : { plan.Footprint, plan.Ramp, glm::vec4(-plan.HalfGauge - 1.0f, 0.0f, plan.HalfGauge + 1.5f, 120.0f) })
+        {
+            if (bounds.z > bounds.x && bounds.w > bounds.y)
+                around.Add(Solid({ self.Origin, self.Forward, bounds }));
+        }
+        const f32 half = (1.5f * kFileWidth + kRowAside + 0.35f) * plan.Tightness;
+        for (u32 i = 1; i < plan.Queue.Count; ++i)
+        {
+            const glm::vec3 &a = plan.Queue.Points[i - 1].At, &b = plan.Queue.Points[i].At;
+            around.Add({ { a.x, a.z }, { b.x, b.z }, half, false, false, true });
+        }
+
+        // Every place for a group, the nearest first.
+        const u32 groups = (kMostInLine - plan.Holds + kLooseGroup - 1) / kLooseGroup;
+        std::vector<std::pair<f32, glm::vec2>> cells;
+        const i32 reach = static_cast<i32>(kGroupsWithin / kGroupMetres);
+        for (i32 across = -reach; across <= reach; ++across)
+        {
+            for (i32 along = -reach; along <= reach; ++along)
+            {
+                const glm::vec2 offset = kGroupMetres * glm::vec2(static_cast<f32>(across) + (along % 2 == 0 ? 0.0f : 0.5f), 0.87f * static_cast<f32>(along));
+                if (const f32 away = glm::length(offset); away < kGroupsWithin)
+                    cells.emplace_back(away, end + offset);
+            }
+        }
+        std::ranges::stable_sort(cells, {}, &std::pair<f32, glm::vec2>::first);
+        std::vector<glm::vec2> free;
+        for (const auto& cell : cells)
+        {
+            // Somewhat more than needed: some of them are out of the way.
+            if (free.size() >= groups + 60)
+                break;
+            if (!around.Contains(cell.second, kGroupReach))
+                free.push_back(cell.second);
+        }
+        // From one to the nearest next one, and over nothing that is built: with every place that comes free they all move on
+        // by one. A place left behind comes in between two it is near to, so that nobody has far to go.
+        const auto wayTo = [&](glm::vec2 a, glm::vec2 b)
+        {
+            const bool built = around.Crosses(a, b, 0.0f, [&](const Nearby::Box& one)
+                                              { return one.Road && one.HalfWidth > half; });
+            return glm::distance(a, b) + (built ? 200.0f : 0.0f);
+        };
+        std::vector<glm::vec2> chain{ end };
+        while (chain.size() <= groups && !free.empty())
+        {
+            sizet next = 0;
+            f32 least = std::numeric_limits<f32>::max();
+            for (sizet i = 0; i < free.size(); ++i)
+            {
+                const f32 behind = 0.5f * glm::distance(end, free[i]);
+                if (glm::distance(chain.back(), free[i]) + behind >= least)
+                    continue;
+                if (const f32 cost = wayTo(chain.back(), free[i]) + behind; cost < least)
+                {
+                    least = cost;
+                    next = i;
+                }
+            }
+            sizet place = chain.size();
+            if (wayTo(chain.back(), free[next]) > 1.3f * kGroupMetres)
+            {
+                f32 farther = 2.1f * kGroupMetres;
+                for (sizet i = 0; i < free.size(); ++i)
+                {
+                    for (sizet at = 1; at < chain.size(); ++at)
+                    {
+                        if (std::max(glm::distance(chain[at - 1], free[i]), glm::distance(free[i], chain[at])) >= farther)
+                            continue;
+                        if (const f32 way = std::max(wayTo(chain[at - 1], free[i]), wayTo(free[i], chain[at])); way < farther)
+                        {
+                            farther = way;
+                            next = i;
+                            place = at;
+                        }
+                    }
+                }
+            }
+            chain.insert(chain.begin() + static_cast<std::ptrdiff_t>(place), free[next]);
+            free.erase(free.begin() + static_cast<std::ptrdiff_t>(next));
+        }
+        for (sizet group = 1; group < chain.size(); ++group)
+        {
+            const glm::vec2 middle = chain[group];
+            // The first of them stands nearest to those before.
+            const glm::vec2 towards = chain[group - 1] - middle;
+            const f32 turn = std::atan2(towards.x, towards.y);
+            for (u32 person = 0; person < kLooseGroup; ++person)
+            {
+                const f32 angle = turn + kTwoPi * static_cast<f32>(person) / static_cast<f32>(kLooseGroup);
+                const glm::vec2 at = middle + kGroupRound * glm::vec2(std::sin(angle), std::cos(angle));
+                plan.Nearby.Add({ at.x, at.y, std::remainder(angle + std::numbers::pi_v<f32>, kTwoPi) });
+            }
+        }
+    }
+
+    namespace
+    {
+        // A number that goes by all the values put into it, in their order.
+        struct Digest
+        {
+            u64 Value = 0x9E3779B97F4A7C15ull;
+
+            void Add(u64 value)
+            {
+                Value = (Value ^ value) * 0xBF58476D1CE4E5B9ull;
+                Value ^= Value >> 29;
+            }
+            void Add(glm::vec2 value)
+            {
+                Add((static_cast<u64>(std::bit_cast<u32>(value.x)) << 32) | std::bit_cast<u32>(value.y));
+            }
+            void Add(const glm::vec4& value)
+            {
+                Add(glm::vec2(value.x, value.y));
+                Add(glm::vec2(value.z, value.w));
+            }
+            void Add(const KeepOut& one)
+            {
+                Add(one.A);
+                Add(one.B);
+                Add(glm::vec2(one.HalfWidth, static_cast<f32>((one.SquareA ? 1 : 0) + (one.SquareB ? 2 : 0) + (one.Road ? 4 : 0))));
+            }
+            void Near(std::span<const KeepOut> all, glm::vec2 middle, f32 within)
+            {
+                constexpr f32 kRounding = 0.5f; // the other looks in the station's frame
+                for (const KeepOut& one : all)
+                {
+                    if (PointToSegmentDistSq(middle, one.A, one.B) < std::pow(within + one.HalfWidth + kRounding, 2.0f))
+                        Add(one);
+                }
+                Add(0ull);
+            }
+            void Station(const Valley& plan, glm::vec2 origin, glm::vec2 forward)
+            {
+                Add(origin);
+                Add(forward);
+                Add(plan.Footprint);
+                Add(plan.Ramp);
+                Add(glm::vec2(plan.HalfGauge, static_cast<f32>(plan.Seats)));
+                for (const Waypoint& point : std::span(plan.Queue.Points).first(plan.Queue.Count))
+                    Add(glm::vec2(point.At.x, point.At.z));
+            }
+        };
+    } // namespace
+
+    u64 FitKey(const Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, std::span<const KeepOut> better, f32 room)
+    {
+        Digest digest;
+        digest.Station(plan, origin, forward);
+        digest.Near(keepOut, origin, FitReach(room));
+        digest.Near(better, origin, room + kFarthest);
+        digest.Add(glm::vec2(room, keepOut.empty() && better.empty() ? 1.0f : 0.0f));
+        return digest.Value;
+    }
+
+    u64 WaitKey(const Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut)
+    {
+        Digest digest;
+        digest.Station(plan, origin, forward);
+        digest.Add(glm::vec2(plan.Tightness, plan.Ends ? 1.0f : 0.0f));
+        for (const glm::vec2 corner : std::span(plan.Corners).first(plan.CornerCount))
+            digest.Add(corner);
+        if (!plan.Ends || plan.Queue.Count == 0)
+            return digest.Value;
+        const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+        const glm::vec3& last = plan.Queue.Points[plan.Queue.Count - 1].At;
+        digest.Near(keepOut, origin + last.x * right + last.z * ahead, kGroupsWithin + kGroupReach);
+        return digest.Value;
+    }
+
+    void TakeQueue(Valley& plan, const Valley& laid)
+    {
+        plan.Queue = laid.Queue;
+        plan.Tightness = laid.Tightness;
+        plan.Cramped = laid.Cramped;
+        plan.Head = laid.Head;
+        plan.Ends = laid.Ends;
+        plan.Nearby = laid.Nearby;
+        plan.Holds = laid.Holds;
+        plan.Houses = laid.Houses;
+        plan.HouseCount = laid.HouseCount;
+        plan.Corners = laid.Corners;
+        plan.CornerCount = laid.CornerCount;
+    }
+
+    void AddNearby(const Valley& plan, glm::vec2 origin, glm::vec2 forward, u32 most, TArray<KeepOut>& out)
+    {
+        const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+        for (u32 i = 0; i < std::min(most, static_cast<u32>(plan.Nearby.Num())); i += kLooseGroup)
+        {
+            const glm::vec3& one = plan.Nearby[static_cast<i32>(i)];
+            const glm::vec2 middle = glm::vec2(one.x, one.y) + kGroupRound * glm::vec2(std::sin(one.z), std::cos(one.z));
+            const glm::vec2 world = origin + middle.x * right + middle.y * ahead;
+            out.Add({ world, world, kGroupReach, false, false, true });
+        }
+    }
+
+    KeepOut Solid(const Area& area)
+    {
+        const glm::vec4& bounds = area.Bounds;
+        const glm::vec2 size(bounds.z - bounds.x, bounds.w - bounds.y);
+        const glm::vec2 ahead = glm::length(area.Forward) > 1e-4f ? glm::normalize(area.Forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+        const glm::vec2 middle = 0.5f * glm::vec2(bounds.x + bounds.z, bounds.y + bounds.w);
+        const bool deep = size.y >= size.x;
+        const glm::vec2 half = deep ? glm::vec2(0.0f, 0.5f * size.y) : glm::vec2(0.5f * size.x, 0.0f);
+        const auto toWorld = [&](glm::vec2 at)
+        { return area.Origin + at.x * right + at.y * ahead; };
+        return { toWorld(middle - half), toWorld(middle + half), 0.5f * std::min(size.x, size.y), true, true, true };
+    }
+
+    void KeepHouses(Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const Area> buildings)
+    {
+        plan.HouseCount = 0;
+        constexpr f32 kNear = 90.0f; // as far as somebody comes from, or a queue of a hundred metres reaches
+        const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
+        const auto turned = [&](glm::vec2 way)
+        { return glm::vec2(glm::dot(way, right), glm::dot(way, ahead)); };
+        std::vector<std::pair<f32, Area>> nearby;
+        for (const Area& one : buildings)
+        {
+            if (const f32 away = glm::distance(one.Origin, origin); away < kNear)
+                nearby.emplace_back(away, Area{ turned(one.Origin - origin), turned(one.Forward), one.Bounds });
+        }
+        std::ranges::stable_sort(nearby, {}, &std::pair<f32, Area>::first);
+        for (const auto& one : std::span(nearby).first(std::min(nearby.size(), plan.Houses.size())))
+            plan.Houses[plan.HouseCount++] = one.second;
     }
 
     namespace
@@ -577,16 +990,8 @@ namespace Kestrel::LiftBoarding
         // The part `bounds` (x0, z0, x1, z1) of a station's frame.
         void AddKeepOut(const glm::vec4& bounds, glm::vec2 origin, glm::vec2 forward, TArray<KeepOut>& out)
         {
-            const glm::vec2 size(bounds.z - bounds.x, bounds.w - bounds.y);
-            if (size.x <= 0.0f || size.y <= 0.0f)
-                return;
-            const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
-            const glm::vec2 middle = 0.5f * glm::vec2(bounds.x + bounds.z, bounds.y + bounds.w);
-            const bool deep = size.y >= size.x;
-            const glm::vec2 half = deep ? glm::vec2(0.0f, 0.5f * size.y) : glm::vec2(0.5f * size.x, 0.0f);
-            const auto toWorld = [&](glm::vec2 at)
-            { return origin + at.x * right + at.y * ahead; };
-            out.Add({ toWorld(middle - half), toWorld(middle + half), 0.5f * std::min(size.x, size.y), true, true, true });
+            if (bounds.z > bounds.x && bounds.w > bounds.y)
+                out.Add(Solid({ origin, forward, bounds }));
         }
     } // namespace
 
@@ -598,9 +1003,9 @@ namespace Kestrel::LiftBoarding
         const glm::vec2 ahead = glm::length(forward) > 1e-4f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f), right(ahead.y, -ahead.x);
         // One that is laid later still needs its first metres.
         constexpr f32 kQueueHead = 15.0f;
-        // A folded one all the way, because its corners hold few. A straight one as far as room was made for it.
-        f32 left = !laid ? kQueueHead : plan.Head > 0 ? plan.Queue.Length()
-                                                      : plan.Queue.Along[plan.Queue.Count - 2] + kQueueRoom;
+        // All of it where it was laid to an end, else as far as it is to have room.
+        f32 left = !laid ? kQueueHead : plan.Ends ? plan.Queue.Length()
+                                                  : plan.Queue.Along[plan.Queue.Count - 2] + kQueueRoom;
         const f32 half = (1.5f * kFileWidth + kRowAside + 0.35f) * (laid ? plan.Tightness : 1.0f);
         for (u32 i = 1; i < plan.Queue.Count && left > 0.0f; ++i)
         {
@@ -641,17 +1046,54 @@ namespace Kestrel::LiftBoarding
     {
         for (const glm::vec2& corner : std::span(plan.Corners).first(plan.CornerCount))
         {
-            const f32 begins = corner.x, metres = corner.y - corner.x, round = metres / kCornerStretch;
+            const f32 begins = corner.x, metres = corner.y - corner.x, round = kCornerHolds * std::min(metres / (2.0f * kLaneCorner), 1.0f);
             if (distance <= begins)
                 break;
             if (distance < begins + round)
-                return begins + (distance - begins) * kCornerStretch;
+                return begins + (distance - begins) * metres / round;
             distance += metres - round;
         }
         return distance;
     }
 
+    static Stance InQueue(const Valley& plan, u64 ordinal, f32 ahead, glm::vec2 look);
+
     Stance QueuePlace(const Valley& plan, u64 ordinal, f32 ahead, glm::vec2 look)
+    {
+        const f32 past = ahead - static_cast<f32>(plan.Holds);
+        if (past <= 0.0f || plan.Nearby.IsEmpty())
+            return InQueue(plan, ordinal, ahead, look);
+        // No place in the queue yet: one of those nearby, and on from there to the next one as the queue moves up.
+        const u32 before = static_cast<u32>(past), places = static_cast<u32>(plan.Nearby.Num());
+        const auto place = [&](u32 number) -> Stance
+        {
+            if (number == 0)
+                return InQueue(plan, ordinal, static_cast<f32>(plan.Holds), look);
+            // More people than there is ground within reach: between those in the queue.
+            if (number > places)
+                return InQueue(plan, ordinal, static_cast<f32>(plan.Holds + number - places), look);
+            const glm::vec3& nearby = plan.Nearby[static_cast<i32>(number - 1)];
+            Stance out;
+            out.At = { nearby.x + 0.3f * (look.x - 0.5f), 0.0f, nearby.y + 0.3f * (look.y - 0.5f) };
+            out.Yaw = nearby.z + 0.5f * (look.x - 0.5f);
+            return out;
+        };
+        const f32 moved = past - static_cast<f32>(before);
+        Stance out = place(before);
+        if (moved <= 0.0f)
+            return out;
+        const Stance behind = place(before + 1);
+        const glm::vec3 way = out.At - behind.At;
+        out.Yaw = MixAngle(out.Yaw, behind.Yaw, moved);
+        // It looks where it goes.
+        if (glm::dot(way, way) > 1e-4f)
+            out.Yaw = MixAngle(out.Yaw, std::atan2(way.x, way.z), Ease(4.0f * std::min(moved, 1.0f - moved)));
+        out.At = glm::mix(out.At, behind.At, moved);
+        out.Floor = glm::mix(out.Floor, behind.Floor, moved);
+        return out;
+    }
+
+    static Stance InQueue(const Valley& plan, u64 ordinal, f32 ahead, glm::vec2 look)
     {
         // Neighbours in the order stand in different files, and a file keeps its
         // side where four become two.
@@ -659,8 +1101,9 @@ namespace Kestrel::LiftBoarding
         const f32 widened = Widened(ahead);
         const f32 file = (kFileWidth * kOrder[ordinal % kFiles] + (ordinal / kFiles % 2 == 0 ? -kRowAside : kRowAside)) * plan.Tightness;
         // At a rope tow they stand one behind the other, 1.6 m apart with skis of 1.9 m: every second one a pair of skis beside.
-        const f32 spread = plan.Type == Kind::RopeTow ? 0.2f : plan.HeadSpread;
-        const f32 atHead = ordinal % 2 == 0 ? -spread : spread;
+        // All of them clear of the shed they pass.
+        const f32 atHead = plan.Type == Kind::RopeTow ? 0.2f + (ordinal % 2 == 0 ? 0.0f : 0.4f * std::clamp(ahead, 0.0f, 1.0f))
+                                                      : (ordinal % 2 == 0 ? -plan.HeadSpread : plan.HeadSpread);
         // Nobody is untidy at the very front: it is where the way in begins.
         const f32 untidy = std::clamp(0.5f * ahead, 0.0f, 1.0f);
         f32 across = glm::mix(atHead, file, widened) + untidy * kUntidyAcross * (look.x - 0.5f);
@@ -669,17 +1112,17 @@ namespace Kestrel::LiftBoarding
         // What lies past the end of the way may be a road. Whoever finds no place on it stands between those at its end, closer
         // to them than people like to.
         const f32 beyond = std::max(distance - plan.Queue.Length(), 0.0f);
-        if (beyond > 0.0f && plan.Head > 0)
+        if (beyond > 0.0f && plan.Ends)
         {
             // Not as far forward as the way out of the station, where there is no room beside others.
-            const f32 length = plan.Queue.Length(), lane = plan.Queue.Along[plan.Head - 1];
+            const f32 length = plan.Queue.Length(), lane = plan.Queue.Along[(plan.Head > 0 ? plan.Head : plan.Queue.Count - 1) - 1];
             const f32 tail = std::max(length - std::max(lane + kLaneCorner, QueueDistance(plan, kWidenTo)), 1.0f);
             distance = length - std::abs(std::remainder(beyond, 2.0f * tail));
             across = glm::mix(across, kFileWidth * (static_cast<f32>(ordinal % 3) - 1.0f) * plan.Tightness, Ease(beyond / 1.5f));
         }
         Stance middle = plan.Queue.At(distance, plan.Head > 0 && distance > plan.Queue.Along[plan.Head - 1] - kLaneCorner ? kLaneCorner : kCornerRadius);
         // One that goes straight back goes on like that.
-        if (beyond > 0.0f && plan.Head == 0 && plan.Queue.Count > 1)
+        if (beyond > 0.0f && !plan.Ends && plan.Queue.Count > 1)
             middle.At += beyond * glm::normalize(plan.Queue.Points[plan.Queue.Count - 1].At - plan.Queue.Points[plan.Queue.Count - 2].At);
         Stance out = middle;
         out.Yaw = middle.Yaw + std::numbers::pi_v<f32>; // the way runs backwards
@@ -1299,7 +1742,7 @@ namespace Kestrel::LiftBoarding
             }
         };
 
-        constexpr sizet kMostObstacles = 18; // the station's, the row's and a folded queue's lanes
+        constexpr sizet kMostObstacles = 24; // the station's, the houses by it, the row's and a folded queue's lanes
         constexpr sizet kMostCorners = 7;    // a Way holds these and its ends
         constexpr f32 kNever = std::numeric_limits<f32>::max();
         struct Corners
@@ -1420,9 +1863,12 @@ namespace Kestrel::LiftBoarding
         all[count++] = { box(plan.Footprint.x, plan.Footprint.y, plan.Footprint.z, plan.Footprint.w), 0.3f, 1.0f, inFront };
         if (ramp)
             all[count++] = { box(plan.Ramp.x, plan.Ramp.y, plan.Ramp.z, plan.Ramp.w), 0.1f, 0.5f, inFront };
+        const sizet station = count;
+        for (const Area& house : std::span(plan.Houses).first(plan.HouseCount))
+            AddObstacle(all, count, { house, 0.5f, 1.0f, 0.0f }, from, to);
         const sizet built = count;
         const auto within = [&](glm::vec2 at)
-        { return std::ranges::any_of(std::span(all).first(built), [&](const Obstacle& one)
+        { return std::ranges::any_of(std::span(all).first(station), [&](const Obstacle& one)
                                      { return one.Holds(at); }); };
         // How far back in the queue that place is follows from the place alone, so that the way stays the same while
         // the queue moves on.
@@ -1445,7 +1891,9 @@ namespace Kestrel::LiftBoarding
         // Into it from behind, along its own file: beside it and right before it others stand. It turns with a ski's
         // length of room and slides on into its place.
         constexpr f32 kTurnsIn = 2.7f;
-        const bool others = behind > 0.4f * kFileSpacing;
+        // Somebody who stands nearby until there is a place has the whole queue to go round.
+        const bool loose = nearest > 1.5f * kFileWidth + kRowAside + 1.0f;
+        const bool others = behind > 0.4f * kFileSpacing && !loose;
         if (others)
             to += kTurnsIn * back;
         for (f32 further = behind; within(to) && further < behind + 20.0f; further += 0.25f)
@@ -1458,7 +1906,8 @@ namespace Kestrel::LiftBoarding
         { AddObstacle(all, count, { ground, room, wide, 0.0f }, from, to); };
         // The people going up, and those who stand before that place.
         add(box(-plan.HalfGauge - 0.6f, plan.Footprint.w, plan.HalfGauge + 0.9f, plan.Footprint.w + 40.0f), kBodyRoom, 0.8f);
-        const f32 until = others ? behind + 0.5f : 0.0f;
+        const f32 until = others ? behind + 0.5f : loose ? plan.Queue.Length()
+                                                         : 0.0f;
         const f32 narrow = QueueDistance(plan, kWidenFrom), wide = std::max(QueueDistance(plan, kWidenTo), narrow + 0.1f);
         for (u32 i = 0; i + 1 < plan.Queue.Count && plan.Queue.Along[i] < until; ++i)
         {

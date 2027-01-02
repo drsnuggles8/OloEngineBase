@@ -12,6 +12,12 @@ namespace OloEngine
         // A particle lives up to this many times its layer's lifetime.
         constexpr f32 kLongestLife = 1.2f;
 
+        bool HasOwnFallSpeed(const PrecipitationSettings& settings)
+        {
+            return (settings.Type == PrecipitationType::Snow || settings.Type == PrecipitationType::Sleet) &&
+                   std::isfinite(settings.SnowFallSpeed) && settings.SnowFallSpeed > 0.0f;
+        }
+
         // Particles a second for one layer.
         f32 LayerRate(const PrecipitationSettings& settings, f32 intensity, PrecipitationLayer layer)
         {
@@ -101,12 +107,17 @@ namespace OloEngine
         return Spawn(particlesToEmit, cameraPos, cameraPos - lastCameraPos, settings, layer, windDir, windSpeed);
     }
 
+    f32 PrecipitationEmitter::Pull(const PrecipitationSettings& settings)
+    {
+        return HasOwnFallSpeed(settings) ? settings.SnowFallSpeed * (settings.DragCoefficient + settings.WindInfluence) : 9.81f * settings.GravityScale;
+    }
+
     glm::vec3 PrecipitationEmitter::SteadyVelocity(const PrecipitationSettings& settings, const glm::vec3& windDir, f32 windSpeed)
     {
         const f32 resistance = settings.DragCoefficient + settings.WindInfluence;
         const f32 limit = std::isfinite(settings.WindDriftLimit) ? std::max(settings.WindDriftLimit, 0.0f) : 0.0f;
         const f32 carried = limit > 0.0f ? windSpeed * limit / (limit + std::abs(windSpeed)) : windSpeed;
-        const glm::vec3 push = settings.WindInfluence * carried * windDir - glm::vec3(0.0f, 9.81f * settings.GravityScale, 0.0f);
+        const glm::vec3 push = settings.WindInfluence * carried * windDir - glm::vec3(0.0f, Pull(settings), 0.0f);
         // Without anything to slow it, it goes on as it was let go.
         return resistance > 1e-3f ? push / resistance : glm::vec3(0.0f, -settings.NearFieldSpeedMax * settings.GravityScale, 0.0f);
     }

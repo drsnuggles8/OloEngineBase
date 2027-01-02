@@ -119,10 +119,11 @@ playtest.
 - **Neighbours.** The change is checked against every record whose ground it reaches. A building never moves. A lift keeps
   the ground under its stations, towers and surface track, and its rope clearance and gradient. A named trail follows the
   ground: its profile is measured and its rating assessed again in the same transaction, and the change is refused if the trail
-  would be steeper than advertised or no longer clear a lift. An undo or a demolition returns the ground under
-  the same checks.
+  would be steeper than advertised or no longer clear a lift. An undo or a demolition returns the ground where the
+  same checks pass, and [leaves it as it is](#taking-something-away) where they do not.
 - **Dependencies.** A record whose pad, towers or surface track stand on another record's moved ground lists it in
-  `Record::GroundSources`. That record cannot be undone, replaced or demolished first. An undone record keeps the list, so
+  `Record::GroundSources`. That record cannot be replaced first. When it is taken away, its ground stays
+  ([below](#taking-something-away)). An undone record keeps the list, so
   demolishing the other one takes it off the redo stack. Nothing has to be named in the command. A trail lists none: it follows the ground.
 
 Lift towers get no pad: they stand on footings of at most 2.6 m, which reach below the ground.
@@ -163,7 +164,7 @@ the line it registered and its towers must stand on that line.
 
 ## Commands
 
-The [trail tool](piste-network.md#building-a-named-trail) stages its network edit alongside the placement or refund. It reserves a conservative envelope at the widest point for land, buildings, ground effects and foundations. The network and [foliage mask](../../../../docs/guides/corridor-mask.md) use the local widths. Joins depend on the older constructions at both ends. Undo removes just the owned part of the graph and keeps the design and IDs for redo. A paid demolition removes the design. To edit a named run, close it and submit its construction ID with the new sketch. The command replaces the network and ledger entries together. It preserves the construction ID, piste ID and first-opening history. A dependent branch or occupied section prevents replacement. Before opening the old payment is reversed at the refund rate. After opening the asset retires at the recovery rate. Both paths charge the new quote.
+The [trail tool](piste-network.md#building-a-named-trail) stages its network edit alongside the placement or refund. It reserves a conservative envelope at the widest point for land, buildings, ground effects and foundations. The network and [foliage mask](../../../../docs/guides/corridor-mask.md) use the local widths. Joins depend on the older constructions at both ends. Undo removes just the owned part of the graph and keeps the design and IDs for redo. A paid demolition removes the design. To edit a named run, close it and submit its construction ID with the new sketch. The command replaces the network and ledger entries together. It preserves the construction ID, piste ID and first-opening history. A dependent branch or occupied section prevents replacement, not [demolition](#taking-something-away). Before opening the old payment is reversed at the refund rate. After opening the asset retires at the recovery rate. Both paths charge the new quote.
 
 | command | payload | what it does |
 |---|---|---|
@@ -171,14 +172,14 @@ The [trail tool](piste-network.md#building-a-named-trail) stages its network edi
 | `Kestrel.PlaceConstruction` | `PlacementCommand` (192 bytes): stable definition handle, kind, up to 16 points, half width, target height (a grade's; a lift's tower raise), the quoted cost, and the support, terrain and forest sources it relies on | quotes against the definition and the current ground, reserves rights, land and footprint, writes its terrain or forest delta, capitalizes the cost and adds the record: a building open, everything else red |
 | `Kestrel.BuildLift` | a lift-kind `PlacementCommand` | the [lift tool](lift-tool.md#the-command)'s: places the lift-kind record as `Kestrel.PlaceConstruction` does, adds its stations and segment to the piste network and registers the operated lift, all or nothing |
 | `Kestrel.ModifyConstruction` | `PlacementCommand` with `Object` set | a paid replacement of an opened record of the same kind: retires the old asset at the recovery rate and places the new design as a new asset. Refused for a named trail or for a lift-kind record a registered lift runs on, or that a lift segment of the piste network follows |
-| `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening, or for a building within 15 minutes (`kUndoSeconds`) of being built: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack |
+| `Kestrel.UndoConstruction` | `ObjectCommand` (0 = the newest undoable step) | before first opening, or for a building within 15 minutes (`kUndoSeconds`) of being built: reverses the capital expenditure at the refund rate, takes back its terrain and forest delta and moves the record to the redo stack. Where a neighbour has come to touch it since, it [goes for good](#taking-something-away), still for its full price. On a piste that waits to go it takes the demolition back |
 | `Kestrel.RedoConstruction` | `ObjectCommand` (0 = top of the redo stack) | re-places an undone record, re-quoted and revalidated as a new placement (its deltas quoted again) |
 | `Kestrel.TestConstruction` | `ObjectCommand` | lifts only: red to yellow; posts the test expense and starts the test timer (refused for buildings, pistes and other kinds) |
 | `Kestrel.OpenConstruction` | `ObjectCommand` | lifts: yellow to green once the test run is complete; buildings and other kinds: red to green immediately; nothing changes for an open one; places the asset in service, which starts depreciation |
 | `Kestrel.CloseConstruction` | `ObjectCommand` | back to red; never resets the ever-opened flag |
 | `Kestrel.SetConstructionClosures` | `ClosuresCommand`: a mask of daily, weather and safety closures | temporary closures; the lifecycle stays as it is |
 | `Kestrel.ExtendConstruction` | `ObjectCommand` | a building whose content has an extension, once: capitalizes it as a second asset and gives the building its seats |
-| `Kestrel.DemolishConstruction` | `ObjectCommand` | after first opening only: retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it |
+| `Kestrel.DemolishConstruction` | `ObjectCommand` | retires the asset at the recovery rate, posts the demolition expense and removes the record and any undone entries that depended on it. What can still be undone is refunded instead. [What it changes around it](#taking-something-away) |
 
 Unused payload fields must be zero: a building sends one point and no half width, and only a grading sends a
 target height.
@@ -208,6 +209,28 @@ A step is **undoable** when it has never opened (a building or an extension: whe
 with no target undoes the newest undoable step, passing over opened steps and steps something relies on; with
 nothing undoable it is refused with the reason. A named step is undone or refused on its own. The history view
 publishes the undo stack's depth and the undoable count, and the build mode shows the undoable count.
+
+## Taking something away
+
+**What only touches a lift, a building or a piste does not hold it back** (owner's playtest of 1 January 2027: "Demolishing
+anything is super annoying"). `Departure` holds what goes on around it, in the one transaction that removes it:
+
+- **A lift goes, its pistes stay.** The ends they shared with its stations become free ends of the pistes
+  (`TrailDraft::TakeOut`). An open piste that no present lift leads to any more, directly or over other pistes, is closed. The next
+  lift with a station on such an end takes it over ([lift tool](lift-tool.md#beside-another-lift-and-on-the-end-of-a-piste)).
+- **A piste goes, those that branch off it stay** with an end of their own, and one it had joined midway is whole again.
+- **People in the lift's queue** turn to another lift and those on the rope get off at the top, as at any lift that stops.
+- **A piste with people on it** closes and waits (`Record::Leaving`). The clock listener asks every minute, and takes it away
+  once nobody skis or lies hurt on it; the demolition is paid then. **Undo** keeps it, open if it was;
+  **Open** keeps it and opens it. A save keeps both.
+- **Levelled ground** that a neighbour stands on, or that cannot go back without harm to one, stays (`Site::Kept`). A
+  building or lift on it costs no levelling again.
+- **The player is asked once**, by a second click, and only when open pistes would close (`PreviewDeparture`): for **Demolish**,
+  **Undo build** and Ctrl+Z alike, and before a piste with people on it starts to wait, as the others close only when it goes. The
+  question names what closes at once and what closes later because its other way up is waiting to go.
+
+Still refused: a record another one names as its support, grading or clearing, and land that has changed hands. An undo
+that has to leave something behind cannot be done again; every other undo goes to the redo stack.
 
 ## Postings
 
@@ -254,9 +277,8 @@ was authored wrong, is refused with `Construction::Fault`, in words for whoever 
 - a named support, terrain or forest source is not an older present record of the right kind, or the ledger
   cannot pay.
 
-Undo additionally refuses when another record relies on the target or stands on the ground it levelled, when the land and rights reservation
-cannot be reversed, when the original payment cannot be verified in the ledger, or when the ground under the
-record (without its own terrain delta) changed since placement. Redo uses the content snapshot the world pinned at
+Undo additionally refuses when another record names the target as its support, grading or clearing, when the land and rights reservation
+cannot be reversed, or when the original payment cannot be verified in the ledger. Redo uses the content snapshot the world pinned at
 start ([D-1](../content/modding-and-sharing.md#d-1)), so a hot reload never changes a redo's price.
 
 ## Who follows a record's lifecycle
@@ -291,8 +313,8 @@ The trail preview draws both corridor edges. The Runs overlay shows named pistes
 
 ## State, saves and the digest
 
-Construction block 9 rejects yellow non-lift records on save and load, and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, undo and redo stacks and
-pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
+The construction block is written as version 11; 10 is read too. It rejects yellow non-lift records on save and load, and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, pistes that wait to go, ground kept for a neighbour, undo and redo stacks and
+pinned terrain fingerprint. It refuses every other version under [D-6](time-and-history.md#d-6).
 The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
 covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes
 and foliage masks are derived and excluded.
@@ -301,12 +323,13 @@ and foliage masks are derived and excluded.
 
 `KestrelConstructionTest.cpp` (`KestrelConstruction.*`, `KestrelConstructionScript.*`) covers the refusals,
 an injected failure at every placement stage, ledger rollback, refund and recovery amounts, the month-close
-pause, dependency-safe undo and demolition, checkpoint restoration of the pinned terrain, and equal results
+pause, dependency-safe undo, checkpoint restoration of the pinned terrain, and equal results
 at speed 1, speed 5 and advance-to. `KestrelConstructionRecordsTest.cpp` covers the footprint geometry
 (`KestrelConstructionShape.*`), the ledger's asset ids, a lift-kind and a trail-kind record through the whole
 lifecycle with refunds and replacement, the refusal reason of every kind, terrain and forest deltas rolled back at
 each injected stage, dependency-safe undo over gradings, network binding by kind, and every kind saved, restored
 and digested. `KestrelLevelGroundTest.cpp` (`KestrelLevelGround.*`) covers the level pads on a 1 m and an 8 m height
 field: level ground under every lift type's stations and a building, price, refusals, neighbours, rated trails, and the
-same ground for the renderer's field, physics and a restored save. The CP1 checks are listed in
+same ground for the renderer's field, physics and a restored save. `KestrelTakingAwayTest.cpp` (`KestrelTakingAway.*`)
+covers what stays and what closes when something is demolished or undone, and `KestrelBuildSideBySideTest.cpp` building beside a lift and zigzags. The CP1 checks are listed in
 [production checkpoints](../validation/production-checkpoints.md#cp1-construction-verification).

@@ -78,12 +78,14 @@ namespace OloEngine
 
         // Precipitation — intensity ramps through zero-contribution endpoints;
         // the kind switches at the midpoint (v1: a Rain→Snow transition swaps
-        // particle type at t = 0.5 while intensity is mid-ramp).
+        // particle type at t = 0.5 while intensity is mid-ramp). A dry endpoint has no
+        // say: dry to snow is snow from its first flake, whatever kind the dry preset names.
         const f32 fromPrecip = from.PrecipitationEnabled ? from.PrecipitationIntensity : 0.0f;
         const f32 toPrecip = to.PrecipitationEnabled ? to.PrecipitationIntensity : 0.0f;
         blended.PrecipitationIntensity = Lerp(fromPrecip, toPrecip, t);
         blended.PrecipitationEnabled = blended.PrecipitationIntensity > 5.0e-3f;
-        blended.PrecipitationKind = (t < 0.5f) ? from.PrecipitationKind : to.PrecipitationKind;
+        const bool oneIsDry = (fromPrecip > 0.0f) != (toPrecip > 0.0f);
+        blended.PrecipitationKind = (oneIsDry ? fromPrecip > 0.0f : t < 0.5f) ? from.PrecipitationKind : to.PrecipitationKind;
 
         // Snow accumulation — same zero-contribution ramp as fog/precip.
         const f32 fromSnowRate = from.SnowAccumulationEnabled ? from.SnowAccumulationRate : 0.0f;
@@ -309,6 +311,8 @@ namespace OloEngine
             // So is how it is looked at: from above, wind must not carry flakes up the screen.
             defaults.WindDriftLimit = precip.WindDriftLimit;
             defaults.FallsDownTheScreen = precip.FallsDownTheScreen;
+            defaults.SnowFallSpeed = precip.SnowFallSpeed;
+            defaults.MotionStreaks = precip.MotionStreaks;
             precip = defaults;
         }
         precip.Enabled = b.PrecipitationEnabled;

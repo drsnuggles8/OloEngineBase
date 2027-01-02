@@ -22,7 +22,7 @@ namespace Kestrel::Snow
         constexpr f32 kAllSnowC = -4.0f;
         constexpr f32 kAllRainC = 5.0f;
         constexpr f32 kMeltFromC = -6.0f; // the noon sun melts snow on a day that is cold on average
-        constexpr f32 kMeltMmPerDegree = 0.5f;
+        constexpr f32 kMeltMmPerDegree = 0.35f;
         constexpr i32 kHorizonDays = 366;
 
         struct UsualDay

@@ -2250,28 +2250,37 @@ namespace Kestrel::Tests
         }
     }
 
-    // How the row moves up and who looks round is worked out for those the camera is near. The
-    // end of a long queue is further away than that when its head is beside the camera.
+    // How the row moves up and who looks round is worked out for those the camera is near. The last of many people stand
+    // near the end of the queue, further away than that when the camera looks down the lift from above its station.
     TEST_F(KestrelLiftTool, OnlyTheNearPartOfALongQueueIsWorkedOutInDetail)
     {
         auto& scene = *m_Scene;
-        constexpr u32 count = 1'500; // 600 m of them
-        constexpr f32 foot = 900.0f; // metres from the edge of the land
+        constexpr u32 count = LiftBoarding::kMostInLine - 50; // 140 m of queue and the groups by its end
+        constexpr f32 foot = 900.0f;                          // metres from the edge of the land
         const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", count, 100.0f, false, false, foot);
         scene.OnViewportResize(1280, 720);
         auto camera = scene.CreateEntityWithUUID(UUID(0x2175), "Station camera");
         auto& lens = camera.AddComponent<CameraComponent>();
         lens.Primary = true;
         lens.Camera.SetPerspective(glm::radians(45.0f), 0.1f, 20'000.0f);
-        const glm::vec3 eye(138.0f, 2.0f, foot);
+        const glm::vec3 eye(138.0f, 2.0f, foot + 280.0f);
         camera.GetComponent<TransformComponent>().Translation = eye;
         Watched watch{ scene, built.Segment, count };
         auto before = watch.At(0.0);
         ASSERT_TRUE(watch.View.Cableways.Lines.at(built.Record).Near);
         u32 lively = 0, distant = 0, waiting = 0;
+        const auto gone = [&]
+        {
+            const auto boarded = watch.View.Cableways.Boarded.find(built.Segment);
+            return boarded == watch.View.Cableways.Boarded.end() ? 0u : boarded->second;
+        };
+        std::vector<u32> boarded{ gone() }; // by second
+        std::set<u64> wasDistant;
         for (u32 second = 1; second < 60; ++second)
         {
             auto now = watch.At(second);
+            boarded.push_back(gone());
+            std::set<u64> isDistant;
             for (const auto& [id, proxy] : now)
             {
                 const f32 away = glm::distance(proxy.Position, eye);
@@ -2282,22 +2291,33 @@ namespace Kestrel::Tests
                     waiting += proxy.Pose == Wait || proxy.Pose == WaitCold || proxy.Pose == WaitTalk;
                     continue;
                 }
-                if (away < LiftVisuals::kNearMetres + LiftVisuals::kNearSlack + 5.0f)
-                    continue;
+                if (away < LiftVisuals::kNearMetres + LiftVisuals::kNearSlack + 12.0f)
+                    continue; // or the first of its four is near, who may stand in the group before
                 ++distant;
+                isDistant.insert(id);
                 ASSERT_EQ(proxy.Pose, GuestCrowd::Clip::Queue) << "guest " << id << ", " << away << " m away";
-                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 6.0f) << "it still moves up as the queue empties";
+                // A place for each who boarded, and no place is further from the next than one group from another. Whoever was
+                // near until now moves up a few seconds after the one who boarded.
+                constexpr f32 kFarthestPlace = 9.7f;
+                const u32 since = wasDistant.contains(id) ? 1u : 5u;
+                if (since > second)
+                    continue; // somebody may have boarded before the first picture
+                const u32 places = boarded.back() - boarded[second - since];
+                ASSERT_LT(glm::distance(proxy.Position, before.at(id).Position), 1.0f + kFarthestPlace * static_cast<f32>(places))
+                    << "guest " << id << " moves up " << places << " places, second " << second << (wasDistant.contains(id) ? "" : ", and was near");
             }
             before = std::move(now);
+            wasDistant = std::move(isDistant);
         }
         EXPECT_GT(lively, 100u) << "control: the others do shuffle";
         EXPECT_GT(waiting, 20u) << "control: and look round";
-        EXPECT_GT(distant, 1'000u);
+        EXPECT_GT(distant, 1'000u) << "control: many are further away";
         const auto last = watch.At(59.0).at(count).Position;
         EXPECT_GT(glm::distance(last, Watched{ scene, built.Segment, count }.At(0.0).at(count).Position), 1.0f) << "and its end has moved up";
 
-        // Beside the end of the queue, more than that from both stations: now it is the end that lives.
-        camera.GetComponent<TransformComponent>().Translation = last + glm::vec3(10.0f, 2.0f, 0.0f);
+        // Behind them, more than that from both stations: now it is the end that lives.
+        const glm::vec3 beyond = last + glm::vec3(10.0f, 2.0f, -320.0f);
+        camera.GetComponent<TransformComponent>().Translation = beyond;
         Watched behind{ scene, built.Segment, count };
         u32 moving = 0;
         std::map<u64, GuestCrowd::Proxy> earlier;
@@ -2316,7 +2336,7 @@ namespace Kestrel::Tests
             earlier = std::move(now);
         }
         const auto& stations = behind.View.Cableways.Lines.at(built.Record).Stations;
-        ASSERT_GT(glm::distance(stations[0].Origin, last), LiftVisuals::kNearMetres + LiftVisuals::kNearSlack) << "control";
+        ASSERT_GT(glm::distance(stations[0].Origin, beyond), LiftVisuals::kNearMetres + LiftVisuals::kNearSlack) << "control";
         EXPECT_GT(moving, 20u);
     }
 
@@ -3606,8 +3626,6 @@ namespace Kestrel::Tests
         ASSERT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);
         EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(first.Top).Outgoing.size(), 1u);
         EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(second.Bottom).Incoming.size(), 1u);
-        ExpectRefusal(*m_Scene, C::kUndo, first.Record, "starts or ends here");
-        ExpectRefusal(*m_Scene, C::kUndo, second.Record, "starts or ends here");
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{}));
         EXPECT_EQ(Cash(*m_Scene), before);
         EXPECT_EQ(N::Find(*m_Scene)->GetNodes().size(), 4u);

@@ -27,7 +27,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <numbers>
 #include <unordered_set>
@@ -1342,33 +1344,56 @@ namespace Kestrel::LiftVisuals
             }
         }
 
-        // Where the queue of the lift `record` stands: off the roads and pistes of today, and off the lifts beside it. The
-        // queues are laid in the order the lifts were built, and each keeps off those before it.
-        void LayQueue(const World& world, u64 record, Line& line)
+        // What one picture may do for the queues: one of them, or the groups at the ends of four.
+        constexpr u32 kQueueWork = 4, kFitWork = 4, kWaitWork = 1;
+
+        struct QueueWork
         {
-            const glm::vec2 foot(line.Layout.Bottom);
-            line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
-            TArray<LiftBoarding::KeepOut> around;
-            around.Append(world.KeepOut.data(), static_cast<i32>(world.KeepOut.size()));
-            bool before = true;
-            for (const u64 id : world.Drawn)
+            World* Of = nullptr;
+            u32 Left = ~0u;
+            bool Done = false; // something was laid
+
+            [[nodiscard]] bool Take(u32 work)
             {
-                if (id == record)
-                {
-                    before = false;
-                    continue;
-                }
-                const Line& other = world.Lines.at(id);
-                const glm::vec2 ahead(other.Layout.Direction()), bottom(other.Layout.Bottom), top(other.Layout.Top);
-                // Two can begin at one place, and one where another ends: there is no way off that one.
-                constexpr f32 kOnePlace = 5.0f, kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
-                if (const f32 away = glm::distance(bottom, foot); away > kOnePlace && away < kBeside)
-                    LiftBoarding::AddKeepOuts(before ? other.Bottom : LiftBoarding::PlanValley(other.Machine, 0.5f * other.Gauge), bottom, ahead, before, around);
-                if (const f32 away = glm::distance(top, foot); away > kOnePlace && away < kBeside)
-                    LiftBoarding::AddKeepOuts(other.Top, top, ahead, around);
+                if (Left < work)
+                    return false;
+                Left -= work;
+                return Done = true;
             }
-            LiftBoarding::FitQueue(line.Bottom, foot, glm::vec2(line.Layout.Direction()), { around.GetData(), static_cast<sizet>(around.Num()) });
-            line.QueueKey = world.QueueKey;
+        };
+
+        // PlanQueues; with `work` what is new is kept, and where there is more to do than it allows nothing comes back.
+        std::vector<LiftBoarding::Valley> Plan(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                               std::span<const LiftBoarding::Area> buildings, const LiftBoarding::Area* added, QueueWork* work);
+
+        // Where the queues are, for what is built now. Where that may take some pictures the one in which it was built does
+        // nothing for it, and neither does the one in which the people move: both have enough to do.
+        void LayQueues(World& world, u64 wanted)
+        {
+            const bool built = std::exchange(world.QueueWanted, wanted) != wanted;
+            const bool gradual = world.Gradual && !world.Laid.empty();
+            QueueWork work{ &world, !gradual ? ~0u : built ? 0u
+                                                           : kQueueWork };
+            auto laid = Plan(world, world.KeepOut, world.Aprons, world.Buildings, nullptr, &work);
+            world.Laying = laid.empty() || (gradual && work.Done);
+            if (world.Laying)
+                return;
+            world.QueueKey = wanted;
+            std::erase_if(world.Laid, [&](const auto& one)
+                          { return std::ranges::find(world.Drawn, one.first) == world.Drawn.end(); });
+            for (i32 i = 0; i < world.Drawn.Num(); ++i)
+            {
+                Line& line = world.Lines.at(world.Drawn[i]);
+                auto& queue = laid[static_cast<sizet>(i)];
+                const auto same = [](const auto& a, const auto& b, sizet count)
+                { return count == 0 || std::memcmp(a, b, count * sizeof(*a)) == 0; };
+                if (line.QueueKey == 0 || line.Bottom.Queue.Count != queue.Queue.Count || line.Bottom.Nearby.Num() != queue.Nearby.Num() ||
+                    !same(line.Bottom.Queue.Points.data(), queue.Queue.Points.data(), queue.Queue.Count) ||
+                    !same(line.Bottom.Nearby.GetData(), queue.Nearby.GetData(), static_cast<sizet>(queue.Nearby.Num())))
+                    line.GroundRevision = ~0ull;
+                line.Bottom = std::move(queue);
+                line.QueueKey = world.QueueKey;
+            }
         }
 
         // Where people move and where they stand, once a layout.
@@ -1387,7 +1412,7 @@ namespace Kestrel::LiftVisuals
                               support.Height, parts.StationRope);
             }
             line.Bottom = LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge);
-            line.QueueKey = 0; // LayQueue, when every lift has its stations
+            line.QueueKey = 0; // LayQueues, when every lift has its stations
             line.Top = LiftBoarding::PlanSummit(line.Machine, 0.5f * line.Gauge);
             // Seen from above, that is a set way from the wheel. The rope may climb on it.
             const f64 way = line.Bottom.Mark.z + line.Bottom.TakeReach() - line.Bottom.CarrierForward;
@@ -1419,12 +1444,16 @@ namespace Kestrel::LiftVisuals
                     if (end == 0)
                     {
                         constexpr f32 beside = 6.0f;
-                        for (const auto& point : std::span(line.Bottom.Queue.Points).first(line.Bottom.Queue.Count))
+                        const auto cover = [&](glm::vec2 at)
                         {
-                            left = std::min(left, std::floor(point.At.x - beside));
-                            aside = std::max(aside, std::ceil(point.At.x + beside));
-                            up = std::max(up, std::ceil(point.At.z + beside));
-                        }
+                            left = std::min(left, std::floor(at.x - beside));
+                            aside = std::max(aside, std::ceil(at.x + beside));
+                            up = std::max(up, std::ceil(at.y + beside));
+                        };
+                        for (const auto& point : std::span(line.Bottom.Queue.Points).first(line.Bottom.Queue.Count))
+                            cover({ point.At.x, point.At.z });
+                        for (const glm::vec3& place : std::span(line.Bottom.Nearby.GetData(), line.GroundNearby))
+                            cover({ place.x, place.y });
                     }
                     grid.Step = 2.0f;
                     grid.First = { left, end == 0 ? -behind : -reach };
@@ -1533,6 +1562,147 @@ namespace Kestrel::LiftVisuals
                 line.Handed = { line.LastGrip, GuestCrowd::BodyPoint(body, held.End), held.Weight };
             }
             world.Attendants.Add(attendant);
+        }
+    } // namespace
+
+    f32 GaugeOf(const Lifts::Machine& machine)
+    {
+        return PartsFor(machine).Gauge;
+    }
+
+    std::vector<LiftBoarding::Valley> PlanQueues(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                                 std::span<const LiftBoarding::Area> buildings, const LiftBoarding::Area* added)
+    {
+        return Plan(world, keepOut, aprons, buildings, added, nullptr);
+    }
+
+    namespace
+    {
+        std::vector<LiftBoarding::Valley> Plan(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                               std::span<const LiftBoarding::Area> buildings, const LiftBoarding::Area* added, QueueWork* work)
+        {
+            struct Place
+            {
+                const Line* Of = nullptr;
+                glm::vec2 Ahead, Bottom, Top;
+            };
+            std::vector<Place> places;
+            std::vector<LiftBoarding::Valley> out;
+            for (const u64 id : world.Drawn)
+            {
+                const Line& line = world.Lines.at(id);
+                places.push_back({ &line, glm::vec2(line.Layout.Direction()), glm::vec2(line.Layout.Bottom), glm::vec2(line.Layout.Top) });
+                out.push_back(LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge));
+            }
+            const auto all = [](const TArray<LiftBoarding::KeepOut>& some)
+            { return std::span(some.GetData(), static_cast<sizet>(some.Num())); };
+            // Off the roads, buildings and pistes of today, and off the lifts beside it. They are laid in the order the lifts
+            // were built, and each keeps off those before it.
+            std::vector<sizet> moved;
+            const auto known = [&](sizet i) -> const World::LaidQueue*
+            {
+                const auto found = world.Laid.find(world.Drawn[static_cast<i32>(i)]);
+                return found == world.Laid.end() ? nullptr : &found->second;
+            };
+            const auto stays = [&](sizet i)
+            {
+                const Line& line = *places[i].Of;
+                constexpr f32 kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
+                if (!added || world.QueueKey == 0 || line.QueueKey != world.QueueKey || !line.Bottom.Ends ||
+                    std::ranges::any_of(moved, [&](sizet other)
+                                        { return glm::distance(places[other].Bottom, places[i].Bottom) < kBeside; }))
+                    return false;
+                const LiftBoarding::KeepOut house = LiftBoarding::Solid(*added);
+                const glm::vec2 ahead = places[i].Ahead, right(ahead.y, -ahead.x);
+                const auto toWorld = [&](const glm::vec3& at)
+                { return places[i].Bottom + at.x * right + at.z * ahead; };
+                const auto& queue = line.Bottom.Queue;
+                for (u32 point = 1; point < queue.Count; ++point)
+                {
+                    // Somewhat more than half the width of one.
+                    if (house.Crosses(toWorld(queue.Points[point - 1].At), toWorld(queue.Points[point].At), 2.3f))
+                        return false;
+                }
+                return true;
+            };
+            for (sizet i = 0; i < places.size(); ++i)
+            {
+                const Place& mine = places[i];
+                if (stays(i))
+                {
+                    out[i] = mine.Of->Bottom;
+                    LiftBoarding::KeepHouses(out[i], mine.Bottom, mine.Ahead, buildings);
+                    continue;
+                }
+                moved.push_back(i);
+                TArray<LiftBoarding::KeepOut> around;
+                around.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
+                for (sizet j = 0; j < places.size(); ++j)
+                {
+                    const Place& other = places[j];
+                    // Two can begin at one place, and one where another ends: there is no way off that one.
+                    constexpr f32 kOnePlace = 5.0f, kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
+                    if (const f32 away = glm::distance(other.Bottom, mine.Bottom); i != j && away > kOnePlace && away < kBeside)
+                        LiftBoarding::AddKeepOuts(out[j], other.Bottom, other.Ahead, j < i, around);
+                    if (const f32 away = glm::distance(other.Top, mine.Bottom); i != j && away > kOnePlace && away < kBeside)
+                        LiftBoarding::AddKeepOuts(other.Of->Top, other.Top, other.Ahead, around);
+                }
+                const u64 key = LiftBoarding::FitKey(out[i], mine.Bottom, mine.Ahead, all(around), aprons);
+                if (const auto* before = known(i); before && before->FitKey == key)
+                    LiftBoarding::TakeQueue(out[i], before->Fit);
+                else
+                {
+                    if (work && !work->Take(kFitWork))
+                        return {};
+                    LiftBoarding::FitQueue(out[i], mine.Bottom, mine.Ahead, all(around), aprons);
+                    if (work)
+                    {
+                        ++work->Of->Fits;
+                        auto& kept = work->Of->Laid[world.Drawn[static_cast<i32>(i)]];
+                        kept.FitKey = key;
+                        kept.Fit = out[i];
+                    }
+                }
+                LiftBoarding::KeepHouses(out[i], mine.Bottom, mine.Ahead, buildings);
+            }
+            // Where those wait who find no place in a queue: when all of them are laid.
+            TArray<LiftBoarding::KeepOut> around;
+            around.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
+            around.Append(aprons.data(), static_cast<i32>(aprons.size()));
+            for (sizet i = 0; i < places.size(); ++i)
+            {
+                const Place& mine = places[i];
+                LiftBoarding::AddKeepOuts(out[i], mine.Bottom, mine.Ahead, true, around);
+                LiftBoarding::AddKeepOuts(mine.Of->Top, mine.Top, mine.Ahead, around);
+                // Those who ride a tow are on the snow, and those who rest or meet stand round the stations.
+                around.Add({ mine.Bottom, mine.Top, 0.5f * mine.Of->Gauge + 1.5f, false, false, true });
+                for (const glm::vec2 node : { mine.Bottom, mine.Top })
+                    around.Add({ node, node, LiftBoarding::kBesideMetres, false, false, false });
+            }
+            for (sizet i = 0; i < places.size(); ++i)
+            {
+                const u64 key = LiftBoarding::WaitKey(out[i], places[i].Bottom, places[i].Ahead, all(around));
+                if (const auto* before = known(i); before && before->WaitKey == key)
+                {
+                    out[i].Nearby = before->Whole.Nearby;
+                    out[i].Holds = before->Whole.Holds;
+                }
+                else
+                {
+                    if (work && !work->Take(kWaitWork))
+                        return {};
+                    LiftBoarding::WaitNearby(out[i], places[i].Bottom, places[i].Ahead, all(around));
+                    if (work)
+                    {
+                        ++work->Of->Waits;
+                        auto& kept = work->Of->Laid[world.Drawn[static_cast<i32>(i)]];
+                        kept.WaitKey = key;
+                        kept.Whole = out[i];
+                    }
+                }
+                LiftBoarding::AddNearby(out[i], places[i].Bottom, places[i].Ahead, LiftBoarding::kMostInLine, around);
+            }
+            return out;
         }
     } // namespace
 
@@ -1750,7 +1920,16 @@ namespace Kestrel::LiftVisuals
                 hash.WriteU64(key);
                 queueKey = hash.Finish();
             }
-            world.QueueKey = queueKey == 0 ? 1 : queueKey;
+            const u64 wanted = queueKey == 0 ? 1 : queueKey;
+            // A road, a piste, a house or a lift has come or gone since: the queues move out of its way.
+            if (std::ranges::any_of(world.Drawn, [&](u64 id)
+                                    { return world.Lines.at(id).QueueKey != wanted; }))
+                LayQueues(world, wanted);
+            else
+            {
+                world.QueueKey = world.QueueWanted = wanted;
+                world.Laying = false;
+            }
             for (const auto& record : site->Records)
             {
                 if (std::ranges::find(world.Drawn, record.Id) == world.Drawn.end())
@@ -1780,18 +1959,18 @@ namespace Kestrel::LiftVisuals
                 {
                     line.SpeedPercent = speed;
                     line.Machine = Lifts::AtSpeed(line.Drive, speed);
+                    // The ground they have is the same.
+                    const LiftBoarding::Valley before = std::move(line.Bottom);
+                    const u64 queued = line.QueueKey;
                     PlanStations(line);
+                    if (queued != 0)
+                        LiftBoarding::TakeQueue(line.Bottom, before);
+                    line.QueueKey = queued;
                     line.GroundRevision = ~0ull;
                     // Whoever is on it arrives at another second now: what was known by the old one is over.
                     line.Delayed.clear();
                     std::erase_if(world.Seats, [&](const auto& seat)
                                   { return seat.second.Lift == line.Lift && seat.second.Delivery > now; });
-                }
-                // A road, a piste or a lift beside it has come or gone since: the queue moves out of its way.
-                if (line.QueueKey != world.QueueKey)
-                {
-                    LayQueue(world, record.Id, line);
-                    line.GroundRevision = ~0ull;
                 }
                 line.WaitSeconds = lift ? Lifts::QueueWaitSeconds(scene, *lift, line.Status) : 0;
                 Advance(line, lift, now, displayed, static_cast<f64>(record.TestReadyAt) - site->TestDurationSeconds, wind);
@@ -1804,10 +1983,20 @@ namespace Kestrel::LiftVisuals
                 }
                 const u32 coming = (lift ? lift->QueueLength() : 0) + static_cast<u32>(joining.size());
                 f32 behind = std::max(line.GroundBehind, 128.0f);
-                while (behind < LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming)) + 10.0f)
+                const bool nearby = coming > line.Bottom.Holds && !line.Bottom.Nearby.IsEmpty();
+                const f32 back = LiftBoarding::QueueDistance(line.Bottom, static_cast<f32>(coming));
+                while (behind < (nearby ? std::min(back, line.Bottom.Queue.Length()) : back) + 10.0f)
                     behind *= 2.0f;
-                if (line.GroundRevision != site->Revision || behind > line.GroundBehind)
+                // And those who stand by until there is room in it.
+                const u32 loose = nearby ? std::min(std::bit_ceil(coming - line.Bottom.Holds), static_cast<u32>(line.Bottom.Nearby.Num())) : 0;
+                if (line.GroundRevision != site->Revision || behind > line.GroundBehind || loose > line.GroundNearby)
                 {
+                    line.GroundNearby = loose;
+                    for (const glm::vec3& place : std::span(line.Bottom.Nearby.GetData(), loose))
+                    {
+                        while (behind < 10.0f - place.y)
+                            behind *= 2.0f;
+                    }
                     ReadStationGround(scene, *site, line, behind);
                     line.GroundRevision = site->Revision;
                     line.GroundBehind = behind;

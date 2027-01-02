@@ -71,6 +71,24 @@ namespace OloEngine::Snowpack
         EXPECT_TRUE(pack.IsValid());
     }
 
+    // A crust that snow has buried is no surface: when that snow grows old in its turn, the ice does not come back up.
+    TEST(Snowpack, SnowThatSettlesOnACrustBuriesItForGood)
+    {
+        Snowpack::Column snow{ .Old = 80'000, .Crust = 900, .OldDensity = 250 };
+        for (i32 hour = 0; hour < 10; ++hour)
+            (void)Snowpack::AdvanceHour(snow, { .Snow = 1'000, .Air = -60 });
+        for (i32 hour = 0; hour < 100; ++hour)
+            (void)Snowpack::AdvanceHour(snow, { .Air = -60 });
+        EXPECT_EQ(snow.Fresh, 0);
+        EXPECT_EQ(snow.Crust, 0);
+        // A dusting buries a thick crust only in part.
+        Snowpack::Column iced{ .Old = 80'000, .Crust = 5'000, .OldDensity = 250 };
+        (void)Snowpack::AdvanceHour(iced, { .Snow = 1'000, .Air = -60 });
+        for (i32 hour = 0; hour < 100; ++hour)
+            (void)Snowpack::AdvanceHour(iced, { .Air = -60 });
+        EXPECT_EQ(iced.Crust, 4'000);
+    }
+
     TEST(Snowpack, WindDepositsOnlyLooseSurfaceOnLeeSlope)
     {
         Grid grid(2);

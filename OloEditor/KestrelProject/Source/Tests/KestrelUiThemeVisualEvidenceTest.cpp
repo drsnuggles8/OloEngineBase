@@ -207,8 +207,9 @@ namespace Kestrel::Tests
             }
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
+            // "card": only the card of a planned lift and hut, at three text sizes.
             // "season": the same day with the page of the season's end alone (#2179).
-            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", inPlay = arrival == "play" || hutOnly || seasonOnly, onSnow = arrival == "snow" || inPlay;
+            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", inPlay = arrival == "play" || hutOnly || seasonOnly, cards = arrival == "card", onSnow = arrival == "snow" || cards || inPlay;
             const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
             const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
@@ -359,6 +360,16 @@ namespace Kestrel::Tests
             }
             const bool problemsOnly = Env::Get("OLO_KESTREL_THEME_PROBLEMS") == "1";
             const bool noticesOnly = Env::Get("OLO_KESTREL_THEME_NOTICES") == "1";
+            // The card of what is being placed, where it can stand and where it cannot.
+            if (cards)
+            {
+                for (const ThemeCase& themeCase : kThemes)
+                    for (const f32 textScale : { 1.0f, 2.0f, 3.0f })
+                        for (const StageCase& stage : { StageCase{ 22, "CardLift" }, StageCase{ 41, "CardHut" }, StageCase{ 42, "CardRefused" } })
+                            (void)capture(themeCase, stage, 0, textScale);
+                Accessibility::Reset();
+                return;
+            }
             // Before anything stands: the first lift is planned 200 m from where guests arrive (#2209).
             for (const ThemeCase& themeCase : noticesOnly || problemsOnly || namesOnly || buildingsOnly || goalsOnly || inPlay ? std::span<const ThemeCase>{} : std::span<const ThemeCase>(kThemes))
                 for (const f32 textScale : { 1.0f, 2.0f })

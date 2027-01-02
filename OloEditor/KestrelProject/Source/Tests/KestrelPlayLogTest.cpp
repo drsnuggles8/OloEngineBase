@@ -8,8 +8,10 @@
 #include "KestrelOpeningResort.h"
 
 #include "Kestrel/Goals/KestrelGoals.h"
+#include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/PlayLog.h"
+#include "Kestrel/Playtest/ResortSaves.h"
 #include "Kestrel/Reputation/KestrelReputation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
@@ -144,6 +146,23 @@ namespace Kestrel::Tests
         log.Frame(*resort.Valley, 16.0f, true);
         log.Stop();
         EXPECT_EQ(lines.Count(""), written) << "nothing after it is left";
+    }
+
+    // The owner built three lifts, demolished one and read "of 4" with the next one.
+    TEST(KestrelPlayLog, ADemolishedLiftIsNotCounted)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 2, 50'000'000);
+        EXPECT_EQ(Lifts::StandingCount(*resort.Valley), 2u);
+        EXPECT_NE(ResortSaves::Progress(*resort.Valley).find("2 lifts"), std::string::npos) << ResortSaves::Progress(*resort.Valley);
+        for (const u64 run : resort.Runs) // its pistes stand in the way
+            resort.Apply(Construction::kDemolish, Construction::ObjectCommand{ run });
+        resort.Apply(Construction::kDemolish, Construction::ObjectCommand{ resort.Tows[0] });
+        ASSERT_EQ(Lifts::Find(*resort.Valley)->Operated.Num(), 2) << "control: it stays registered";
+        PlayLines lines;
+        PlayLog log;
+        log.Start(*resort.Valley, "continues 'Resort 1'");
+        EXPECT_EQ(lines.Count("of 1 lifts running"), 1u) << lines.All();
+        EXPECT_NE(ResortSaves::Progress(*resort.Valley).find("1 lift"), std::string::npos) << ResortSaves::Progress(*resort.Valley);
     }
 
     TEST(KestrelPlayLog, AMinuteOfPlayIsOneLineAndTheMenuIsNoPlay)
@@ -376,6 +395,9 @@ namespace Kestrel::Tests
         resort.AdvanceTo(Clock::Now(*resort.Valley) + Construction::Find(*resort.Valley)->TestDurationSeconds);
         resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Tows[0] });
         resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Runs[0] });
+        // Who decided to come before it closed still comes, so the day after counts.
+        ++resort.Day;
+        resort.AdvanceToHour(8);
         const u64 closedPisteDay = resort.Day;
         ++resort.Day;
         resort.AdvanceToHour(8);

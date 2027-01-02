@@ -13,6 +13,7 @@
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/CameraObstacles.h"
 #include "Kestrel/Playtest/KestrelStress.h"
+#include "Kestrel/SkiSchool/KestrelSkiSchool.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -445,8 +446,11 @@ namespace Kestrel::GuestCrowd
         [[nodiscard]] std::span<const LiftBoarding::KeepOut> KeepOutBy(const ProxyWorld& world, u64 node)
         {
             const auto found = world.Places.find(node);
-            return found == world.Places.end() ? std::span<const LiftBoarding::KeepOut>{}
-                                               : std::span(found->second.KeepOut.GetData(), static_cast<sizet>(found->second.KeepOut.Num()));
+            if (found != world.Places.end())
+                return { found->second.KeepOut.GetData(), static_cast<sizet>(found->second.KeepOut.Num()) };
+            const auto plain = world.Junctions.find(node);
+            return plain == world.Junctions.end() ? std::span<const LiftBoarding::KeepOut>{}
+                                                  : std::span(plain->second.GetData(), static_cast<sizet>(plain->second.Num()));
         }
 
         // By a station: where people who ski there stop, short of everything built and of the queue, on the side they
@@ -2326,6 +2330,137 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
+        // In a class: over from the place it stopped at, in the class from its next round on, and back again before the
+        // lesson is over.
+        bool MapLearning(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, Proxy& out)
+        {
+            constexpr f32 kPace = 1.4f;     // metres a second
+            constexpr f64 kJustCame = 30.0; // seconds: later than that nobody saw it set off
+            const f64 known = KnownFrom(world, guest.Since), left = static_cast<f64>(guest.WakeAt) - now;
+            const auto pupil = std::ranges::lower_bound(world.Classes.Pupils, guest.Id, {}, &SkiClass::Attendance::Guest);
+            if (pupil == world.Classes.Pupils.end() || pupil->Guest != guest.Id)
+            {
+                // The picture is ahead of the school's register, or the school was demolished during the lesson.
+                const auto stand = now - known < kJustCame ? StandBeside(world, guest.Where, guest.Id) : std::nullopt;
+                if (!stand)
+                    return false;
+                Standing(stand->Position, stand->Yaw, animation, guest.Id, out);
+                OnSnow(SnowBy(world, guest.Where).Normal(out.Position), out);
+                return true;
+            }
+            const auto meadow = world.Classes.Meadows.find(pupil->School);
+            // The top of its lane: where it stands when its turn comes.
+            const auto first = meadow == world.Classes.Meadows.end() ? std::nullopt : SkiClass::At(meadow->second, pupil->Place, SkiClass::NextTurn(pupil->Place, 0.0f));
+            if (!first)
+                return false; // no room outside for its group: it is in the school
+            auto& visit = world.Classes.Visits[guest.Id];
+            const auto between = [&](const glm::vec3& from, const glm::vec3& to, std::vector<glm::vec3>& way)
+            {
+                TArray<LiftBoarding::Area> solids;
+                solids.Append(AreasBy(world, guest.Where).data(), static_cast<i32>(AreasBy(world, guest.Where).size()));
+                for (const LiftBoarding::Area& one : world.Buildings)
+                {
+                    const auto box = LiftBoarding::Solid(one);
+                    if (box.Crosses({ from.x, from.z }, { to.x, to.z }, 15.0f) && std::ranges::none_of(solids, [&](const LiftBoarding::Area& other)
+                                                                                                       { return glm::distance(other.Origin, one.Origin) < 0.01f; }))
+                        solids.Add(one);
+                }
+                TArray<glm::vec2> corners;
+                (void)LiftBoarding::RoundAreas({ solids.GetData(), static_cast<sizet>(solids.Num()) }, { from.x, from.z }, { to.x, to.z }, corners);
+                way.assign(1, from);
+                for (const glm::vec2 at : corners)
+                    way.push_back({ at.x, 0.0f, at.y });
+                way.push_back(to);
+                f32 length = 0.0f, along = 0.0f;
+                for (sizet i = 1; i < way.size(); ++i)
+                    length += glm::distance(glm::vec2(way[i].x, way[i].z), glm::vec2(way[i - 1].x, way[i - 1].z));
+                for (sizet i = 1; i + 1 < way.size(); ++i)
+                {
+                    along += glm::distance(glm::vec2(way[i].x, way[i].z), glm::vec2(way[i - 1].x, way[i - 1].z));
+                    way[i].y = glm::mix(from.y, to.y, along / std::max(length, 0.1f));
+                }
+                return length;
+            };
+            // `done` metres of the way, in steps; turned out of `before` and into `after` at its ends.
+            const auto walk = [&](const std::vector<glm::vec3>& way, f32 length, f32 done, f32 before, f32 after)
+            {
+                f32 rest = done;
+                sizet piece = 1;
+                const auto metres = [&](sizet i)
+                { return glm::distance(glm::vec2(way[i].x, way[i].z), glm::vec2(way[i - 1].x, way[i - 1].z)); };
+                while (piece + 1 < way.size() && rest > metres(piece))
+                    rest -= metres(piece++);
+                const glm::vec3 along = way[piece] - way[piece - 1];
+                f32 yaw = YawOf(along);
+                if (piece > 1)
+                    yaw = MixAngle(YawOf(way[piece - 1] - way[piece - 2]), yaw, Ease(rest / 1.0f));
+                yaw = MixAngle(MixAngle(before, yaw, Ease(done / 1.0f)), after, Ease(1.0f - (length - done) / 1.0f));
+                Standing(glm::mix(way[piece - 1], way[piece], std::clamp(rest / std::max(metres(piece), 1e-3f), 0.0f, 1.0f)), yaw, animation, guest.Id, out);
+                OnSnow(ClassNormal(world.Classes, guest.Id), out);
+                out.Yields = Ease(done / 1.5f) * Ease((length - done) / 1.5f);
+                Step(done, world.Watching, animation, guest.Id, out);
+            };
+            const auto stand = StandBeside(world, guest.Where, guest.Id);
+            if (visit.Since != guest.Since || visit.Place != pupil->Place || visit.Key != world.Classes.GroundKey)
+            {
+                // A class whose ground was built over goes on at its new place.
+                const bool moved = visit.Since == guest.Since;
+                visit = { .Since = guest.Since, .Key = world.Classes.GroundKey, .Place = pupil->Place };
+                visit.Begins = now - known < kJustCame && !moved ? -1.0f : 0.0f;
+                visit.Sets = now;
+                if (const auto from = StoppedBeside(world, guest.Where, guest.Id); visit.Begins < 0.0f && from)
+                {
+                    visit.Yaw = from->Yaw;
+                    visit.Length = between(from->Position, first->Position, visit.Way);
+                }
+                else
+                    visit.Begins = 0.0f;
+            }
+            // No more than a quarter of the lesson each way, and home in time.
+            const f64 quarter = 0.25 * std::max(static_cast<f64>(guest.WakeAt - guest.Since), 1.0);
+            if (visit.Begins < 0.0f && !visit.Leaves)
+            {
+                const f64 takes = std::clamp(static_cast<f64>(visit.Length) / kPace, 0.1, quarter);
+                if (now < visit.Sets + takes)
+                {
+                    walk(visit.Way, visit.Length, visit.Length * static_cast<f32>(std::max(now - visit.Sets, 0.0) / takes), visit.Yaw, first->Yaw);
+                    return true;
+                }
+                visit.Begins = SkiClass::NextTurn(pupil->Place, animation);
+            }
+            auto pose = animation < visit.Begins ? *first : *SkiClass::At(meadow->second, pupil->Place, animation);
+            if (stand)
+            {
+                const f64 takes = std::min(static_cast<f64>(1.3f * glm::distance(pose.Position, stand->Position)) / kPace + 2.0, quarter);
+                if (!visit.Leaves && left < takes)
+                {
+                    visit.Leaves = pose;
+                    visit.Sets = now;
+                    visit.Length = between(pose.Position, stand->Position, visit.Way);
+                }
+                if (visit.Leaves && static_cast<f64>(guest.WakeAt) > visit.Sets)
+                {
+                    const f64 share = std::clamp((now - visit.Sets) / (static_cast<f64>(guest.WakeAt) - visit.Sets), 0.0, 1.0);
+                    walk(visit.Way, visit.Length, visit.Length * static_cast<f32>(share), visit.Leaves->Yaw, stand->Yaw);
+                    return true;
+                }
+            }
+            Standing(pose.Position, pose.Yaw, animation, guest.Id, out);
+            OnSnow(ClassNormal(world.Classes, guest.Id), out);
+            if (pose.Skiing)
+            {
+                out.Pose = Clip::Snowplough;
+                out.Upright = 0.0f;
+            }
+            else if (pose.Steps >= 0.0f)
+            {
+                // Up the slope sideways, ski by ski, or round on the spot.
+                out.Pose = pose.Aside ? Clip::SideStep : Clip::Shuffle;
+                out.Hold = std::min(pose.Steps - std::floor(pose.Steps), kLastPhase);
+            }
+            return true;
+        }
+
         // In the start valley, between the edge of the map or the village and the lift.
         bool MapOnTheWay(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, const Passage& passage, Proxy& out)
         {
@@ -2562,22 +2697,55 @@ namespace Kestrel::GuestCrowd
     static void RefreshKeepOut(const Scene& scene, ProxyWorld& world)
     {
         ValleyVisuals::Refresh(scene, world.Valley);
-        const u64 read = Mix(PisteNetwork::RevisionOf(scene) ^ Mix(world.Valley.Valley ? world.Valley.GroundKey : 0));
+        const auto* site = Construction::Find(scene);
+        const u64 read = Mix(PisteNetwork::RevisionOf(scene) ^ Mix((world.Valley.Valley ? world.Valley.GroundKey : 0) ^ Mix(site ? site->Revision : 0)));
         if (read == world.KeepOutRead)
             return;
         world.KeepOutRead = read;
         world.KeepOut.Reset();
-        ValleyVisuals::CollectKeepOuts(scene, world.Valley, world.KeepOut);
+        world.Aprons.Reset();
+        world.Buildings.Reset();
+        ValleyVisuals::CollectBuildings(scene, world.Valley, world.Buildings);
+        ValleyVisuals::CollectKeepOuts(scene, world.Valley, world.KeepOut, &world.Aprons);
+        ValleyVisuals::ReadOffices(scene, world.Valley);
+        ValleyVisuals::FitOffices(world.Valley, { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) });
+        ValleyVisuals::CollectForecourts(world.Valley, world.Aprons);
         // By what is there: most new revisions of the network move no piste.
         u64 key = 0x510E527FADE682D1ull;
-        for (const auto& one : world.KeepOut)
+        for (const auto* all : { &world.KeepOut, &world.Aprons })
         {
-            for (const f32 value : { one.A.x, one.A.y, one.B.x, one.B.y, one.HalfWidth })
-                key = Mix(key ^ std::bit_cast<u32>(value));
+            for (const auto& one : *all)
+            {
+                for (const f32 value : { one.A.x, one.A.y, one.B.x, one.B.y, one.HalfWidth })
+                    key = Mix(key ^ std::bit_cast<u32>(value));
+            }
         }
         world.KeepOutKey = key;
         world.Cableways.KeepOut = { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) };
+        world.Cableways.Aprons = { world.Aprons.GetData(), static_cast<sizet>(world.Aprons.Num()) };
+        world.Cableways.Buildings = { world.Buildings.GetData(), static_cast<sizet>(world.Buildings.Num()) };
         world.Cableways.KeepOutKey = key;
+    }
+
+    // Where no class is taught: where nobody waits, and the lifts with these queues (in the order of LiftVisuals::World::Drawn).
+    static TArray<LiftBoarding::KeepOut> ClassKeepOutOf(const LiftVisuals::World& cableways, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                                        const std::function<const LiftBoarding::Valley&(i32)>& queueOf)
+    {
+        TArray<LiftBoarding::KeepOut> out;
+        out.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
+        out.Append(aprons.data(), static_cast<i32>(aprons.size()));
+        for (i32 i = 0; i < cableways.Drawn.Num(); ++i)
+        {
+            const auto& line = cableways.Lines.at(cableways.Drawn[i]);
+            const LiftBoarding::Valley& queue = queueOf(i);
+            const glm::vec2 ahead(line.Layout.Direction()), bottom(line.Layout.Bottom), top(line.Layout.Top);
+            LiftBoarding::AddKeepOuts(queue, bottom, ahead, true, out);
+            LiftBoarding::AddNearby(queue, bottom, ahead, 120, out);
+            LiftBoarding::AddKeepOuts(line.Top, top, ahead, out);
+            // All of the line: those who ride a tow are on the snow under it.
+            out.Add({ bottom, top, queue.HalfGauge + 1.5f, false, false, true });
+        }
+        return out;
     }
 
     void Refresh(const Scene& scene, ProxyWorld& world)
@@ -2611,8 +2779,14 @@ namespace Kestrel::GuestCrowd
         }
         liftsKey = Mix(liftsKey ^ groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
 
+        // What was built changes much that is worked out once. In the game no picture does all of it: first the ground, then
+        // picture by picture the queues (LiftVisuals::World::Laying), then who stands where beside them, then the classes.
+        bool busy = false;
+        const auto later = [&]
+        { return world.Cableways.Gradual && (busy || world.Cableways.Laying); };
         if (revision != world.NetworkRevision || groundKey != world.GroundKey)
         {
+            busy = true;
             world.NetworkRevision = revision;
             world.GroundKey = groundKey;
             world.Runs.clear();
@@ -2722,17 +2896,35 @@ namespace Kestrel::GuestCrowd
             }
             world.LiftsKey = ~liftsKey; // the stations may have moved
         }
+        bool placesDue = liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint;
+        u64 linksKey = world.LinksKey;
+        if (placesDue)
+        {
+            // By the lifts and where they begin and end: with others than before nothing can wait.
+            linksKey = Mix(world.Nodes.size() ^ fingerprint);
+            for (const auto& [id, at] : world.Nodes)
+                linksKey += Mix(id ^ Mix((static_cast<u64>(std::bit_cast<u32>(at.x)) << 32) | std::bit_cast<u32>(at.z)));
+            for (const Lifts::Lift& lift : lifts ? std::span(lifts->Operated.GetData(), static_cast<sizet>(lifts->Operated.Num())) : std::span<const Lifts::Lift>{})
+            {
+                const auto record = world.Cableways.Records.find(lift.Id);
+                linksKey = Mix(linksKey ^ lift.Id ^ Mix(lift.LengthMetres ^ Mix(record == world.Cableways.Records.end() ? 0 : record->second)));
+            }
+            placesDue = !later() || linksKey != world.LinksKey;
+        }
         const auto* visitors = Guests::Find(scene);
         const sizet room = std::bit_ceil(std::max<sizet>(4 * (visitors ? static_cast<sizet>(visitors->Present.Num()) : 0), 1'024));
-        if (room > world.Standing.size() || liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
+        if (room > world.Standing.size() || placesDue)
             world.Standing.assign(std::max(room, world.Standing.size()), {});
 
-        if (liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
+        if (placesDue)
         {
+            busy = true;
+            world.LinksKey = linksKey;
             world.LiftsKey = liftsKey;
             world.ContentFingerprint = fingerprint;
             world.Lifts.clear();
             world.Places.clear();
+            world.Junctions.clear();
             world.Together = {};
             const std::span<const LiftBoarding::KeepOut> keepOut(world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()));
             const auto* site = Construction::Find(scene);
@@ -2767,7 +2959,10 @@ namespace Kestrel::GuestCrowd
                         forward = glm::length(forward) > 1e-3f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f);
                         line.Queue = LiftBoarding::PlanValley(*machine, plainHalfGauge);
                         if (!built)
-                            LiftBoarding::FitQueue(line.Queue, { line.Bottom.x, line.Bottom.z }, forward, keepOut);
+                        {
+                            LiftBoarding::FitQueue(line.Queue, { line.Bottom.x, line.Bottom.z }, forward, keepOut, { world.Aprons.GetData(), static_cast<sizet>(world.Aprons.Num()) });
+                            LiftBoarding::KeepHouses(line.Queue, { line.Bottom.x, line.Bottom.z }, forward, world.Cableways.Buildings);
+                        }
                         const auto summit = built ? built->Top : LiftBoarding::PlanSummit(*machine, plainHalfGauge);
                         const auto beside = [&](u64 node, const glm::vec3& at, i32 end)
                         {
@@ -2822,6 +3017,18 @@ namespace Kestrel::GuestCrowd
                     }
                     world.Lifts.emplace(lift.Id, std::move(line));
                 }
+                // At a plain node people stand on the pistes that meet there, but in no building.
+                for (const auto& [node, at] : world.Nodes)
+                {
+                    if (world.Places.contains(node))
+                        continue;
+                    const glm::vec2 here(at.x, at.z);
+                    for (const LiftBoarding::Area& one : world.Buildings)
+                    {
+                        if (const auto solid = LiftBoarding::Solid(one); solid.Contains(here, 10.0f))
+                            world.Junctions[node].Add(solid);
+                    }
+                }
                 // Where people stop there. What those on foot go round, and where their way ends.
                 for (auto& [node, place] : world.Places)
                 {
@@ -2830,6 +3037,12 @@ namespace Kestrel::GuestCrowd
                         continue;
                     // Cache only the few keep-out capsules within 35 m of this node so Settle/FindStop are O(1).
                     const glm::vec2 nodeXZ(at->second.x, at->second.z);
+                    // Nobody has to go through a building to get to where it stands.
+                    for (const LiftBoarding::Area& one : world.Buildings)
+                    {
+                        if (LiftBoarding::Solid(one).Contains(nodeXZ, 35.0f))
+                            place.Areas.Add(one);
+                    }
                     place.KeepOut.Reset();
                     for (const LiftBoarding::KeepOut& k : keepOut)
                     {
@@ -2859,6 +3072,11 @@ namespace Kestrel::GuestCrowd
                     }
                     const auto drawn = BuiltLine(world, id);
                     LiftBoarding::AddSolids(drawn ? drawn->Bottom : line.Queue, at, glm::length(up) > 1e-3f ? glm::normalize(up) : glm::vec2(0.0f, 1.0f), station->Solids);
+                    for (const LiftBoarding::Area& one : world.Buildings)
+                    {
+                        if (LiftBoarding::Solid(one).Contains(at, 35.0f))
+                            station->Solids.Add(one);
+                    }
                 }
                 world.Valley.WaysKey = ~0ull;
                 // Where a run ends, guests also set off who came by it.
@@ -2890,7 +3108,18 @@ namespace Kestrel::GuestCrowd
             world.SeatsAt = clock->State.Now;
         }
 
-        SkiClass::Refresh(scene, world.Classes, world.Nodes, Mix(groundKey ^ Mix(world.KeepOutKey)), { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) });
+        u64 classKey = Mix(groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
+        if (world.ClassKey != ~0ull && later())
+            classKey = world.ClassKey;
+        world.Busy = later() || classKey != world.ClassKey;
+        if (classKey != world.ClassKey)
+        {
+            world.ClassKey = classKey;
+            world.ClassKeepOut = ClassKeepOutOf(world.Cableways, { world.KeepOut.GetData(), static_cast<sizet>(world.KeepOut.Num()) }, { world.Aprons.GetData(), static_cast<sizet>(world.Aprons.Num()) },
+                                                [&](i32 i) -> const LiftBoarding::Valley&
+                                                { return world.Cableways.Lines.at(world.Cableways.Drawn[i]).Bottom; });
+        }
+        SkiClass::Refresh(scene, world.Classes, world.Nodes, classKey, { world.ClassKeepOut.GetData(), static_cast<sizet>(world.ClassKeepOut.Num()) });
 
         LeaveCompanies(Guests::Find(scene), Clock::Now(scene), world);
         world.Riders.Reset();
@@ -3193,17 +3422,7 @@ namespace Kestrel::GuestCrowd
                 return MapWithLift(guest, world, now, animation, passage, out);
             case Guests::Activity::Learning:
             {
-                const auto pose = SkiClass::PoseOf(world.Classes, guest.Id, animation);
-                if (!pose)
-                    return false; // the school was demolished during the lesson
-                Standing(pose->Position, pose->Yaw, animation, guest.Id, out);
-                OnSnow(ClassNormal(world.Classes, guest.Id), out);
-                if (pose->Skiing)
-                {
-                    out.Pose = Clip::Snowplough;
-                    out.Upright = 0.0f;
-                }
-                return true;
+                return MapLearning(guest, world, now, animation, out);
             }
             case Guests::Activity::Resting:
                 return MapResting(guest, world, now, animation, out);
@@ -3599,7 +3818,7 @@ namespace Kestrel::GuestCrowd
             if (!ground || proxy.Snow <= 0.0f)
                 return;
             // Only near the camera, where a hand's breadth shows; over the last metres it fades out.
-            // Guests walking up to 80 m across a slope to a hut follow the ground over the whole walk.
+            // Guests walking up to 80 m across a slope to a hut or a class follow the ground over the whole walk.
             const auto& eye = world.Cableways.Eye;
             const f32 weight = alwaysNear || !eye ? 1.0f : 1.0f - Ease((glm::distance(*eye, proxy.Position) - kGroundNear) / kGroundFades);
             FollowGroundWithin(*ground, weight, maxGap, proxy, &world.Valley);
@@ -3673,7 +3892,8 @@ namespace Kestrel::GuestCrowd
             {
                 if (guest.About != Guests::Errand::None)
                     proxy.Snow = std::max(proxy.Snow, onSnow(proxy.Position));
-                if (guest.Act == Guests::Activity::Resting)
+                // These walk a way of which only the ends and corners are known.
+                if (guest.Act == Guests::Activity::Resting || guest.Act == Guests::Activity::Learning)
                     place(stable, nullptr, 25.0f, true);
                 else
                     place(stable);
@@ -3879,6 +4099,8 @@ namespace Kestrel::GuestCrowd
         // caller passes a negative value (the frame hook, which the render
         // throttle skips), capped so a hitch does not fling the crowd ahead.
         const auto wall = std::chrono::steady_clock::now();
+        // Only in the game: whoever steps the time itself sees the whole of what it built in the next picture.
+        state.World.Cableways.Gradual = realSeconds < 0.0f;
         if (realSeconds < 0.0f)
         {
             const f64 measured = state.LastWall.time_since_epoch().count() == 0 ? 0.0 : std::chrono::duration<f64>(wall - state.LastWall).count();
@@ -3952,8 +4174,10 @@ namespace Kestrel::GuestCrowd
         PisteMarks::Present(scene, state.Marks, loadModels);
         Signs::Present(scene, state.Signposts, loadModels);
         Refresh(scene, state.World);
-        if (loadModels)
-            ValleyVisuals::Build(scene, state.World.Valley);
+        // The road last: its snow lies a little other than the ground for some pictures, and nobody stands in anything.
+        const bool gradual = state.World.Cableways.Gradual;
+        if (loadModels && !(gradual && state.World.Busy && !state.World.Valley.Movers.IsEmpty()))
+            ValleyVisuals::Build(scene, state.World.Valley, gradual);
         const auto drawValley = [&]
         {
             const auto& coaches = state.Scratch.Coaches;
@@ -4017,6 +4241,12 @@ namespace Kestrel::GuestCrowd
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
     }
 
+    const ValleyVisuals::World* ValleyFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).World.Valley;
+    }
+
     const Guests::Guest* GuestShown(const Scene& scene, u64 id)
     {
         const auto* guests = Guests::Find(scene);
@@ -4034,6 +4264,56 @@ namespace Kestrel::GuestCrowd
              act != known.end() && act->After.Id == id && static_cast<f64>(act->At) <= state.Displayed; ++act)
             shown = &act->After;
         return shown;
+    }
+
+    static const ProxyWorld* ShownWorld(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).World;
+    }
+
+    const SkiClass::Meadow* MeadowOf(const Scene& scene, u64 school)
+    {
+        const auto* world = ShownWorld(scene);
+        if (!world)
+            return nullptr;
+        const auto meadow = world->Classes.Meadows.find(school);
+        return meadow == world->Classes.Meadows.end() ? nullptr : &meadow->second;
+    }
+
+    std::optional<SkiClass::Meadow> MeadowFor(const Scene& scene, const SkiSchool::School& school, f32 heading)
+    {
+        const auto* world = ShownWorld(scene);
+        const auto rules = SkiSchool::RulesOf(scene);
+        if (!world || !rules)
+            return std::nullopt;
+        // As it will be once the school stands: every queue goes round it, and then the class goes round the queues.
+        const glm::vec2 half = 0.5f * glm::vec2(school.Size.x, school.Size.z);
+        const LiftBoarding::Area house{ { school.Center.x, school.Center.z }, { std::sin(heading), std::cos(heading) }, { -half.x, -half.y, half.x, half.y } };
+        TArray<LiftBoarding::KeepOut> keepOut = world->KeepOut;
+        keepOut.Add(LiftBoarding::Solid(house));
+        TArray<LiftBoarding::Area> buildings = world->Buildings;
+        buildings.Add(house);
+        const auto span = [](const auto& all)
+        { return std::span(all.GetData(), static_cast<sizet>(all.Num())); };
+        const auto queues = LiftVisuals::PlanQueues(world->Cableways, span(keepOut), span(world->Aprons), span(buildings), &house);
+        const auto around = ClassKeepOutOf(world->Cableways, span(keepOut), span(world->Aprons), [&](i32 i) -> const LiftBoarding::Valley&
+                                           { return queues[static_cast<sizet>(i)]; });
+        // The schools that stand come first, as they will then.
+        const auto standing = SkiSchool::SchoolsOf(scene);
+        std::vector<SkiSchool::School> schools(standing.begin(), standing.end());
+        schools.push_back(school);
+        auto meadows = SkiClass::Find(scene, schools, SkiClass::PlacesOf(*rules), world->Nodes, span(around));
+        return meadows ? std::optional(std::move(meadows->back())) : std::nullopt;
+    }
+
+    std::span<const ValleyVisuals::Coach> CoachFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return {};
+        const auto& coaches = roots.get<CrowdState>(*roots.begin()).Scratch.Coaches;
+        return { coaches.GetData(), static_cast<sizet>(coaches.Num()) };
     }
 
     const Signs::World* SignFrame(const Scene& scene)

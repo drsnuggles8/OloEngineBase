@@ -555,6 +555,26 @@ namespace Kestrel::PisteNetwork
         return {};
     }
 
+    Id FreeEndAt(const Scene& scene, Point at)
+    {
+        const auto* network = Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!network || !site)
+            return 0;
+        for (const Construction::Record& row : site->Records)
+        {
+            if (!row.Present || !row.Trail.Piste)
+                continue;
+            for (const Id end : { row.Trail.From, row.Trail.To })
+            {
+                const auto node = end ? network->GetNodes().find(end) : network->GetNodes().end();
+                if (node != network->GetNodes().end() && node->second.ConstructionObject == 0 && node->second.Position == at)
+                    return end;
+            }
+        }
+        return 0;
+    }
+
     void AssignLiftLineIds(const Network* network, LiftLineEdit& edit)
     {
         Id node = 1;
@@ -578,15 +598,21 @@ namespace Kestrel::PisteNetwork
         const auto* existing = Find(scene);
         const Network empty;
         const Network& network = existing ? *existing : empty;
-        if (edit.Bottom.Key == 0 || edit.Top.Key == 0 || edit.Bottom.Key == edit.Top.Key || edit.Bottom.Key + 1 == 0 ||
-            network.m_Nodes.contains(edit.Bottom.Key) || network.m_Nodes.contains(edit.Top.Key))
+        // A node that is there already is an end an earlier lift left behind (FreeEndAt).
+        const auto taken = [&](const Node& station)
+        { return network.m_Nodes.contains(station.Key) && FreeEndAt(scene, station.Position) != station.Key; };
+        if (edit.Bottom.Key == 0 || edit.Top.Key == 0 || edit.Bottom.Key == edit.Top.Key || edit.Bottom.Key + 1 == 0 || taken(edit.Bottom) || taken(edit.Top))
             return "A lift line's stations need two new node IDs.";
         if (edit.Bottom.Kind != NodeKind::LiftStation || edit.Top.Kind != NodeKind::LiftStation || edit.Line.From != edit.Bottom.Key ||
             edit.Line.To != edit.Top.Key)
             return "A lift line runs from its bottom lift station to its top lift station.";
         if (edit.Line.Key == 0 || network.m_Graph.Segments.contains(edit.Line.Key) || edit.Line.TravelSeconds == 0 || edit.Line.Capacity == 0)
             return "A lift line needs a new segment ID, a travel time and a capacity.";
-        for (const auto reason : { BindingReason(scene, edit.Bottom), BindingReason(scene, edit.Top), BindingReason(scene, edit.Line) })
+        const auto bound = [&](const Node& station)
+        {
+            return network.m_Nodes.contains(station.Key) ? CheckBinding(scene, station.ConstructionObject, std::nullopt) : BindingReason(scene, station);
+        };
+        for (const auto reason : { bound(edit.Bottom), bound(edit.Top), BindingReason(scene, edit.Line) })
         {
             if (!reason.empty())
                 return reason;
@@ -640,7 +666,7 @@ namespace Kestrel::PisteNetwork
                                            {
                                                TArray<GeometryIssue> issues;
                                                existing->ValidateGeometry({ edit.Edge, TArray<Sample>(edit.Samples.data(), static_cast<i32>(edit.SampleCount)) },
-                                                                          1, std::nullopt, issues);
+                                                                          1, issues);
                                                for (const auto& issue : issues)
                                                {
                                                    if (issue.Reason == GeometryReason::UnjoinedIntersection && TrailOwns(scene, ElementKind::Segment, issue.Other))

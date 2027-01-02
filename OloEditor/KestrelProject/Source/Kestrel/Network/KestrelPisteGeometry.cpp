@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Network/KestrelPisteGrade.h"
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "OloEngine/Terrain/TerrainData.h"
@@ -9,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <optional>
+#include <span>
+#include <vector>
 #include <limits>
 
 namespace Kestrel::PisteNetwork
@@ -282,8 +285,31 @@ namespace Kestrel::PisteNetwork
         return static_cast<i32>(cm);
     }
 
-    void Network::ValidateGeometry(const Corridor& corridor, u32 minimumWidthCm, std::optional<f64> maxGradient,
-                                   TArray<GeometryIssue>& issues) const
+    namespace
+    {
+        // The place where the line is too steep for the rule, if there is one. A piste is measured over all of its
+        // sections: a steep stretch does not end where another piste joins.
+        void ValidateGrade(std::span<const Corridor* const> line, const ContentDefinition& rule, TArray<GeometryIssue>& issues)
+        {
+            std::vector<GradePoint> run;
+            std::vector<GeometryIssue> places;
+            for (const Corridor* corridor : line)
+            {
+                for (i32 i = 0; i < corridor->Samples.Num(); ++i)
+                {
+                    const Sample& sample = corridor->Samples[i];
+                    const glm::dvec2 at = glm::dvec2(sample.Position.X, sample.Position.Z) / 100.0;
+                    const f64 along = run.empty() ? 0.0 : run.back().Along + (i ? glm::length(at - run.back().At) : 0.0);
+                    run.push_back({ along, sample.Height / 100.0, 0, at });
+                    places.push_back({ GeometryReason::AboveMaximumGradient, corridor->Edge.Key, 0, static_cast<u32>(i) });
+                }
+            }
+            if (const GradeReading reading = ReadGrade(rule, run); !reading.Fits)
+                issues.Add(places[static_cast<sizet>(reading.At)]);
+        }
+    } // namespace
+
+    void Network::ValidateGeometry(const Corridor& corridor, u32 minimumWidthCm, TArray<GeometryIssue>& issues) const
     {
         const auto& edge = corridor.Edge;
         const auto& samples = corridor.Samples;
@@ -295,10 +321,6 @@ namespace Kestrel::PisteNetwork
                 issues.Add({ GeometryReason::BelowMinimumWidth, edge.Key, 0, static_cast<u32>(i) });
             if (i == last)
                 continue;
-            const auto delta = Ground(samples[i + 1].Position) - Ground(samples[i].Position);
-            const f64 rise = std::abs(static_cast<f64>(samples[i + 1].Height) - samples[i].Height);
-            if (maxGradient && 100.0 * rise > *maxGradient * glm::length(delta))
-                issues.Add({ GeometryReason::AboveMaximumGradient, edge.Key, 0, static_cast<u32>(i) });
 
             for (i32 j = i + 1; j < last; ++j)
             {
@@ -353,9 +375,14 @@ namespace Kestrel::PisteNetwork
             issues.Add({ GeometryReason::MissingRatingRule });
         if (width == 0)
             issues.Add({ GeometryReason::InvalidMinimumWidth });
-        const auto grade = rule ? rule->GetNumber("MaxGradientPercent") : std::nullopt;
+        std::vector<const Corridor*> line;
         for (const Id segment : named->second.Segments)
-            ValidateGeometry(m_Corridors.at(segment), width, grade, issues);
+        {
+            line.push_back(&m_Corridors.at(segment));
+            ValidateGeometry(*line.back(), width, issues);
+        }
+        if (rule)
+            ValidateGrade(line, *rule, issues);
         return issues;
     }
 
@@ -371,9 +398,11 @@ namespace Kestrel::PisteNetwork
             issues.Add({ GeometryReason::MissingRatingRule, corridor.Edge.Key });
         if (width == 0)
             issues.Add({ GeometryReason::InvalidMinimumWidth, corridor.Edge.Key });
-        const auto grade = rule ? rule->GetNumber("MaxGradientPercent") : std::nullopt;
-        ValidateGeometry({ corridor.Edge, TArray<Sample>(corridor.Samples.data(), static_cast<i32>(corridor.SampleCount)) },
-                         width, grade, issues);
+        const Corridor drawn{ corridor.Edge, TArray<Sample>(corridor.Samples.data(), static_cast<i32>(corridor.SampleCount)) };
+        ValidateGeometry(drawn, width, issues);
+        const Corridor* const line = &drawn;
+        if (rule)
+            ValidateGrade({ &line, 1 }, *rule, issues);
         return issues;
     }
 } // namespace Kestrel::PisteNetwork

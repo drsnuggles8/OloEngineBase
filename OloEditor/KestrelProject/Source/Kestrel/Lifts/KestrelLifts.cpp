@@ -1172,6 +1172,16 @@ namespace Kestrel::Lifts
         return static_cast<u32>((millimetres + machine.RopeSpeedMm - 1) / machine.RopeSpeedMm) + machine.UnloadSeconds;
     }
 
+    u32 StandingCount(const Scene& scene)
+    {
+        const Component* lifts = Find(scene);
+        const auto* site = Construction::Find(scene);
+        return lifts ? static_cast<u32>(std::ranges::count_if(lifts->Operated, [site](const Lift& lift)
+                                                              { return lift.ConstructionObject == 0 || (site && std::ranges::any_of(site->Records, [&lift](const auto& record)
+                                                                                                                                    { return record.Id == lift.ConstructionObject && record.Present; })); }))
+                     : 0u;
+    }
+
     bool RunsOn(const Scene& scene, u64 constructionObject)
     {
         const Component* lifts = Find(scene);

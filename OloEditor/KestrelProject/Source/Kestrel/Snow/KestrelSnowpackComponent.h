@@ -47,7 +47,9 @@ namespace Kestrel
             Piste,
             Depot,
             Reservoir,
-            Gun
+            Gun,
+            // The track a surface lift's riders are pulled up on. Result Packed: trodden firm.
+            Track
         };
 
         enum class Priority : u32
@@ -76,6 +78,7 @@ namespace Kestrel
             Closed,
             Locked,
             Deep,
+            Soaked,
             Count
         };
 
@@ -99,7 +102,7 @@ namespace Kestrel
             Priority Order = Priority::Normal;
             Outcome Result = Outcome::Waiting;
             u64 Water = 0;
-            i32 Units = 0; // cells groomed, litres sprayed or crew hours
+            i32 Units = 0; // cells groomed, litres sprayed, crew hours or metres of track
             i32 WetTenths = 0;
             i64 Cost = 0;
             // Runs only: whether the snow is enough, its depth at the thinnest place,

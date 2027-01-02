@@ -5,6 +5,7 @@
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -56,6 +57,7 @@ namespace Kestrel::Tests
             terrain.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 800.0f, 180.0f, true, {} });
             terrain.AddComponent<TerrainComponent>();
             terrain.AddComponent<KestrelWeatherComponent>();
+            scene.CreateEntity("Construction Site").AddComponent<KestrelConstructionComponent>().Parcel = 1737; // the quality map finds the pistes by it
             auto& clock = Clock::Ensure(scene);
             clock.TickSeconds = tick;
             clock.StepBudgetMicroseconds = 0;
@@ -461,13 +463,14 @@ namespace Kestrel::Tests
             ASSERT_TRUE(Overlays::BuildField(*m_Scene, kind, map, id, reason)) << reason;
             EXPECT_EQ(id, 1737u);
             EXPECT_TRUE(map.IsValid());
-            EXPECT_EQ(map.Width, Snow::kResolution);
+            const bool depth = kind == Overlays::Kind::SnowDepth;
             std::set<TerrainOverlayPattern> patterns;
             for (const auto& entry : description.Legend.Classes)
                 EXPECT_TRUE(patterns.insert(entry.Pattern).second);
-            EXPECT_EQ(patterns.size(), 7u);
-            EXPECT_EQ(map.At(0, 0), kind == Overlays::Kind::SnowDepth ? 1 : static_cast<u8>(Snow::Quality::Crud));
-            EXPECT_EQ(map.At(2, 0), kind == Overlays::Kind::SnowDepth ? 2 : static_cast<u8>(Snow::Quality::Powder));
+            EXPECT_EQ(patterns.size(), depth ? 7u : static_cast<sizet>(Overlays::Need::Count));
+            // The quality map colours what people ride on, and here is no piste (KestrelSnowWhereRidden).
+            EXPECT_EQ(map.At(0, 0), depth ? 1 : kTerrainOverlayNoData);
+            EXPECT_EQ(map.At(2, 0), depth ? 2 : kTerrainOverlayNoData);
             EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
         }
     }
@@ -507,7 +510,7 @@ namespace Kestrel::Tests
         CanonicalHasher hash;
         hash.BeginSection(Snow::kChannel);
         Snow::Digest(*m_Scene, hash);
-        EXPECT_EQ(hash.Finish(), 9879818925497863123ull);
+        EXPECT_EQ(hash.Finish(), 934130287299808960ull);
         RecordProperty("snow_digest", std::to_string(hash.Finish()));
         const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(bytes.empty());
