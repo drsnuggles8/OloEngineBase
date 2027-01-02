@@ -165,6 +165,8 @@ namespace OloEngine::CascadeShadowCache
     {
         if (inputs.Invalid)
             return Action::Rebuild;
+        if (inputs.Still)
+            return Action::Reuse;
         if (inputs.HoldThisFrame)
             return Action::Hold;
         return inputs.LiveDirty ? Action::Restore : Action::Reuse;

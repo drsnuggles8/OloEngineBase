@@ -570,6 +570,12 @@ namespace OloEngine
             // static copy, uncleared).
             ShadowCacheLayer Layer = ShadowCacheLayer::All;
             bool Clear = true;
+            // Matrix used for CPU/GPU culling of this view. Equal to LightVP
+            // for StaticOnly rebuilds and atlas tiles; tightened to the
+            // camera's visible sub-frustum XY slice for dynamic/uncached CSM
+            // views so off-screen casters whose shadow cannot reach the picture
+            // are skipped.
+            glm::mat4 CullVP = glm::mat4(1.0f);
         };
 
         // Returns true if caster has valid bounds AND those bounds fail the frustum test.
@@ -678,9 +684,11 @@ namespace OloEngine
         // selected, or a draw or item the backend threw away). Its live layer
         // then holds neither last frame's moving casters, which the restore
         // removed, nor this frame's, so the cascade is invalidated.
-        void FinishCachedCascades(u32 lostMask);
-        // The texel rect of `cascade` this frame's moving casters can touch;
-        // false when none reaches it. `whole` when one has no bounds.
+        void FinishCachedCascades(u32 lostMask, u32 stillLostMask = 0u);
+        // The texel rect of `view`'s cascade this frame's moving casters are
+        // drawn into, and nowhere else: RecordShadowRegion scissors the moving
+        // half to it, and the next frame restores exactly it. False when none
+        // reaches the cascade.
         [[nodiscard]] bool DynamicTexelRect(const ActiveShadowView& view, u32& x, u32& y, u32& width, u32& height) const;
         // Forgets every cached layer (scene switch, reset).
         void DropCascadeCache();
@@ -721,8 +729,8 @@ namespace OloEngine
             glm::mat4 Matrix{ 1.0f }; // the light VP its static layer was drawn with
             u64 LastFrame = 0;        // the last frame it was processed cached
             u64 FoliageSignature = 0; // its static foliage's identity when drawn
-            TexelRect Dirty;          // what the last drawn frame's moving casters touched
-            TexelRect Next;           // what this frame's can touch
+            TexelRect Dirty;          // what the last drawn frame's moving casters were scissored to
+            TexelRect Next;           // what this frame's are scissored to
             bool Valid = false;
             bool DrawsDynamic = false; // this frame: the main region draws into it
             CascadeShadowCache::Action Action = CascadeShadowCache::Action::Rebuild;
@@ -731,6 +739,28 @@ namespace OloEngine
         // renderers, their silhouette revisions and slot grows, and the eye
         // their LOD follows. A change redraws the cascade.
         [[nodiscard]] u64 FoliageStaticSignature(u32 cascade) const;
+        // Full identity of all foliage casters this frame (including wind time,
+        // wind field parameters, pixels-per-metre reach, and eyes). Returns
+        // false when live foliage interactions are active.
+        [[nodiscard]] bool FoliageStillSignature(u64& outSignature) const;
+        // True when any skinned, crowd, groom, or dynamic terrain/voxel caster
+        // reaches `view` this frame.
+        [[nodiscard]] bool HasMovingFamiliesInCascade(const ActiveShadowView& view) const;
+        struct StillCascadeState
+        {
+            glm::mat4 Matrix{ 1.0f };
+            glm::mat4 CullVP{ 1.0f };
+            u64 LastFrame = 0;
+            u64 MeshSignature = 0;
+            u64 FoliageSignature = 0;
+            bool Valid = false;
+        };
+        std::array<StillCascadeState, ShadowMap::MAX_CSM_CASCADES> m_StillCascades{};
+        u32 m_StillReusedMask = 0;
+        u64 m_AllMeshSignature = 0;
+        bool m_AnyDeformingMesh = false;
+        u64 m_StillFoliageSignature = 0;
+        bool m_StillFoliageAvailable = false;
         TArray64<u64> m_FoliageRevisions; // per foliage caster, this frame
         std::array<CachedCascade, ShadowMap::MAX_CSM_CASCADES> m_CachedCascades{};
         u64 m_CsmCacheFrame = 0;

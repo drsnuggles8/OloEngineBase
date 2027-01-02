@@ -1807,6 +1807,12 @@ namespace OloEngine
         // caster list costs nothing when DDGI is idle.
         [[nodiscard]] static bool IsDDGICollectingCasters();
         static void AddDDGICaster(const DDGIMeshCaster& caster);
+        // Something samples the sun's cascades outside the camera's view this
+        // frame: a realtime probe volume, or a planar water mirror.
+        [[nodiscard]] static bool HasOffscreenShadowReceivers();
+        // The view depth up to which the fog's light shafts sample the sun's cascades, the last
+        // one beyond its own split too. 0: there are none.
+        [[nodiscard]] static f32 GetLightShaftReach();
         // The pass itself, for the editor debug viz + MCP capture accessors
         // (may be null before Init / after Shutdown).
         [[nodiscard]] static DDGIProbeUpdatePass* GetDDGIPass();

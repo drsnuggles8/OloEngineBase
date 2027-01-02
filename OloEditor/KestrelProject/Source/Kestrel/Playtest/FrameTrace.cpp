@@ -13,6 +13,7 @@
 #include "OloEngine/Gameplay/Strategy/StrategyCameraDriver.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Scene.h"
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -87,6 +88,32 @@ namespace Kestrel
         return pacing.LastRunningSpeed != 0 ? "paused from " + name(pacing.LastRunningSpeed) : std::string("paused");
     }
 
+    std::string FormatShadowCache(const CascadeShadowCache::Stats& stats)
+    {
+        if (stats.CachedCascades == 0u)
+            return "off";
+        std::string text = std::format("{}/{} rest={} reuse={} hold={} tx_rest={}", stats.Rebuilt, stats.CachedCascades,
+                                       stats.Restored, stats.Reused, stats.Held, stats.TexelsRestored);
+        if (stats.StillReusedMask != 0u)
+            text += std::format(" still={:#x}", stats.StillReusedMask);
+        if (stats.RebuiltMask != 0u)
+        {
+            text += " why=";
+            bool first = true;
+            for (u32 c = 0; c < 4u; ++c)
+            {
+                if (((stats.RebuiltMask >> c) & 1u) == 0u)
+                    continue;
+                if (!first)
+                    text += '|';
+                first = false;
+                const char* reason = stats.RebuildReason[c] ? stats.RebuildReason[c] : "unknown";
+                text += std::format("c{}:{}", c, Name(reason));
+            }
+        }
+        return text;
+    }
+
     bool FrameTrace::Open(const std::filesystem::path& file)
     {
         m_File.open(file, std::ios::trunc);
@@ -97,7 +124,7 @@ namespace Kestrel
         }
         // gpu_* describe the frame gpu_age frames before this one: the card's times arrive late.
         m_File << "frame,seconds,state,frame_ms,steps,steps_ms,look_aheads,look_ahead_ms,present_ms,render_ms,swap_ms,gpu_ms,gpu_age,"
-                  "now,commands,guests,guest_revision,lift_revision,camera_distance,precipitation,fog_density,cpu,gpu\n";
+                  "now,commands,guests,guest_revision,lift_revision,camera_distance,precipitation,fog_density,shadow_cache,cpu,gpu\n";
         OLO_INFO("[Playtest] Tracing every frame to {}", file.string());
         return true;
     }
@@ -124,13 +151,14 @@ namespace Kestrel
         const auto& falling = scene.GetPrecipitationSettings();
         const auto& fog = scene.GetFogSettings();
 
-        m_File << std::format("{},{:.4f},{},{:.3f},{},{:.3f},{},{:.3f},{:.3f},{:.3f},{:.3f},{},{},{},{},{},{},{},{:.1f},{:.3f},{:.6f},",
+        m_File << std::format("{},{:.4f},{},{:.3f},{},{:.3f},{},{:.3f},{:.3f},{:.3f},{:.3f},{},{},{},{},{},{},{},{:.1f},{:.3f},{:.6f},{},",
                               m_Frame++, m_Seconds, SpeedState(*clock), frameMs, steps.Samples, steps.Time, ahead.Samples, ahead.Time,
                               present.Time, render.Time, swap.Time,
                               timings.Frame.IsValid() ? std::format("{:.3f}", timings.Frame.GpuMs) : std::string{}, timings.AgeFrames,
                               clock->State.Now, scene.GetGameState().Commands.GetAppliedCount(), guests ? guests->Present.Num() : 0,
                               guests ? guests->Revision : 0, lifts ? lifts->Revision : 0, driver ? driver->GetRig().GetDistance() : 0.0f,
-                              falling.Enabled ? falling.Intensity : 0.0f, fog.Enabled ? fog.Density : 0.0f);
+                              falling.Enabled ? falling.Intensity : 0.0f, fog.Enabled ? fog.Density : 0.0f,
+                              FormatShadowCache(Renderer3D::GetCascadeCacheStats()));
 
         std::vector<std::pair<f64, std::string>> parts;
         const auto list = [&]()
@@ -207,9 +235,31 @@ namespace Kestrel
             most.emplace_back(ms / frames, name);
         std::ranges::sort(most, std::ranges::greater{});
         std::string text = std::format("{:.1f} s at {:.0f} frames a second, {:.0f} s into the game: {}, {:.1f} steps a frame of {:.1f} ms, graphics {:.1f} ms, "
-                                       "camera {:.0f} m away, snowfall {:.2f}, fog {:.5f}, {} guests; open: {}; processor, ms a frame over {} of {} frames:",
+                                       "camera {:.0f} m away, snowfall {:.2f}, fog {:.5f}, {} guests; open: {}",
                                        Seconds, static_cast<f64>(Frames) / std::max(Seconds, 1e-3), At, Shares(States), Steps / frames, StepsMs / std::max(Steps, 1.0f),
-                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Shares(Doings), Asked, Frames);
+                                       GpuMs / static_cast<f32>(std::max(GpuFrames, 1u)), CameraDistance, Snowfall, FogDensity, Guests, Shares(Doings));
+        if (ShadowCacheFrames > 0u)
+        {
+            const f32 cacheFrames = static_cast<f32>(ShadowCacheFrames);
+            std::string reasons = "none";
+            if (!ShadowRebuildReasons.empty())
+            {
+                constexpr sizet kMostReasons = 4;
+                std::vector<std::pair<u32, std::string>> ranked;
+                for (const auto& [why, count] : ShadowRebuildReasons)
+                    ranked.emplace_back(count, why);
+                std::ranges::sort(ranked, std::ranges::greater{});
+                reasons.clear();
+                for (sizet i = 0; i < std::min(ranked.size(), kMostReasons); ++i)
+                    reasons += std::format("{}{} {}", i ? ", " : "", ranked[i].second, ranked[i].first);
+                if (ranked.size() > kMostReasons)
+                    reasons += ", others";
+            }
+            text += std::format("; shadow cache: {:.1f}/{:.0f} rebuilt a frame ({})",
+                                static_cast<f32>(ShadowCacheRebuilt) / cacheFrames,
+                                static_cast<f32>(ShadowCacheCascades) / cacheFrames, reasons);
+        }
+        text += std::format("; processor, ms a frame over {} of {} frames:", Asked, Frames);
         for (sizet i = 0; i < std::min<sizet>(most.size(), 12); ++i)
             text += std::format(" {}={:.1f}", most[i].second, most[i].first);
         return text;
@@ -236,6 +286,7 @@ namespace Kestrel
                 ++m_Second.GpuFrames;
             }
             Saw(frameMs, SpeedState(*clock), WhatIsOpen());
+            SawShadowCache(Renderer3D::GetCascadeCacheStats());
         }
         if (!Ended(frameMs))
             return;
@@ -257,6 +308,23 @@ namespace Kestrel
         ++m_Second.Asked;
         m_Second.States[state] += seconds;
         m_Second.Doings[open] += seconds;
+    }
+
+    void SlowFrames::SawShadowCache(const CascadeShadowCache::Stats& stats)
+    {
+        if (stats.CachedCascades == 0u)
+            return;
+        ++m_Second.ShadowCacheFrames;
+        m_Second.ShadowCacheRebuilt += stats.Rebuilt;
+        m_Second.ShadowCacheCascades += stats.CachedCascades;
+        for (u32 c = 0; c < 4u; ++c)
+        {
+            if (((stats.RebuiltMask >> c) & 1u) != 0u)
+            {
+                const char* reason = stats.RebuildReason[c] ? stats.RebuildReason[c] : "unknown";
+                ++m_Second.ShadowRebuildReasons[reason];
+            }
+        }
     }
 
     bool SlowFrames::Ended(f32 frameMs)
@@ -292,6 +360,11 @@ namespace Kestrel
         all.StepsMs += second.StepsMs;
         all.GpuMs += second.GpuMs;
         all.GpuFrames += second.GpuFrames;
+        all.ShadowCacheFrames += second.ShadowCacheFrames;
+        all.ShadowCacheRebuilt += second.ShadowCacheRebuilt;
+        all.ShadowCacheCascades += second.ShadowCacheCascades;
+        for (const auto& [why, count] : second.ShadowRebuildReasons)
+            all.ShadowRebuildReasons[why] += count;
         for (const auto& [name, ms] : second.Scopes)
             all.Scopes[name] += ms;
         // The fast frames in between were not asked: their time goes by the shares of those that were.

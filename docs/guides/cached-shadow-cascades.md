@@ -147,14 +147,48 @@ and caster lists they already change. No separate invalidation call exists.
   main region (rule 7).
 - `Renderer3D::GetCascadeCacheStats()` reports, for the last frame, how many cached cascades were
   rebuilt (and why), restored, reused or held, the texels copied, the static and moving mesh
-  casters, and the rebuilds and moving halves that lost recorded work.
-- GPU brackets: `ShadowPass/Csm/StaticRebuild` (the redrawn static layers, caster classes nested)
-  and `ShadowPass/Csm/CacheCopy`. With the cache on, `ShadowPass/Csm/<Class>` counts only the moving
-  casters and the uncached cascade.
+  casters, the cascades reused whole while still (`StillReusedMask`), and the rebuilds and moving
+  halves that lost recorded work.
+- GPU brackets: `ShadowPass/Csm/StaticRebuild` (the redrawn static layers, caster classes nested),
+  `ShadowPass/Csm/CacheCopy`, and in the main region `ShadowPass/Csm/<Class>/Cascade0..3` per
+  cascade (`FoliageCasters`, `TerrainCasters`, `MeshCasters`, etc.). With the cache on,
+  `ShadowPass/Csm/<Class>` counts only the moving casters and the uncached cascade.
+- Still frames: when a cascade's matrix, render origin, programs, meshes, static families, foliage
+  revisions, eyes, wind time, and wind parameters are unchanged from the previous frame and no
+  skinned, crowd, groom, deforming, or interaction caster is active in it, its live depth layer is
+  reused whole (cascade 0 included) with no clear, copy, or foliage cull. Cached cascades keep
+  their dirty rect so unpausing restores underneath the last active frame's moving casters.
+  A layer drawn while such a caster was in the cascade is never reused: none of them is in a
+  signature, so a guest who leaves a still picture would leave the shadow behind.
+- Visible-slice culling: for uncached cascades and dynamic halves (`All` / `DynamicOnly`, never
+  `StaticOnly` static cache rebuilds), `CascadeLayout::BuildVisibleCascadeCullVP` tightens the
+  culling frustum to the light-space XY footprint of the camera's sub-frustum slice. Light-space Z
+  stays open, so off-screen casters toward the sun still cast into the view.
+  - The slice starts at `kVisibleSliceNear` (0.89) of the previous split: `PBRCommon.glsl` blends
+    into the next cascade over the last 10 % of a split, so 0.95 loses shadows in half that band.
+  - It ends at the cascade's own split, beyond which no surface is shadowed. The fog's light shafts
+    sample the last cascade further out, so with them on its slice ends where the froxel volume does
+    (`Renderer3D::GetLightShaftReach`).
+  - `ReceiverPadTexels` widens the footprint by the filter's reach and the normal bias.
+  - The moving half of a cached cascade is scissored to the rect `DynamicTexelRect` gives, and the
+    next frame restores exactly that rect. So no caster leaves depth outside it, whatever its bounds
+    say and whether or not its GPU cull ran. The rect holds the whole box of every caster the CPU
+    culls (a mesh is drawn whole when its box touches the footprint), and plants and guests only up
+    to the footprint's edge, because nothing in the picture samples beyond it.
+  - It is off while culling is frozen, with `OLO_SHADOW_SAVINGS=0`, and while something samples the
+    cascades outside the view: a DDGI volume or a planar mirror
+    (`Renderer3D::HasOffscreenShadowReceivers`).
+- `OLO_SHADOW_SAVINGS=0` turns off the reuse of still frames and the visible slice. It still reads the
+  static layers, so it is no full redraw: that is `OLO_CSM_STATIC_CACHE_REBUILD_EVERY_FRAME=1`.
+- A picture comparison needs a mocked clock (`Time::SetMockTime`): `TimeOfDaySky` paints its next
+  picture by real time, so the light of a paused scene changes some frames after a step.
 - Tests: `CascadeShadowCacheTest` (the matrices and the bookkeeping),
   `CachedShadowCascadeEvidenceTest` (cached against rebuild-every-frame, byte for byte, on every
-  path and both backends, with the negative control), and
-  `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`.
+  path and both backends, with the negative control; a moving caster that leaves a still picture;
+  one that reached over the edge of the visible slice, guests, and plants drawn without a GPU cull,
+  each gone before a turn of the camera), and
+  `VulkanPassSuite.ACachedCascadeRestoresItsStaticLayerUnderTheMovingCasters`. No test covers the
+  light shaft of a caster beyond the last split.
 
 ## Limits
 

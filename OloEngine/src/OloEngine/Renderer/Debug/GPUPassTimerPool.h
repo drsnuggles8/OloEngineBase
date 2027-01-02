@@ -235,7 +235,7 @@ namespace OloEngine
         /// @brief Stamp the end timestamp for the innermost open sub-pass.
         void EndSubPass();
 
-        static constexpr u32 kMaxSubPassDepth = 2;
+        static constexpr u32 kMaxSubPassDepth = 3;
 
         /// @brief The queue and async batch every bracket opened from now on
         /// is recorded under (#1341). RGCommandContext sets it around an async
