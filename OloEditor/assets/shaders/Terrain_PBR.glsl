@@ -713,7 +713,8 @@ void main()
     }
 
     float screenAO = oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    float closedOnSnow = snowWeight * u_AtmoParams0.w;
+    // As on the deferred path, which cannot tell pale bare ground from snow on a model (#2359).
+    float closedOnSnow = oloClosedSkyOnSnow(snowWeight, albedo, metallic, N.y, screenAO, u_AtmoParams0.w);
 
     // UBO light loop: when Forward+ is active, only directional lights (at array start).
     int loopCount = fplusActive ? min(u_DirectionalLightCount, MAX_LIGHTS)
@@ -873,7 +874,7 @@ void main()
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = oloAmbientVisibilityOnSnow(ao, screenAO, closedOnSnow);
+    float ambientVisibility = oloAmbientVisibilityOnSnow(oloMaterialAOOnSnow(ao, snowWeight, u_AtmoParams0.w, closedOnSnow), screenAO, closedOnSnow);
     // Open snow (ambientVisibility == 1.0) is unchanged, and so is a day without a closed sky (#2359).
     vec3 bounceAlbedo = oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow);
     OloSurfaceLighting seenAmbient =

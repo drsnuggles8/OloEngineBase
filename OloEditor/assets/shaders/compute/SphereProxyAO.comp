@@ -325,9 +325,11 @@ float BoxShade(uint index, vec3 position, vec3 normal)
     // at a low hut as at a tall house, so its end is in metres, from the box's foot a metre and a half down.
     float over = p.y + halfSize.y;
     float tall = 2.0 * halfSize.y;
-    float top = within ? (tall > 4.0 ? max(0.2 * tall, 2.4) : 0.2 * tall) : 0.38 * tall;
-    float end = within ? max(0.32 * tall, top + 0.12 * tall) : 0.55 * tall;
-    float lies = (within ? smoothstep(0.1, 0.4, n.y) : smoothstep(0.35, 0.75, n.y)) * (1.0 - smoothstep(top, end, over));
+    float top = tall > 4.0 ? max(0.2 * tall, 2.4) : 0.2 * tall;
+    float liesWithin = smoothstep(0.1, 0.4, n.y) * (1.0 - smoothstep(top, max(0.32 * tall, top + 0.12 * tall), over));
+    float liesOutside = smoothstep(0.35, 0.75, n.y) * (1.0 - smoothstep(0.38 * tall, 0.55 * tall, over));
+    // The bank does not end at the plot's edge: one rule goes over into the other beyond it.
+    float lies = mix(liesWithin, liesOutside, smoothstep(0.0, min(0.35 * tall, 1.5), length(outside.xz)));
     // By how the ground lies and not by the grain of its snow: the depth below would make stains of that.
     n = normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.7));
 

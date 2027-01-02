@@ -24,6 +24,12 @@ namespace Kestrel::SkyShade
             const glm::vec2 axis(frame[0].x, frame[0].z);
             return glm::dot(axis, axis) > 1e-6f ? glm::normalize(axis) : glm::vec2(1.0f, 0.0f);
         }
+
+        // AmbientOccluder::Key. Which of two things has it does not matter, that it stays the same does.
+        u32 KeyOf(u64 id)
+        {
+            return static_cast<u32>(id ^ (id >> 32u));
+        }
     } // namespace
 
     AmbientOccluder Tower(const glm::mat4& frame, f32 half, f32 height)
@@ -65,21 +71,23 @@ namespace Kestrel::SkyShade
                 half.y += 0.5f * kUnderGround;
                 // Turned as the house is drawn: TargetHeight is a building's heading.
                 const glm::vec2 axis(std::cos(record.TargetHeight), -std::sin(record.TargetHeight));
-                all.Add({ scene.AbsoluteToRebased(record.Center) - glm::vec3(0.0f, 0.5f * kUnderGround, 0.0f), half, axis });
+                all.Add({ scene.AbsoluteToRebased(record.Center) - glm::vec3(0.0f, 0.5f * kUnderGround, 0.0f), half, axis, 1.0f, KeyOf(record.Id) });
             }
         }
         for (const auto& [record, line] : lifts.Lines)
         {
-            for (const auto& box : line.Hides)
+            for (i32 i = 0; i < line.Hides.Num(); ++i)
             {
+                const auto& box = line.Hides[i];
                 auto& added = all.Add_GetRef(box);
+                added.Key = KeyOf(record) * 64u + static_cast<u32>(i) + 1u;
                 added.Center = scene.AbsoluteToRebased(box.Center);
             }
         }
         for (const auto& body : members)
         {
             for (const auto& member : body)
-                all.Add(Person(member.Transform));
+                all.Add_GetRef(Person(member.Transform)).Key = KeyOf(member.StableID);
         }
         return all;
     }

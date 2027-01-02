@@ -10,6 +10,8 @@
 #include "OloEngine/Renderer/AmbientOccluder.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 
+#include <glm/gtc/matrix_transform.hpp>
+
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -192,6 +194,92 @@ TEST(AmbientOccluder, OneBoxTooManyIsNoJump)
             EXPECT_GE(all, static_cast<f32>(std::min(people, kFull)) - 0.01f) << people;
             before = now;
         }
+    }
+}
+
+// A crowd of many more than can be drawn, all about as large in the picture, seen by a camera that moves, in front of
+// somebody who comes and goes: nobody's shade jumps.
+TEST(AmbientOccluder, ACrowdKeepsItsShadeWhileTheCameraMoves)
+{
+    constexpr u32 kPeople = 600;
+    const auto most = [](bool named, const std::function<std::pair<glm::vec3, f32>(u32)>& camera, bool coming)
+    {
+        std::vector<AmbientOccluder> boxes;
+        for (u32 i = 0; i < kPeople; ++i)
+        {
+            const f32 turn = static_cast<f32>(i) * 0.0009f - 0.27f;
+            const f32 away = 50.0f + 0.01f * static_cast<f32>(i % 7);
+            boxes.push_back({ { away * std::sin(turn), 0.0f, -away * std::cos(turn) }, { 0.27f, 0.86f, 0.24f }, { 1.0f, 0.0f }, 1.0f, named ? i + 1 : 0 });
+        }
+        const glm::mat4 projection = glm::perspective(glm::radians(45.0f), 16.0f / 9.0f, 0.1f, 1000.0f);
+        std::vector<f32> before;
+        f32 jump = 0.0f;
+        for (u32 step = 0; step < 120; ++step)
+        {
+            const auto [eye, yaw] = camera(step);
+            const glm::mat4 view = glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::translate(glm::mat4(1.0f), -eye);
+            std::vector<AmbientOccluder> present = boxes;
+            if (coming && step % 2)
+                present.insert(present.begin(), { { 0.0f, 0.0f, -30.0f }, { 0.27f, 0.86f, 0.24f }, { 1.0f, 0.0f }, 1.0f, named ? 7777u : 0u });
+            std::vector<AmbientOccluders::Packed> packed;
+            AmbientOccluders::Pack(present, eye, view, projection, glm::vec3(0.0f), AmbientOccluders::kMaxBoxes, packed);
+            EXPECT_LE(packed.size(), static_cast<sizet>(AmbientOccluders::kMaxBoxes));
+            std::vector<f32> now(boxes.size(), 0.0f);
+            for (const auto& box : packed)
+            {
+                const glm::vec3 at(glm::inverse(view) * glm::vec4(glm::vec3(box.CenterDensity), 1.0f));
+                for (sizet i = 0; i < boxes.size(); ++i)
+                {
+                    if (glm::distance(at, boxes[i].Center) < 0.01f)
+                        now[i] = box.CenterDensity.w;
+                }
+            }
+            for (sizet i = 0; i < before.size(); ++i)
+                jump = std::max(jump, std::abs(now[i] - before[i]));
+            before = std::move(now);
+        }
+        return jump;
+    };
+    const auto sideways = [](u32 step)
+    { return std::pair(glm::vec3(-3.0f + 0.05f * static_cast<f32>(step), 0.0f, 0.0f), 0.0f); };
+    const auto forwards = [](u32 step)
+    { return std::pair(glm::vec3(0.02f * static_cast<f32>(step), 0.0f, -0.1f * static_cast<f32>(step)), 0.0f); };
+    const auto turning = [](u32 step)
+    { return std::pair(glm::vec3(0.0f), 0.002f * static_cast<f32>(step)); };
+    const auto still = [](u32)
+    { return std::pair(glm::vec3(0.0f), 0.0f); };
+    EXPECT_LT(most(true, sideways, false), 0.1f);
+    EXPECT_LT(most(true, forwards, false), 0.1f);
+    EXPECT_LT(most(true, turning, false), 0.1f);
+    EXPECT_LT(most(true, still, true), 1.01f / AmbientOccluders::kFadingBoxes);
+    // By size alone, which is what the keys are for.
+    EXPECT_GT(most(false, sideways, false), 0.5f);
+}
+
+// A picture put together from tiles: the projection of each looks past the middle.
+TEST(AmbientOccluder, ATileOfAPictureHasWhatIsInIt)
+{
+    const auto count = [](const glm::mat4& projection, const glm::vec3& at)
+    {
+        const std::vector<AmbientOccluder> boxes{ { at, { 0.27f, 0.86f, 0.24f } } };
+        std::vector<AmbientOccluders::Packed> packed;
+        AmbientOccluders::Pack(boxes, glm::vec3(0.0f), glm::mat4(1.0f), projection, glm::vec3(0.0f), 8, packed);
+        return packed.size();
+    };
+    for (const f32 y : { 1.0f, -1.0f })
+    {
+        glm::mat4 whole = glm::perspective(glm::radians(60.0f), 1.0f, 0.1f, 1000.0f);
+        whole[1][1] *= y;
+        // The right half and the left half of it.
+        const glm::mat4 right = glm::translate(glm::mat4(1.0f), { -1.0f, 0.0f, 0.0f }) * glm::scale(glm::mat4(1.0f), { 2.0f, 1.0f, 1.0f }) * whole;
+        const glm::mat4 left = glm::translate(glm::mat4(1.0f), { 1.0f, 0.0f, 0.0f }) * glm::scale(glm::mat4(1.0f), { 2.0f, 1.0f, 1.0f }) * whole;
+        const glm::vec3 atTheRight(20.0f, 0.0f, -40.0f);
+        EXPECT_EQ(count(whole, atTheRight), 1u);
+        EXPECT_EQ(count(right, atTheRight), 1u);
+        EXPECT_EQ(count(left, atTheRight), 0u);
+        const glm::vec3 inTheMiddle(0.5f, 0.0f, -40.0f);
+        EXPECT_EQ(count(right, inTheMiddle), 1u);
+        EXPECT_EQ(count(left, inTheMiddle), 1u) << "its shade reaches over the seam";
     }
 }
 

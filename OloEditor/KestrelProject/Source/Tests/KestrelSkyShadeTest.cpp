@@ -13,6 +13,7 @@
 
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/ScenePresentationOverride.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
@@ -98,6 +99,23 @@ namespace Kestrel::Tests
         weather.m_Blended.SunDimming = 0.1f;
         SkyShade::Present(*m_Scene, lifts, {});
         EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty()) << "a clear day collects nothing";
+
+        // A picture with an overcast sky of its own, taken on that clear day, and the other way round.
+        weather.m_PresetOvercast.SunDimming = 0.9f;
+        ScenePresentationOverride picture;
+        picture.Weather.emplace().State = WeatherStateId::Overcast;
+        ASSERT_TRUE(m_Scene->SetPresentationOverride(picture));
+        SkyShade::Present(*m_Scene, lifts, {});
+        EXPECT_EQ(m_Scene->GetAmbientOccluders().Num(), 1) << "the picture's clouds";
+        EXPECT_FLOAT_EQ(weather.m_Blended.SunDimming, 0.1f) << "and the game keeps its own";
+        picture.Weather->SunDimming = 0.0f;
+        ASSERT_TRUE(m_Scene->SetPresentationOverride(picture));
+        weather.m_Blended.SunDimming = 0.9f;
+        SkyShade::Present(*m_Scene, lifts, {});
+        EXPECT_TRUE(m_Scene->GetAmbientOccluders().IsEmpty()) << "a clear picture on a cloudy day";
+        ASSERT_TRUE(m_Scene->SetPresentationOverride(std::nullopt));
+        SkyShade::Present(*m_Scene, lifts, {});
+        EXPECT_EQ(m_Scene->GetAmbientOccluders().Num(), 1);
     }
 
     // The module presents every scene that is open, also one that is not this game's.

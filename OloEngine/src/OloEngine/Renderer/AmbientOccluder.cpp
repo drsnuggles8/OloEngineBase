@@ -16,16 +16,23 @@ namespace OloEngine::AmbientOccluders
 
         // Whether anything within `reach` of a place in view space can be in the picture.
         const bool perspective = std::abs(projection[2][3]) > 0.5f;
-        const glm::vec2 slope(std::abs(projection[0][0]), std::abs(projection[1][1]));
+        // The four sides of what is drawn: a tile of a large picture looks past the middle.
+        const glm::mat4 rows = glm::transpose(projection);
+        const std::array<glm::vec4, 4> sides{ rows[3] + rows[0], rows[3] - rows[0], rows[3] + rows[1], rows[3] - rows[1] };
         const auto inPicture = [&](const glm::vec3& at, f32 reach)
         {
-            const f32 ahead = -at.z;
-            return !perspective || (ahead > -reach && std::abs(at.x) * slope.x - ahead < reach * std::sqrt(1.0f + slope.x * slope.x) &&
-                                    std::abs(at.y) * slope.y - ahead < reach * std::sqrt(1.0f + slope.y * slope.y));
+            return !perspective || (-at.z > -reach && std::ranges::all_of(sides, [&](const glm::vec4& side)
+                                                                          { return glm::dot(side, glm::vec4(at, 1.0f)) > -reach * glm::length(glm::vec3(side)); }));
         };
 
         // By how large each is in the picture.
-        std::vector<std::pair<f32, u32>> sizes;
+        struct Seen
+        {
+            f32 Order; // its size, and for a named one a little less
+            f32 Size;
+            u32 Index;
+        };
+        std::vector<Seen> sizes;
         sizes.reserve(boxes.size());
         for (u32 i = 0; i < static_cast<u32>(boxes.size()); ++i)
         {
@@ -40,27 +47,31 @@ namespace OloEngine::AmbientOccluders
             const f32 size = radius / std::max(glm::length(box.Center - eye), 1.0f);
             if (size > 0.5f * kSmallestSize && std::isfinite(size) &&
                 inPicture(glm::vec3(viewRelative * glm::vec4(box.Center - renderOrigin, 1.0f)), radius + 2.0f * box.HalfExtents.y * kReachPerHeight))
-                sizes.emplace_back(size, i);
+            {
+                // Keys that follow each other are spread evenly by the golden ratio.
+                const f32 share = static_cast<f32>(box.Key * 2654435769u) / 4294967296.0f;
+                sizes.push_back({ size * std::exp2(-kKeySpread * share), size, i });
+            }
         }
         // The largest first; of two alike the earlier, so that a tie has an answer.
         const auto kept = sizes.begin() + static_cast<std::ptrdiff_t>(std::min<sizet>(sizes.size(), limit));
         std::partial_sort(sizes.begin(), kept, sizes.end(), [](const auto& a, const auto& b)
-                          { return a.first > b.first || (a.first >= b.first && a.second < b.second); });
+                          { return a.Order > b.Order || (a.Order >= b.Order && a.Index < b.Index); });
         sizes.erase(kept, sizes.end());
         // By place and not by size: in a crowd of people alike, a fade by size takes all of them at once.
         const u32 fading = std::clamp(limit / 4u, 1u, kFadingBoxes);
         for (sizet place = 0; place < sizes.size(); ++place)
         {
-            auto& shown = sizes[place].first;
+            auto& shown = sizes[place].Size;
             shown = glm::smoothstep(0.5f * kSmallestSize, kSmallestSize, shown) *
                     std::min(static_cast<f32>(limit - place) / static_cast<f32>(fading), 1.0f);
         }
         // A fixed order: the shade is a product, and the same picture must come out the same.
         std::sort(sizes.begin(), sizes.end(), [](const auto& a, const auto& b)
-                  { return a.second < b.second; });
+                  { return a.Index < b.Index; });
 
         const glm::mat3 turn(viewRelative);
-        for (const auto& [shown, index] : sizes)
+        for (const auto& [order, shown, index] : sizes)
         {
             const auto& box = boxes[index];
             if (shown <= 0.0f)

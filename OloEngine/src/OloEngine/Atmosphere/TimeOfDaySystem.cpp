@@ -141,7 +141,17 @@ namespace OloEngine
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         const bool clock = std::ranges::any_of(view, [&view](entt::entity entity)
                                                { return view.get<TimeOfDayComponent>(entity).m_Enabled; });
-        return clock ? glm::smoothstep(0.2f, 0.8f, GatherCloudCover(scene)) : 0.0f;
+        if (!clock)
+            return 0.0f;
+        f32 cover = GatherCloudCover(scene);
+        // A picture's own weather is in the scene only while the frame is drawn, and the game hands over what stands
+        // on the snow before that.
+        if (const auto* picture = scene.GetPresentationOverride(); picture && picture->OwnView && picture->Weather)
+        {
+            if (const WeatherStateComponent* weather = WeatherSystem::FindActive(scene))
+                cover = picture->Weather->SunDimming.value_or(WeatherSystem::PresetFor(*weather, picture->Weather->State).SunDimming);
+        }
+        return std::isfinite(cover) ? glm::smoothstep(0.2f, 0.8f, cover) : 0.0f;
     }
 
     f32 TimeOfDaySystem::SunStrength(f32 authored, f32 sunElevationRadians)

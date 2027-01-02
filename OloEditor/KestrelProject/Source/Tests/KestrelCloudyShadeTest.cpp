@@ -307,6 +307,7 @@ namespace Kestrel::Tests
                             const glm::vec4 clip = seen * glm::vec4(scene->AbsoluteToRebased(world), 1.0f);
                             return glm::ivec2((0.5f + 0.5f * clip.x / clip.w) * kCaptureWidth, (0.5f - 0.5f * clip.y / clip.w) * kCaptureHeight);
                         };
+                        u32 compared = 0;
                         for (const char side : { 'f', 'r', 'b', 'l' })
                         {
                             std::string line;
@@ -327,8 +328,16 @@ namespace Kestrel::Tests
                             }
                             // From above the eaves hide the bank. What is no snow is darker than that without the shade too.
                             if (view.Name.ends_with("_Side") && snow[0][0] > 195.0 && snow[1][0] > 195.0)
+                            {
+                                ++compared;
                                 EXPECT_LE(snow[0][1] - snow[1][1], 28.0) << view.Name << ' ' << side << ": a bright rim along the wall";
+                            }
                             std::cout << std::format("[CloudyShade] at {} {} {}:{}\n", pathName, view.Name, side, line);
+                        }
+                        if (view.Name.ends_with("_Side"))
+                        {
+                            std::cout << std::format("[CloudyShade] {} {}: {} walls compared\n", pathName, view.Name, compared);
+                            EXPECT_GT(compared, 0u) << view.Name << ": no wall with bright snow at it and beside it was seen, so nothing is known about its rim";
                         }
                     }
                     ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kUndo, C::ObjectCommand{ placed.Id }));

@@ -23,6 +23,9 @@ namespace OloEngine
         glm::vec3 HalfExtents{ 0.0f };
         glm::vec2 AxisX{ 1.0f, 0.0f }; // where the box's X points, on world X and Z
         f32 Density = 1.0f;            // the share of the sky behind it that it hides: a lattice mast 0.35, a wall 1
+        // Who it is, the same from frame to frame; 0 has no name. Where there are more than can be drawn, it decides
+        // between things that look alike: by their size alone, a step of the camera would change who is left out.
+        u32 Key = 0;
     };
 
     namespace AmbientOccluders
@@ -32,6 +35,9 @@ namespace OloEngine
         // The smallest of them fade by their place in the order, the last to nearly nothing: one box more
         // takes this fraction of one box's shade from each of these, and nothing from the larger ones.
         inline constexpr u32 kFadingBoxes = 64u;
+        // A named box counts for its size times 2^-x in that order, x in [0, this) from its key. People who stand
+        // together are then spread over the order, and a small change of size moves each a few places at most.
+        inline constexpr f32 kKeySpread = 1.0f;
         // A box works as far as this times its height, measured from its sides.
         inline constexpr f32 kReachPerHeight = 1.25f;
         // Smaller than this (half diagonal over distance) a box fades out, and is gone at half of it.

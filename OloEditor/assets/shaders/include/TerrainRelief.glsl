@@ -94,7 +94,9 @@ float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, mat3 n
     float share = u_TerrainOvercast.w * snowWeight;
     if (share <= 0.0)
         return 1.0;
-    float pixel = max(max(length(uvDx), length(uvDy)) * u_WorldSizeAndHeightScale.x, 0.00001);
+    // In the world's metres: the terrain may be scaled, and a normal's matrix has one over that in its columns.
+    vec2 size = u_WorldSizeAndHeightScale.xy / max(vec2(length(normalMatrix[0]), length(normalMatrix[2])), vec2(1e-6));
+    float pixel = max(max(length(uvDx * size), length(uvDy * size)), 0.00001);
     float part = max(kPartRun / pixel, 1.0);
     float rest = max(kRestRun / pixel, 1.0);
     vec3 turned = normalize(normalMatrix * oloTerrainPixelNormalLocal(uv, uvDx * rest, uvDy * rest)) -

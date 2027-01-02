@@ -669,8 +669,8 @@ void main()
     // A BLENDED surface is not in the forward depth-normal prepass, so the AO
     // buffer holds the occlusion of what is behind it: it takes none (#1452).
     float screenAO = (u_AlphaMode == 2) ? 1.0 : oloForwardScreenSpaceAO(gl_FragCoord.xy);
-    // Snow lying on the mesh is shaded as the ground's is under a closed sky (#2359), as on the deferred path.
-    float closedOnSnow = snowWeight * u_AtmoParams0.w;
+    // Snow on the mesh, or modelled onto it, is shaded as the ground's is under a closed sky (#2359), as on the deferred path.
+    float closedOnSnow = oloClosedSkyOnSnow(snowWeight, albedo, metallic, N.y, screenAO, u_AtmoParams0.w);
 
     // UBO light loop: when Forward+ is active, only evaluate directional lights
     // (stored at the start of the array). When Forward+ is off, evaluate all lights.
@@ -943,7 +943,7 @@ void main()
     // ran, upsampled the way DeferredLighting upsamples it. It multiplies the
     // ambient split alone — direct light, transmission and emission are not
     // occluded by it, exactly as on the deferred path.
-    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, oloAmbientVisibilityOnSnow(ao, screenAO, closedOnSnow),
+    OloSurfaceLighting lighting = oloComposeReflectedLighting(Lo, ambient, oloAmbientVisibilityOnSnow(oloMaterialAOOnSnow(ao, snowWeight, u_AtmoParams0.w, closedOnSnow), screenAO, closedOnSnow),
                                                               oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow), vec3(0.0));
     lighting = oloApplySkinProfile(lighting, u_MaterialKind, u_SkinEvaluationModel,
                                    vec3(u_SkinSpecularTintR, u_SkinSpecularTintG, u_SkinSpecularTintB));
