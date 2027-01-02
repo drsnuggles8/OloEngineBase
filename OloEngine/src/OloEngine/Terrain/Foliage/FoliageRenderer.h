@@ -1091,6 +1091,11 @@ namespace OloEngine
             m_PrevTime = m_WindHistory.PreviousTime;
         }
 
+        [[nodiscard]] f32 GetTime() const
+        {
+            return m_Time;
+        }
+
         [[nodiscard]] f32 GetPreviousTime() const
         {
             return m_PrevTime;

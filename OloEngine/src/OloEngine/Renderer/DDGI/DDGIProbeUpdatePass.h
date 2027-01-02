@@ -217,6 +217,13 @@ namespace OloEngine
         // will actually consume the list).
         [[nodiscard]] bool WantsCasters() const;
 
+        // A volume was submitted this frame: its probes relight, and that
+        // samples the sun's cascades at places the camera may not see.
+        [[nodiscard]] bool HasVolume() const
+        {
+            return m_VolumeSubmitted;
+        }
+
         void AddMeshCaster(const DDGIMeshCaster& caster);
 
         // The capture stage's raster state: depth-tested opaque, culling OFF

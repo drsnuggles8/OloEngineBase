@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Renderer/Shadow/CascadeShadowCache.h"
 
 #include <array>
 #include <filesystem>
@@ -32,6 +33,10 @@ namespace Kestrel
     // the speeds' numbers have changed what they mean. A pause carries the speed it was entered
     // from: the picture goes on showing that one's.
     [[nodiscard]] std::string SpeedState(const KestrelClockComponent& clock);
+
+    // Compact, CSV-safe summary of the cached shadow cascades for one frame: "off", or
+    // "<rebuilt>/<cached> rest=<n> reuse=<n> hold=<n> tx_rest=<n>[ why=c1:<reason>|...]".
+    [[nodiscard]] std::string FormatShadowCache(const OloEngine::CascadeShadowCache::Stats& stats);
 
     class FrameTrace
     {
@@ -92,6 +97,10 @@ namespace Kestrel
         f32 Snowfall = 0.0f;
         f32 FogDensity = 0.0f;
         u32 Guests = 0;
+        u32 ShadowCacheFrames = 0; // frames asked where the cascade cache was active
+        u32 ShadowCacheRebuilt = 0;
+        u32 ShadowCacheCascades = 0;
+        std::map<std::string, u32> ShadowRebuildReasons;
         std::map<std::string, f32> Scopes; // processor milliseconds by scope, over all frames asked
 
         [[nodiscard]] std::string Text() const;
@@ -114,6 +123,7 @@ namespace Kestrel
         // The two halves of Add that need no scene. A slow frame, or any in a stretch, went by at this
         // SpeedState with this open (WhatIsOpen).
         void Saw(f32 frameMs, const std::string& state, const std::string& open);
+        void SawShadowCache(const OloEngine::CascadeShadowCache::Stats& stats);
         // The frame ended. True when it completes a slow second: that is part of the stretch now.
         [[nodiscard]] bool Ended(f32 frameMs);
         // Ends a stretch that is still going on, and forgets the second that is: the next frame is another game's.

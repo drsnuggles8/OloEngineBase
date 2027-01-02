@@ -55,6 +55,26 @@ namespace OloEngine::ShadowBrackets
     inline constexpr const char* kCsmStaticRebuild = "StaticRebuild";
     inline constexpr const char* kCsmCacheCopy = "CacheCopy";
 
+    // Per-cascade sub-brackets inside a CSM caster class
+    // (ShadowPass/Csm/<Class>/Cascade0..3) so a frame trace splits the main
+    // region by cascade and caster class.
+    [[nodiscard]] inline constexpr const char* CsmCascadeName(const u32 cascade)
+    {
+        switch (cascade)
+        {
+            case 0u:
+                return "Cascade0";
+            case 1u:
+                return "Cascade1";
+            case 2u:
+                return "Cascade2";
+            case 3u:
+                return "Cascade3";
+            default:
+                return "CascadeN";
+        }
+    }
+
     // One GPU bracket for a scope, or none inside a parallel item or when
     // `active` is false (a class with nothing to draw publishes nothing).
     class Scope

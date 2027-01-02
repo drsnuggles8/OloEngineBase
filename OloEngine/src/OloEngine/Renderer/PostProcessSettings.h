@@ -1674,6 +1674,13 @@ namespace OloEngine
         // Rayleigh extinction at 650, 550 and 450 nm over that at 550: wavelength^-4.
         static constexpr glm::vec3 kAirExtinction{ 0.51f, 1.0f, 2.23f };
 
+        // The view depth the froxel volume ends at, before the camera's far plane limits it.
+        // An End that is no number counts as the default.
+        [[nodiscard]] f32 GetFroxelReach() const
+        {
+            return std::clamp(std::isnan(End) ? FogSettings{}.End : End, 20.0f, 500.0f);
+        }
+
         // FogUBOData::AirParams: each colour's density over Density, and whether they differ.
         // `left` is the part of AirShare the weather leaves (RendererSceneState::FogAirLeft).
         [[nodiscard]] glm::vec4 PackAirParams(f32 left = 1.0f) const

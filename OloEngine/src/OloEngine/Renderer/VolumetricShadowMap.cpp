@@ -300,7 +300,7 @@ namespace OloEngine
             // window wider than the froxels costs resolution, a narrower one
             // costs correctness).
             constexpr f32 kFrustumCornerReach = 1.6f;
-            const f32 froxelFar = std::clamp(fog.End, 20.0f, 500.0f) * kFrustumCornerReach;
+            const f32 froxelFar = fog.GetFroxelReach() * kFrustumCornerReach;
             const f32 halfExtent = std::max(std::max(fog.VolumetricSelfShadowExtent, 4.0f) * 0.5f, froxelFar);
 
             // QUANTIZE THE CAMERA before deriving anything from it, or the
