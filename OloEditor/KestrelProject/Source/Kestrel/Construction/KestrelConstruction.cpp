@@ -1545,16 +1545,30 @@ namespace Kestrel::Construction
             site.Redo.Reset();
         }
 
-        void RemoveDemolishedRecord(Site& site, u64 id)
+        // `network`: the piste network without the record, or null if it was not in it.
+        void RemoveDemolishedRecord(Site& site, u64 id, const PisteNetwork::Network* network)
         {
+            std::unordered_set<u64> removed{ id };
+            // An undone piste names no lift newer than itself as what it relies on (TrailDraft), so the station it
+            // would join has to be there and not be the one that goes.
+            const auto homeless = [&](const Record& record)
+            {
+                const auto gone = [&](PisteNetwork::Id join)
+                {
+                    if (!join || (join & PisteNetwork::kCorridorSnapFlag))
+                        return false;
+                    const auto node = network->GetNodes().find(join);
+                    return node == network->GetNodes().end() || removed.contains(node->second.ConstructionObject);
+                };
+                return network && record.Trail.Piste && (gone(record.Trail.From) || gone(record.Trail.To));
+            };
             // Recorded dependencies only point to older IDs. Walking in ID order
             // therefore catches indirect dependents in the same pass.
-            std::unordered_set<u64> removed{ id };
             for (const Record& record : site.Records)
             {
                 if (!record.Present && (removed.contains(record.Uses.Support) || removed.contains(record.Uses.TerrainSource) ||
                                         removed.contains(record.Uses.ForestSource) || removed.contains(record.Trail.FromOwner) ||
-                                        removed.contains(record.Trail.ToOwner) ||
+                                        removed.contains(record.Trail.ToOwner) || homeless(record) ||
                                         std::ranges::any_of(record.GroundSources, [&](u64 source)
                                                             { return removed.contains(source); })))
                     removed.insert(record.Id);
@@ -1832,7 +1846,7 @@ namespace Kestrel::Construction
             for (const u64 closing : departure.Closing)
                 FindRecord(transaction.Draft, closing)->Status = Lifecycle::Red;
             const bool trail = record.Trail.Piste != 0;
-            RemoveDemolishedRecord(transaction.Draft, id);
+            RemoveDemolishedRecord(transaction.Draft, id, departure.Network ? &departure.Network->State : nullptr);
             if (trail)
                 transaction.Draft.ProjectedTrails = {};
             if (departure.Network)
