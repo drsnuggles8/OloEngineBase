@@ -80,7 +80,7 @@ the eye sees snow that rises although every flake falls.
 Three settings make heavy snow look like a storm without more particles
 ([PrecipitationVeil.h](../../OloEngine/src/OloEngine/Precipitation/PrecipitationVeil.h)). They grow with the intensity.
 `StormFlakeSize` makes the near flakes larger and the far ones half as much, from an intensity of 0.5. The other two
-start at 0.25 and have about a quarter of the veil at 0.5. `StormVeil` hangs two
+start at 0.25: at 0.5 there is half of the near sheet and little of the rest. `StormVeil` hangs two
 sheets of blurred falling snow 30 and 55 m before the camera. `StormHaze` thickens the fog in banks that cross the land
 with the wind, at 8 to 25 m/s. The fog pass draws the last two at half resolution, so they need the scene's fog. A sheet
 moves as a flake in the middle of the picture would, held and carried the same way, so it never climbs either.

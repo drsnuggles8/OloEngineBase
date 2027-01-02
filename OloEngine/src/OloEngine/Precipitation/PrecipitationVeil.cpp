@@ -49,9 +49,10 @@ namespace OloEngine
         if (strength <= 0.0f && m_Strength < 1e-3f)
             m_Strength = 0.0f;
 
-        // The far sheet and the haze are the storm's: a steady snowfall has little of them.
+        // The near sheet comes first: half of it hangs in a steady snowfall, which a few flakes would look like
+        // otherwise. The far sheet and the haze are the storm's: a steady snowfall has little of them.
         const f32 veil = now.TanHalfFov > 0.0f ? Finite(settings.StormVeil, 0.0f, 1.0f) : 0.0f;
-        m_Sheets.x = veil * m_Strength;
+        m_Sheets.x = veil * std::sqrt(m_Strength);
         m_Sheets.y = veil * m_Strength * m_Strength;
         m_Banks.w = Finite(settings.StormHaze, 0.0f, 10.0f) * m_Strength * m_Strength;
 

@@ -82,8 +82,8 @@ TEST(PrecipitationVeil, ThreeStrengthsAreThreeDifferentPictures)
     const auto steady = settled(Storm(), 0.5f);
     const auto storm = settled(Storm(), 1.0f);
     EXPECT_FALSE(few.IsVisible());
-    EXPECT_GT(steady.GetSheets().x, 0.15f);
-    EXPECT_GT(storm.GetSheets().x, 2.0f * steady.GetSheets().x);
+    EXPECT_GT(steady.GetSheets().x, 0.4f) << "a steady snowfall is more than a few flakes";
+    EXPECT_GT(storm.GetSheets().x, 1.5f * steady.GetSheets().x);
     EXPECT_GT(storm.GetSheets().y, 5.0f * steady.GetSheets().y) << "the far sheet is the storm's";
     EXPECT_NEAR(storm.GetBanks().w, 2.5f, 0.01f);
     EXPECT_LT(steady.GetBanks().w, 0.3f) << "the haze of a steady snowfall stays what the scene says";
