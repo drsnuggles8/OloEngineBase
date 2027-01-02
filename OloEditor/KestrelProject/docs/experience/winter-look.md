@@ -58,7 +58,7 @@ that has some: there [the snow passes over](#between-the-tiles).
 In the hour before the lifts open the crews are on the pistes: the groomer with its drag, or the snow roller with two men
 at its crossbar, one for each crew and at most four. They are drawn where the simulation has them
 ([how the shift works](../gameplay/snowpack.md#night-shifts-and-snow-guns)), and the comb lines begin behind the first
-one. One pass combs the whole width. Crews on foot are not drawn. At a high clock speed they are as fast as the clock, and
+one. One pass combs the whole width. Where the piste ends at a lift they keep 12 m away from its station. Crews on foot are not drawn. At a high clock speed they are as fast as the clock, and
 when the hour is skipped only the finished piste is seen: nothing is played afterwards.
 
 The simulation steps once an hour, and every minute while the crews work. The picture moves to each new state over a second or two, and jumps

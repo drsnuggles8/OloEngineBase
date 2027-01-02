@@ -560,6 +560,25 @@ namespace Kestrel::Tests
         EXPECT_LT(groomer(opening - 60), roller) << "they have gone down the piste";
         EXPECT_EQ(groomer(12 * 3'600), 0.0f) << "not while the lifts run";
         EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "the crews start an hour before the lifts";
+        // Where a lift stands at the foot of the piste, the machine keeps off its station and the people before it.
+        const glm::vec2 foot = site.Records.Last().Shape.Points.Last();
+        const auto toFoot = [&]
+        {
+            const auto last = GroomingVisuals::Place(*m_Scene, static_cast<f64>(opening) - 1.0);
+            return last.IsEmpty() ? -1.0f : glm::distance(glm::vec2(last[0].Position.x, last[0].Position.z), foot);
+        };
+        const f32 open = toFoot();
+        ASSERT_GE(open, 0.0f);
+        EXPECT_LT(open, 6.0f) << "without a lift it goes down to the end";
+        Construction::Record lift;
+        lift.Id = kTrail + 1;
+        lift.Kind = Construction::Kind::Lift;
+        lift.Present = true;
+        lift.Status = Construction::Lifecycle::Green;
+        lift.Shape.Points = { foot, foot + glm::vec2(0.0f, 400.0f) };
+        site.Records.Add(lift);
+        EXPECT_GT(toFoot(), 10.0f);
+        site.Records.RemoveAt(site.Records.Num() - 1);
         // A run longer than the shift, or too steep in places, is still packed in part.
         for (const auto partly : { Snow::Outcome::NoShift, Snow::Outcome::Steep })
         {

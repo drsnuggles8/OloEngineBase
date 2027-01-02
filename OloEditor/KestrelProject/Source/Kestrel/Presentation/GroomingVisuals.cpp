@@ -130,6 +130,17 @@ namespace Kestrel::GroomingVisuals
             return line;
         }
 
+        // How much of an end of the piste belongs to a lift's station and the people in front of it: no machine goes there.
+        f32 KeptFree(const KestrelConstructionComponent& site, glm::vec2 end)
+        {
+            constexpr f32 kStation = 15.0f; // a piste that ends this near to a station ends at it
+            constexpr f32 kClear = 12.0f;
+            const bool lift = std::ranges::any_of(site.Records, [&](const Construction::Record& record)
+                                                  { return record.Present && record.Kind == Construction::Kind::Lift && record.Shape.Points.Num() >= 2 &&
+                                                           (glm::distance(record.Shape.Points[0], end) < kStation || glm::distance(record.Shape.Points.Last(), end) < kStation); });
+            return lift ? kClear : 0.0f;
+        }
+
         MachineState* StateOf(Scene& scene)
         {
             auto states = scene.GetAllEntitiesWith<MachineState>();
@@ -211,6 +222,9 @@ namespace Kestrel::GroomingVisuals
         const Line line = LineOf(*record);
         if (line.Points.Num() < 2)
             return out;
+        // The crew's progress is laid on the part between the stations, so the machine neither waits nor arrives late.
+        const f32 top = std::min(KeptFree(*site, line.Points[0]), 0.25f * line.Length());
+        const f32 foot = std::min(KeptFree(*site, line.Points.Last()), 0.25f * line.Length());
         const glm::vec3 origin = scene.RebasedToAbsolute(glm::vec3(0.0f));
         const auto ground = [&](glm::vec2 at)
         {
@@ -235,7 +249,8 @@ namespace Kestrel::GroomingVisuals
             Vehicle one;
             one.Id = static_cast<u64>(i) + 1;
             one.What = crew->With == Snow::Gear::Machine ? Kind::Groomer : Kind::Roller;
-            one.Driven = crew->Share * line.Length() - static_cast<f32>(i) * kCrewGap;
+            // Those behind the first wait at the top until there is room.
+            one.Driven = std::max(top + crew->Share * (line.Length() - top - foot) - static_cast<f32>(i) * kCrewGap, top);
             const f32 aside = (static_cast<f32>(i) - 0.5f * static_cast<f32>(crews - 1)) * lane;
             const auto at = [&](f32 metres)
             {
@@ -255,7 +270,7 @@ namespace Kestrel::GroomingVisuals
 
     void Present(Scene& scene)
     {
-        auto* map = scene.GetSnowSurface().get();
+        Ref<SnowSurfaceMap> map = scene.GetSnowSurface();
         const auto vehicles = Place(scene, GuestCrowd::PresentationSeconds(scene));
         if (map)
         {
