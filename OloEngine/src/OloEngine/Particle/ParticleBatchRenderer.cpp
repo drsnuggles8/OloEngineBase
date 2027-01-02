@@ -6,6 +6,7 @@
 #include "OloEngine/Particle/GPUParticleSystem.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RGBuilder.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
@@ -278,8 +279,12 @@ namespace OloEngine
         {
             auto& block = s_Data.CameraBuffer;
             block = {};
-            block.ViewProjection = viewProjection;
-            block.PrevViewProjection = history != nullptr ? history->PrevViewProjection : viewProjection;
+            // Both feed gl_Position, or are compared with what does, so they go through the
+            // backend's projection seam like the scene's own camera. Without it Vulkan drew every
+            // particle upside down: what fell in the world climbed in the picture.
+            block.ViewProjection = RHI::AdjustProjectionForBackend(viewProjection);
+            block.PrevViewProjection = RHI::AdjustProjectionForBackend(
+                history != nullptr ? history->PrevViewProjection : viewProjection);
             block.JitterUV = history != nullptr ? glm::vec4(0.0f, 0.0f, history->PrevJitterUV) : glm::vec4(0.0f);
             s_Data.CameraUBO->SetData(&block, ShaderBindingLayout::CameraUBO::GetSize());
         }
