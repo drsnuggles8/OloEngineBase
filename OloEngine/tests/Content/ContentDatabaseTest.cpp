@@ -17,6 +17,8 @@
 #include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameFile.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/FileStream.h"
@@ -922,6 +924,11 @@ TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatConten
         save = SaveGameSerializer::CaptureSceneState(*scene);
         ASSERT_FALSE(save.empty());
         saved = GameModuleHost::GetActiveContent()->Database->GetFingerprint().ToString();
+        SaveGameHeader header;
+        SaveGameManager::StampGameModule(header, *scene);
+        header.PayloadUncompressedSize = save.size();
+        fs::create_directories(SaveGameManager::GetSaveDirectory(), ec);
+        ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath("older"), header, SaveGameMetadata{}, {}, save));
     }
     WriteText(dir / "Assets" / "Content" / "Radio.olocontent", File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n"));
     const auto restore = [&](const std::string& named)
@@ -932,6 +939,9 @@ TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatConten
         auto into = Scene::Create();
         into->SetRenderingEnabled(false);
         const auto result = SaveGameSerializer::Restore(*into, save);
+        SaveFileInfo listed;
+        EXPECT_TRUE(SaveGameManager::GetSaveInfo("older", listed));
+        EXPECT_EQ(listed.Compatible, result == SaveGameRestoreResult::Restored) << "the load list says what the load does";
         if (result == SaveGameRestoreResult::Restored)
         {
             EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*into)->ToString(), GameModuleHost::GetActiveContent()->Database->GetFingerprint().ToString())
@@ -942,6 +952,8 @@ TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatConten
     EXPECT_EQ(restore({}), SaveGameRestoreResult::Refused) << "no older content named";
     EXPECT_EQ(restore("testgame-content-v1:0123456789abcdef"), SaveGameRestoreResult::Refused) << "another one named";
     EXPECT_EQ(restore(saved), SaveGameRestoreResult::Restored);
+    WriteText(dir / "Assets" / "Content" / "Broken.olocontent", File("\n  - {Type: Tech, Id: broken}\n"));
+    EXPECT_EQ(restore(saved), SaveGameRestoreResult::Refused) << "there is no usable content to go on with";
 }
 
 TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
