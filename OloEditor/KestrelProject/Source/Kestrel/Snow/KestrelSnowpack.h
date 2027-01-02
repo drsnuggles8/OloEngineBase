@@ -81,7 +81,7 @@ namespace Kestrel::Snow
     // How deep the snow lies at a place, absolute metres: none without a snowpack or off its terrain.
     [[nodiscard]] f32 DepthAt(const OloEngine::Scene& scene, glm::vec2 absoluteXZ);
     // The Alpine snow column. Melt follows what the two stations lost in three dry days, and settling what was
-    // left of a storm on the next morning (docs/validation/weather-history.md). More sun in exchange for even less
+    // left of a storm on the next morning (OloEditor/KestrelProject/docs/validation/weather-history.md). More sun in exchange for even less
     // warmth fits level ground as well, and takes too much from a slope that faces the sun.
     inline constexpr OloEngine::Snowpack::Parameters kAlpine{ .ColdDensity = 270, .WetDensity = 320, .AirMeltPerDegree = 100, .OverheadMelt = 1350, .ClearSkyLoss = 215, .FreshSettlingHours = 96, .BaseSettlingHours = 480 };
     [[nodiscard]] OloEngine::Snowpack::Forcing ForcingOf(const OloEngine::Climate::Hour& hour, f32 altitudeMetres);

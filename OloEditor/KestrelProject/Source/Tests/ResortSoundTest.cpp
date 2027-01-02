@@ -26,7 +26,12 @@
 #include "Kestrel/Research/KestrelResearchComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Audio/Ambience/AmbientBeds.h"
 #include "OloEngine/Audio/AudioEngine.h"
@@ -420,23 +425,47 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
     }
 
-    // The night shift: heard along the runs it packed, from the roller era on.
-    TEST_F(ResortSoundTest, AtNightAVehicleWorksThePackedRuns)
+    // The crews at night: heard along the runs they pack this night, from the roller era on. What they
+    // did the morning before is no part of it.
+    TEST_F(ResortSoundTest, AtNightAVehicleWorksTheRunsThatWillBePacked)
     {
         ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
-        auto& field = Simulation::WorldEntity(*m_Scene).HasComponent<KestrelSnowpackComponent>()
-                          ? Simulation::WorldEntity(*m_Scene).GetComponent<KestrelSnowpackComponent>().Mountain
-                          : Simulation::WorldEntity(*m_Scene).AddComponent<KestrelSnowpackComponent>().Mountain;
         constexpr u64 kTrail = 900'001;
         const u64 run = m_Map.Runs.begin()->first;
         m_Map.RunOf[kTrail] = run;
-        Snow::Operation shift;
-        shift.Id = kTrail;
-        shift.Kind = Snow::Service::Piste;
-        shift.Result = Snow::Outcome::Packed;
-        shift.Units = 64;
+        if (!Simulation::WorldEntity(*m_Scene).HasComponent<KestrelSnowpackComponent>())
+            Simulation::WorldEntity(*m_Scene).AddComponent<KestrelSnowpackComponent>();
+        // This scene has no weather of its own: a flat mountain's.
+        auto other = Scene::Create();
+        Entity ground = other->CreateEntityWithUUID(UUID(9), "Mountain");
+        ground.AddComponent<TerrainComponent>();
+        ground.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 800.0f, 180.0f, true, {} });
+        ground.AddComponent<KestrelWeatherComponent>();
+        Clock::Ensure(*other).StartYear = 1950;
+        other->PrepareNewGameWorld({});
+        Clock::Find(*other)->Pacing.Speed = 0;
+        other->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NE(Weather::Find(*other), nullptr);
+        m_Scene->CreateEntity("Weather").AddComponent<KestrelWeatherComponent>(*Weather::Find(*other));
+        ASSERT_NE(Weather::Find(*m_Scene), nullptr);
+        ASSERT_TRUE(Weather::Find(*m_Scene)->Microclimate);
+        auto sites = m_Scene->GetAllEntitiesWith<KestrelConstructionComponent>();
+        auto& site = sites.begin() == sites.end() ? m_Scene->CreateEntity("Site").AddComponent<KestrelConstructionComponent>()
+                                                  : sites.get<KestrelConstructionComponent>(*sites.begin());
+        Construction::Record piste;
+        piste.Id = kTrail;
+        piste.Asset = kTrail;
+        piste.Kind = Construction::Kind::Trail;
+        piste.Present = true;
+        piste.Status = Construction::Lifecycle::Green;
+        site.Records.Add(piste);
+        auto& field = Simulation::WorldEntity(*m_Scene).GetComponent<KestrelSnowpackComponent>().Mountain;
         field.Operations.Empty();
-        field.Operations.Add(shift);
+        auto& cells = field.Runs.AddDefaulted_GetRef();
+        cells.Asset = kTrail;
+        cells.Addresses.Add(80 * Snow::kResolution + 80);
+        auto& snow = field.Grid[field.Grid.Index(80, 80)].Snow;
+        snow = { .Old = 120'000, .OldDensity = 250 };
 
         auto& clock = *Clock::Find(*m_Scene);
         const auto groomer = [&](u64 secondOfDay) -> f32
@@ -458,18 +487,26 @@ namespace Kestrel::Tests
         };
         EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "crews on foot are not heard";
         known("kestrel.tech.roller_packing");
-        const f32 roller = groomer(4 * 3'600);
-        EXPECT_GT(roller, 0.0f);
+        EXPECT_GT(groomer(4 * 3'600), 0.0f) << "their first night, before any shift is done";
         EXPECT_EQ(groomer(12 * 3'600), 0.0f) << "not while the lifts run";
         EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "the crews start eight hours before the lifts";
-        // A run longer than the shift, or too steep in places, is still packed in part.
-        for (const auto partly : { Snow::Outcome::NoShift, Snow::Outcome::Steep })
-        {
-            field.Operations[0].Result = partly;
-            EXPECT_FLOAT_EQ(groomer(4 * 3'600), roller) << "worked in part, result " << static_cast<u32>(partly);
-        }
-        field.Operations[0].Units = 0;
-        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "a run nobody packed";
+
+        // Packed this morning, but tonight there is nothing to do on it.
+        Snow::Operation morning;
+        morning.Id = kTrail;
+        morning.Kind = Snow::Service::Piste;
+        morning.Result = Snow::Outcome::Packed;
+        morning.Units = 64;
+        field.Operations.Add(morning);
+        EXPECT_GT(groomer(4 * 3'600), 0.0f);
+        snow = {};
+        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "melted";
+        snow = { .Old = 120'000, .OldDensity = 250 };
+        field.Operations[0].Order = Snow::Priority::Natural;
+        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "left natural";
+        field.Operations[0].Order = Snow::Priority::Normal;
+        site.Records.Last().Status = Construction::Lifecycle::Red;
+        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "closed";
     }
 
     // The shipped bed file against the shipped clips: every bed is there, at the

@@ -55,6 +55,14 @@ namespace Kestrel::Snow
     [[nodiscard]] std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record);
 
     [[nodiscard]] i32 OutputPermille(f32 wetBulbC);
+    // What the crews are busy with in the night before Groom, as things stand now: how many crews, and on which
+    // pistes (construction records). The operations still tell of the morning before. Nothing is changed.
+    struct NightWork
+    {
+        i32 Crews = 0;
+        OloEngine::TArray<u64> Pistes;
+    };
+    [[nodiscard]] NightWork WorkTonight(const OloEngine::Scene& scene);
     void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 close);
     void OperateHour(OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
                      const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);

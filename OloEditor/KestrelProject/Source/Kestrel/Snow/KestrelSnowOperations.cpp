@@ -351,7 +351,9 @@ namespace Kestrel::Snow
                     return;
                 if (Classify(snow, 0) == Quality::Slush)
                 {
-                    op.Result = Outcome::Soaked;
+                    // Of several reasons the one that more crews or another machine would change is said.
+                    if (op.Result == Outcome::NoSnow)
+                        op.Result = Outcome::Soaked;
                     return;
                 }
                 shift.Reserved[address] = true;
@@ -688,6 +690,55 @@ namespace Kestrel::Snow
         return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
     }
 
+    namespace
+    {
+        // The best the crews have, and nothing before anything is researched.
+        Equipment EquipmentOf(const Scene& scene)
+        {
+            if (Known(scene, "kestrel.tech.machine_grooming"))
+                return kMachine;
+            if (Known(scene, "kestrel.tech.roller_packing"))
+                return kRoller;
+            return Known(scene, "kestrel.tech.boot_packing") ? kBoots : Equipment{};
+        }
+    } // namespace
+
+    NightWork WorkTonight(const Scene& scene)
+    {
+        NightWork work;
+        const auto* field = Find(scene);
+        const auto* site = Construction::Find(scene);
+        const auto* weather = Weather::Find(scene);
+        const auto gear = EquipmentOf(scene);
+        if (!field || !site || !weather || !weather->Microclimate || gear.CellsPerHour == 0)
+            return work;
+        work.Crews = 1;
+        for (const auto& record : site->Records)
+        {
+            const auto kind = KindOf(record);
+            if (!Open(record) || (kind != Service::Depot && kind != Service::Piste))
+                continue;
+            if (kind == Service::Depot)
+            {
+                work.Crews += gear.CellsPerHour > kBoots.CellsPerHour ? 1 : 0;
+                continue;
+            }
+            const auto cells = std::ranges::find(field->Runs, record.Asset, &RunCells::Asset);
+            if (cells == field->Runs.end() || Read(*field, record, kind).Order == Priority::Natural)
+                continue;
+            // As Pass decides of each cell; one it would pack is enough.
+            if (std::ranges::any_of(cells->Addresses, [&](i32 address)
+                                    {
+                    const auto& snow = field->Grid[Index(*field, address)].Snow;
+                    if (snow.DepthMm() == 0 || Classify(snow, 0) == Quality::Slush)
+                        return false;
+                    const glm::vec2 uv = (glm::vec2(address % kResolution, address / kResolution) + 0.5f) / static_cast<f32>(kResolution);
+                    return glm::length(Weather::SampleTerrainUV(*weather->Microclimate, uv).Local.Downslope) <= gear.MaxGrade; }))
+                work.Pistes.Add(record.Id);
+        }
+        return work;
+    }
+
     void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 close)
     {
         const auto* weather = Weather::Find(scene);
@@ -696,13 +747,7 @@ namespace Kestrel::Snow
             return;
         const auto records = Refresh(field, *site);
         const auto date = Calendar::DateOf(close, config);
-        Equipment gear{};
-        if (Known(scene, "kestrel.tech.machine_grooming"))
-            gear = kMachine;
-        else if (Known(scene, "kestrel.tech.roller_packing"))
-            gear = kRoller;
-        else if (Known(scene, "kestrel.tech.boot_packing"))
-            gear = kBoots;
+        const Equipment gear = EquipmentOf(scene);
         const auto shiftSeconds = std::min<u64>(8 * 3600, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond);
         i64 crews = 1;
         for (i32 i = 0; i < records.Num(); ++i)
@@ -765,8 +810,11 @@ namespace Kestrel::Snow
 
     void TreadTracks(Field& field, const KestrelConstructionComponent& site, const MicroclimateGrid& terrain, bool running)
     {
+        // One that was demolished still has its operation, which Refresh drops.
         if (!std::ranges::any_of(site.Records, [](const Record& record)
-                                 { return KindOf(record) == Service::Track; }))
+                                 { return KindOf(record) == Service::Track; }) &&
+            !std::ranges::any_of(field.Operations, [](const Operation& op)
+                                 { return op.Kind == Service::Track; }))
             return;
         const auto records = Refresh(field, site);
         for (i32 i = 0; i < records.Num(); ++i)
