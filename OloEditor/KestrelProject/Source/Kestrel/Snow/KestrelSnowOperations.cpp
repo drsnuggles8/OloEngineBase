@@ -51,6 +51,8 @@ namespace Kestrel::Snow
         constexpr Equipment kBoots{ 2, 0.25f, 90 };
         constexpr Equipment kRoller{ 8, 0.40f, 45 };
         constexpr Equipment kMachine{ 20, 0.60f, 35 };
+        // New snow that hides a trodden track, g/m²: 3 cm of powder.
+        constexpr i32 kTrackBuried = 3'000;
         constexpr f32 kWaterReach = 500.0f;
         constexpr f32 kGunReach = 45.0f;
         constexpr u64 kMgPerLitre = 1'000'000;
@@ -62,9 +64,11 @@ namespace Kestrel::Snow
                 return Service::None;
             if (record.Kind == Construction::Kind::Trail)
                 return Service::Piste;
+            const auto id = record.Definition.ToView();
+            if (record.Kind == Construction::Kind::Lift)
+                return id == "kestrel.lift.rope_tow" || id == "kestrel.lift.t_bar" ? Service::Track : Service::None;
             if (record.Kind != Construction::Kind::Building)
                 return Service::None;
-            const auto id = record.Definition.ToView();
             if (id == "kestrel.building.groomer_depot")
                 return Service::Depot;
             if (id == "kestrel.building.reservoir")
@@ -343,8 +347,15 @@ namespace Kestrel::Snow
                 if (shift.Reserved[address])
                     return;
                 const auto& snow = field.Grid[Index(field, address)].Snow;
-                if (snow.DepthMm() == 0 || snow.Liquid > 0)
+                if (snow.DepthMm() == 0)
                     return;
+                if (Classify(snow, 0) == Quality::Slush)
+                {
+                    // Of several reasons the one that more crews or another machine would change is said.
+                    if (op.Result == Outcome::NoSnow)
+                        op.Result = Outcome::Soaked;
+                    return;
+                }
                 shift.Reserved[address] = true;
                 if (glm::length(Weather::SampleTerrainUV(terrain, uv).Local.Downslope) > shift.Gear.MaxGrade)
                 {
@@ -372,7 +383,7 @@ namespace Kestrel::Snow
             shift.Remaining -= work.Num();
             op.Units = work.Num();
             op.Cost = cost;
-            if (op.Result == Outcome::NoSnow)
+            if (op.Result == Outcome::NoSnow || op.Result == Outcome::Soaked)
                 op.Result = Outcome::Packed;
         }
 
@@ -578,7 +589,7 @@ namespace Kestrel::Snow
             case Outcome::NoShift:
                 return "The night shift ended before it was done.";
             case Outcome::NoSnow:
-                return "There was no dry snow to groom.";
+                return "There was no snow to groom.";
             case Outcome::NoFunds:
                 return "There was no money to pay for it.";
             case Outcome::Warm:
@@ -601,6 +612,8 @@ namespace Kestrel::Snow
                 return "It needs research first.";
             case Outcome::Deep:
                 return "The snow is deep enough here.";
+            case Outcome::Soaked:
+                return "The snow was too wet to groom.";
             case Outcome::Count:
                 break;
         }
@@ -677,6 +690,55 @@ namespace Kestrel::Snow
         return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
     }
 
+    namespace
+    {
+        // The best the crews have, and nothing before anything is researched.
+        Equipment EquipmentOf(const Scene& scene)
+        {
+            if (Known(scene, "kestrel.tech.machine_grooming"))
+                return kMachine;
+            if (Known(scene, "kestrel.tech.roller_packing"))
+                return kRoller;
+            return Known(scene, "kestrel.tech.boot_packing") ? kBoots : Equipment{};
+        }
+    } // namespace
+
+    NightWork WorkTonight(const Scene& scene)
+    {
+        NightWork work;
+        const auto* field = Find(scene);
+        const auto* site = Construction::Find(scene);
+        const auto* weather = Weather::Find(scene);
+        const auto gear = EquipmentOf(scene);
+        if (!field || !site || !weather || !weather->Microclimate || gear.CellsPerHour == 0)
+            return work;
+        work.Crews = 1;
+        for (const auto& record : site->Records)
+        {
+            const auto kind = KindOf(record);
+            if (!Open(record) || (kind != Service::Depot && kind != Service::Piste))
+                continue;
+            if (kind == Service::Depot)
+            {
+                work.Crews += gear.CellsPerHour > kBoots.CellsPerHour ? 1 : 0;
+                continue;
+            }
+            const auto cells = std::ranges::find(field->Runs, record.Asset, &RunCells::Asset);
+            if (cells == field->Runs.end() || Read(*field, record, kind).Order == Priority::Natural)
+                continue;
+            // As Pass decides of each cell; one it would pack is enough.
+            if (std::ranges::any_of(cells->Addresses, [&](i32 address)
+                                    {
+                    const auto& snow = field->Grid[Index(*field, address)].Snow;
+                    if (snow.DepthMm() == 0 || Classify(snow, 0) == Quality::Slush)
+                        return false;
+                    const glm::vec2 uv = (glm::vec2(address % kResolution, address / kResolution) + 0.5f) / static_cast<f32>(kResolution);
+                    return glm::length(Weather::SampleTerrainUV(*weather->Microclimate, uv).Local.Downslope) <= gear.MaxGrade; }))
+                work.Pistes.Add(record.Id);
+        }
+        return work;
+    }
+
     void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 close)
     {
         const auto* weather = Weather::Find(scene);
@@ -685,13 +747,7 @@ namespace Kestrel::Snow
             return;
         const auto records = Refresh(field, *site);
         const auto date = Calendar::DateOf(close, config);
-        Equipment gear{};
-        if (Known(scene, "kestrel.tech.machine_grooming"))
-            gear = kMachine;
-        else if (Known(scene, "kestrel.tech.roller_packing"))
-            gear = kRoller;
-        else if (Known(scene, "kestrel.tech.boot_packing"))
-            gear = kBoots;
+        const Equipment gear = EquipmentOf(scene);
         const auto shiftSeconds = std::min<u64>(8 * 3600, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond);
         i64 crews = 1;
         for (i32 i = 0; i < records.Num(); ++i)
@@ -749,6 +805,63 @@ namespace Kestrel::Snow
             op.Units = 0;
             op.WetTenths = 0;
             op.Result = unlocked ? Fire(scene, field, records, *records[i], op, weather, geo, date, hour, unit) : Outcome::Locked;
+        }
+    }
+
+    void TreadTracks(Field& field, const KestrelConstructionComponent& site, const MicroclimateGrid& terrain, bool running)
+    {
+        // One that was demolished still has its operation, which Refresh drops.
+        if (!std::ranges::any_of(site.Records, [](const Record& record)
+                                 { return KindOf(record) == Service::Track; }) &&
+            !std::ranges::any_of(field.Operations, [](const Operation& op)
+                                 { return op.Kind == Service::Track; }))
+            return;
+        const auto records = Refresh(field, site);
+        for (i32 i = 0; i < records.Num(); ++i)
+        {
+            auto& op = field.Operations[i];
+            if (op.Kind != Service::Track)
+                continue;
+            const auto& points = records[i]->Shape.Points;
+            if (!Open(*records[i]) || points.Num() < 2)
+            {
+                op.Result = Outcome::Closed;
+                op.Units = 0;
+                continue;
+            }
+            f32 metres = 0.0f;
+            i32 thinnest = std::numeric_limits<i32>::max();
+            i32 fallen = 0;
+            for (i32 at = 1; at < points.Num(); ++at)
+            {
+                const auto delta = points[at] - points[at - 1];
+                metres += glm::length(delta);
+                const auto steps = static_cast<i32>(std::clamp(std::ceil(2.0f * kResolution * glm::length(Weather::DirectionToUV(terrain, delta))), 1.0f, 3.0f * kResolution));
+                for (i32 step = 0; step <= steps; ++step)
+                {
+                    const auto uv = Weather::TerrainUV(terrain, points[at - 1], delta * (static_cast<f32>(step) / static_cast<f32>(steps)));
+                    if (!uv)
+                        continue;
+                    const auto& snow = field.Grid[Index(field, Address(*uv))].Snow;
+                    thinnest = std::min(thinnest, PackedMm(snow));
+                    fallen = std::max(fallen, snow.DryHours == 0 ? snow.Fresh : 0);
+                }
+            }
+            if (thinnest < kBareRunMm)
+            {
+                op.Result = Outcome::NoSnow;
+                op.Units = 0;
+            }
+            else if (running)
+            {
+                op.Result = Outcome::Packed;
+                op.Units = static_cast<i32>(std::lround(metres));
+            }
+            else if (fallen >= kTrackBuried)
+            {
+                op.Result = Outcome::Waiting;
+                op.Units = 0;
+            }
         }
     }
 
@@ -817,6 +930,7 @@ namespace Kestrel::Snow
             return;
         const auto config = Clock::ConfigOf(*clock);
         SurveyRuns(scene, *field, *Weather::Find(scene), *GeoReference::Find(scene), config, Calendar::DateOf(Clock::Now(scene), config), false);
+        TreadTracks(*field, *Construction::Find(scene), *Weather::Find(scene)->Microclimate, Calendar::PhaseAt(Clock::Now(scene), config) == OperatingPhase::LiftsOpen);
     }
 
     void TellAdvanceOfFirstRun(Scene& scene)
@@ -831,9 +945,20 @@ namespace Kestrel::Snow
     bool NeedsSurvey(const Scene& scene, const Field& field)
     {
         const auto* site = Construction::Find(scene);
-        if (!site || !std::ranges::any_of(site->Records, [&](const Record& record)
-                                          { return KindOf(record) == Service::Piste &&
-                                                   Read(field, record, Service::Piste).Cover == RunCover::Unmeasured; }))
+        const auto* clock = Clock::Find(scene);
+        const bool running = clock && Calendar::PhaseAt(Clock::Now(scene), Clock::ConfigOf(*clock)) == OperatingPhase::LiftsOpen;
+        const auto waits = [&](const Record& record)
+        {
+            const auto kind = KindOf(record);
+            if (kind == Service::Piste)
+                return Read(field, record, kind).Cover == RunCover::Unmeasured;
+            if (kind != Service::Track || !running || !Open(record))
+                return false;
+            // Just opened, or snowed in since yesterday.
+            const auto result = Read(field, record, kind).Result;
+            return result == Outcome::Waiting || result == Outcome::Closed;
+        };
+        if (!site || !std::ranges::any_of(site->Records, waits))
             return false;
         // The survey runs only with a mountain under an open day (Tick).
         const auto* weather = Weather::Find(scene);

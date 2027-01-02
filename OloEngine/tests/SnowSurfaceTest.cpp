@@ -297,6 +297,48 @@ TEST(SnowSurfaceMap, RunsThreeTexelsApartStayApartInEveryDirection)
     }
 }
 
+// The owner saw lines on his pistes (KESTREL, 2027-01-01). One kind: the middle between two runs
+// read as a run of its own, now and then, as the direction met the texels.
+TEST(SnowSurfaceMap, TheGroundBetweenTwoNearRunsIsNoRun)
+{
+    constexpr f32 kHalf = 6.0f;
+    constexpr f32 kGap = 6.0f;
+    for (const f32 degrees : { 0.0f, 17.0f, 40.0f, 75.0f, 130.0f })
+    {
+        const f32 angle = glm::radians(degrees);
+        const glm::vec2 along(std::cos(angle), std::sin(angle));
+        const glm::vec2 side(-along.y, along.x);
+        std::array<Map::Run, 2> runs;
+        for (sizet i = 0; i < runs.size(); ++i)
+        {
+            const glm::vec2 middle = side * (static_cast<f32>(i) * (2.0f * kHalf + kGap));
+            runs[i].Points = { middle - along * 200.0f, middle + along * 200.0f };
+            runs[i].HalfWidths = { kHalf, kHalf };
+        }
+        auto map = Mountain();
+        map->SetRuns(runs);
+        for (f32 s = -60.0f; s < 60.0f; s += 0.37f)
+            ASSERT_LT(map->SampleRun(along * s + side * (kHalf + 0.5f * kGap)).Edge, 0.0f) << degrees << " degrees, " << s << " m along";
+    }
+}
+
+// A lift's track is narrower than a texel: what is taken off between two runs must not cut it short at its own end.
+TEST(SnowSurfaceMap, ANarrowTrackReachesItsOwnEnd)
+{
+    for (const f32 degrees : { 0.0f, 17.0f, 40.0f, 75.0f, 130.0f })
+    {
+        const glm::vec2 along(std::cos(glm::radians(degrees)), std::sin(glm::radians(degrees)));
+        std::array<Map::Run, 1> runs;
+        runs[0].Points = { along * -200.0f, glm::vec2(0.0f) };
+        runs[0].HalfWidths = { 0.75f, 0.75f };
+        auto map = Mountain();
+        map->SetRuns(runs);
+        EXPECT_GT(map->SampleRun(along * -100.0f).Edge, 0.5f) << degrees << " degrees";
+        EXPECT_GT(map->SampleRun(along * -0.5f).Edge, 0.0f) << degrees << " degrees";
+        EXPECT_LT(map->SampleRun(along * 8.0f).Edge, 0.0f) << degrees << " degrees";
+    }
+}
+
 TEST(SnowSurfaceMap, GroundOutsideTheMapTakesItsHeightsDepth)
 {
     auto map = Mountain();

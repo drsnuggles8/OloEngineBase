@@ -48,9 +48,9 @@ namespace Kestrel::Snow
                 // Station bounds [-470, 440] °C, half a station span of altitude
                 // extrapolation, up to 85 °C hourly variation and local cooling.
                 constexpr i32 maxWetTenths = 11'000;
-                if (ar.IsError() || op.Id <= previous || op.Kind == Service::None || op.Kind > Service::Gun ||
+                if (ar.IsError() || op.Id <= previous || op.Kind == Service::None || op.Kind > Service::Track ||
                     op.Order > Priority::First || (op.Kind != Service::Piste && op.Order != Priority::Normal) ||
-                    op.Result > Outcome::Deep || op.Water > (op.Kind == Service::Reservoir ? kTankMg : 0) ||
+                    op.Result > Outcome::Soaked || op.Water > (op.Kind == Service::Reservoir ? kTankMg : 0) ||
                     op.Units < 0 || op.Units > kResolution * kResolution || op.WetTenths < -maxWetTenths || op.WetTenths > maxWetTenths ||
                     op.Cost < 0 || op.Cost > 100LL * kResolution * kResolution ||
                     op.Cover > RunCover::Thin || (op.Kind != Service::Piste && op.Cover != RunCover::Unmeasured) || op.SnowMm < 0 ||

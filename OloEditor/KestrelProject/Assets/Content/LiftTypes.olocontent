@@ -78,6 +78,8 @@ Definitions:
     CrossingClearanceMetres: 3.0
     MaxTowerSlopePercent: 100
     CorridorHalfWidthMetres: 2.0
+    # Austrian T-bar guideline of 1999: 1.5 m for one person, 0.5 m more for two side by side.
+    TrackWidthMetres: 1.5
     StationPadWidthMetres: 4.0
     StationPadLengthMetres: 4.0
     MaxStationSlopePercent: 50
@@ -127,6 +129,8 @@ Definitions:
     CrossingClearanceMetres: 3.0
     MaxTowerSlopePercent: 80
     CorridorHalfWidthMetres: 3.0
+    # Austrian T-bar guideline of 1999: 1.5 m for one person, 0.5 m more for two side by side.
+    TrackWidthMetres: 2.0
     StationPadWidthMetres: 6.0
     StationPadLengthMetres: 7.0
     MaxStationSlopePercent: 50

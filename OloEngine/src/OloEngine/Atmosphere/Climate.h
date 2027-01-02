@@ -156,6 +156,10 @@ namespace OloEngine
                                       f32 altitudeMetres, const Microclimate& terrain, glm::vec2 windDirection);
 
         inline constexpr f32 kTemperatureMemory = 0.56f;
+        // Precipitation falls as snow up to the first and as rain from the second, with sleet between. Half of
+        // it is snow at 1.5 C: observers in the Austrian Alps recorded snow on most wet days of 0 to 2 C.
+        inline constexpr f32 kAllSnowC = 0.0f;
+        inline constexpr f32 kAllRainC = 3.0f;
 
         [[nodiscard]] bool AreValid(const MonthNormals& normals, u32 maxDaysInMonth);
         [[nodiscard]] bool AreValid(const RegionalNormals& normals);

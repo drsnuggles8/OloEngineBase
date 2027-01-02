@@ -141,6 +141,8 @@ namespace Kestrel::Content
             // The line's corridor: half its width, which buildings and other
             // lifts' towers keep out of.
             schema.Fields.Add(F::Number("CorridorHalfWidthMetres").Range(0.5, 50.0));
+            // The packed track riders are drawn up in, under the rope going up. None for a chair.
+            schema.Fields.Add(F::Number("TrackWidthMetres").Range(0.0, 10.0).Presentation().Optional(ContentValue::MakeNumber(0.0)));
             schema.Fields.Add(Price("CostPerTower"));
             // The level ground a station stands on, across and along the line, and
             // the steepest ground it is levelled on.

@@ -10,6 +10,7 @@
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -249,21 +250,22 @@ namespace Kestrel::ResortSound
             put(Bed::LiftClatter, clatter);
         }
 
-        // One vehicle per crew, working its way along the runs last night's shift packed, whole or in part.
+        // One vehicle per crew, working its way along the runs they pack this night, whole or in part.
         void HearGrooming(const Scene& scene, const SoundMap& map, const Audio::AmbientListener& listener, Mix& mix)
         {
             const auto* field = Snow::Find(scene);
             const auto* clock = Clock::Find(scene);
-            if (!field || !clock || field->Operations.IsEmpty())
+            if (!field || !clock)
                 return;
             const auto& config = Clock::ConfigOf(*clock);
             const f64 now = GuestCrowd::PresentationSeconds(scene);
             if (Calendar::PhaseAt(static_cast<u64>(now), config) != OperatingPhase::Night)
                 return;
             const u32 second = Calendar::DateOf(static_cast<u64>(now), config).SecondOfDay;
-            const u64 sinceClose = (second + kSecondsPerDay - config.LiftsCloseSecond) % kSecondsPerDay;
+            // The crews finish as the lifts open.
             const u64 shift = std::min<u64>(kShiftSeconds, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond);
-            if (sinceClose >= shift)
+            const u64 sinceStart = (second + kSecondsPerDay + shift - config.LiftsOpenSecond) % kSecondsPerDay;
+            if (sinceStart >= shift)
                 return;
 
             const auto content = Content::ForScene(scene);
@@ -280,16 +282,13 @@ namespace Kestrel::ResortSound
             else
                 return;
 
-            i32 crews = 1;
+            const auto tonight = Snow::WorkTonight(scene);
+            const i32 crews = tonight.Crews;
             TArray<const TArray<glm::vec3>*> route;
             i32 total = 0;
-            for (const auto& operation : field->Operations)
+            for (const u64 piste : tonight.Pistes)
             {
-                if (operation.Kind == Snow::Service::Depot && operation.Result == Snow::Outcome::Working)
-                    ++crews;
-                if (!Snow::WasGroomed(operation))
-                    continue;
-                const auto run = map.RunOf.find(operation.Id);
+                const auto run = map.RunOf.find(piste);
                 if (run == map.RunOf.end())
                     continue;
                 if (const auto points = map.Runs.find(run->second); points != map.Runs.end() && !points->second.IsEmpty())
@@ -301,7 +300,7 @@ namespace Kestrel::ResortSound
             if (total == 0)
                 return;
 
-            const f64 worked = (static_cast<f64>(sinceClose) + now - std::floor(now)) / static_cast<f64>(shift);
+            const f64 worked = (static_cast<f64>(sinceStart) + now - std::floor(now)) / static_cast<f64>(shift);
             Audio::AmbientField vehicles(listener, kDiesel);
             for (i32 crew = 0; crew < crews; ++crew)
             {

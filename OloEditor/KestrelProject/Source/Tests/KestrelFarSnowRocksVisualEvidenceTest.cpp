@@ -16,6 +16,7 @@
 //   OLO_KESTREL_FAR_SNOW_ROCKS_UNTIL=4091400            (the simulated second the save is played on to first)
 //   OLO_KESTREL_FAR_SNOW_ROCKS_VIEWS=name,x,z,yaw,pitch,distance;...
 //                                                       (degrees and metres; default: the save's steepest piste)
+//   OLO_KESTREL_FAR_SNOW_ROCKS_OVERLAY=Quality|Depth    (the save under this map)
 //   Kestrel-Tests --gtest_filter=KestrelFarSnowRocksVisualEvidence.*
 // PNGs: OloEditor/assets/tests/visual/<Prefix>_<Backend>_<Path>_<Spot>_<Dist>m.png
 
@@ -28,6 +29,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/PisteMarks.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
@@ -45,6 +47,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scene/TerrainGround.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <glm/gtc/quaternion.hpp>
 #include <gtest/gtest.h>
@@ -535,6 +538,24 @@ namespace Kestrel::Tests
         {
             for (const f32 distance : { 35.0f, 150.0f, 300.0f })
                 views.push_back({ "Piste", target, glm::normalize(glm::vec3(0.45f, 0.48f, 0.75f)), distance });
+        }
+
+        if (const auto overlay = Env::Get("OLO_KESTREL_FAR_SNOW_ROCKS_OVERLAY"); overlay && !overlay->empty())
+        {
+            // As TerrainOverlay.Show does it for the game (ScriptGlue).
+            const auto kind = *overlay == "Depth" ? Overlays::Kind::SnowDepth : Overlays::Kind::SnowQuality;
+            Overlays::Description description;
+            TerrainOverlayField field;
+            u64 covered = 0;
+            std::string reason;
+            ASSERT_TRUE(Overlays::Describe(*scene, kind, description, reason)) << reason;
+            ASSERT_TRUE(Overlays::BuildField(*scene, kind, field, covered, reason)) << reason;
+            const auto crop = CropTerrainOverlay(field);
+            TerrainOverlayPresentation presentation;
+            presentation.Region = crop.Region;
+            auto terrain = scene->TryGetEntityWithUUID(OloEngine::UUID(covered));
+            ASSERT_TRUE(terrain);
+            ASSERT_TRUE(ShowTerrainOverlay(*scene, *terrain, BakeTerrainOverlay(field, description.Legend, crop.Settings), presentation));
         }
 
         const auto outDir = editorRoot / "assets" / "tests" / "visual";

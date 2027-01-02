@@ -376,6 +376,9 @@ namespace Kestrel::Tests
         resort.AdvanceTo(Clock::Now(*resort.Valley) + Construction::Find(*resort.Valley)->TestDurationSeconds);
         resort.Apply(Construction::kOpen, Construction::ObjectCommand{ resort.Tows[0] });
         resort.Apply(Construction::kClose, Construction::ObjectCommand{ resort.Runs[0] });
+        // Who decided to come before it closed still comes, so the day after counts.
+        ++resort.Day;
+        resort.AdvanceToHour(8);
         const u64 closedPisteDay = resort.Day;
         ++resort.Day;
         resort.AdvanceToHour(8);

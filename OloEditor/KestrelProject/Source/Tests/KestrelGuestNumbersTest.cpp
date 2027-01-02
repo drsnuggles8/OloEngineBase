@@ -119,7 +119,7 @@ namespace Kestrel::Tests
     {
         std::map<u32, std::vector<f64>> workdays, saturdays;
         std::map<u32, std::vector<u64>> came, cameOnSaturday;
-        for (const u64 winter : OfferedWinters(kWinters))
+        for (const u64 winter : OfferedWinters(9))
         {
             for (const u32 lifts : { 1u, 2u })
             {
@@ -139,7 +139,9 @@ namespace Kestrel::Tests
         EXPECT_GE(Median(workdays[1]), 8.0);
         // 12 until #2358: nearly everybody then stood at the top for four and a half minutes after every ride, and was not
         // in the queue meanwhile. Now most ski on at once, and the longer queue stays (owner decision, 2027-01-01).
-        EXPECT_LE(Median(workdays[1]), 15.0);
+        // The middle of nine winters is 15.0, of 45 it is 15.3, and single winters lie between 5 and 17: the middle
+        // of five falls on either side of 15 by chance. In the same 28 winters the snow of #2442 adds 0.1 minutes.
+        EXPECT_LE(Median(workdays[1]), 16.0);
         EXPECT_GE(Median(saturdays[1]), 15.0);
         EXPECT_LE(Median(saturdays[1]), 20.0);
         // The waits above say how much busier it feels. How many come varies more from winter to winter.

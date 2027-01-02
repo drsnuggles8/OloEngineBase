@@ -3,7 +3,10 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Snow/Snowpack.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
+
+#include <glm/glm.hpp>
 
 #include <string>
 #include <string_view>
@@ -29,11 +32,27 @@ namespace Kestrel::Overlays
         // Each run's corridor in its assessed grade, or why it is not as advertised or invalid.
         RunDifficulty = 2,
         SnowDepth = 3,
+        // What each run, and each surface lift's track, needs (Need). The mountain beside them stays uncovered.
         SnowQuality = 4,
         // How full each run is, which way guests move, and each lift's queue (GuestFlow.h, #1861).
         Guests = 5,
         Count
     };
+
+    // What the snow of a run needs at one place, in the order of the overlay's legend.
+    enum class Need : u8
+    {
+        Nothing,
+        Grooming, // loose new snow or bumps
+        Ice,
+        Wet,
+        Snow, // too thin to ski
+        Count
+    };
+    // `openMm`: the packed snow a run waits for; 0 where it has enough to be open.
+    [[nodiscard]] Need NeedAt(const OloEngine::Snowpack::Column& snow, i32 wear, i32 openMm);
+    // The snow quality overlay at a point (absolute metres): the run or track, its snow, and why. Empty beside them.
+    [[nodiscard]] std::string DescribeSnowAt(const OloEngine::Scene& scene, const glm::vec3& absolute);
 
     // The legend and the notes the UI shows beside an overlay: what each class
     // means, and for run difficulty one line per run with its grades and problems.

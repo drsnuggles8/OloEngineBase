@@ -9,12 +9,12 @@ namespace Kestrel.UI
     internal sealed class SnowServiceView
     {
         private const string View = "Kestrel.SnowOperations";
-        private enum Service : uint { None, Piste, Depot, Reservoir, Gun }
+        private enum Service : uint { None, Piste, Depot, Reservoir, Gun, Track }
         private enum Cover : uint { Unmeasured, Open, Thin }
         private enum Outcome : uint
         {
             Waiting, Packed, Natural, Steep, NoShift, NoSnow, NoFunds, Warm,
-            NoRun, NoCoverage, Dry, Producing, Stocked, Working, Closed, Locked, Deep
+            NoRun, NoCoverage, Dry, Producing, Stocked, Working, Closed, Locked, Deep, Soaked
         }
 
         [StructLayout(LayoutKind.Sequential)]

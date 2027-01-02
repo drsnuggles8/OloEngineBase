@@ -33,6 +33,9 @@ namespace Kestrel::LiftVisuals
     inline constexpr f32 kStrapEnd = 0.33f;
     inline constexpr f32 kHandleDrop = 0.42f;
 
+    // Metres between the rope going up and the one coming back, in the machine's model.
+    [[nodiscard]] f32 GaugeOf(const Lifts::Machine& machine);
+
     // A chair hangs by its weight, turned about the grip with its seat to the front: radians,
     // empty (13 degrees, the models' surfaces weighed) and with somebody in it (6).
     inline constexpr f32 kHangsEmpty = 0.2269f;

@@ -213,7 +213,7 @@ namespace Kestrel::Tests
         }
     }
 
-    TEST_F(KestrelSnowOperations, BootCrewHonoursPriorityHoursAndPowderExclusionsAtClosing)
+    TEST_F(KestrelSnowOperations, BootCrewHonoursPriorityHoursAndPowderExclusionsBeforeOpening)
     {
         ASSERT_NO_FATAL_FAILURE(StartMountain(*m_Scene));
         auto& scene = *m_Scene;
@@ -226,7 +226,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Submit(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 1, Snow::Priority::First, 1 }).Accepted);
         Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 2, Snow::Priority::First });
         Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 3, Snow::Priority::Natural });
-        AdvanceTo(scene, 16 * 3600);
+        AdvanceTo(scene, 8 * 3600);
         auto& field = Mountain(scene);
         for (i32 i = 0; i < field.Grid.Size(); ++i)
             field.Grid[i].Snow = { .Fresh = 60'000 };
@@ -238,7 +238,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(QualityAt(scene, cell), Snow::Quality::Crud);
         }
         const auto before = field.Grid.IntegratedMass();
-        AdvanceTo(scene, 16 * 3600 + 1800);
+        AdvanceTo(scene, 8 * 3600 + 1800);
         EXPECT_EQ(field.Grid.IntegratedMass(), before);
         ASSERT_EQ(field.Operations.Num(), 3);
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::NoShift);
@@ -545,6 +545,13 @@ namespace Kestrel::Tests
         shift();
         ASSERT_EQ(field.Operations.Num(), 1);
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);
+        // Slush further down does not hide that most of it is too steep.
+        for (const i32 z : { Address(scene, 128, 55).y, Address(scene, 128, 58).y })
+            field.Grid[field.Grid.Index(Address(scene, 128, 30).x, z)].Snow = { .Old = 120'000, .Liquid = 6'000, .OldDensity = 320 };
+        shift();
+        EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);
+        for (i32 i = 0; i < field.Grid.Size(); ++i)
+            field.Grid[i].Snow = { .Fresh = 20'000 };
         ResearchNode(scene, "kestrel.tech.roller_packing");
         shift();
         EXPECT_EQ(field.Operations[0].Result, Snow::Outcome::Steep);

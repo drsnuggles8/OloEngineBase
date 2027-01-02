@@ -1565,6 +1565,11 @@ namespace Kestrel::LiftVisuals
         }
     } // namespace
 
+    f32 GaugeOf(const Lifts::Machine& machine)
+    {
+        return PartsFor(machine).Gauge;
+    }
+
     std::vector<LiftBoarding::Valley> PlanQueues(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
                                                  std::span<const LiftBoarding::Area> buildings, const LiftBoarding::Area* added)
     {

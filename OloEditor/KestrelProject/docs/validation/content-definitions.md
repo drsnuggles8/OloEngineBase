@@ -64,6 +64,7 @@ engineering, read by the [lift tool](../gameplay/lift-tool.md#the-engineering), 
 | `CrossingClearanceMetres` | number 0–100 | the vertical gap a crossing needs between the upper line's carriers and the lower line ([AUD-23](../gameplay/construction.md#aud-23)) |
 | `MaxTowerSlopePercent` | number 1–1000 | the steepest ground a tower stands on |
 | `CorridorHalfWidthMetres` | number 0.5–50 | the line's corridor either side; a lift-kind record's half width is at least this |
+| `TrackWidthMetres` | number 0–10, optional, presentation only | surface lifts: the [packed track](../gameplay/snowpack.md#the-tracks-of-surface-lifts) riders go up in; 0 for none |
 | `CostPerTower` | integer ≥ 0 | whole currency units per tower, added to the lift record's price |
 | `StationPadWidthMetres`, `StationPadLengthMetres` | number 1–50 | the level ground a station stands on, across and along the line, before the margin |
 | `MaxStationSlopePercent` | number 1–300 | the steepest ground a station is levelled on |

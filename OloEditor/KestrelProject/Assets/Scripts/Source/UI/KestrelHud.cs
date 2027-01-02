@@ -94,7 +94,7 @@ namespace Kestrel.UI
         private LiftQueueCard m_QueueCard; // #1861
         private PistePanel m_Piste; // #2288
         private CrewRow m_LiftCrew;
-        private string m_HoverGuests;
+        private string m_HoverMap;
         private float m_HoverAge;
         private ulong m_ReturnLift;
         private long m_PresentedConstruction;
@@ -357,28 +357,32 @@ namespace Kestrel.UI
             return true;
         }
 
-        // The Guests overlay's numbers at the pointer (#1861): read ten times a second, since
-        // each reading counts every guest, and moved with the pointer every frame.
-        private bool UpdateGuestsHover(float dt, Vector2 cursor, Vector2 viewport)
+        // What the guests and the snow quality overlays say at the pointer (#1861): read ten times a second,
+        // since a reading of the guests counts every one, and moved with the pointer every frame.
+        private bool UpdateMapText(float dt, Vector2 cursor, Vector2 viewport)
         {
-            if (m_Dock?.ActiveOverlay != MapOverlay.Guests)
+            MapOverlay map = m_Dock?.ActiveOverlay ?? MapOverlay.None;
+            if (map != MapOverlay.Guests && map != MapOverlay.SnowQuality)
             {
                 m_HoverAge = 1;
-                if (m_HoverGuests != null)
+                if (m_HoverMap != null)
                     m_Visibility.SetShown(m_Hover, false);
-                m_HoverGuests = null;
+                m_HoverMap = null;
                 return false;
             }
             m_HoverAge += dt;
             if (m_HoverAge >= 0.1f)
             {
                 m_HoverAge = 0;
-                m_HoverGuests = TryGetGround(cursor, viewport, out Vector3 at) ? InternalCalls.Overlay_GetTextAt((uint)MapOverlay.Guests, ref at) : null;
-                m_Visibility.SetShown(m_Hover, m_HoverGuests != null);
-                if (m_HoverGuests != null)
-                    SetText(m_HoverText, m_HoverGuests);
+                bool had = m_HoverMap != null;
+                m_HoverMap = TryGetGround(cursor, viewport, out Vector3 at) ? InternalCalls.Overlay_GetTextAt((uint)map, ref at) : null;
+                // Without words of its own the card may be a lift's (UpdateLiftHover), and stays.
+                if (had || m_HoverMap != null)
+                    m_Visibility.SetShown(m_Hover, m_HoverMap != null);
+                if (m_HoverMap != null)
+                    SetText(m_HoverText, m_HoverMap);
             }
-            if (m_HoverGuests != null)
+            if (m_HoverMap != null)
                 PlaceHover(cursor, viewport, KestrelStyle.HoverHeightTwoLines);
             return true;
         }
@@ -483,7 +487,7 @@ namespace Kestrel.UI
                     if (tooltip != null)
                         SetText(m_HoverText, tooltip);
                     // Whatever else was there starts again once the pointer is back on the mountain.
-                    m_HoverGuests = null;
+                    m_HoverMap = null;
                     m_HoverTrail = false;
                     m_HoverAge = 1;
                     m_HoverId = m_HoverLift = 0;
@@ -511,7 +515,7 @@ namespace Kestrel.UI
         {
             m_LiftHoverAge += dt;
             // The Guests overlay names the lifts itself.
-            bool taken = m_HoverId != 0 || m_HoverGuests != null || m_HoverTrail;
+            bool taken = m_HoverId != 0 || m_HoverMap != null || m_HoverTrail;
             bool free = !taken && m_Dock?.ActiveOverlay != MapOverlay.Guests && m_BuildMode?.IsToolActive != true;
             if (!free || m_LiftHoverAge >= 0.1f)
             {
@@ -583,7 +587,7 @@ namespace Kestrel.UI
 
         private void UpdateMapHover(float dt, Vector2 cursor, Vector2 viewport)
         {
-            if (UpdateGuestsHover(dt, cursor, viewport))
+            if (UpdateMapText(dt, cursor, viewport))
             {
                 m_HoverId = 0;
                 m_HoverTrail = false;
