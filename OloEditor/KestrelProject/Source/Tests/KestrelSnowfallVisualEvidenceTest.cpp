@@ -12,12 +12,14 @@
 //
 // Three strengths of snowfall (#2308) are a run of their own, OLO_KESTREL_STORMS=gl or vulkan:
 //   OLO_KESTREL_STORMS_HOUR=<11>       the hour of the day; 16 for dusk
-//   OLO_KESTREL_STORMS_COST=1          only what a storm costs on the graphics card, with and without what #2308 added
+//   OLO_KESTREL_STORMS_STILLS=1        only a picture of each strength and of a clear day, at 2560x1440
+//   OLO_KESTREL_STORMS_COST=1          only what a storm costs on the graphics card, with and without what #2308 added, and a clear day
 // Output: OloEditor/assets/tests/visual/storms/<backend>/.
 
 #include "OloEnginePCH.h"
 
 #include "KestrelFilmTestSupport.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 
 #include "../../../../OloEngine/tests/Rendering/SnowfallDirection.h"
 
@@ -740,7 +742,7 @@ namespace Kestrel::Tests
                     std::vector<u8> next;
                     f32 upright = 0.0f;
                     f32 mirrored = 0.0f;
-                    i32 sank = 0; // rows the flakes went down in the picture within one frame
+                    i32 sank = 0;               // rows the flakes went down in the picture within one frame
                     std::array<u32, 9> where{}; // the picture in three by three parts, from the top left
                     std::ofstream places(directory / (name + ".csv"));
                     places << "picture,tail_x,tail_y,head_x,head_y,across,slot\n";
@@ -853,17 +855,23 @@ namespace Kestrel::Tests
                 return rest;
             }
 
-            // How well this picture is `earlier` moved down by `down` rows: a correlation, 1 at most.
-            [[nodiscard]] f64 Matches(const Middle& earlier, i32 down) const
+            void Add(const Middle& other, f32 share)
+            {
+                for (sizet i = 0; i < Light.size(); ++i)
+                    Light[i] += share * other.Light[i];
+            }
+
+            // How well this picture is `earlier` moved down by `down` rows and `right` columns: a correlation, 1 at most.
+            [[nodiscard]] f64 Matches(const Middle& earlier, i32 down, i32 right) const
             {
                 constexpr i32 kEdge = 20;
                 f64 sumA = 0.0, sumB = 0.0, sumAA = 0.0, sumBB = 0.0, sumAB = 0.0, count = 0.0;
                 for (i32 row = kEdge; row < static_cast<i32>(kRows) - kEdge; ++row)
                 {
-                    for (u32 column = 0; column < kColumns; ++column)
+                    for (i32 column = kEdge; column < static_cast<i32>(kColumns) - kEdge; ++column)
                     {
-                        const f64 a = Light[static_cast<sizet>(row) * kColumns + column];
-                        const f64 b = earlier.Light[static_cast<sizet>(row - down) * kColumns + column];
+                        const f64 a = Light[static_cast<sizet>(row) * kColumns + static_cast<sizet>(column)];
+                        const f64 b = earlier.Light[static_cast<sizet>(row - down) * kColumns + static_cast<sizet>(column - right)];
                         sumA += a;
                         sumB += b;
                         sumAA += a * a;
@@ -892,8 +900,8 @@ namespace Kestrel::Tests
         }
 
         // A few flakes, a steady snowfall and a storm from the same cameras: near the ground, from 300 m and from where
-        // the game starts (#2308). Anybody can put the films in the right order; this test does it by how far each is from
-        // the same picture without snow.
+        // the game starts (#2308). Anybody can put the films in the right order; this test does it by how much falls: how far
+        // each picture is from the one two frames later.
         TEST(KestrelSnowfallVisualEvidence, ThreeStrengthsOfSnowfallAreThreePictures)
         {
             const auto mode = Env::Get("OLO_KESTREL_STORMS");
@@ -902,15 +910,30 @@ namespace Kestrel::Tests
             ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
             const u64 hour = std::strtoull(Env::Get("OLO_KESTREL_STORMS_HOUR").value_or("11").c_str(), nullptr, 10);
             ASSERT_TRUE(hour > 0 && hour < 24) << hour;
+            const bool stills = Env::Get("OLO_KESTREL_STORMS_STILLS").value_or("") == "1";
+            const u32 width = stills ? 2560 : kCaptureWidth;
+            const u32 height = stills ? 1440 : kCaptureHeight;
             const bool costOnly = Env::Get("OLO_KESTREL_STORMS_COST").value_or("") == "1";
 
             VisualCaptureDevice device;
-            ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL storms"));
+            ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL storms", width, height));
             Ref<Scene> scene;
             ASSERT_NO_FATAL_FAILURE(OpenValley(scene));
-            ASSERT_NO_FATAL_FAILURE(AdvanceToAWinterDay(*scene, 10, hour));
+            // What a storm must leave readable: a chairlift with guests and its piste, on the slope where the game starts.
+            const glm::vec2 bottom = FirstDescent::Metres(FirstDescent::kBase);
+            const glm::vec2 top = FirstDescent::Metres(FirstDescent::kTowTop);
+            u64 record = 0;
+            ASSERT_NO_FATAL_FAILURE(OpenLift(*scene, Shaped(*scene, C::Kind::Lift, "kestrel.lift.double_chair", { bottom, top }, 3.5f), record));
+            const auto built = LiftTool::FindBuilt(*scene, record);
+            ASSERT_TRUE(built);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, PisteNetwork::kBuildTrail, FirstDescent::Run(*scene, *built)));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kOpen, C::ObjectCommand{ C::Find(*scene)->Records.Last().Id }));
+            if (const u64 then = Clock::Now(*scene) / kDay * kDay + hour * 3600; then > Clock::Now(*scene))
+                ASSERT_NO_FATAL_FAILURE(AdvanceTo(*scene, then, 0));
             for (int i = 0; i < 12; ++i)
                 scene->OnUpdateRuntime(Timestep{ 1.0f }); // the shown sun follows a time jump at a capped pace
+            constexpr std::array<u16, 3> kSkills{ 100, 400, 700 };
+            ASSERT_NO_FATAL_FAILURE(FillLift(*scene, *built, 40, kSkills, 120));
 
             struct Strength
             {
@@ -918,7 +941,9 @@ namespace Kestrel::Tests
                 f32 Millimetres;
                 f32 Wind;
                 f32 Gust;
+                f32 Clouds = 0.9f;
             };
+            constexpr Strength kClear{ "0_Clear", 0.0f, 3.0f, 6.0f, 0.05f };
             // The same skies as in NoFlakeSeemsToClimbAtAnyFrameRate.
             constexpr Strength kStrengths[] = { { "1_Light", 3.0f, 3.0f, 6.0f }, { "2_Snowfall", 11.0f, 5.0f, 12.0f }, { "3_Storm", 30.0f, 20.0f, 32.0f } };
             const auto blow = [&](const Strength& wanted)
@@ -931,15 +956,19 @@ namespace Kestrel::Tests
                     sky->WindMetresPerSecond = wanted.Wind;
                     sky->GustMetresPerSecond = wanted.Gust;
                     sky->PrecipitationMm = wanted.Millimetres;
-                    sky->CloudFraction = 0.9f;
+                    sky->CloudFraction = wanted.Clouds;
                 }
                 weather->Today.PrecipitationStartHour = 0;
                 weather->Today.PrecipitationHours = 24;
             };
 
             StartPicture(*scene);
+            scene->OnViewportResize(width, height);
+            Renderer3D::OnWindowResize(width, height);
             Entity camera = scene->GetPrimaryCameraEntity();
             ASSERT_TRUE(camera);
+            GuestCrowd::Present(*scene, 0.0f, true);
+            ASSERT_NE(GuestCrowd::LiftFrame(*scene), nullptr);
             const glm::vec3 startPosition = camera.GetComponent<TransformComponent>().Translation;
             const glm::vec3 startRotation = camera.GetComponent<TransformComponent>().GetRotationEuler();
             struct RestoreClock
@@ -958,7 +987,7 @@ namespace Kestrel::Tests
                     Time::SetMockTime(now);
                     device.Frame([&]()
                                  {
-                        WinterLook::Present(*scene, step);
+                        Show(*scene, step);
                         scene->OnUpdateRuntime(Timestep{ step }); });
                 }
             };
@@ -973,10 +1002,11 @@ namespace Kestrel::Tests
             struct Place
             {
                 const char* Name;
-                f32 Distance; // 0: where the game starts
+                f32 Distance; // from what it looks at; 0: where the game starts
                 f32 Tilt;
+                f32 Up; // how far up the lift it looks: 0 its bottom station, 1 its top
             };
-            constexpr Place kPlaces[] = { { "Near", 30.0f, 20.0f }, { "300m", 300.0f, 35.0f }, { "Start", 0.0f, 0.0f } };
+            constexpr Place kPlaces[] = { { "Near", 45.0f, 20.0f, 0.1f }, { "300m", 300.0f, 35.0f, 0.5f }, { "Start", 0.0f, 0.0f, 0.0f } };
             const StrategyCameraSettings limits{ glm::vec2(-4990.0f), glm::vec2(4990.0f) };
             // All three look the way the game starts looking.
             const auto stand = [&](const Place& place, f32 turned)
@@ -989,7 +1019,10 @@ namespace Kestrel::Tests
                     return;
                 }
                 StrategyCameraRig rig;
-                rig.LookFrom(limits, scene->AbsoluteToRebased(FirstDescent::OverlookTarget()), FirstDescent::kOverlookYaw + turned, glm::radians(place.Tilt), place.Distance);
+                const auto& layout = GuestCrowd::LiftFrame(*scene)->Lines.at(record).Layout;
+                const auto& support = layout.Supports[static_cast<i32>(std::lround(place.Up * static_cast<f32>(layout.Supports.Num() - 1)))];
+                const auto on = layout.PointAt(support.Distance);
+                rig.LookFrom(limits, scene->AbsoluteToRebased(glm::vec3(static_cast<f32>(on.x), static_cast<f32>(support.Ground), static_cast<f32>(on.y))), FirstDescent::kOverlookYaw + turned, glm::radians(place.Tilt), place.Distance);
                 at.Translation = rig.GetPose().Position;
                 at.SetRotationEuler(rig.GetPose().Rotation);
             };
@@ -1011,16 +1044,41 @@ namespace Kestrel::Tests
                 falling.StormHaze = storm ? authored.StormHaze : 0.0f;
             };
 
-            if (costOnly)
+            if (stills)
             {
-                // Without, with, with, without; a run counts only on a quiet computer.
-                ASSERT_NO_FATAL_FAILURE(blow(kStrengths[2]));
                 for (const auto& place : kPlaces)
                 {
                     stand(place, 0.0f);
-                    for (const bool storm : { false, true, true, false })
+                    for (const auto& strength : { kClear, kStrengths[0], kStrengths[1], kStrengths[2] })
                     {
-                        asAuthored(storm);
+                        ASSERT_NO_FATAL_FAILURE(blow(strength));
+                        settle(kLives);
+                        frames(4, kStep);
+                        ASSERT_FALSE(CaptureUIComposite(directory / std::format("Still_{}_{:02}h_{}.png", place.Name, hour, strength.Name), width, height).empty());
+                    }
+                }
+                return;
+            }
+
+            if (costOnly)
+            {
+                // A clear day, a storm without and with what #2308 added, and back; a run counts only on a quiet computer.
+                struct Arm
+                {
+                    const char* Name;
+                    bool Snows;
+                    bool Storm;
+                };
+                constexpr Arm kClearDay{ "clear day", false, true };
+                constexpr Arm kWithout{ "storm without", true, false };
+                constexpr Arm kWith{ "storm with", true, true };
+                for (const auto& place : kPlaces)
+                {
+                    stand(place, 0.0f);
+                    for (const auto& arm : { kClearDay, kWithout, kWith, kWith, kWithout, kClearDay })
+                    {
+                        ASSERT_NO_FATAL_FAILURE(blow(arm.Snows ? kStrengths[2] : kClear));
+                        asAuthored(arm.Storm);
                         settle(kLives);
                         auto& pool = GPUPassTimerPool::GetInstance();
                         std::vector<f64> whole, fog, particles;
@@ -1052,9 +1110,9 @@ namespace Kestrel::Tests
                         };
                         EXPECT_GT(whole.size(), 200u);
                         EXPECT_FALSE(fog.empty()) << "the fog pass has another name";
-                        EXPECT_FALSE(particles.empty()) << "the particle pass has another name";
+                        EXPECT_TRUE(!arm.Snows || !particles.empty()) << "the particle pass has another name";
                         std::cout << std::format("[StormCost] {} {} {}: frame {:.3f} / {:.3f} / {:.3f} ms (median, 95 %, 99 %), fog {:.3f}, particles {:.3f}, precipitation's simulation {:.3f}, {} frames\n", *mode, place.Name,
-                                                 storm ? "with" : "without", at(whole, 0.5), at(whole, 0.95), at(whole, 0.99), at(fog, 0.5), at(particles, 0.5), PrecipitationSystem::GetStatistics().GPUTimeMs, whole.size());
+                                                 arm.Name, at(whole, 0.5), at(whole, 0.95), at(whole, 0.99), at(fog, 0.5), at(particles, 0.5), PrecipitationSystem::GetStatistics().GPUTimeMs, whole.size());
                     }
                 }
                 return;
@@ -1063,12 +1121,6 @@ namespace Kestrel::Tests
             for (const auto& place : kPlaces)
             {
                 stand(place, 0.0f);
-                // The same sky, air and light without anything that falls.
-                ASSERT_NO_FATAL_FAILURE(blow(kStrengths[1]));
-                asAuthored(false);
-                falling.BaseEmissionRate = 0;
-                settle(kLives);
-                const auto bare = ReadUIComposite();
                 f64 last = 0.0;
                 for (const bool storm : { false, true })
                 {
@@ -1089,13 +1141,14 @@ namespace Kestrel::Tests
                             settle(4.0f - 4.0f * kStep);
                             frames(4, kStep); // drawn with the streaks of 30 pictures a second
                             const auto pixels = ReadUIComposite();
-                            apart += Apart(pixels, bare) / kPictures;
+                            frames(2, kStep); // what falls has moved on, and nothing else much
+                            apart += Apart(pixels, ReadUIComposite()) / kPictures;
                             ASSERT_NO_FATAL_FAILURE(SaveFrame(directory / std::format("{}_{}.jpg", name, i), pixels));
                             if (i == 0)
                                 (void)CaptureUIComposite(directory / (name + ".png"));
                         }
                         const auto air = PrecipitationSystem::GetStatistics();
-                        std::cout << std::format("[Storms] {} {} strength {:.2f}: {:.2f} levels from the picture without snow; {} near, {} far in the air\n", *mode, name, falling.Intensity, apart, air.NearFieldAlive, air.FarFieldAlive);
+                        std::cout << std::format("[Storms] {} {} strength {:.2f}: {:.2f} levels from the picture two frames later; {} near, {} far in the air\n", *mode, name, falling.Intensity, apart, air.NearFieldAlive, air.FarFieldAlive);
                         if (!storm)
                             continue;
                         EXPECT_GT(apart, 1.25 * last) << name << ": no stronger than the one before";
@@ -1126,31 +1179,43 @@ namespace Kestrel::Tests
             }
 
             // Which way the sheets of snow in the middle distance go, seen in the pictures themselves: each picture less the
-            // one without them, compared with the same a fifth of a second earlier. No particles and no banks of haze.
+            // mean of many, in which nothing is left that stands, and the same a fifth of a second earlier. No particles
+            // and no banks of haze.
             stand(kPlaces[1], 0.0f);
             asAuthored(true);
             falling.BaseEmissionRate = 0;
             falling.StormHaze = 0.0f;
             settle(kLives);
-            falling.StormVeil = 0.0f;
-            frames(8, kStep);
-            const auto without = Middle::Of(ReadUIComposite());
-            falling.StormVeil = authored.StormVeil;
-            frames(8, kStep);
-            const auto before = Middle::Of(ReadUIComposite()).Without(without);
+            Middle mean;
+            constexpr u32 kMean = 24;
+            for (u32 i = 0; i < kMean; ++i)
+            {
+                frames(15, kStep);
+                mean.Add(Middle::Of(ReadUIComposite()), 1.0f / kMean);
+            }
+            const auto first = ReadUIComposite();
             frames(6, kStep);
-            const auto after = Middle::Of(ReadUIComposite()).Without(without);
+            const auto second = ReadUIComposite();
+            ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("Sheets_{:02}h_0.jpg", hour), first));
+            ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("Sheets_{:02}h_1.jpg", hour), second));
+            const auto before = Middle::Of(first).Without(mean);
+            const auto after = Middle::Of(second).Without(mean);
             i32 moved = 0;
+            i32 aside = 0;
             f64 best = -1.0;
             for (i32 down = -12; down <= 12; ++down)
             {
-                if (const f64 match = after.Matches(before, down); match > best)
+                for (i32 right = -12; right <= 12; ++right)
                 {
-                    best = match;
-                    moved = down;
+                    if (const f64 match = after.Matches(before, down, right); match > best)
+                    {
+                        best = match;
+                        moved = down;
+                        aside = right;
+                    }
                 }
             }
-            std::cout << std::format("[Storms] {} the sheets moved {} pixels down the picture in a fifth of a second (match {:.3f}, unmoved {:.3f})\n", *mode, 2 * moved, best, after.Matches(before, 0));
+            std::cout << std::format("[Storms] {} the sheets moved {} pixels down the picture and {} to the right in a fifth of a second (match {:.3f}, unmoved {:.3f})\n", *mode, 2 * moved, 2 * aside, best, after.Matches(before, 0, 0));
             EXPECT_GT(moved, 0) << "the falling snow in the middle distance climbs or stands";
             EXPECT_GT(best, 0.2) << "the two pictures do not show the same snow";
             asAuthored(true);
