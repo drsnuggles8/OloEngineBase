@@ -13,6 +13,7 @@
 #include "Kestrel/Playtest/PictureScreen.h"
 #include "Kestrel/Playtest/PlayLog.h"
 #include "Kestrel/Playtest/StyledMenu.h"
+#include "Kestrel/Presentation/FollowCamera.h"
 #include "Kestrel/Presentation/PointerShapes.h"
 
 #include "OloEngine/Core/Application.h"
@@ -1188,6 +1189,7 @@ namespace Kestrel
             s_Session->Shell.SceneStarted(started, IsScene(scene, PlaytestShell::GameScene));
             if (started)
             {
+                FollowCamera::CutAllBut(started);
                 s_Session->Pictures.SceneEnded();
                 s_Session->Hidden.SceneEnded();
             }
@@ -1748,6 +1750,7 @@ namespace Kestrel
 
         void ClosePlaytest()
         {
+            FollowCamera::CutAllBut(nullptr);
             if (!s_Session)
                 return;
             s_Session->ScreenCapture.reset();

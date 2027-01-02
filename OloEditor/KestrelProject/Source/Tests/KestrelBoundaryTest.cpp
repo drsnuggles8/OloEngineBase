@@ -144,14 +144,19 @@ namespace Kestrel::Tests
     {
         // Presentation-only build preview bindings (#2287): these only create, move or
         // destroy runtime-owned preview entities, never saved or digested, and never
-        // write authoritative module state. Any other non-getter must still fail.
-        constexpr std::array<std::string_view, 6> kAllowedPreviewBindings{
+        // write authoritative module state. The same holds for the view that follows somebody
+        // (#2370): it only moves what is shown (KestrelFollowCamera's twin resort proves that no
+        // state, save or digest knows of it). Any other non-getter must still fail.
+        constexpr std::array<std::string_view, 9> kAllowedPreviewBindings{
             "Kestrel.InternalCalls::BuildPreview_ShowBuilding",
             "Kestrel.InternalCalls::BuildPreview_HideBuilding",
             "Kestrel.InternalCalls::BuildPreview_BeginLift",
             "Kestrel.InternalCalls::BuildPreview_AddLiftSupport",
             "Kestrel.InternalCalls::BuildPreview_CommitLift",
             "Kestrel.InternalCalls::BuildPreview_HideLift",
+            "Kestrel.InternalCalls::Follow_Start",
+            "Kestrel.InternalCalls::Follow_Stop",
+            "Kestrel.InternalCalls::Follow_ShowEyes",
         };
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         ASSERT_NE(module, nullptr);

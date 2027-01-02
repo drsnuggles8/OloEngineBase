@@ -18,6 +18,8 @@
 #endif
 
 #include <cmath>
+#include <optional>
+#include <utility>
 
 namespace Kestrel
 {
@@ -61,9 +63,14 @@ namespace Kestrel
 
     bool HiddenInterface::Hide(Scene& running, const u32 savesEnded)
     {
-        if (IsActive() || running.GetPresentationOverride())
+        const auto* shown = running.GetPresentationOverride();
+        if (IsActive() || (shown && shown->HideUI))
             return false;
-        if (!running.SetPresentationOverride(Look()))
+        // A view that follows somebody (FollowCamera) goes on.
+        ScenePresentationOverride look = shown ? *shown : Look();
+        look.HideUI = true;
+        look.HiddenEntities = Look().HiddenEntities;
+        if (!running.SetPresentationOverride(std::move(look)))
             return false;
         m_Scene = Ref<Scene>(&running);
         // A key pressed before belongs to what was shown then: an Esc the HUD no longer takes would
@@ -83,7 +90,14 @@ namespace Kestrel
     {
         if (!IsActive())
             return;
-        (void)m_Scene->SetPresentationOverride(std::nullopt);
+        std::optional<ScenePresentationOverride> look;
+        if (const auto* shown = m_Scene->GetPresentationOverride(); shown && shown->OwnView)
+        {
+            look = *shown;
+            look->HideUI = false;
+            look->HiddenEntities.Reset();
+        }
+        (void)m_Scene->SetPresentationOverride(std::move(look));
         // And one pressed while nobody saw what it does, the Esc that brings it back included, means
         // nothing to the HUD, a tool or the pause menu.
         Input::DiscardPendingKeyPresses();

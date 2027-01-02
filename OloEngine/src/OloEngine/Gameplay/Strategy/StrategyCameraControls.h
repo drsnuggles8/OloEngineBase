@@ -53,6 +53,8 @@ namespace OloEngine
         bool WheelTaken = false;
         // The keys and the screen's edge belong to the camera: no text field has them.
         bool Keyboard = false;
+        // The edge alone: false while the camera is lent, when a pointer at rest there means nothing.
+        bool EdgeMoves = true;
         // Notches since the game started, away from the player counting up.
         f64 WheelTotal = 0.0;
         // Each -1 to 1.

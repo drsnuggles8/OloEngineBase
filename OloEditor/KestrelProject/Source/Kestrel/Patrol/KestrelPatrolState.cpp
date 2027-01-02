@@ -188,6 +188,9 @@ namespace Kestrel::Patrol
                 return;
             }
             patrol.Ways = {};
+            patrol.CrewNumbers.Reset();
+            while (patrol.CrewNumbers.Num() < patrol.Crew.Num())
+                patrol.CrewNumbers.Add(++patrol.LastCrewNumber);
             ++patrol.Revision;
         }
 

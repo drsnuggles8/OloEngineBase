@@ -1152,6 +1152,7 @@ Entities:
         - 173000000001037
         - 173000000002047
         - 173800000000030
+        - 237000000000001
         - 173800000000032
         - 173000000001202
         - 173000000001302
@@ -2724,6 +2725,110 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 4
+  - Entity: 237000000000001
+    TagComponent:
+      Tag: Follow Card
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 237000000000002
+        - 237000000000003
+        - 237000000000005
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [420, 44]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.045, 0.06, 0.075, 0.92]
+  - Entity: 237000000000002
+    TagComponent:
+      Tag: Follow Words
+    RelationshipComponent:
+      ParentHandle: 237000000000001
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [200, 28]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 237000000000003
+    TagComponent:
+      Tag: Follow Button
+    RelationshipComponent:
+      ParentHandle: 237000000000001
+      Children:
+        - 237000000000004
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [100, 28]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 237000000000004
+    TagComponent:
+      Tag: Follow Button Label
+    RelationshipComponent:
+      ParentHandle: 237000000000003
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [100, 28]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Follow"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 237000000000005
+    TagComponent:
+      Tag: Follow Close
+    RelationshipComponent:
+      ParentHandle: 237000000000001
+      Children:
+        - 237000000000006
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [18, 18]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 237000000000006
+    TagComponent:
+      Tag: Follow Close Icon
+    RelationshipComponent:
+      ParentHandle: 237000000000005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [8, 8]
+      Pivot: [0, 0]
+    UIImageComponent:
+      Color: [1, 1, 1, 1]
+      IconName: close
   - Entity: 173800000000032
     TagComponent:
       Tag: Run Hover

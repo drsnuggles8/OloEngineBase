@@ -33,6 +33,7 @@ namespace Kestrel.UI
         private AdvancePanel m_AdvancePanel; // #2288
         private ButtonClick m_AdvanceOpen;
         private Entity m_AdvanceDialog, m_AdvanceButton;
+        private FollowCard m_Follow; // #2370
         private PanelFrame AdvanceFrame => m_AdvancePanel?.Frame;
         private int m_PresentedAdvance = -1;
 
@@ -531,16 +532,63 @@ namespace Kestrel.UI
         // everybody.
         private string PersonAt(Vector2 cursor, Vector2 viewport)
         {
+            return TryGetSight(cursor, viewport, out Vector3 origin, out Vector3 direction, out float farthest)
+                       ? InternalCalls.People_GetTextAlong(ref origin, ref direction, farthest)
+                       : null;
+        }
+
+        // From further away a click on a house, a station or a tower means it and not who stands before it.
+        private const float PeopleBeforeWalls = 60;
+
+        // The ray under the cursor and how far along it people are meant, where no lift's symbol is in the way.
+        // Absolute metres.
+        private bool TryGetSight(Vector2 cursor, Vector2 viewport, out Vector3 origin, out Vector3 direction, out float farthest)
+        {
+            origin = direction = default;
+            farthest = 0;
             if (InternalCalls.Lift_GetSymbolAt(cursor.X / viewport.X, cursor.Y / viewport.Y) != 0)
-                return null;
+                return false;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
-            if (!Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
-                return null;
+            if (!Camera.RenderedScreenToWorldRay(uv, out origin, out direction))
+                return false;
             // The ray may meet the snow at their feet a little before it passes them.
-            float farthest = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) ? hit.Distance + 1 : float.MaxValue;
-            Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
-            HouseAlong(absoluteOrigin, direction, ref farthest, out _);
-            return InternalCalls.People_GetTextAlong(ref absoluteOrigin, ref direction, farthest);
+            farthest = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) ? hit.Distance + 1 : float.MaxValue;
+            origin += ConstructionCommands.WorldOrigin;
+            bool solid = HouseAlong(origin, direction, ref farthest, out _) != 0;
+            if (InternalCalls.Lift_GetAlong(ref origin, ref direction, farthest, 0, out float station) != 0)
+            {
+                solid = true;
+                farthest = station;
+            }
+            if (solid)
+                farthest = Math.Min(farthest, PeopleBeforeWalls);
+            return true;
+        }
+
+        // Somebody, a coach or a chair there that the camera can go with (#2370). On the Guests overlay a click means
+        // the queue's mark.
+        private FollowTarget FollowAt(Vector2 cursor, Vector2 viewport) =>
+            m_Dock?.ActiveOverlay != MapOverlay.Guests &&
+            TryGetSight(cursor, viewport, out Vector3 origin, out Vector3 direction, out float farthest) &&
+            InternalCalls.Follow_GetAlong(ref origin, ref direction, farthest, out FollowTarget target)
+                ? target
+                : default;
+
+        internal void ChooseSomebody(FollowTarget target) => m_Follow.Choose(target);
+
+        // C follows whoever is chosen, or else whoever is under the pointer, and then changes the view. With the
+        // interface hidden only the view: nobody sees whom the pointer is on. With a tool in hand it does nothing.
+        private void HandleFollow(float dt, Vector2 cursor, Vector2 viewport)
+        {
+            if (Input.IsKeyJustPressed(KeyCode.C) && m_BuildMode?.IsToolActive != true && !BuildToolWasActiveAtTickStart() && !(m_BuildMode?.NamingOwnsTick(m_UpdateCount) ?? false) &&
+                !Input.IsKeyDown(KeyCode.LeftControl) && !Input.IsKeyDown(KeyCode.RightControl) && (m_Follow.IsFollowing || !InterfaceState.Hidden))
+            {
+                if (!m_Follow.IsOpen && viewport.X > 0 && viewport.Y > 0 && StrategyCamera.IsOverViewport(cursor, viewport) && !IsPointerOverHud(cursor, viewport) &&
+                    FollowAt(cursor, viewport) is FollowTarget target && target.Kind != 0)
+                    m_Follow.Choose(target);
+                m_Follow.Step();
+            }
+            m_Follow.Update(dt);
         }
 
         // What a click would select, or null: a placed thing, else the piste on the ground there.
@@ -694,6 +742,7 @@ namespace Kestrel.UI
                                                map => m_Dock?.SetOverlay(map));
 
             m_Goals = new GoalsCard(FindEntityByName, m_Visibility);
+            m_Follow = new FollowCard(FindEntityByName, m_Visibility);
 
             BindActions();
             ApplyStyle();
@@ -948,6 +997,10 @@ namespace Kestrel.UI
                     m_Problems.Close();
                 else if (m_SelectedLift >= 0 || m_SelectedBuilding != 0)
                     Select(-1, 0);
+                else if (m_Follow.Close())
+                {
+                    // The camera is the player's again, where it is.
+                }
                 else if (m_Messages.ShowsOlder)
                     m_Messages.ShowNewest();
                 else
@@ -1016,6 +1069,7 @@ namespace Kestrel.UI
             if (m_Goals.Clicked())
                 m_Resort.FoldGoals(!m_Resort.Goals.Folded);
             HandleWorldClick(cursor, viewport);
+            HandleFollow(dt, cursor, viewport);
             HandlePanelInput(dt, PollLiftShortcut(cursor, viewport));
             m_LiftFrame.Update();
             HudLayout.Set(canvas: HudLayout.CanvasOf(viewport), text: UiText.Drawn);
@@ -1185,6 +1239,8 @@ namespace Kestrel.UI
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))
                 return true;
             if (m_Goals != null && m_Goals.Contains(cursor, viewport))
+                return true;
+            if (m_Follow != null && m_Follow.Contains(cursor, viewport))
                 return true;
             return m_Messages != null && m_Messages.Contains(cursor, viewport);
         }
@@ -1512,6 +1568,15 @@ namespace Kestrel.UI
         // Selects what is under the cursor. A click on empty ground clears the selection.
         private void Pick(Vector2 cursor, Vector2 viewport)
         {
+            FollowTarget someone = FollowAt(cursor, viewport);
+            if (someone.Kind != 0)
+            {
+                m_Follow.Choose(someone);
+                // A chair is its lift's too.
+                Select(-1, someone.Kind == FollowTarget.Carrier ? someone.Id : 0);
+                return;
+            }
+            m_Follow.LetGo();
             if (PickBuilding(cursor, viewport, out RaycastHit hit, out bool onTerrain) is ulong picked)
             {
                 Select(-1, picked);
@@ -1869,6 +1934,7 @@ namespace Kestrel.UI
             StyleInfoPanel();
             m_Messages?.ApplyStyle();
             m_Goals.ApplyStyle();
+            m_Follow.ApplyStyle();
             KestrelStyle.Label(Text("Lift Close Label"));
 
             m_AdvancePanel?.ApplyStyle();

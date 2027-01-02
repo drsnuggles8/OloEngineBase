@@ -144,6 +144,10 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/LookAhead.h
         Kestrel/Presentation/PointerShapes.cpp
         Kestrel/Presentation/PointerShapes.h
+        Kestrel/Presentation/FollowCamera.cpp
+        Kestrel/Presentation/FollowCamera.h
+        Kestrel/Presentation/FollowRig.cpp
+        Kestrel/Presentation/FollowRig.h
         Kestrel/Presentation/PeopleAt.cpp
         Kestrel/Presentation/PeopleAt.h
         Kestrel/Presentation/PisteMarks.cpp
@@ -316,6 +320,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
         Tests/KestrelHiddenInterfaceTest.cpp
+        Tests/KestrelFollowCameraTest.cpp
         Tests/KestrelPictureModeTest.cpp
         Tests/KestrelPictureVisualEvidenceTest.cpp
         Tests/KestrelFrameRateCounterTest.cpp
@@ -343,6 +348,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelLiftsTest.cpp
         Tests/KestrelLiftWindTest.cpp
         Tests/KestrelLiftWindTestSupport.h
+        Tests/KestrelFollowVisualEvidenceTest.cpp
         Tests/KestrelHutSpotVisualEvidenceTest.cpp
         Tests/KestrelLiftWindVisualEvidenceTest.cpp
         Tests/KestrelSkiSchoolTest.cpp

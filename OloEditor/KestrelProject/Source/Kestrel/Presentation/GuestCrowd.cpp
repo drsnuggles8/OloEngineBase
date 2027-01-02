@@ -12,6 +12,7 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/CameraObstacles.h"
+#include "Kestrel/Presentation/FollowCamera.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -2474,6 +2475,7 @@ namespace Kestrel::GuestCrowd
             WinterLook::Present(scene, frameSeconds);
             Present(scene, frameSeconds, scene.IsRenderingEnabled());
             Picture::Mode::PresentFrame(scene);
+            FollowCamera::PresentFrame(scene, frameSeconds);
             return;
         }
         const Application* app = Application::TryGet();
@@ -2483,8 +2485,9 @@ namespace Kestrel::GuestCrowd
         OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
         if (!Stress::Preview(scene, frameSeconds))
             Present(scene, -1.0f, true);
-        // After everyone is in place: a picture mode's camera may follow one of them.
+        // After everyone is in place: a picture mode's camera may follow one of them, and so may the game's.
         Picture::Mode::PresentFrame(scene);
+        FollowCamera::PresentFrame(scene, frameSeconds);
     }
 
     u32 BodyCount()
@@ -4046,6 +4049,21 @@ namespace Kestrel::GuestCrowd
     {
         const auto roots = scene.GetAllEntitiesWith<CrowdState>();
         return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).Marks;
+    }
+
+    std::span<const ValleyVisuals::Coach> Coaches(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        if (roots.begin() == roots.end())
+            return {};
+        const auto& coaches = roots.get<CrowdState>(*roots.begin()).Scratch.Coaches;
+        return { coaches.GetData(), static_cast<sizet>(coaches.Num()) };
+    }
+
+    const ValleyVisuals::World* ValleyFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).World.Valley;
     }
 
     std::array<std::span<const InstanceData>, kMaxBodies> Members(const Scene& scene)

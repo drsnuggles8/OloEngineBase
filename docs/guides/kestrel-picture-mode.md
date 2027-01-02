@@ -45,6 +45,7 @@ marks of a tool in hand, the frame rate and the pointer. The signposts at the pi
 | Camera, `Space`, `-` and `=` | Work as always |
 | `F5` | Makes a quick save. It says nothing unless it fails |
 | `F10` or `Esc`, B on a gamepad | Brings everything back as it was, and does nothing else |
+| `C` | While the camera follows somebody ([following](../../OloEditor/KestrelProject/docs/experience/camera-and-pointer.md#following-somebody)): from behind, or through their eyes |
 | `F8`, `F9` | Bring everything back, then open the feedback form or picture mode |
 | Clicks and all other keys | Do nothing |
 
