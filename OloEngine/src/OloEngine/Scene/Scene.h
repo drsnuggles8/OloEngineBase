@@ -7,6 +7,7 @@
 #include "OloEngine/Containers/Map.h"
 #include "OloEngine/Asset/Asset.h"
 #include "OloEngine/Physics3D/BoatWakeSystem.h"
+#include "OloEngine/Renderer/AmbientOccluder.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -901,6 +902,28 @@ namespace OloEngine
         [[nodiscard]] u32 GetPendingAdditionalViewCount() const
         {
             return static_cast<u32>(m_AdditionalViewRequests.Num());
+        }
+
+        // What stands on the ground and hides the sky from it, in the scene's own (rebased) space, for the
+        // soft shade of a cloudy day (#2359). Kept until the next call; a game hands it over each frame.
+        void SetAmbientOccluders(TArray<AmbientOccluder> occluders)
+        {
+            m_AmbientOccluders = std::move(occluders);
+        }
+        [[nodiscard]] const TArray<AmbientOccluder>& GetAmbientOccluders() const
+        {
+            return m_AmbientOccluders;
+        }
+
+        // Whether snow, and what stands on it, is shaded as under a closed sky when the weather's clouds
+        // close it (#2359). Off: a scene looks as it did. A game switches it on in its code; not saved.
+        void SetClosedSkyShade(bool on)
+        {
+            m_ClosedSkyShade = on;
+        }
+        [[nodiscard]] bool HasClosedSkyShade() const
+        {
+            return m_ClosedSkyShade;
         }
 
         // Viewport grid settings (editor only)
@@ -2024,6 +2047,8 @@ namespace OloEngine
         // uses (ADR 0026): latched by the frame's primary view, so a second view
         // does not read the first view's "now" as its "previous".
         f32 m_FramePrevAnimationTime = -1.0f;
+        TArray<AmbientOccluder> m_AmbientOccluders;        // see SetAmbientOccluders
+        bool m_ClosedSkyShade = false;                     // see SetClosedSkyShade
         TArray<SceneViewRequest> m_AdditionalViewRequests; // see RequestAdditionalView
         std::optional<glm::mat4> m_ShadowFitProjection;    // the drawing additional view's, see SceneViewRequest
         // Animation clock for water/foliage/wind. NOT the wall clock: it stops

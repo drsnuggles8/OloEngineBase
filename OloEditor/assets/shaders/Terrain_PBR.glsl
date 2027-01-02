@@ -677,6 +677,7 @@ void main()
         o_ViewNormal = octEncode(normalize(mat3(u_View) * snowFilledN));
         return;
     }
+    ao *= oloTerrainOvercastShape(snowFilledN, v_TexCoord, layerCoords.TopDx, layerCoords.TopDy, terrainNormalMatrix, snowWeight);
     N = oloSnowLayerShadingNormal(snowFilledN, worldPosAbs, snowWeight);
 
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
@@ -710,6 +711,10 @@ void main()
         Lo += oloSurfaceLightingSum(fplusLit);
         LoDiffuse += fplusLit.Diffuse;
     }
+
+    float screenAO = oloForwardScreenSpaceAO(gl_FragCoord.xy);
+    // As on the deferred path, which cannot tell pale bare ground from snow on a model (#2359).
+    float closedOnSnow = oloClosedSkyOnSnow(snowWeight, albedo, metallic, N.y, screenAO, u_AtmoParams0.w);
 
     // UBO light loop: when Forward+ is active, only directional lights (at array start).
     int loopCount = fplusActive ? min(u_DirectionalLightCount, MAX_LIGHTS)
@@ -768,6 +773,7 @@ void main()
                 u_SoftShadowMode
             );
             }
+            shadow = oloSunShadowOnSnow(shadow, screenAO, closedOnSnow);
             lightContrib *= shadow;
             lightVisibility *= shadow;
         }
@@ -868,9 +874,11 @@ void main()
     // The material AO times the SCREEN-SPACE AO (issue #1452), on the ambient
     // term alone — the same product DeferredLighting multiplies its ambient
     // split by.
-    float ambientVisibility = oloAmbientVisibility(ao, oloForwardScreenSpaceAO(gl_FragCoord.xy));
+    float ambientVisibility = oloAmbientVisibilityOnSnow(oloMaterialAOOnSnow(ao, snowWeight, u_AtmoParams0.w, closedOnSnow), screenAO, closedOnSnow);
+    // Open snow (ambientVisibility == 1.0) is unchanged, and so is a day without a closed sky (#2359).
+    vec3 bounceAlbedo = oloBounceAlbedoOnSnow(albedo * (1.0 - metallic), closedOnSnow);
     OloSurfaceLighting seenAmbient =
-        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, albedo * (1.0 - metallic)),
+        OloSurfaceLighting(ambientSplit.Diffuse * oloBouncedVisibility(ambientVisibility, bounceAlbedo),
                            ambientSplit.Specular * ambientVisibility);
     vec3 color = oloSurfaceLightingSum(seenAmbient) + Lo;
     // The lighting tap's terms (issue #1526). This shader sums its own light

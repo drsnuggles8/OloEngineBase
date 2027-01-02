@@ -1594,6 +1594,10 @@ namespace OloEngine
         // So does the snow the module published (#2165). Its next frame publishes the
         // restored world's; kept, the old map could pass for it.
         scene.SetSnowSurface(nullptr);
+        // Nor may the old world's houses shade the new one's snow, or its game decide that
+        // it is shaded (#2359): a game that wants it asks again on its next frame.
+        scene.SetAmbientOccluders({});
+        scene.SetClosedSkyShade(false);
         if (restoredContent || scene.m_GameState)
             scene.GetGameState().Content = std::move(restoredContent);
 

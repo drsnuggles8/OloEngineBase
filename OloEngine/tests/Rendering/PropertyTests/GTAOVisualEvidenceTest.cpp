@@ -61,6 +61,7 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 
+#include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -870,6 +871,53 @@ namespace OloEngine::Tests
         EXPECT_GT(creaseCoarse, creaseFine)
             << "coarser, max-reduced HZB levels must lower the crease's horizons, not raise them (crease AO "
             << creaseFine << " -> " << creaseCoarse << ")";
+    }
+
+    // The wide steps of a closed sky (#2359): floor 2.5 m before the cube is out of the near radius' reach,
+    // and loses sky to the cube once the scene asks for that shade. Open floor keeps it, and a scene that
+    // does not ask looks as it did, whatever its clouds.
+    TEST_P(GTAOElevationEvidenceTest, AClosedSkyLosesWhatStandsMetresAway)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& pp = Renderer3D::GetPostProcessSettings();
+        pp.ActiveAOTechnique = AOTechnique::GTAO;
+        pp.GTAOEnabled = true;
+        pp.GTAORadius = 0.5f;
+        pp.GTAOWideRadius = 9.0f;
+        Renderer3D::ApplyRendererSettings();
+
+        Scene& scene = GetScene();
+        Entity director = scene.CreateEntity("Director");
+        auto& day = director.AddComponent<TimeOfDayComponent>();
+        day.m_Paused = true;
+        day.m_TimeOfDayHours = 12.0f;
+        auto& weather = director.AddComponent<WeatherStateComponent>();
+        weather.m_CurrentState = weather.m_TargetState = WeatherStateId::Overcast;
+        weather.m_PresetOvercast.SunDimming = 0.9f;
+        WeatherSystem::ApplyImmediate(scene);
+
+        const auto at = [&](const glm::vec3& floor)
+        {
+            EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+            camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+            camera.Focus(floor, 14.0f, 0.0f, glm::radians(40.0f));
+            RunEditorFrames(camera, 2);
+            return CentreAO(1);
+        };
+        const glm::vec3 beforeTheCube(0.0f, 0.0f, 5.0f);
+        const glm::vec3 open(14.0f, 0.0f, 14.0f);
+
+        ASSERT_FALSE(scene.HasClosedSkyShade());
+        const f64 notAsked = at(beforeTheCube);
+        scene.SetClosedSkyShade(true);
+        const f64 closed = at(beforeTheCube);
+        const f64 closedOpen = at(open);
+        std::cout << "[GTAO #2359] " << PathTag(GetParam()) << " 2.5 m before the cube: " << notAsked << " -> " << closed
+                  << ", open floor " << closedOpen << '\n';
+        EXPECT_GE(notAsked, 0.97) << "a scene that did not ask for it changed";
+        EXPECT_GT(closed, 0.0);
+        EXPECT_LE(closed, 0.92) << "the cube hides no sky from the floor before it";
+        EXPECT_GE(closedOpen, 0.97) << "open floor lost light";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, GTAOElevationEvidenceTest,

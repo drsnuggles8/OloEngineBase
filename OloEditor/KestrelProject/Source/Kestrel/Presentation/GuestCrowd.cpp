@@ -12,6 +12,7 @@
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Picture/PictureMode.h"
 #include "Kestrel/Presentation/CameraObstacles.h"
+#include "Kestrel/Presentation/SkyShade.h"
 #include "Kestrel/Playtest/KestrelStress.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -3867,6 +3868,7 @@ namespace Kestrel::GuestCrowd
             scene.MarkRuntimeOwned(root);
             found = &root.AddComponent<CrowdState>();
         }
+        scene.SetClosedSkyShade(true); // past the return above: another game's scene did not ask for it
         auto& state = *found;
         // Before anything reads it: the ticks ahead run on a copy, which has no terrain to read.
         Arrival::PrepareIfReadable(scene);
@@ -3966,6 +3968,7 @@ namespace Kestrel::GuestCrowd
             // The coaches drive before the first guest is there.
             ValleyVisuals::PlaceCoaches(state.World.Valley, nullptr, state.World.Calendar, displayed, state.Scratch.Coaches);
             drawValley();
+            SkyShade::Present(scene, state.World.Cableways, {});
             return;
         }
 
@@ -4001,6 +4004,8 @@ namespace Kestrel::GuestCrowd
                 std::memcpy(target.GetData(), source.GetData(), sizeof(InstanceData) * static_cast<sizet>(source.Num()));
             owners[body]->Instances = std::move(target);
         }
+        const auto members = Members(scene);
+        SkyShade::Present(scene, state.World.Cableways, members);
     }
 
     u32 LookAheadRuns(const Scene& scene)

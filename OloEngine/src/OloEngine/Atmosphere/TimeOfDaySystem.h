@@ -56,6 +56,11 @@ namespace OloEngine
         // a weather director.
         [[nodiscard]] static f32 GatherCloudCover(Scene& scene);
 
+        // How closed the sky is over a scene that asked for the shade of such a sky
+        // (Scene::SetClosedSkyShade), 0 to 1. Without that, or without an enabled clock, 0. While a
+        // picture has weather of its own (ScenePresentationOverride), that sky's.
+        [[nodiscard]] static f32 ClosedSky(Scene& scene);
+
         // The light of the sun above the air at a height of the sun: the authored
         // strength, with the eye opened for the evening. For sun, sky, fog and clouds alike.
         [[nodiscard]] static f32 SunStrength(f32 authored, f32 sunElevationRadians);

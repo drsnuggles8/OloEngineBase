@@ -45,7 +45,7 @@ layout(std140, binding = 54) uniform AtmosphereShadingData {
     // cascades inside the shared volume is folded in by the sampler.
     mat4 u_RelWorldToVsmTex[VSM_CASCADE_COUNT]; // render-relative world -> cascade [0,1]^3
     mat4 u_VsmTexToAbsWorld[VSM_CASCADE_COUNT]; // cascade [0,1]^3 -> ABSOLUTE world (generator only)
-    vec4 u_AtmoParams0;                         // x = wetness [0,1], y = cloud shadow strength, z = cloud shadow enabled, w = unused
+    vec4 u_AtmoParams0;                         // x = wetness [0,1], y = cloud shadow strength, z = cloud shadow enabled, w = how closed the sky is [0,1]
     vec4 u_AtmoParams1;                         // xy = shadow map center (world xz), z = world size, w = 1/world size
     vec4 u_VsmParams[VSM_CASCADE_COUNT];        // x = enabled, y = strength, z = march step length (m), w = unused
     vec4 u_VsmVolume;                           // x = slices per cascade, y = cascade count, z = 1/(slices*cascades), w = XY texels

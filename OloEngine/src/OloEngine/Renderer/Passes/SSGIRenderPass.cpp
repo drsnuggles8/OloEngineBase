@@ -474,6 +474,9 @@ namespace OloEngine
                                         bakedGIID.IsValid() ? bakedGIID : whiteID, RHI::HeapSlotLifetime::FrameTransient);
         context.BindTextureOrHeapOffset(ShaderBindingLayout::TEX_SSAO, screenAOID.IsValid() ? screenAOID : whiteID,
                                         RHI::HeapSlotLifetime::FrameTransient);
+        // RT3.a is the snow the lighting pass shaded (#2359); TemporalParams.y says when it is missing.
+        context.BindTextureOrHeapOffset(ShaderBindingLayout::TEX_GBUFFER_VELOCITY, velocityID.IsValid() ? velocityID : whiteID,
+                                        RHI::HeapSlotLifetime::FrameTransient);
         // A missing RT2 binds white, whose flag lane reads as UNLIT: the trace
         // then emits no delta anywhere, which is SSGI doing nothing rather than
         // subtracting a ladder it cannot confirm was applied.

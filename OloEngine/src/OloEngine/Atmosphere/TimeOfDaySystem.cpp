@@ -134,6 +134,26 @@ namespace OloEngine
         return weather && std::isfinite(weather->m_Blended.SunDimming) ? std::clamp(weather->m_Blended.SunDimming, 0.0f, 1.0f) : 0.0f;
     }
 
+    f32 TimeOfDaySystem::ClosedSky(Scene& scene)
+    {
+        if (!scene.HasClosedSkyShade())
+            return 0.0f;
+        auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+        const bool clock = std::ranges::any_of(view, [&view](entt::entity entity)
+                                               { return view.get<TimeOfDayComponent>(entity).m_Enabled; });
+        if (!clock)
+            return 0.0f;
+        f32 cover = GatherCloudCover(scene);
+        // A picture's own weather is in the scene only while the frame is drawn, and the game hands over what stands
+        // on the snow before that.
+        if (const auto* picture = scene.GetPresentationOverride(); picture && picture->OwnView && picture->Weather)
+        {
+            if (const WeatherStateComponent* weather = WeatherSystem::FindActive(scene))
+                cover = picture->Weather->SunDimming.value_or(WeatherSystem::PresetFor(*weather, picture->Weather->State).SunDimming);
+        }
+        return std::isfinite(cover) ? glm::smoothstep(0.2f, 0.8f, cover) : 0.0f;
+    }
+
     f32 TimeOfDaySystem::SunStrength(f32 authored, f32 sunElevationRadians)
     {
         return (std::isfinite(authored) ? std::max(authored, 0.0f) : TimeOfDayComponent{}.m_SunIntensityMax) * Ephemeris::EyeAdaptation(sunElevationRadians);
@@ -146,6 +166,7 @@ namespace OloEngine
         // runs on the render path in Edit and Play alike, so this also clears what a
         // clock left behind when it is disabled or removed.
         Renderer3D::SetFogLowSun(0.0f);
+        Renderer3D::SetOvercast(0.0f, glm::vec3(0.0f, 1.0f, 0.0f));
 
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
@@ -172,6 +193,10 @@ namespace OloEngine
 
             // Weather director's global sun dimming (cloud cover), if present.
             const f32 dimFactor = 1.0f - GatherCloudCover(scene);
+            // Behind a closed cover the sky is brightest round the sun, high up however low that stands.
+            const glm::vec2 towards(state.SunDirection.x, state.SunDirection.z);
+            const glm::vec2 way = glm::dot(towards, towards) > 1e-6f ? glm::normalize(towards) * std::min(glm::length(towards), 0.8f) : glm::vec2(0.0f);
+            Renderer3D::SetOvercast(ClosedSky(scene), glm::vec3(way.x, std::sqrt(1.0f - glm::dot(way, way)), way.y));
 
             // Sun vs moon: whichever contributes more light drives the single
             // directional light this frame. Both ramp to ~0 through the

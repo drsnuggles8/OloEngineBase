@@ -39,6 +39,7 @@ namespace OloEngine
                 s.SSAOBias = 0.025f;
                 s.GTAODenoisePasses = 2;
                 s.GTAORadius = 0.5f;
+                s.GTAOWideRadius = 0.0f;
                 s.GTAOPower = 2.2f;
                 s.BloomEnabled = false;
                 s.BloomIterations = 3;
@@ -73,6 +74,7 @@ namespace OloEngine
                 s.SSAOBias = 0.025f;
                 s.GTAODenoisePasses = 3;
                 s.GTAORadius = 0.5f;
+                s.GTAOWideRadius = 6.0f;
                 s.GTAOPower = 2.2f;
                 s.BloomEnabled = true;
                 s.BloomIterations = 3;
@@ -101,6 +103,7 @@ namespace OloEngine
                 s.SSAOBias = 0.025f;
                 s.GTAODenoisePasses = 3;
                 s.GTAORadius = 0.5f;
+                s.GTAOWideRadius = 9.0f;
                 s.GTAOPower = 2.2f;
                 s.BloomEnabled = true;
                 s.BloomIterations = 5;
@@ -128,6 +131,7 @@ namespace OloEngine
                 s.SSAOBias = 0.025f;
                 s.GTAODenoisePasses = 4;
                 s.GTAORadius = 0.5f;
+                s.GTAOWideRadius = 9.0f;
                 s.GTAOPower = 2.2f;
                 s.BloomEnabled = true;
                 s.BloomIterations = 7;
@@ -180,6 +184,7 @@ namespace OloEngine
         pp.SSAOBias = tiering.SSAOBias;
         pp.GTAODenoisePasses = tiering.GTAODenoisePasses;
         pp.GTAORadius = tiering.GTAORadius;
+        pp.GTAOWideRadius = tiering.GTAOWideRadius;
         pp.GTAOPower = tiering.GTAOPower;
 
         // Post-process toggles
@@ -398,6 +403,7 @@ namespace OloEngine
         sceneTier.SSAOBias = scenePP.SSAOBias;
         sceneTier.GTAODenoisePasses = scenePP.GTAODenoisePasses;
         sceneTier.GTAORadius = scenePP.GTAORadius;
+        sceneTier.GTAOWideRadius = scenePP.GTAOWideRadius;
         sceneTier.GTAOPower = scenePP.GTAOPower;
         sceneTier.BloomEnabled = scenePP.BloomEnabled;
         sceneTier.BloomIterations = scenePP.BloomIterations;

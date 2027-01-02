@@ -5,6 +5,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/LinkedList.h"
 
+#include "OloEngine/Renderer/AmbientOccluder.h"
 #include "OloEngine/Renderer/Commands/CommandDispatch.h"
 
 // Self-containment: the inline template at CreateRenderStreamDrawCall uses
@@ -2071,6 +2072,27 @@ namespace OloEngine
         {
             s_Data.Scene.FogLowSun = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 0.0f;
         }
+        // How closed the sky is, 0 to 1, and towards its brightest part (#2359); 0 without a clock, and
+        // in a scene that did not ask for the shade of such a sky (Scene::SetClosedSkyShade).
+        static void SetOvercast(f32 closed, const glm::vec3& towardsLight)
+        {
+            s_Data.Scene.Overcast = std::isfinite(closed) ? std::clamp(closed, 0.0f, 1.0f) * s_Data.Scene.ClosedSkyShade : 0.0f;
+            s_Data.Scene.OvercastLight = towardsLight;
+        }
+        // xyz = towards the sky's brightest part, w = how closed it is: TerrainUBO::Overcast.
+        [[nodiscard]] static glm::vec4 GetOvercast()
+        {
+            return glm::vec4(s_Data.Scene.OvercastLight, s_Data.Scene.Overcast);
+        }
+        // The share of the soft shade of a closed sky that is drawn: 1, or 0 to compare the
+        // picture and its cost with and without it.
+        static void SetClosedSkyShade(f32 share)
+        {
+            s_Data.Scene.ClosedSkyShade = std::isfinite(share) ? std::clamp(share, 0.0f, 1.0f) : 1.0f;
+        }
+        // What stands on the ground this frame (Scene::SetAmbientOccluders), copied if the sky is closed.
+        // Call after SetOvercast, between BeginScene, which forgets the last frame's, and EndScene.
+        static void SubmitAmbientOccluders(std::span<const AmbientOccluder> boxes);
         // How much of FogSettings::AirShare the weather leaves; see RendererSceneState::FogAirLeft.
         static void SetFogAirLeft(f32 share)
         {
@@ -3249,6 +3271,10 @@ namespace OloEngine
             // Share of FogSettings::LowSunDensity in force, 0 while the sun is high and 1
             // while it is low or down (Ephemeris::LowSunShare). 0 without a clock.
             f32 FogLowSun = 0.0f;
+            // See SetOvercast.
+            f32 Overcast = 0.0f;
+            f32 ClosedSkyShade = 1.0f;
+            glm::vec3 OvercastLight{ 0.0f, 1.0f, 0.0f };
             // Part of FogSettings::AirShare in force. The share is a clear day's: weather adds
             // drops and flakes, not air, so in thicker haze the same air is a smaller part
             // (WeatherSystem::CleanAirLeft). 1 without a weather director.
@@ -3319,6 +3345,8 @@ namespace OloEngine
             // would defeat the whole feature.
             bool AOProxyCollecting = false;
             TArray64<BoundingBox> AOProxyBounds;
+            // See SubmitAmbientOccluders (#2359).
+            TArray<AmbientOccluder> AmbientOccluders;
             // Nearest water-surface depth texture for underwater fog (§7.2);
             // published by WaterRenderPass, consumed by ToneMap. 0 = no water.
             RHI::ResourceHandle WaterSurfaceDepthTextureID{};

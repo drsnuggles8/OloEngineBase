@@ -39,6 +39,7 @@ namespace OloEngine
         f32 SSAOBias = 0.025f;
         i32 GTAODenoisePasses = 3;
         f32 GTAORadius = 0.5f;
+        f32 GTAOWideRadius = 9.0f;
         f32 GTAOPower = 2.2f;
 
         // Post-process toggles

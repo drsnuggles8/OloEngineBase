@@ -37,6 +37,12 @@ namespace OloEngine
         m_SourceBounds.assign(bounds.begin(), bounds.end());
     }
 
+    void SphereProxyAORenderPass::SetOccluders(std::span<const AmbientOccluder> boxes, f32 closed)
+    {
+        m_Occluders.assign(boxes.begin(), boxes.end());
+        m_Closed = closed;
+    }
+
     void SphereProxyAORenderPass::Setup(RGBuilder& builder, FrameBlackboard& blackboard)
     {
         RenderGraphNode::Setup(builder, blackboard);
@@ -106,6 +112,7 @@ namespace OloEngine
     {
         m_SourceBounds.clear();
         m_Proxies.clear();
+        m_Occluders.clear();
         m_LastUploadedProxyCount = 0u;
     }
 
@@ -147,10 +154,22 @@ namespace OloEngine
         // the user asked for none.
         const u32 maxProxies = std::min(static_cast<u32>(std::max(m_Settings.SphereProxyAOMaxProxies, 0)),
                                         SphereProxyAO::kMaxProxies);
-        m_Proxies = SphereProxyAO::SelectProxies(m_SourceBounds, m_ViewPosition, maxProxies,
-                                                 m_Settings.SphereProxyAOMaxRadius);
-        if (m_Proxies.empty())
+        m_Proxies.clear();
+        if (m_Settings.SphereProxyAOEnabled)
+            m_Proxies = SphereProxyAO::SelectProxies(m_SourceBounds, m_ViewPosition, maxProxies,
+                                                     m_Settings.SphereProxyAOMaxRadius);
+        m_Boxes.clear();
+        if (m_Closed > 0.0f)
+            AmbientOccluders::Pack(m_Occluders, m_ViewPosition, viewRelative, m_Projection, m_RenderOrigin, AmbientOccluders::kMaxBoxes, m_Boxes);
+        if (m_Proxies.empty() && m_Boxes.empty())
             return;
+        for (sizet i = 0; i < m_Boxes.size(); ++i)
+        {
+            m_GPUData.Boxes[3 * i] = m_Boxes[i].CenterDensity;
+            m_GPUData.Boxes[3 * i + 1] = m_Boxes[i].AxisXHeight;
+            m_GPUData.Boxes[3 * i + 2] = m_Boxes[i].AxisZ;
+        }
+        m_GPUData.BoxParams = glm::vec4(static_cast<f32>(m_Boxes.size()), m_Closed, 0.0f, 0.0f);
 
         const u32 proxyCount = std::min(static_cast<u32>(m_Proxies.size()), SphereProxyAO::kMaxProxies);
         for (u32 i = 0u; i < proxyCount; ++i)

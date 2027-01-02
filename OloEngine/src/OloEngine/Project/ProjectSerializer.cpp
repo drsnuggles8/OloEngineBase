@@ -246,6 +246,7 @@ namespace OloEngine
         out << YAML::Key << "SSAOBias" << YAML::Value << qt.SSAOBias;
         out << YAML::Key << "GTAODenoisePasses" << YAML::Value << qt.GTAODenoisePasses;
         out << YAML::Key << "GTAORadius" << YAML::Value << qt.GTAORadius;
+        out << YAML::Key << "GTAOWideRadius" << YAML::Value << qt.GTAOWideRadius;
         out << YAML::Key << "GTAOPower" << YAML::Value << qt.GTAOPower;
         out << YAML::Key << "BloomEnabled" << YAML::Value << qt.BloomEnabled;
         out << YAML::Key << "BloomIterations" << YAML::Value << qt.BloomIterations;
@@ -323,6 +324,7 @@ namespace OloEngine
         readFloat("SSAOBias", qt.SSAOBias, 0.001f, 0.1f);
         readInt("GTAODenoisePasses", qt.GTAODenoisePasses, 1, 8);
         readFloat("GTAORadius", qt.GTAORadius, 0.1f, 2.0f);
+        readFloat("GTAOWideRadius", qt.GTAOWideRadius, 0.0f, 32.0f); // 0: no wide steps
         readFloat("GTAOPower", qt.GTAOPower, 0.5f, 5.0f);
         readBool("BloomEnabled", qt.BloomEnabled);
         readInt("BloomIterations", qt.BloomIterations, 1, 10);

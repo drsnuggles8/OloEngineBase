@@ -600,6 +600,8 @@ namespace OloEngine
         newScene->m_SnowEjectaSettings = other->m_SnowEjectaSettings;
         newScene->m_SkinDiffusionSettings = other->m_SkinDiffusionSettings;
         newScene->m_PrecipitationSettings = other->m_PrecipitationSettings;
+        // Asked for in code (#2359), perhaps once. What stands on the ground is handed over anew each frame.
+        newScene->m_ClosedSkyShade = other->m_ClosedSkyShade;
         // Floating-origin config must survive into the Play/Simulate copy (same
         // scene-level-settings contract as WindSettings above — issue #429). The
         // runtime m_WorldOrigin accumulator is deliberately NOT copied: a fresh
@@ -4973,6 +4975,8 @@ namespace OloEngine
         //    subtrees. Every descendant's WORLD position therefore also moves by
         //    exactly `shift` (a root's world == its local; a child's world =
         //    parentWorld * childLocal, and parentWorld gained `shift`).
+        for (auto& box : m_AmbientOccluders)
+            box.Center += shift;
         auto transformView = m_Registry.view<TransformComponent>();
         for (auto entity : transformView)
         {
@@ -14762,6 +14766,7 @@ namespace OloEngine
 
         OLO_PERF_SCOPE_AUTO("Scene::Submit3D");
         s_RenderedFieldOwner = GetGPUSceneOwnerToken();
+        Renderer3D::SubmitAmbientOccluders({ m_AmbientOccluders.GetData(), static_cast<sizet>(m_AmbientOccluders.Num()) });
         const auto& streaming = m_StreamingSettings;
         const bool representationStreaming = IsRepresentationStreamingEnabled(streaming);
         auto& representationBudget = RepresentationStreaming::Get();
@@ -16792,6 +16797,8 @@ namespace OloEngine
                             // the cache happens to be ready this frame.
                             const bool shadesThroughVirtualTexture = !horizon && terrain.m_VirtualTextureEnabled && !terrain.m_StreamingEnabled;
                             terrainUBOData.LayerScale = TerrainSurfaceShading::PackLayerScale(!shadesThroughVirtualTexture, TerrainSurfaceShading::PackLedges(ledgeMask, ledgeHeight));
+
+                            terrainUBOData.Overcast = Renderer3D::GetOvercast();
 
                             // The macro map (issue #1721), from the material the
                             // layers come from.

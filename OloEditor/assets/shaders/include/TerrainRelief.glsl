@@ -77,4 +77,34 @@ float oloTerrainSnowDrift(vec2 uv, vec2 uvDx, vec2 uvDy)
     return u_TerrainReliefParams.w > 0.5 ? textureGrad(u_TerrainSharesMap, uv, uvDx, uvDy).a : 0.5;
 }
 
+// The shape of a snow slope under a closed sky (#2359), as a share of that sky's light. Such a sky is
+// brightest round the sun behind the cloud, and the baked irradiance has lost that: snow that turns away
+// from there loses light. So that every slope shows its rolls and hollows, whichever way it faces, most
+// of it goes by how a place turns away from the slope it is part of; level snow keeps its light.
+// `normal` in world space, `uv` and its gradients as in oloTerrainOpenSky, `normalMatrix` from the terrain's own
+// axes to the world's: the terrain may be turned.
+float oloTerrainOvercastShape(vec3 normal, vec2 uv, vec2 uvDx, vec2 uvDy, mat3 normalMatrix, float snowWeight)
+{
+    const float kWhole = 0.5;     // light lost per unit of turning away, all of the slope
+    const float kPart = 7.5;      // the same, a part of it from the rest
+    const float kPartRun = 20.0;  // metres, what a part is measured over
+    const float kRestRun = 160.0; // and the rest
+    const float kSoft = 0.03;     // how gently the loss begins
+    const float kMost = 0.30;     // and what it comes to on a steep bank: gentle rolls show, banks are no stains
+    float share = u_TerrainOvercast.w * snowWeight;
+    if (share <= 0.0)
+        return 1.0;
+    // In the world's metres: the terrain may be scaled, and a normal's matrix has one over that in its columns.
+    vec2 size = u_WorldSizeAndHeightScale.xy / max(vec2(length(normalMatrix[0]), length(normalMatrix[2])), vec2(1e-6));
+    float pixel = max(max(length(uvDx * size), length(uvDy * size)), 0.00001);
+    float part = max(kPartRun / pixel, 1.0);
+    float rest = max(kRestRun / pixel, 1.0);
+    vec3 turned = normalize(normalMatrix * oloTerrainPixelNormalLocal(uv, uvDx * rest, uvDy * rest)) -
+                  normalize(normalMatrix * oloTerrainPixelNormalLocal(uv, uvDx * part, uvDy * part));
+    vec2 bright = u_TerrainOvercast.xz / max(length(u_TerrainOvercast.xz), 0.0001);
+    float away = max(kWhole * (u_TerrainOvercast.y - dot(normal, u_TerrainOvercast.xyz)), 0.0) + kPart * dot(turned.xz, bright);
+    float lost = 0.5 * (away + sqrt(away * away + kSoft * kSoft));
+    return 1.0 - kMost * (1.0 - exp(-lost / kMost)) * share;
+}
+
 #endif // OLO_TERRAIN_RELIEF_GLSL

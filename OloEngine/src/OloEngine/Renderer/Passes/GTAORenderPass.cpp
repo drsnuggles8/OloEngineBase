@@ -680,6 +680,12 @@ namespace OloEngine
         data.VRCSParams = glm::ivec4(m_VRCSActiveLastExecute ? 1 : 0,
                                      (m_VRCSActiveLastExecute && m_Settings.VRCSDebugOverlay) ? 1 : 0, 0, 0);
 
+        const f32 wideRadius = std::isfinite(m_Settings.GTAOWideRadius) ? std::max(m_Settings.GTAOWideRadius, 0.0f) : 0.0f;
+        const f32 wideThin = std::isfinite(m_Settings.GTAOWideThinCompensation) ? std::max(m_Settings.GTAOWideThinCompensation, 0.0f) : 0.0f;
+        const f32 wideStrength = std::isfinite(m_Settings.GTAOWideStrength) ? std::clamp(m_Settings.GTAOWideStrength, 0.0f, 1.0f) : 1.0f;
+        data.WideAOParams = glm::vec4(wideRadius, 0.70f, wideThin, wideStrength);
+        data.WideUp = glm::vec4(glm::normalize(glm::vec3(m_ViewMatrix[1])), 0.0f);
+
         upload.SetData(&data, UBOStructures::GTAOUBO::GetSize());
         upload.Bind();
     }

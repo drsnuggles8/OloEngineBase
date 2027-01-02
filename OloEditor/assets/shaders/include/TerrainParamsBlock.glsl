@@ -78,6 +78,8 @@ layout(std140, binding = 10) uniform TerrainParams {
     // y = distance it is absent within, z = distance it is alone beyond, w = the turf's layer.
     // Packed by TerrainOpenGround::PackParams.
     vec4 u_TerrainOpenGround;
+    // A closed sky over the snow (#2359): xyz = towards its brightest part, w = how closed it is [0,1].
+    vec4 u_TerrainOvercast;
 };
 
 #endif // TERRAIN_PARAMS_BLOCK_GLSL

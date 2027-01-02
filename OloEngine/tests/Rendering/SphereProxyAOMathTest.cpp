@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include "OloEngine/Renderer/AmbientOccluder.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/SphereProxyAO.h"
@@ -546,6 +547,8 @@ TEST(SphereProxyAOMathTest, UBOMirrorsTheShaderBlockLayout)
     EXPECT_EQ(offsetof(UBO, ViewMatrix), 48u);
     EXPECT_EQ(offsetof(UBO, Proxies), 112u);
     EXPECT_EQ(offsetof(UBO, CombineParams), 112u + 16u * SphereProxyAO::kMaxProxies);
-    EXPECT_EQ(UBO::GetSize(), 128u + 16u * SphereProxyAO::kMaxProxies);
+    EXPECT_EQ(offsetof(UBO, BoxParams), 128u + 16u * SphereProxyAO::kMaxProxies);
+    EXPECT_EQ(offsetof(UBO, Boxes), 144u + 16u * SphereProxyAO::kMaxProxies);
+    EXPECT_EQ(UBO::GetSize(), 144u + 16u * SphereProxyAO::kMaxProxies + 48u * AmbientOccluders::kMaxBoxes);
     EXPECT_EQ(std::tuple_size_v<decltype(UBO::Proxies)>, SphereProxyAO::kMaxProxies);
 }
