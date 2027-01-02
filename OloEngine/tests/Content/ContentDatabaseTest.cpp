@@ -939,9 +939,9 @@ TEST(GameContentHostTest, ASaveOfOlderContentLoadsOnlyIfTheModuleNamesThatConten
         auto into = Scene::Create();
         into->SetRenderingEnabled(false);
         const auto result = SaveGameSerializer::Restore(*into, save);
-        SaveFileInfo listed;
-        EXPECT_TRUE(SaveGameManager::GetSaveInfo("older", listed));
-        EXPECT_EQ(listed.Compatible, result == SaveGameRestoreResult::Restored) << "the load list says what the load does";
+        const auto listed = SaveGameManager::EnumerateSaves();
+        EXPECT_EQ(listed.size(), 1u);
+        EXPECT_TRUE(!listed.empty() && listed.front().Compatible == (result == SaveGameRestoreResult::Restored)) << "the load list says what the load does";
         if (result == SaveGameRestoreResult::Restored)
         {
             EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*into)->ToString(), GameModuleHost::GetActiveContent()->Database->GetFingerprint().ToString())

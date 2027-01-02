@@ -232,6 +232,12 @@ namespace Kestrel::Tests
         EXPECT_TRUE(PlacesOffered(*m_Scene).empty());
         state.CalendarCursor = cursor;
         const auto places = PlacesOffered(*m_Scene);
+        // The same as with nothing remembered.
+        const_cast<KestrelConstructionComponent*>(C::Find(*m_Scene))->EffectStamp = C::NextEffectStamp();
+        const auto fresh = PlacesOffered(*m_Scene);
+        EXPECT_TRUE(std::ranges::equal(places, fresh, [](const Beside& a, const Beside& b)
+                                       { return a.Lift == b.Lift && a.Type == b.Type && a.Side * b.Side > 0.0f && glm::length(a.Bottom - b.Bottom) < 0.01f && glm::length(a.Top - b.Top) < 0.01f; }))
+            << places.size() << " places, " << fresh.size() << " without what was remembered";
         std::cout << places.size() << " places beside 6 lifts\n";
         EXPECT_GE(places.size(), 20u);
         i32 madeRoom = 0, built = 0;
