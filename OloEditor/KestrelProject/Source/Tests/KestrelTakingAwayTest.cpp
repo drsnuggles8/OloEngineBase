@@ -202,30 +202,44 @@ namespace Kestrel::Tests
         EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Red);
     }
 
-    // An undone piste goes with the lift that took its ends over, and does not block what was undone before it.
-    TEST_F(KestrelTakingAway, AnUndonePisteDoesNotBlockRedoWhenItsNewLiftGoes)
+    // What was undone can be built again after a lift newer than the undone piste has gone: the piste too where its ends
+    // stay, and if they go with that lift, the piste leaves the list and does not block what was undone before it.
+    TEST_F(KestrelTakingAway, AnUndonePisteDoesNotBlockRedoWhenALiftNewerThanItGoes)
     {
-        StartResort(*m_Scene);
-        const auto other = BuildTow(*m_Scene, { 180, 40 }, { 180, 200 });
-        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
-        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ tow.Record }));
-        const auto next = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
-        ASSERT_EQ(next.Top, tow.Top);
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ other.Record }));
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ piste }));
-        ASSERT_EQ(C::Find(*m_Scene)->Redo.Num(), 2);
+        for (const bool replaced : { true, false })
+        {
+            SCOPED_TRACE(replaced ? "the lift took its ends over" : "it was led to the lift by an edit");
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            StartResort(*scene);
+            const auto other = BuildTow(*scene, { 180, 40 }, { 180, 200 });
+            LiftTool::Built first;
+            if (replaced)
+                first = BuildTow(*scene, { 60, 40 }, { 60, 200 });
+            const std::initializer_list<N::Point> line{ { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } };
+            const u64 piste = replaced ? BuildPiste(*scene, "Home", first.Top, first.Bottom, line)
+                                       : BuildPiste(*scene, "Home", 0, 0, { { 9000, 19500 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 9000, 4500 } });
+            if (replaced)
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kDemolish, C::ObjectCommand{ first.Record }));
+            const auto next = BuildTow(*scene, { 60, 40 }, { 60, 200 });
+            ASSERT_TRUE(next.Record);
+            if (!replaced)
+                BuildPiste(*scene, "Home", next.Top, next.Bottom, line, piste);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kUndo, C::ObjectCommand{ other.Record }));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kUndo, C::ObjectCommand{ piste }));
+            ASSERT_EQ(C::Find(*scene)->Redo.Num(), 2);
 
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ next.Record }));
-        const auto& redo = C::Find(*m_Scene)->Redo;
-        ASSERT_EQ(redo.Num(), 1);
-        EXPECT_EQ(redo[0], other.Record);
-        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
-        auto copy = Scene::Create();
-        copy->SetRenderingEnabled(false);
-        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
-        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{}));
-        EXPECT_TRUE(Stands(*m_Scene, other.Record));
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kDemolish, C::ObjectCommand{ next.Record }));
+            const auto saved = SaveGameSerializer::CaptureSceneState(*scene);
+            auto copy = Scene::Create();
+            copy->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+            for (i32 left = C::Find(*scene)->Redo.Num(); left > 0; --left)
+                ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kRedo, C::ObjectCommand{}));
+            EXPECT_TRUE(Stands(*scene, other.Record));
+            EXPECT_EQ(Stands(*scene, piste), replaced);
+        }
     }
 
     // The question before something goes: what closes with it is the same with people on the piste, and for the step
