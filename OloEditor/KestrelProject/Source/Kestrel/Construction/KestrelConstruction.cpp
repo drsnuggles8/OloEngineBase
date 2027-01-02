@@ -1271,11 +1271,14 @@ namespace Kestrel::Construction
             TArray<u64> Closing;
         };
 
-        // The pistes guests reach from the top of a lift.
-        std::unordered_set<u64> PistesWithALift(const Site& site, const PisteNetwork::Network& network, u64 without)
+        // The pistes guests reach from the top of a lift; `staying` leaves out those that only wait for their last people.
+        std::unordered_set<u64> PistesWithALift(const Site& site, const PisteNetwork::Network& network, u64 without, bool staying)
         {
             const auto stands = [&](u64 id)
-            { return id && id != without && FindPresent(site, id); };
+            {
+                const Record* record = id && id != without ? FindPresent(site, id) : nullptr;
+                return record && !(staying && record->Leaving);
+            };
             std::unordered_set<PisteNetwork::Id> seen;
             std::vector<PisteNetwork::Id> pending;
             const auto reach = [&](PisteNetwork::Id node)
@@ -1331,8 +1334,11 @@ namespace Kestrel::Construction
             {
                 departure.Network.emplace();
                 departure.Waits = !departure.Network->TakeOut(scene, record, departure.Freed);
-                const auto before = PistesWithALift(site, *network, 0);
-                const auto after = PistesWithALift(site, departure.Network->State, record.Id);
+                // The question before it goes counts no way up that is going already: it closes what hangs on both. The
+                // removal itself closes only what has no way up at that moment.
+                const bool asks = read == TerrainRead::Preview;
+                const auto before = PistesWithALift(site, *network, 0, asks);
+                const auto after = PistesWithALift(site, departure.Network->State, record.Id, asks);
                 for (const Record& other : site.Records)
                 {
                     if (other.Present && other.Id != record.Id && other.Status == Lifecycle::Green && before.contains(other.Id) && !after.contains(other.Id))
@@ -1776,7 +1782,7 @@ namespace Kestrel::Construction
                     return CheckCash(scene, offer.Cost);
                 }
                 case Action::Open:
-                    if (record->Status == Lifecycle::Green || record->Leaving)
+                    if (record->Status == Lifecycle::Green)
                         return Verdict::Accept();
                     if (record->Kind != Kind::Lift)
                         return CheckAsset(scene, *record);
@@ -1997,9 +2003,8 @@ namespace Kestrel::Construction
                 return verdict;
             Site& site = *FindWritable(scene);
             const u64 id = ActionTarget(scene, site, action, command.Id);
-            if (Record* leaving = FindRecord(site, id); leaving && leaving->Leaving && (action == Action::Undo || action == Action::Open))
+            if (Record* leaving = FindRecord(site, id); leaving && leaving->Leaving && action == Action::Undo)
             {
-                leaving->WasOpen |= action == Action::Open;
                 StayAfterAll(site, *leaving);
                 return Verdict::Accept();
             }
@@ -2023,6 +2028,9 @@ namespace Kestrel::Construction
             ++site.Revision;
             if (action == Action::Open)
             {
+                // A piste that waits for its last people stays.
+                record.Leaving = false;
+                record.WasOpen = false;
                 Snow::SurveyNewRuns(scene);
                 if (noRun)
                     Snow::TellAdvanceOfFirstRun(scene);

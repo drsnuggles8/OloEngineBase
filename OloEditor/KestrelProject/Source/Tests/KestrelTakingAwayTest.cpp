@@ -280,6 +280,56 @@ namespace Kestrel::Tests
         EXPECT_EQ(RecordOf(*m_Scene, branch).Status, C::Lifecycle::Red);
     }
 
+    // Two ways to one piste: the first still waits for its last people when the second is asked about.
+    TEST_F(KestrelTakingAway, AWayUpThatIsGoingAlreadyDoesNotHideWhatCloses)
+    {
+        StartResort(*m_Scene);
+        const auto west = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const auto east = BuildTow(*m_Scene, { 180, 40 }, { 180, 200 });
+        const u64 first = BuildPiste(*m_Scene, "First", west.Top, 0, { { 6000, 20000 }, { 9000, 20500 }, { 12000, 12000 } });
+        const N::Id fork = RecordOf(*m_Scene, first).Trail.FirstNode + 2;
+        const u64 second = BuildPiste(*m_Scene, "Second", east.Top, fork, { { 18000, 20000 }, { 15000, 20500 }, { 12000, 12000 } });
+        const u64 below = BuildPiste(*m_Scene, "Below", fork, 0, { { 12000, 12000 }, { 12500, 8000 }, { 12000, 4000 } });
+        for (const u64 piste : { first, second, below })
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ piste }));
+        const N::Id segment = RecordOf(*m_Scene, first).Trail.FirstSegment;
+        Guests::Ensure(*m_Scene).Occupancy[segment] = 1;
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, first, false).Closing, 0u) << "the second still leads there";
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ first }));
+        ASSERT_TRUE(RecordOf(*m_Scene, first).Leaving);
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, second, false).Closing, 1u);
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ second }));
+        EXPECT_FALSE(Stands(*m_Scene, second));
+        EXPECT_EQ(RecordOf(*m_Scene, below).Status, C::Lifecycle::Green) << "while the first still stands";
+        Guests::Ensure(*m_Scene).Occupancy.erase(segment);
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 120);
+        EXPECT_FALSE(Stands(*m_Scene, first));
+        EXPECT_EQ(RecordOf(*m_Scene, below).Status, C::Lifecycle::Red);
+    }
+
+    // Undo gives a waiting piste back as it was; Open opens it, also for the first time, and the world can be saved.
+    TEST_F(KestrelTakingAway, AWaitingPisteThatWasNeverOpenOpensLikeAnyOther)
+    {
+        StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, N::kSetTraffic, N::TrafficEdit{ RecordOf(*m_Scene, piste).Trail.FirstSegment, 1 }));
+        for (const bool opens : { false, true })
+        {
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ piste }));
+            ASSERT_TRUE(RecordOf(*m_Scene, piste).Leaving);
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, opens ? C::kOpen : C::kUndo, C::ObjectCommand{ piste }));
+            const auto& record = RecordOf(*m_Scene, piste);
+            EXPECT_FALSE(record.Leaving);
+            EXPECT_EQ(record.Status, opens ? C::Lifecycle::Green : C::Lifecycle::Red);
+            EXPECT_EQ(record.EverOpened, opens);
+            auto copy = Scene::Create();
+            copy->SetRenderingEnabled(false);
+            EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        }
+    }
+
     // Traffic the network itself counts holds a piste as its guests do: a save may not name it on a piste that is gone.
     TEST_F(KestrelTakingAway, APisteWaitsForTheNetworksOwnTraffic)
     {
