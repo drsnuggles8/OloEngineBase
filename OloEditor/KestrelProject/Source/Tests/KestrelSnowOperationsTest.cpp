@@ -39,11 +39,12 @@ namespace Kestrel::Tests
         using namespace ConstructionFixture;
         using namespace OloEngine;
 
-        void StartMountain(Scene& scene, i32 year = 1950, f32 grade = 0.0f, f32 width = 256.0f, f32 originX = 0.0f)
+        void StartMountain(Scene& scene, i32 year = 1950, f32 grade = 0.0f, f32 width = 256.0f, f32 originX = 0.0f, f32 depth = 256.0f)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Mountain");
             auto& surface = terrain.AddComponent<TerrainComponent>();
             surface.m_WorldSizeX = width;
+            surface.m_WorldSizeZ = depth;
             terrain.GetComponent<TransformComponent>().Translation.x = originX;
             if (grade > 0.0f)
             {
@@ -536,22 +537,27 @@ namespace Kestrel::Tests
         constexpr u64 kCrewsBegin = 7 * 3600 + 1800;
         constexpr u64 kCrewsEnd = 8 * 3600 + 1800;
 
-        // Two pistes of 900 m and the roller to pack them, in powder; the second one goes first.
-        void LongMorning(Scene& scene)
+        // Two pistes of 700 m and the roller to pack them, at seven in the morning in powder; the second one goes
+        // first. Each lies in one row of 26 m cells, and a night's work is enough for both.
+        void LongMorning(Scene& scene, f32 depth = 4096.0f)
         {
-            ASSERT_NO_FATAL_FAILURE(StartMountain(scene, 1963, 0.0f, 4096.0f));
+            ASSERT_NO_FATAL_FAILURE(StartMountain(scene, 1963, 0.0f, 4096.0f, 0.0f, depth));
             ResearchNode(scene, "kestrel.tech.roller_packing");
             for (const u64 id : { 1ull, 2ull })
             {
-                const f32 z = id == 1 ? 60.0f : 180.0f;
-                Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { 400, z }, { 1300, z } }, 6.0f));
+                const f32 z = id == 1 ? 64.0f : 192.0f;
+                Apply(scene, C::kPlace, Shaped(scene, C::Kind::Trail, "kestrel.work.trail", { { 400, z }, { 1100, z } }, 6.0f));
                 Apply(scene, C::kOpen, C::ObjectCommand{ id });
             }
             Apply(scene, Snow::kSetGrooming, Snow::GroomingCommand{ 2, Snow::Priority::First });
+            AdvanceTo(scene, kSecondsPerDay + 7 * 3600);
             auto& field = Mountain(scene);
             for (i32 i = 0; i < field.Grid.Size(); ++i)
+            {
                 field.Grid[i].Snow = { .Fresh = 60'000 };
-            WeatherHour(scene, -8.0f, 0.0f, 0);
+                field.Wear[i] = {};
+            }
+            WeatherHour(scene, -8.0f, 0.0f, 7);
         }
 
         // How many cells under a piste are packed.
@@ -559,7 +565,7 @@ namespace Kestrel::Tests
         {
             i32 count = 0;
             i32 before = -1;
-            for (f32 x = 400; x <= 1300; x += 5)
+            for (f32 x = 400; x <= 1100; x += 5)
             {
                 const auto cell = Address(scene, x, z);
                 count += cell.x != before && QualityAt(scene, cell) == Snow::Quality::Packed ? 1 : 0;
@@ -573,9 +579,9 @@ namespace Kestrel::Tests
     {
         ASSERT_NO_FATAL_FAILURE(LongMorning(*m_Scene));
         auto& scene = *m_Scene;
-        const u64 day = Clock::Now(scene) / kSecondsPerDay * kSecondsPerDay + kSecondsPerDay;
+        const u64 day = Clock::Now(scene) / kSecondsPerDay * kSecondsPerDay;
         AdvanceTo(scene, day + kCrewsBegin);
-        EXPECT_EQ(Packed(scene, 60) + Packed(scene, 180), 0);
+        EXPECT_EQ(Packed(scene, 64) + Packed(scene, 192), 0);
         EXPECT_FALSE(Snow::CrewAt(scene, static_cast<f64>(day + kCrewsBegin - 1)));
         const auto& field = Mountain(scene);
         u32 seenOn[2] = {};
@@ -583,7 +589,7 @@ namespace Kestrel::Tests
         for (u64 now = day + kCrewsBegin + 60; now <= day + kCrewsEnd; now += 60)
         {
             AdvanceTo(scene, now);
-            const i32 a = Packed(scene, 180), b = Packed(scene, 60);
+            const i32 a = Packed(scene, 192), b = Packed(scene, 64);
             EXPECT_GE(a, first) << "what is packed stays so";
             EXPECT_GE(b, second);
             first = a;
@@ -608,23 +614,42 @@ namespace Kestrel::Tests
             const auto drawn = GroomingVisuals::Place(scene, static_cast<f64>(now));
             ASSERT_EQ(drawn.Num(), 1);
             EXPECT_EQ(drawn[0].What, GroomingVisuals::Kind::Roller);
-            EXPECT_NEAR(drawn[0].Position.z, crew->Piste == 2 ? 180.0f : 60.0f, 6.0f);
-            EXPECT_NEAR(drawn[0].Position.x, 400.0f + 900.0f * crew->Share, 3.0f);
+            EXPECT_NEAR(drawn[0].Position.z, crew->Piste == 2 ? 192.0f : 64.0f, 6.0f);
+            EXPECT_NEAR(drawn[0].Position.x, 400.0f + 700.0f * crew->Share, 3.0f);
         }
-        EXPECT_GE(seenOn[0], 8u);
-        EXPECT_GE(seenOn[1], 8u);
+        EXPECT_GE(seenOn[0], 7u);
+        EXPECT_GE(seenOn[1], 7u);
         EXPECT_EQ(first, field.Operations[1].Units);
         EXPECT_EQ(second, field.Operations[0].Units);
-        EXPECT_GT(first, 30);
+        EXPECT_GT(first, 25);
         EXPECT_FALSE(Snow::CrewAt(scene, static_cast<f64>(day + kCrewsEnd))) << "the lifts run";
         EXPECT_TRUE(GroomingVisuals::Place(scene, static_cast<f64>(day + 12 * 3600)).IsEmpty());
+        EXPECT_TRUE(Snow::CrewAt(scene, static_cast<f64>(day + 30 * kSecondsPerDay + kCrewsEnd - 60)));
+        EXPECT_FALSE(Snow::CrewAt(scene, static_cast<f64>(day + 180 * kSecondsPerDay + kCrewsEnd - 60))) << "nobody works in summer";
+    }
+
+    TEST_F(KestrelSnowOperations, CrewsWhoseNightIsTooShortTurnBackWhereTheirWorkEnds)
+    {
+        // Cells of 26 by 1.6 m: a night of the roller is enough for a part of one piste only.
+        auto& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(LongMorning(scene, 256.0f));
+        const u64 day = Clock::Now(scene) / kSecondsPerDay * kSecondsPerDay;
+        AdvanceTo(scene, day + kCrewsEnd - 60);
+        const auto& first = Mountain(scene).Operations[1];
+        ASSERT_EQ(first.Result, Snow::Outcome::NoShift);
+        ASSERT_GT(first.Units, 0);
+        const auto crew = Snow::CrewAt(scene, static_cast<f64>(day + kCrewsEnd - 1));
+        ASSERT_TRUE(crew);
+        EXPECT_EQ(crew->Piste, 2u);
+        EXPECT_GT(crew->Share, 0.15f);
+        EXPECT_LT(crew->Share, 0.5f) << "they do not drive on over snow they leave alone";
     }
 
     TEST_F(KestrelSnowOperations, ASaveInTheCrewsHourGoesOnWhereTheyAre)
     {
         ASSERT_NO_FATAL_FAILURE(LongMorning(*m_Scene));
         auto& scene = *m_Scene;
-        const u64 day = Clock::Now(scene) / kSecondsPerDay * kSecondsPerDay + kSecondsPerDay;
+        const u64 day = Clock::Now(scene) / kSecondsPerDay * kSecondsPerDay;
         AdvanceTo(scene, day + kCrewsEnd - 600);
         const auto before = Snow::CrewAt(scene, static_cast<f64>(Clock::Now(scene)));
         ASSERT_TRUE(before);

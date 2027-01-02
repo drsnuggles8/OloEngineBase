@@ -79,6 +79,8 @@ namespace Kestrel::Snow
     inline constexpr u64 kShiftSeconds = 3600;
 
     [[nodiscard]] i32 OutputPermille(f32 wetBulbC);
+    // They come on the days the lifts run, and nobody is paid in summer.
+    [[nodiscard]] bool CrewsWork(u64 at, const CalendarConfig& config);
     // `late`: only what was not there at the begin of the hour, a piste opened since, for one.
     void PlanShift(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 at, bool late);
     // Packs what the crews have passed by `until`, simulated seconds.

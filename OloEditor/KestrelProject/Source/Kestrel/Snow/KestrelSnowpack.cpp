@@ -69,6 +69,8 @@ namespace Kestrel::Snow
             const u64 opening = day + config.LiftsOpenSecond;
             const u64 begin = opening - std::min<u64>(kShiftSeconds, config.LiftsOpenSecond);
             const u64 tick = begin - begin % config.TickSeconds;
+            if (!CrewsWork(from, config))
+                return hourly;
             if (from <= tick)
                 return std::min(hourly, tick);
             return from < opening && HasShift(*field) ? from : hourly;
@@ -87,10 +89,11 @@ namespace Kestrel::Snow
             const auto first = static_cast<u32>(start % kSecondsPerDay);
             const u64 opening = start - first + config.LiftsOpenSecond;
             const u64 begin = opening - std::min<u64>(kShiftSeconds, config.LiftsOpenSecond);
-            if (start <= begin && begin < start + seconds)
+            const bool crews = CrewsWork(start, config);
+            if (crews && start <= begin && begin < start + seconds)
                 PlanShift(scene, *field, config, begin, false);
             // As far as they get by the end of the next tick: the picture shows them on their way there.
-            if (start + seconds > begin && start < opening)
+            if (crews && start + seconds > begin && start < opening)
                 WorkShift(scene, *field, config, std::min(start + seconds + config.TickSeconds, opening));
             const auto survey = [&](u32 measured, bool beforeOpening)
             {

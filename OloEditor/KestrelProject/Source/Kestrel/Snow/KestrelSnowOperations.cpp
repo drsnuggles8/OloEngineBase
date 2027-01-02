@@ -440,7 +440,9 @@ namespace Kestrel::Snow
         {
             const Operation* Order;
             const Record* Piste;
+            // As far down as their night's work reaches, and which part of the piste that is.
             f32 Metres;
+            f32 Part;
         };
 
         // All of them, in the order the crews work.
@@ -457,8 +459,10 @@ namespace Kestrel::Snow
                     if (record == site.Records.end() || !Open(*record))
                         continue;
                     const auto cells = std::ranges::find(field.Runs, record->Asset, &RunCells::Asset);
-                    if (cells != field.Runs.end() && cells->Metres > 0.0f)
-                        stages.Add({ &op, &*record, cells->Metres });
+                    if (cells == field.Runs.end() || !(cells->Metres > 0.0f))
+                        continue;
+                    const f32 part = op.Result == Outcome::NoShift ? static_cast<f32>(op.Units) / static_cast<f32>(cells->Addresses.Num()) : 1.0f;
+                    stages.Add({ &op, &*record, cells->Metres * part, part });
                 }
             }
             return stages;
@@ -795,6 +799,12 @@ namespace Kestrel::Snow
         return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
     }
 
+    bool CrewsWork(u64 at, const CalendarConfig& config)
+    {
+        const auto date = Calendar::DateOf(at, config);
+        return Calendar::IsSkiSeasonDay(date.Month, date.Day, config);
+    }
+
     void PlanShift(Scene& scene, Field& field, const CalendarConfig& config, u64 at, bool late)
     {
         const auto* weather = Weather::Find(scene);
@@ -914,6 +924,8 @@ namespace Kestrel::Snow
         if (!field || !site || !clock || !(now >= 0.0))
             return std::nullopt;
         const auto config = Clock::ConfigOf(*clock);
+        if (!CrewsWork(static_cast<u64>(now), config))
+            return std::nullopt;
         const f64 second = std::fmod(now, static_cast<f64>(kSecondsPerDay));
         if (second >= config.LiftsOpenSecond || second + static_cast<f64>(kShiftSeconds) < config.LiftsOpenSecond || !HasShift(*field))
             return std::nullopt;
@@ -925,7 +937,7 @@ namespace Kestrel::Snow
         for (const auto& stage : stages)
         {
             if (gone < stage.Metres)
-                return Crew{ stage.Order->Id, static_cast<f32>(gone / static_cast<f64>(stage.Metres)), CrewsOf(*field, *site, gear), gear };
+                return Crew{ stage.Order->Id, static_cast<f32>(gone / static_cast<f64>(stage.Metres)) * stage.Part, CrewsOf(*field, *site, gear), gear };
             gone -= stage.Metres;
         }
         return std::nullopt;

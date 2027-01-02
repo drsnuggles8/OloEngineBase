@@ -101,11 +101,12 @@ normal service and natural snow, the box under it gives it first priority, and t
 the last shift did and cost. Look at **Quality** when
 the lifts open. A powder lane left natural can still turn to crud under traffic.
 
-The crews work in the last hour before the lifts open. When it begins, the planner reserves natural areas, then serves
+The crews work in the last hour before the lifts open, on the days of the ski season. When it begins, the planner reserves natural areas, then serves
 first priority and normal routes in construction order, and the shift is paid. Then the crews go down one piste after
 the other in that order, and what they have passed is packed. They go at 0.5 m/s on foot, 1.5 m/s with the roller and
 2.8 m/s with the machine, start so late that they finish as the lifts open, and hurry when the hour is too short. A piste
-opened during that hour is done at its end. Where they are follows from the time and the saved plan, so a save in the
+opened during that hour is done at its end. Where a night's work does not reach the foot of a piste,
+they turn back where it ends. Where they are follows from the time and the saved plan, so a save in the
 middle goes on there. Open, unblocked trails share the
 same ground. Each covers its authored width, around the outside of bends too.
 Moist snow is packed like dry snow. Slush is left alone, and the panel says so. Crews break crust, raise the minimum
