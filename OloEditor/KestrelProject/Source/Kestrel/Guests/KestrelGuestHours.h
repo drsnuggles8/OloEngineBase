@@ -15,6 +15,8 @@ namespace Kestrel::Guests
 {
     // How long guests wait for a piste to open, and how far ahead those at home look.
     inline constexpr u32 kWaitForPisteSeconds = 3'600;
+    // From how long before a piste closes a guest without a way up and down again says it is late.
+    inline constexpr u32 kLateForPisteSeconds = 3'600;
 
     // The next step for a guest at `node` whom no open way takes home: down the closed piste it is on,
     // or the closest to it, as far as the next place from which an open way leads home. A lift, where
@@ -24,7 +26,7 @@ namespace Kestrel::Guests
     // Seconds until the next piste the tier may ski opens, if that is at most kWaitForPisteSeconds away.
     [[nodiscard]] std::optional<u32> SecondsToNextPiste(const RoutingCache& cache, u32 tier, u64 at);
 
-    // Whether a piste the tier may ski has closed for the day: a guest who finds nothing more goes
-    // home because it is late, not because the resort has nothing for it.
-    [[nodiscard]] bool HasClosedForToday(const RoutingCache& cache, u32 tier);
+    // Whether a piste the tier may ski has closed for the day, or closes too soon for another ride: a guest
+    // who finds nothing more goes home because it is late, not because the resort has nothing for it.
+    [[nodiscard]] bool IsLateForPistes(const RoutingCache& cache, u32 tier, u64 at);
 } // namespace Kestrel::Guests

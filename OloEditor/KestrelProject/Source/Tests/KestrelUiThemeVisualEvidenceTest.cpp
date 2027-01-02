@@ -5,7 +5,8 @@
 // OLO_KESTREL_THEME_4K=1 writes them at 3840x2160 instead (a "_4K" in the name).
 // OLO_KESTREL_THEME_ARRIVAL=1 stops after the pictures of a first lift being planned (#2209); "snow" takes them in
 // midwinter (a "_Snow" in the name); "play" takes the panels on a sunny day with snow and guests;
-// "hut" a hut's panel at lunch on such a day and the list of problems when it is full (#2318).
+// "hut" a hut's panel at lunch on such a day and the list of problems when it is full (#2318);
+// "hours" a piste's opening hours at 100, 200 and 300 % text and after it closed (#2294).
 // OLO_KESTREL_THEME_GOALS=1 takes only the first view of a new game on 1 November and its goals (#2285);
 // "brief" those that show most, in two themes.
 // OLO_KESTREL_THEME_HIDDEN=1 takes only pictures before, while and after everything over the mountain is hidden (#2347),
@@ -32,6 +33,7 @@
 #include "Kestrel/Guests/KestrelGuestsComponent.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Playtest/HiddenInterface.h"
@@ -208,7 +210,7 @@ namespace Kestrel::Tests
             const auto arrival = Env::Get("OLO_KESTREL_THEME_ARRIVAL");
             // "play": the panels as a player sees them, on a sunny winter day with guests on an open piste.
             // "season": the same day with the page of the season's end alone (#2179).
-            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", inPlay = arrival == "play" || hutOnly || seasonOnly, onSnow = arrival == "snow" || inPlay;
+            const bool hutOnly = arrival == "hut", seasonOnly = arrival == "season", hoursOnly = arrival == "hours", inPlay = arrival == "play" || hutOnly || seasonOnly || hoursOnly, onSnow = arrival == "snow" || inPlay;
             const auto goalsMode = Env::Get("OLO_KESTREL_THEME_GOALS");
             const bool goalsBrief = goalsMode == "brief", goalsOnly = goalsBrief || goalsMode == "1";
             scene->PrepareNewGameWorld(onSnow ? GameNewWorldParams{ .Seed = std::nullopt, .Data = World::MidwinterStart() } : goalsOnly ? GameNewWorldParams{}
@@ -506,6 +508,19 @@ namespace Kestrel::Tests
                     for (const ThemeCase& themeCase : kThemes)
                         for (const StageCase& stage : { StageCase{ 8, "HutFull" }, StageCase{ 13, "HutFullProblems" } })
                             (void)capture(themeCase, stage, hut);
+                    return;
+                }
+                if (hoursOnly)
+                {
+                    (void)capture(kThemes[1], { 4, "HoursOfTheLifts" }, pisteId);
+                    ASSERT_NO_FATAL_FAILURE(submit(PisteHours::kSetCommand, PisteHours::SetCommand{ pisteId, 9 * 60, 17 * 60 + 30 }));
+                    for (const ThemeCase& themeCase : kThemes)
+                        for (const f32 textScale : { 1.0f, 2.0f, 3.0f })
+                            (void)capture(themeCase, { 4, "HoursTooLong" }, pisteId, textScale);
+                    ASSERT_NO_FATAL_FAILURE(submit(PisteHours::kSetCommand, PisteHours::SetCommand{ pisteId, PisteHours::kFollowsLifts, 11 * 60 }));
+                    for (int frame = 0; frame < 70; ++frame) // the HUD reads the state about once a second
+                        scene->OnUpdateRuntime(Timestep{ 1.0f / 60.0f });
+                    (void)capture(kThemes[1], { 4, "HoursOver" }, pisteId);
                     return;
                 }
                 if (seasonOnly)

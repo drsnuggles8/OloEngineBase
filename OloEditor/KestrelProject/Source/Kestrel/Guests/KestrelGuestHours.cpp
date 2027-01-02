@@ -81,8 +81,14 @@ namespace Kestrel::Guests
         return next;
     }
 
-    bool HasClosedForToday(const RoutingCache& cache, u32 tier)
+    bool IsLateForPistes(const RoutingCache& cache, u32 tier, u64 at)
     {
+        const auto second = static_cast<u32>(at % kSecondsPerDay);
+        for (const RoutingSegment& segment : cache.Segments)
+        {
+            if (segment.Ski && segment.Rank <= tier && segment.Closes != PisteHours::kNever && second + kLateForPisteSeconds >= segment.Closes)
+                return true;
+        }
         for (const RoutingSegment& segment : cache.AfterHours)
         {
             if (segment.Rank <= tier && segment.Opens == PisteHours::kNever)

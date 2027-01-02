@@ -190,7 +190,7 @@ one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue 
   way leads home. It takes a piste for its skill where there is one, otherwise a harder one. This is who sat on the lift or in
   its queue at closing time.
 - A guest who finds nothing to ski waits up to an hour for a piste that opens (`Halt::Opening`, "Waits for a piste to open").
-- If a piste it can ski has closed for the day, it goes home because it is late (`LeftClosingToday`), not for want of a piste.
+- If a piste it can ski has closed for the day, or closes within the hour and leaves no time for another ride, it goes home because it is late (`LeftClosingToday`), not for want of a piste.
 
 Without opening hours nothing of this does anything.
 

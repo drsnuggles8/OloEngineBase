@@ -798,9 +798,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
     }
 
-    // The only way down closes at noon: who is on the lift then still skis down, nobody rides up any more, and everybody
-    // goes home because it is late, not for want of a piste.
-    TEST_F(KestrelGuests, NobodyIsStrandedAboveAPisteThatCloses)
+    // The only way down closes at noon, which guests know: nobody rides up too late for it, and everybody goes home
+    // because it is late, not for want of a piste.
+    TEST_F(KestrelGuests, NobodyRidesUpTooLateForTheLastWayDown)
     {
         StartWorld(*m_Scene);
         Mountain mountain(*m_Scene);
@@ -818,13 +818,40 @@ namespace Kestrel::Tests
         RunSampled(*m_Scene, At(14), [&]
                    { NoteStarts(*m_Scene, 301, starts); });
         ASSERT_FALSE(starts.empty());
-        EXPECT_LT(starts.begin()->first, At(12));
-        EXPECT_TRUE(starts.lower_bound({ At(12), 0 }) != starts.end()) << "who was on the lift at noon";
-        EXPECT_LT(starts.rbegin()->first, At(12, 45)) << "the queue of noon is the last";
+        EXPECT_LT(starts.rbegin()->first, At(12));
         EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
         EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
         EXPECT_EQ(LeftFor(*m_Scene, G::Departure::NoTerrain), 0u);
         EXPECT_GT(LeftFor(*m_Scene, G::Departure::Closing), 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // The player closes the only way down at once, with guests on the lift and in its queue: they ski down it all the same.
+    TEST_F(KestrelGuests, NobodyIsStrandedAboveAPisteThatClosesAtOnce)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1, trail);
+        Arrivals(*m_Scene, 500);
+        RunUntil(*m_Scene, At(11));
+        ASSERT_GT(G::CensusOf(GuestsOf(*m_Scene)).WithLifts, 0u);
+        SetHours(*m_Scene, trail, PisteHours::kFollowsLifts, 11 * 60);
+
+        std::set<std::pair<u64, u64>> starts;
+        RunSampled(*m_Scene, At(14), [&]
+                   { NoteStarts(*m_Scene, 301, starts); });
+        ASSERT_FALSE(starts.empty());
+        EXPECT_GT(starts.rbegin()->first, At(11)) << "who was on the lift";
+        EXPECT_LT(starts.rbegin()->first, At(11, 45)) << "the queue of that moment is the last";
+        EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::NoTerrain), 0u);
         ExpectConserved(*m_Scene);
     }
 

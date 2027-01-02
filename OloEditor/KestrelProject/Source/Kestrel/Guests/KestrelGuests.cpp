@@ -1118,7 +1118,7 @@ namespace Kestrel::Guests
             const u32 tier = TierOf(guest.Skill);
             if (const auto seconds = SecondsToNextPiste(cache, tier, at); seconds && StandAbout(context, guest, at, node, home, Halt::Opening, *seconds))
                 return;
-            guest.Leaving = at >= CloseOf(context.Config, at) || HasClosedForToday(cache, tier) ? Departure::Closing : Departure::NoTerrain;
+            guest.Leaving = at >= CloseOf(context.Config, at) || IsLateForPistes(cache, tier, at) ? Departure::Closing : Departure::NoTerrain;
             HeadHome(context, guest, at, node, home, homeNode);
         }
 
