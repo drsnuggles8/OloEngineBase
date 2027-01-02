@@ -295,6 +295,8 @@ namespace OloEngine
         }
 
         f32 deltaTime = static_cast<f32>(dt);
+        if (!settings.MotionStreaks)
+            s_Data.m_StreakSeconds = 0.0f; // also while it stands: in a pause nothing below is reached
         if (standing)
         {
             Stand(settings, view, windDir, windSpeed, deltaTime);
