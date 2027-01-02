@@ -557,7 +557,7 @@ namespace Kestrel.UI
         // Somebody, a coach or a chair there that the camera can go with (#2370).
         private FollowTarget FollowAt(Vector2 cursor, Vector2 viewport) =>
             TryGetSight(cursor, viewport, out Vector3 origin, out Vector3 direction, out float farthest) &&
-            InternalCalls.Follow_FindAlong(ref origin, ref direction, farthest, out FollowTarget target)
+            InternalCalls.Follow_GetAlong(ref origin, ref direction, farthest, out FollowTarget target)
                 ? target
                 : default;
 

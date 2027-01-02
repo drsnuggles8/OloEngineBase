@@ -744,7 +744,7 @@ namespace Kestrel::FollowCamera
     void Register([[maybe_unused]] GameModuleRegistry& registry)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::Follow_FindAlong", reinterpret_cast<const void*>(&ScriptAlong));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Follow_GetAlong", reinterpret_cast<const void*>(&ScriptAlong));
         registry.AddScriptBinding("Kestrel.InternalCalls::Follow_GetText", reinterpret_cast<const void*>(&ScriptDescribe));
         registry.AddScriptBinding("Kestrel.InternalCalls::Follow_Start", reinterpret_cast<const void*>(&ScriptStart));
         registry.AddScriptBinding("Kestrel.InternalCalls::Follow_Stop", reinterpret_cast<const void*>(&ScriptStop));

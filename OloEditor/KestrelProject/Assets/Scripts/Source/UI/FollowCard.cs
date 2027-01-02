@@ -22,7 +22,7 @@ namespace Kestrel
     {
         // Somebody, a coach or a lift's chair along the ray before `farthest`, near the camera. Absolute metres.
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern bool Follow_FindAlong(ref Vector3 origin, ref Vector3 direction, float farthest, out FollowTarget target);
+        internal static extern bool Follow_GetAlong(ref Vector3 origin, ref Vector3 direction, float farthest, out FollowTarget target);
         // "who\nwhat they are doing", or null once they are gone.
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Follow_GetText(ref FollowTarget target);
