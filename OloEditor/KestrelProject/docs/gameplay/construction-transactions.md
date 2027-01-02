@@ -224,7 +224,8 @@ anything is super annoying"). `Departure` holds what goes on around it, in the o
   once nobody skis or lies hurt on it; the demolition is paid then. **Undo** or **Open** keeps it, open if it was. A save keeps both.
 - **Levelled ground** that a neighbour stands on, or that cannot go back without harm to one, stays (`Site::Kept`). A
   building or lift on it costs no levelling again.
-- **The player is asked once**, by a second click, and only when open pistes would close.
+- **The player is asked once**, by a second click, and only when open pistes would close (`PreviewDeparture`): for **Demolish**,
+  **Undo build** and Ctrl+Z alike, and before a piste with people on it starts to wait, as the others close only when it goes.
 
 Still refused: a record another one names as its support, grading or clearing, and land that has changed hands. An undo
 that has to leave something behind cannot be done again; every other undo goes to the redo stack.
@@ -310,8 +311,8 @@ The trail preview draws both corridor edges. The Runs overlay shows named pistes
 
 ## State, saves and the digest
 
-Construction block 11 rejects yellow non-lift records on save and load, and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, pistes that wait to go, ground kept for a neighbour, undo and redo stacks and
-pinned terrain fingerprint. It refuses other versions under [D-6](time-and-history.md#d-6).
+The construction block is written as version 11; 10 is read too. It rejects yellow non-lift records on save and load, and saves the site, records, footprints, deltas, ground sources, lift supports, trail designs, pistes that wait to go, ground kept for a neighbour, undo and redo stacks and
+pinned terrain fingerprint. It refuses every other version under [D-6](time-and-history.md#d-6).
 The `Kestrel.Construction` section of the [state digest](../validation/deterministic-core.md#the-state-digest)
 covers these fields. The ledger saves and digests the asset ID allocator. Published views, building meshes
 and foliage masks are derived and excluded.
