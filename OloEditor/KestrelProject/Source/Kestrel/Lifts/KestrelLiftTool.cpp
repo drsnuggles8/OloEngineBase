@@ -108,7 +108,7 @@ namespace Kestrel::LiftTool
         // The nearest place beside a lift, from `least` metres aside on, at which a line of this type can be built:
         // station beside station first, then with one of them or both farther up or down the line, as twin lifts are
         // where the ground beside the old station does not take one. Station beside station at `least` when there is
-        // none, so that the player sees why. The answer holds until something is built.
+        // none, so that the player sees why. The answer holds until something is built, unless it was no matter of the place.
         BesidePlace BesideOn(const Scene& scene, const KestrelConstructionComponent& site, ContentRef type, f32 halfWidth, u64 lift,
                              const LiftLine::Layout& line, glm::dvec2 aside, f64 least, bool right)
         {
@@ -124,7 +124,7 @@ namespace Kestrel::LiftTool
             const std::tuple key{ type.Value, lift, right };
             if (const auto found = s_Known.Places.find(key); found != s_Known.Places.end())
                 return found->second;
-            const auto find = [&]() -> BesidePlace
+            const auto find = [&]() -> std::optional<BesidePlace>
             {
                 constexpr std::array<glm::dvec2, 13> kShifts{ { { 0, 0 }, { 10, 0 }, { 0, -10 }, { 10, -10 }, { -10, 0 }, { 0, 10 }, { -10, 10 }, { 20, 0 }, { 0, -20 }, { 20, -20 }, { -20, 0 }, { 0, 20 }, { 32, -32 } } };
                 for (const glm::dvec2 shift : kShifts)
@@ -136,14 +136,15 @@ namespace Kestrel::LiftTool
                         const auto quote = Construction::QuotePlacement(scene, Construction::ShapeAt(Construction::Kind::Lift, type, 0, points, halfWidth, 0.0f));
                         if (quote.Verdict.Accepted || quote.LiftRefusal == LiftLine::Refusal::Cost)
                             return place;
-                        // It is no matter of the place: this lift is not researched yet, say.
+                        // It is no matter of the place: this lift is not researched yet, or last month is being closed.
                         if (quote.LiftRefusal == LiftLine::Refusal::None)
-                            return { least };
+                            return std::nullopt;
                     }
                 }
-                return { least };
+                return BesidePlace{ least };
             };
-            return s_Known.Places.emplace(key, find()).first->second;
+            const auto place = find();
+            return place ? s_Known.Places.emplace(key, *place).first->second : BesidePlace{ least };
         }
     } // namespace
 

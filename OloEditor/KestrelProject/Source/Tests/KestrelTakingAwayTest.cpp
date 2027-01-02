@@ -63,9 +63,10 @@ namespace Kestrel::Tests
             return LiftTool::FindBuilt(scene, C::Find(scene)->Records.Last().Id).value_or(LiftTool::Built{});
         }
 
-        u64 BuildPiste(Scene& scene, std::string_view name, N::Id from, N::Id to, std::initializer_list<N::Point> points)
+        u64 BuildPiste(Scene& scene, std::string_view name, N::Id from, N::Id to, std::initializer_list<N::Point> points, u64 edit = 0)
         {
             N::TrailCommand trail;
+            trail.Edit = edit;
             trail.Work = ContentRef::FromId("kestrel.work.trail");
             trail.Advertised = ContentRef::FromId("kestrel.piste_rule.eu_blue");
             trail.Count = static_cast<u32>(points.size());
@@ -160,6 +161,103 @@ namespace Kestrel::Tests
         ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ piste }));
         EXPECT_TRUE(N::Find(*m_Scene)->GetPistes().empty());
         EXPECT_TRUE(C::Find(*m_Scene)->Records.IsEmpty());
+    }
+
+    // A piste is older than the lift that took its ends over, and can be changed and built again all the same.
+    TEST_F(KestrelTakingAway, APisteWhoseLiftWasReplacedCanStillBeEdited)
+    {
+        StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        ASSERT_TRUE(tow.Record);
+        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ tow.Record }));
+        // While its ends are free.
+        ASSERT_EQ(BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12500, 12000 }, { 10000, 3500 }, { 6000, 4000 } }, piste), piste);
+        const auto next = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        ASSERT_TRUE(next.Record);
+        ASSERT_EQ(next.Top, tow.Top) << "the new lift stands on the ends of the piste";
+
+        // Undone and built again on the new lift.
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kUndo, C::ObjectCommand{ piste }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kRedo, C::ObjectCommand{ piste }));
+
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, next.Record, { piste }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kClose, C::ObjectCommand{ piste }));
+        BuildPiste(*m_Scene, "Home", next.Top, next.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 13000, 12000 }, { 10000, 3500 }, { 6000, 4000 } }, piste);
+        EXPECT_FLOAT_EQ(RecordOf(*m_Scene, piste).Shape.Points[2].x, 130.0f);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(next.Top).Outgoing.size(), 1u);
+        EXPECT_EQ(N::Find(*m_Scene)->GetGraph().Nodes.at(next.Bottom).Incoming.size(), 1u);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ piste }));
+
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+
+        // And the new lift goes as the old one did.
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, next.Record, false).Closing, 1u);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ next.Record }));
+        ASSERT_TRUE(Stands(*m_Scene, piste));
+        EXPECT_EQ(RecordOf(*m_Scene, piste).Status, C::Lifecycle::Red);
+    }
+
+    // The question before something goes: what closes with it is the same with people on the piste, and for the step
+    // Ctrl+Z takes back.
+    TEST_F(KestrelTakingAway, ThePlayerIsToldWhatClosesBeforeItGoes)
+    {
+        StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const u64 main = BuildPiste(*m_Scene, "Main", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        const N::Id fork = RecordOf(*m_Scene, main).Trail.FirstNode + 2;
+        const u64 branch = BuildPiste(*m_Scene, "Branch", fork, 0, { { 12000, 12000 }, { 16000, 9000 }, { 18000, 4000 } });
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, 0, true).Record, branch) << "the newest step";
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, main, true).Closing, 0u) << "the branch is not open yet";
+        for (const u64 piste : { main, branch })
+            ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kOpen, C::ObjectCommand{ piste }));
+        // Not opened, so undo still gives its money back, and two open pistes hang on it.
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, tow.Record, true).Closing, 2u);
+        ASSERT_NO_FATAL_FAILURE(Open(*m_Scene, tow.Record, {}));
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, tow.Record, true).Closing, 0u) << "it is refused: it has been open";
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, tow.Record, false).Closing, 2u);
+
+        auto preview = C::PreviewDeparture(*m_Scene, main, false);
+        EXPECT_EQ(preview.Closing, 1u);
+        EXPECT_FALSE(preview.Waits);
+        const N::Id segment = RecordOf(*m_Scene, main).Trail.FirstSegment;
+        Guests::Ensure(*m_Scene).Occupancy[segment] = 1;
+        preview = C::PreviewDeparture(*m_Scene, main, false);
+        EXPECT_EQ(preview.Closing, 1u) << "the branch closes later, and the player is asked now";
+        EXPECT_TRUE(preview.Waits);
+
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ main }));
+        EXPECT_EQ(RecordOf(*m_Scene, branch).Status, C::Lifecycle::Green) << "until the last one is down";
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, 0, true).Record, main);
+        EXPECT_EQ(C::PreviewDeparture(*m_Scene, 0, true).Closing, 0u) << "undo keeps it";
+        Guests::Ensure(*m_Scene).Occupancy.erase(segment);
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 120);
+        EXPECT_FALSE(Stands(*m_Scene, main));
+        EXPECT_EQ(RecordOf(*m_Scene, branch).Status, C::Lifecycle::Red);
+    }
+
+    // Traffic the network itself counts holds a piste as its guests do: a save may not name it on a piste that is gone.
+    TEST_F(KestrelTakingAway, APisteWaitsForTheNetworksOwnTraffic)
+    {
+        StartResort(*m_Scene);
+        const auto tow = BuildTow(*m_Scene, { 60, 40 }, { 60, 200 });
+        const u64 piste = BuildPiste(*m_Scene, "Home", tow.Top, tow.Bottom, { { 6000, 20000 }, { 10000, 20500 }, { 12000, 12000 }, { 10000, 3500 }, { 6000, 4000 } });
+        const N::Id segment = RecordOf(*m_Scene, piste).Trail.FirstSegment;
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, N::kSetTraffic, N::TrafficEdit{ segment, 1 }));
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ piste }));
+        ASSERT_TRUE(Stands(*m_Scene, piste));
+        EXPECT_TRUE(RecordOf(*m_Scene, piste).Leaving);
+        ASSERT_NO_FATAL_FAILURE(Apply(*m_Scene, N::kSetTraffic, N::TrafficEdit{ segment, 0 }));
+        AdvanceTo(*m_Scene, Clock::Now(*m_Scene) + 120);
+        EXPECT_FALSE(Stands(*m_Scene, piste));
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
     }
 
     TEST_F(KestrelTakingAway, OnlyAPisteWithoutAnyOtherWayUpIsClosed)

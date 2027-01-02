@@ -173,18 +173,17 @@ namespace Kestrel
 
         // Nothing that only touches a building, a lift or a piste stops it from being taken away. The player
         // is asked once, and only where more goes with it: open pistes that lose their last way up.
+        // Undo without an ID takes the newest step back, as Ctrl+Z does.
         private void TakeAway(bool undo, ulong id)
         {
-            InternalCalls.Construction_GetOperation(id, out _, out _, out uint state, out _);
-            uint closing = 0, waits = 0;
-            if (state != InfoPanel.Leaving && state != InfoPanel.NewExtension)
-                InternalCalls.Construction_GetDeparture(id, out closing, out waits);
-            if (closing > 0 && (m_AskedAway != id || m_AskedAwayVersion != m_Construction.Version))
+            ulong target = InternalCalls.Construction_GetDeparture(id, undo ? 1u : 0u, out uint closing, out uint waits);
+            InternalCalls.Construction_GetOperation(target, out _, out _, out uint state, out _);
+            if (closing > 0 && (m_AskedAway != target || m_AskedAwayVersion != m_Construction.Version))
             {
-                m_AskedAway = id;
+                m_AskedAway = target;
                 m_AskedAwayVersion = m_Construction.Version;
                 m_Hud?.Notice((closing == 1 ? "One open piste has no other way up. It stays and closes." : $"{closing} open pistes have no other way up. They stay and close.")
-                              + (undo ? " Click Undo build again to go on." : " Click Demolish again to go on."));
+                              + (undo ? " Undo it again to go on." : " Click Demolish again to go on."));
                 return;
             }
             m_AskedAway = 0;
@@ -544,7 +543,7 @@ namespace Kestrel
             if (InternalCalls.Names_GetUndo(selected) is ulong renamed && renamed != 0)
                 Track(GivenNames.Undo(renamed), "Old name restored", renamed);
             else
-                Track(ConstructionCommands.Undo(selected), "Construction undone", selected);
+                TakeAway(true, selected);
         }
 
         internal void RedoStep()

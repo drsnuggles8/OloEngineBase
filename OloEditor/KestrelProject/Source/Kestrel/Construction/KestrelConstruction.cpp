@@ -1330,17 +1330,19 @@ namespace Kestrel::Construction
             if (const auto* network = PisteNetwork::Find(scene); network && (record.Kind == Kind::Lift || record.Trail.Piste))
             {
                 departure.Network.emplace();
-                if (!departure.Network->TakeOut(scene, record, departure.Freed))
-                {
-                    departure.Waits = true;
-                    return Verdict::Accept();
-                }
+                departure.Waits = !departure.Network->TakeOut(scene, record, departure.Freed);
                 const auto before = PistesWithALift(site, *network, 0);
                 const auto after = PistesWithALift(site, departure.Network->State, record.Id);
                 for (const Record& other : site.Records)
                 {
                     if (other.Present && other.Id != record.Id && other.Status == Lifecycle::Green && before.contains(other.Id) && !after.contains(other.Id))
                         departure.Closing.Add(other.Id);
+                }
+                if (departure.Waits)
+                {
+                    departure.Network.reset();
+                    departure.Freed.Reset();
+                    return Verdict::Accept();
                 }
             }
             if (!sharesGround)
@@ -2371,18 +2373,13 @@ namespace Kestrel::Construction
 
         // What taking this away now would change: how many open pistes lose their last way up with it, and
         // whether it is a piste that first waits for the people on it.
-        void GetDeparture(u64 id, u32* closing, u32* waits)
+        u64 GetDeparture(u64 id, u32 undo, u32* closing, u32* waits)
         {
-            *closing = 0;
-            *waits = 0;
             const Scene* scene = ScriptEngine::GetSceneContext();
-            const Site* site = scene ? Find(*scene) : nullptr;
-            const Record* record = site ? FindPresent(*site, id) : nullptr;
-            Departure departure;
-            if (!record || !PrepareDeparture(*scene, *site, *record, TerrainRead::Preview, departure).Accepted)
-                return;
-            *closing = static_cast<u32>(departure.Closing.Num());
-            *waits = departure.Waits ? 1u : 0u;
+            const auto preview = scene ? PreviewDeparture(*scene, id, undo != 0) : DeparturePreview{};
+            *closing = preview.Closing;
+            *waits = preview.Waits ? 1u : 0u;
+            return preview.Record;
         }
 
         // The build mode's preview of a building at one point, new or in the place of
@@ -2781,6 +2778,27 @@ namespace Kestrel::Construction
     {
         const auto* site = Find(scene);
         return site ? ActionTarget(scene, *site, Action::Undo, 0) : 0;
+    }
+
+    DeparturePreview PreviewDeparture(const Scene& scene, u64 id, bool undo)
+    {
+        const auto* site = Find(scene);
+        if (!site)
+            return {};
+        const auto action = undo ? Action::Undo : Action::Demolish;
+        DeparturePreview preview{ .Record = ActionTarget(scene, *site, action, id) };
+        const Record* record = FindPresent(*site, preview.Record);
+        // What stays, and what is refused, closes nothing.
+        if (!record || record->Leaving || (undo && CanStillUndoExtension(scene, *record)))
+            return preview;
+        Quote quote;
+        Departure departure;
+        if (!ValidateAction(scene, { preview.Record }, action, quote).Accepted || quote.Returns ||
+            !PrepareDeparture(scene, *site, *record, TerrainRead::Preview, departure).Accepted)
+            return preview;
+        preview.Closing = static_cast<u32>(departure.Closing.Num());
+        preview.Waits = departure.Waits;
+        return preview;
     }
 
     bool IsUndoable(const Scene& scene, u64 id)

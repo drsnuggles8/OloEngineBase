@@ -256,16 +256,18 @@ namespace Kestrel::PisteNetwork
             return edit;
         }
 
-        TrailProblem Attach(const Scene& scene, const Network& network, Node& node, Id join, Id& owner, bool redo)
+        TrailProblem Attach(const Scene& scene, const Network& network, Node& node, Id join, u64 record, Id& owner, bool redo)
         {
             const auto it = network.GetNodes().find(join);
             if (it == network.GetNodes().end() || it->second.Position != node.Position)
                 return Refused("The place this piste joins has moved or is gone. Click on a station or on a point of another piste.");
             node = it->second;
-            if ((node.ConstructionObject && !Construction::QueryAvailability(scene, node.ConstructionObject)) ||
-                (redo && owner != node.ConstructionObject))
+            // A lift can be newer than the piste at its station: it took over the end an older one left (FreeEndAt).
+            // The piste does not depend on it then, and a record only ever names older ones.
+            const u64 holder = node.Kind == NodeKind::LiftStation && node.ConstructionObject >= record ? 0 : node.ConstructionObject;
+            if ((node.ConstructionObject && !Construction::QueryAvailability(scene, node.ConstructionObject)) || (redo && owner != holder))
                 return Refused("The lift or piste this one joins is gone. Click on another station or piste.");
-            owner = node.ConstructionObject;
+            owner = holder;
             return {};
         }
 
@@ -657,7 +659,7 @@ namespace Kestrel::PisteNetwork
             else if (join)
             {
                 auto& owner = i == 0 ? design.FromOwner : design.ToOwner;
-                if (auto problem = Attach(scene, State, node, join, owner, redo); problem.Found())
+                if (auto problem = Attach(scene, State, node, join, record.Id, owner, redo); problem.Found())
                     return problem;
                 if (owner >= record.Id)
                     return Refused("This piste is older than the one it would join. Draw the newer one onto this one instead.");
@@ -876,14 +878,11 @@ namespace Kestrel::PisteNetwork
         const auto piste = State.GetPistes().find(design.Piste);
         const TArray<Id> segments = design.Piste && piste != State.GetPistes().end() ? piste->second.Segments : TArray<Id>{};
         const auto* guests = Guests::Find(scene);
-        for (const Id segment : segments)
-        {
-            if (HurtGuestOn(scene, segment))
-                return false;
-            if (const auto occupied = guests ? guests->Occupancy.find(segment) : decltype(guests->Occupancy)::const_iterator{};
-                guests && occupied != guests->Occupancy.end() && occupied->second > 0)
-                return false;
-        }
+        // The network's own count (kSetTraffic) too: a segment with traffic on it must not go.
+        const bool empty = std::ranges::none_of(segments, [&](Id segment)
+                                                {
+            const auto occupied = guests ? guests->Occupancy.find(segment) : decltype(guests->Occupancy)::const_iterator{};
+            return HurtGuestOn(scene, segment) || State.Occupancy(segment) > 0 || (guests && occupied != guests->Occupancy.end() && occupied->second > 0); });
 
         // The pistes that end on it. A junction another piste put on this one's line is that piste's own end.
         std::unordered_set<Id> used;
@@ -946,7 +945,7 @@ namespace Kestrel::PisteNetwork
                 State.Apply(Removal{ node.Key, ElementKind::Node });
             }
         }
-        return true;
+        return empty;
     }
 
     GameCommandVerdict FitPiste(const Scene& scene, const Record& trail, u64 without, const Construction::GroundHeightQuery& height,

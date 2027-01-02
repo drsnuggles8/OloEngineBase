@@ -223,6 +223,14 @@ namespace Kestrel::Tests
         const auto pistes = N::Find(*m_Scene)->GetPistes().size();
         Endow(*m_Scene);
         UnlockEveryLift(*m_Scene);
+        // While last month is being closed everything is refused, and that is forgotten when it is over.
+        auto& state = Clock::Ensure(*m_Scene).State;
+        const u64 cursor = state.CalendarCursor;
+        const auto today = Calendar::DateOf(state.Now, Clock::ConfigOf(Clock::Ensure(*m_Scene)));
+        state.CalendarCursor = state.Now - (today.Day - 1) * 86'400ull - today.SecondOfDay - 1; // the last second of last month
+        ASSERT_NE(Clock::PendingMonthEnd(state, Clock::ConfigOf(Clock::Ensure(*m_Scene))), Clock::kNever);
+        EXPECT_TRUE(PlacesOffered(*m_Scene).empty());
+        state.CalendarCursor = cursor;
         const auto places = PlacesOffered(*m_Scene);
         std::cout << places.size() << " places beside 6 lifts\n";
         EXPECT_GE(places.size(), 20u);
@@ -231,7 +239,13 @@ namespace Kestrel::Tests
         {
             SCOPED_TRACE(std::format("lift {} side {:+.0f} {}", place.Lift, place.Side, place.Type));
             const auto before = C::Find(*m_Scene)->Records;
+            const auto pistesBefore = N::Find(*m_Scene)->GetPistes();
             const auto content = Content::ForScene(*m_Scene);
+            const auto rank = [&](const N::NamedPiste& piste)
+            {
+                const auto* rule = content->Find(piste.Assessed.ToView());
+                return rule ? rule->GetInteger("Rank").value_or(-1) : -1;
+            };
             const std::array line{ place.Bottom, place.Top };
             auto command = C::ShapeAt(C::Kind::Lift, ContentRef::FromId(place.Type), 0, line, static_cast<f32>(content->Find(place.Type)->GetNumber("CorridorHalfWidthMetres").value()));
             const auto quote = C::QuotePlacement(*m_Scene, command);
@@ -249,12 +263,24 @@ namespace Kestrel::Tests
             const auto& network = *N::Find(*m_Scene);
             EXPECT_EQ(network.GetPistes().size(), pistes);
             for (const auto& [key, piste] : network.GetPistes())
+            {
                 EXPECT_TRUE(network.ValidatePiste(key, N::kTrailMinimumWidthCm, *content).IsEmpty()) << piste.Name.ToView();
+                const auto was = pistesBefore.find(key);
+                ASSERT_TRUE(was != pistesBefore.end()) << key;
+                ASSERT_GT(rank(was->second), 0) << was->second.Assessed.ToView();
+                EXPECT_GT(rank(piste), 0) << piste.Assessed.ToView();
+                EXPECT_LE(rank(piste), rank(was->second)) << piste.Name.ToView() << " became harder";
+            }
             const auto lift = C::LiftLineOf(*m_Scene, id);
             for (const auto& record : before)
             {
-                const auto& now = *std::ranges::find(C::Find(*m_Scene)->Records, record.Id, &C::Record::Id);
-                if (!record.Present || !record.Trail.Piste || now.Shape.Points == record.Shape.Points)
+                if (!record.Present || !record.Trail.Piste)
+                    continue;
+                const auto& records = C::Find(*m_Scene)->Records;
+                const auto found = std::ranges::find(records, record.Id, &C::Record::Id);
+                ASSERT_TRUE(found != records.end() && found->Present) << record.Id;
+                const auto& now = *found;
+                if (now.Shape.Points == record.Shape.Points)
                     continue;
                 ++madeRoom;
                 EXPECT_EQ(now.Shape.Points[0], record.Shape.Points[0]) << "it still starts where it did";

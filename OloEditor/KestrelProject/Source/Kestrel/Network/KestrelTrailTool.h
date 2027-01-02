@@ -154,7 +154,8 @@ namespace Kestrel::PisteNetwork
         [[nodiscard]] OloEngine::GameCommandVerdict Remove(const OloEngine::Scene& scene, const Construction::Record& record,
                                                            bool checkJunctions = true);
         // Takes a lift or a piste out of the network and leaves everything that joins it where it is: an end
-        // that stood on it stands on its own from now on. False while skiers are still on the piste.
+        // that stood on it stands on its own from now on. False while skiers are still on the piste: State then
+        // shows what taking it out will change, and must not be committed.
         [[nodiscard]] bool TakeOut(const OloEngine::Scene& scene, const Construction::Record& record, OloEngine::TArray<FreedJoin>& freed);
         // Lays the record's line on State and checks all of it: the first problem, or none. What it added
         // stays on State until TakeBack.
