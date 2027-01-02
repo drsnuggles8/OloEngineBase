@@ -43,7 +43,7 @@ namespace Kestrel::GroomingVisuals
         f32 DragYaw = 0.0f;
         f32 DragPitch = 0.0f;
         f32 DragRoll = 0.0f;
-        f32 Driven = 0.0f; // metres down this piste
+        f32 Driven = 0.0f;         // metres down this piste
         std::array<Puller, 2> Men; // at a roller's crossbar
     };
 
