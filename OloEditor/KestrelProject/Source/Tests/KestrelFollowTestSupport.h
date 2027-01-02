@@ -27,7 +27,7 @@ namespace Kestrel::Tests
 
     struct FollowResort : OpeningResort
     {
-        u64 Chair = 0;              // construction record
+        u64 Chair = 0;            // construction record
         bool LoadsModels = false; // people are drawn in pictures; before the first frame
 
         // `running`: with the game's scripts and its interface.

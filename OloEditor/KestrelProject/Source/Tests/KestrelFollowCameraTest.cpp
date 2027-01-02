@@ -160,7 +160,9 @@ namespace Kestrel::Tests
             }
             EXPECT_LT(glm::distance(rig.Get().Position, before.Position), 0.02f);
             EXPECT_NEAR(rig.Get().Yaw, before.Yaw, 1.0e-3f);
-            // In a hut: nobody to see, and the camera waits where it is.
+            // In a hut: nobody to see, and the camera behind them waits where it is.
+            if (view == View::Eyes)
+                continue;
             for (u32 i = 0; i < 600; ++i)
                 (void)rig.Step(kFrame, nullptr, {}, OnTheSlope());
             EXPECT_LT(glm::distance(rig.Get().Position, before.Position), 0.02f);

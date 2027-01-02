@@ -12,18 +12,18 @@ namespace Kestrel::Follow
     namespace
     {
         // Time constants, seconds.
-        constexpr f32 kCatchUp = 0.25f;     // what is left of a movement faster than the calm one
-        constexpr f32 kFaster = 0.2f;       // the speed rises
-        constexpr f32 kSlower = 0.8f;       // and falls
-        constexpr f32 kWay = 1.5f;          // the way they go: linked turns are not to swing the view
-        constexpr f32 kFace = 0.45f;        // where they face
-        constexpr f32 kPosture = 0.35f;     // sitting down, standing up
-        constexpr f32 kStepAside = 1.5f;    // out from under a tow's rope
-        constexpr f32 kDrawBack = 0.35f;    // the distance grows
-        constexpr f32 kDrawNear = 0.9f;     // and shrinks
-        constexpr f32 kRise = 0.25f;        // over the ground between
+        constexpr f32 kCatchUp = 0.25f;  // what is left of a movement faster than the calm one
+        constexpr f32 kFaster = 0.2f;    // the speed rises
+        constexpr f32 kSlower = 0.8f;    // and falls
+        constexpr f32 kWay = 1.5f;       // the way they go: linked turns are not to swing the view
+        constexpr f32 kFace = 0.45f;     // where they face
+        constexpr f32 kPosture = 0.35f;  // sitting down, standing up
+        constexpr f32 kStepAside = 1.5f; // out from under a tow's rope
+        constexpr f32 kDrawBack = 0.35f; // the distance grows
+        constexpr f32 kDrawNear = 0.9f;  // and shrinks
+        constexpr f32 kRise = 0.25f;     // over the ground between
         constexpr f32 kSink = 1.2f;
-        constexpr f32 kRoomAgain = 0.8f;    // a tree behind them is passed
+        constexpr f32 kRoomAgain = 0.8f;     // a tree behind them is passed
         constexpr f32 kChangeSeconds = 0.6f; // from one view to the other
 
         // Slower than this they stand, shuffle or turn on the spot, and the view stays.

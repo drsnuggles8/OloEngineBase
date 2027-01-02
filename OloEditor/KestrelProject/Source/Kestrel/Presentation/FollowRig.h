@@ -32,11 +32,11 @@ namespace Kestrel::Follow
     // Who or what is followed, as it is drawn this frame.
     struct Subject
     {
-        glm::vec3 At{ 0.0f };                  // its foot
-        glm::vec3 Looks{ 0.0f, 0.0f, 1.0f };   // where it faces
-        f32 Middle = 1.2f;                     // metres above At, the place the camera looks at
-        glm::vec2 Eyes{ 0.3f, 1.55f };         // metres ahead of At and above it, just before the face
-        f32 Usual = 6.0f;                      // the distance behind it at first
+        glm::vec3 At{ 0.0f };                // its foot
+        glm::vec3 Looks{ 0.0f, 0.0f, 1.0f }; // where it faces
+        f32 Middle = 1.2f;                   // metres above At, the place the camera looks at
+        glm::vec2 Eyes{ 0.3f, 1.55f };       // metres ahead of At and above it, just before the face
+        f32 Usual = 6.0f;                    // the distance behind it at first
         f32 Nearest = 2.2f;
         f32 Above = 0.26f; // radians the camera is above the line behind it
         f32 Aside = 0.0f;  // and to the left of it; the eyes, as many metres

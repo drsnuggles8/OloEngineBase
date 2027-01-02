@@ -72,11 +72,11 @@ namespace Kestrel::FollowCamera
             Scene* On = nullptr;
             Target Whom;
             Follow::Rig Camera;
-            Pose From;             // what was shown before
-            f32 Going = 0.0f;      // seconds
-            f32 GoesFor = 0.0f;    // of how many
-            bool Leaving = false;  // on the way back to the player's camera
-            f32 Unseen = 0.0f;     // seconds the staff followed has not been drawn
+            Pose From;            // what was shown before
+            f32 Going = 0.0f;     // seconds
+            f32 GoesFor = 0.0f;   // of how many
+            bool Leaving = false; // on the way back to the player's camera
+            f32 Unseen = 0.0f;    // seconds the staff followed has not been drawn
             Pose ShownLast;
             // The trees near the camera, read again when it has moved.
             glm::vec2 TreesAt{ std::numeric_limits<f32>::max() };
@@ -491,7 +491,7 @@ namespace Kestrel::FollowCamera
                 for (i32 grip = 0; grip < line.Grips.Num(); ++grip)
                 {
                     const glm::vec3 middle = glm::vec3(line.Grips[grip][3]) - glm::vec3(0.0f, line.Machine.Aerial ? 1.5f : line.Tow ? 0.3f
-                                                                                                                                      : 1.5f,
+                                                                                                                                    : 1.5f,
                                                                                         0.0f);
                     const f32 along = glm::dot(middle - origin, direction);
                     if (!(along > 0.0f) || along >= before)
