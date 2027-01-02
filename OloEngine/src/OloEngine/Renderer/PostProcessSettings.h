@@ -1842,9 +1842,10 @@ namespace OloEngine
         // Draws each particle as the way it came since the last frame, as a film does, so that the next
         // picture begins where this one ends: at a low frame rate the eye can follow it.
         bool MotionStreaks = false;
-        // What a storm adds to a snowfall (PrecipitationVeil.h, #2308). All of it grows with the intensity: nothing up
-        // to a quarter of the full one, about a quarter of it at half. Snow, and sleet half as much for the last two.
-        f32 StormFlakeSize = 1.0f; // how many times larger flakes are than authored; 1: as large at any strength
+        // What a storm adds to a snowfall (#2308), growing with the intensity. The flakes: nothing up to half of the full
+        // one. The veil and the haze (PrecipitationVeil.h): nothing up to a quarter, about a quarter of the veil at
+        // half. Snow, and sleet half as much for the last two.
+        f32 StormFlakeSize = 1.0f; // how many times larger near flakes are than authored, far ones half as much; 1: as large at any strength
         f32 StormVeil = 0.0f;      // 0-1: how many of the blurred flakes hang in the middle distance. Needs the scene's fog
         f32 StormHaze = 0.0f;      // how many times more haze a bank that blows through adds to the scene's fog; 0: none
         f32 DragCoefficient = 0.3f;

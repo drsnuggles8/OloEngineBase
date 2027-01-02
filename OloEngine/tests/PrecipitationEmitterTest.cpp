@@ -338,12 +338,10 @@ TEST(PrecipitationEmitter, FlakesGrowWithTheStrengthOfTheSnowfallOnly)
     for (const auto layer : { PrecipitationLayer::NearField, PrecipitationLayer::FarField })
     {
         const f32 authored = mean(PrecipitationType::Snow, 1.0f, 1.0f, layer);
-        EXPECT_NEAR(mean(PrecipitationType::Snow, 1.8f, 0.2f, layer) / authored, 1.0f, 0.05f);
-        const f32 steady = mean(PrecipitationType::Snow, 1.8f, 0.5f, layer) / authored;
-        EXPECT_GT(steady, 1.1f);
-        EXPECT_LT(steady, 1.4f);
-        EXPECT_NEAR(mean(PrecipitationType::Snow, 1.8f, 1.0f, layer) / authored, 1.8f, 0.09f);
-        EXPECT_NEAR(mean(PrecipitationType::Rain, 1.8f, 1.0f, layer) / mean(PrecipitationType::Rain, 1.0f, 1.0f, layer), 1.0f, 0.05f);
+        EXPECT_NEAR(mean(PrecipitationType::Snow, 3.0f, 0.2f, layer) / authored, 1.0f, 0.05f);
+        EXPECT_NEAR(mean(PrecipitationType::Snow, 3.0f, 0.5f, layer) / authored, 1.0f, 0.05f) << "a steady snowfall is as authored";
+        EXPECT_NEAR(mean(PrecipitationType::Snow, 3.0f, 1.0f, layer) / authored, layer == PrecipitationLayer::NearField ? 3.0f : 2.0f, 0.15f);
+        EXPECT_NEAR(mean(PrecipitationType::Rain, 3.0f, 1.0f, layer) / mean(PrecipitationType::Rain, 1.0f, 1.0f, layer), 1.0f, 0.05f);
     }
 }
 

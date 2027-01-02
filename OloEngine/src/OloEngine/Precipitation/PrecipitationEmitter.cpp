@@ -19,13 +19,15 @@ namespace OloEngine
                    std::isfinite(settings.SnowFallSpeed) && settings.SnowFallSpeed > 0.0f;
         }
 
-        // How many times larger than authored the flakes of a snowfall of this strength are.
-        f32 FlakeGrowth(const PrecipitationSettings& settings, f32 intensity)
+        // How many times larger than authored the flakes of a snowfall of this strength are: as authored up to half the
+        // full one, and the near ones, which are seen one by one, grow twice as much as the far ones.
+        f32 FlakeGrowth(const PrecipitationSettings& settings, f32 intensity, PrecipitationLayer layer)
         {
             const bool flakes = settings.Type == PrecipitationType::Snow || settings.Type == PrecipitationType::Sleet;
             if (!flakes || !std::isfinite(settings.StormFlakeSize))
                 return 1.0f;
-            return glm::mix(1.0f, std::max(settings.StormFlakeSize, 0.1f), PrecipitationVeil::StormShare(intensity));
+            const f32 full = std::max(settings.StormFlakeSize, 0.1f);
+            return glm::mix(1.0f, layer == PrecipitationLayer::NearField ? full : 0.5f * (1.0f + full), glm::smoothstep(0.5f, 1.0f, intensity));
         }
 
         // Particles a second for one layer.
@@ -114,7 +116,7 @@ namespace OloEngine
         particlesToEmit = std::min(particlesToEmit, 4096u);
 
         // Velocity-compensated spawning: offset to counteract camera motion
-        return Spawn(particlesToEmit, cameraPos, cameraPos - lastCameraPos, settings, layer, windDir, windSpeed, FlakeGrowth(settings, intensity));
+        return Spawn(particlesToEmit, cameraPos, cameraPos - lastCameraPos, settings, layer, windDir, windSpeed, FlakeGrowth(settings, intensity, layer));
     }
 
     f32 PrecipitationEmitter::Pull(const PrecipitationSettings& settings)
@@ -150,7 +152,7 @@ namespace OloEngine
         const f32 lifetime = nearField ? settings.NearFieldLifetime : settings.FarFieldLifetime;
         const u32 most = nearField ? settings.MaxParticlesNearField : settings.MaxParticlesFarField;
         const f32 falling = intensity > 0.001f ? LayerRate(settings, intensity, layer) * std::max(lifetime, 0.0f) : 0.0f;
-        auto particles = Spawn(static_cast<u32>(std::min(falling, static_cast<f32>(most))), cameraPos, glm::vec3(0.0f), settings, layer, windDir, windSpeed, FlakeGrowth(settings, intensity));
+        auto particles = Spawn(static_cast<u32>(std::min(falling, static_cast<f32>(most))), cameraPos, glm::vec3(0.0f), settings, layer, windDir, windSpeed, FlakeGrowth(settings, intensity, layer));
         const glm::vec3 velocity = SteadyVelocity(settings, windDir, windSpeed);
         for (auto& particle : particles)
         {
