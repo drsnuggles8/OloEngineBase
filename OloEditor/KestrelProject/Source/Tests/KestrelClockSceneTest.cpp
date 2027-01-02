@@ -56,10 +56,12 @@
 #include <cstring>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1811,6 +1813,27 @@ namespace Kestrel::Tests
             (void)themeChecks.InvokeMethod(nullptr, assertStaleSafe, staleArgs, &threw);
             EXPECT_FALSE(threw) << "GetFont/SetFont on a destroyed entity must not assert";
         }
+    }
+
+    // Two branches gave new things in one scene the same numbers; the text merged without a conflict, and a whole card was not drawn.
+    TEST(KestrelSceneFiles, NoNumberIsGivenTwice)
+    {
+        u32 scenes = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(ProjectDirectory() / "Assets" / "Scenes"))
+        {
+            if (entry.path().extension() != ".olo")
+                continue;
+            ++scenes;
+            std::ifstream file(entry.path());
+            std::set<std::string> numbers;
+            for (std::string line; std::getline(file, line);)
+            {
+                if (line.starts_with("  - Entity: "))
+                    EXPECT_TRUE(numbers.insert(line).second) << entry.path().filename().string() << line;
+            }
+            EXPECT_FALSE(numbers.empty()) << entry.path().filename().string();
+        }
+        EXPECT_GT(scenes, 0u);
     }
 
     TEST(KestrelStartSceneUiOrder, PanelsDrawUnderTheirLabelsAcrossSaveAndSidecarReload)

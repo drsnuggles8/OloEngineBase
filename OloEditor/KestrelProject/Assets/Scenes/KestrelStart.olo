@@ -806,29 +806,29 @@ Entities:
       Children:
         - 173000000000006
         - 173000000000008
-        - 270101000000001
-        - 270101000000002
-        - 270101000000003
-        - 270101000000004
-        - 270101000000005
-        - 270101000000006
-        - 270101000000007
-        - 270101000000008
-        - 270101000000009
-        - 270101000000010
-        - 270101000000011
-        - 270101000000012
-        - 270101000000013
-        - 270101000000014
-        - 270101000000015
-        - 270101000000016
-        - 270101000000017
-        - 270101000000018
-        - 270101000000019
-        - 270101000000020
-        - 270101000000021
-        - 270101000000022
-        - 270101000000023
+        - 270102000000001
+        - 270102000000002
+        - 270102000000003
+        - 270102000000004
+        - 270102000000005
+        - 270102000000006
+        - 270102000000007
+        - 270102000000008
+        - 270102000000009
+        - 270102000000010
+        - 270102000000011
+        - 270102000000012
+        - 270102000000013
+        - 270102000000014
+        - 270102000000015
+        - 270102000000016
+        - 270102000000017
+        - 270102000000018
+        - 270102000000019
+        - 270102000000020
+        - 270102000000021
+        - 270102000000022
+        - 270102000000023
         - 220900000000001
         - 220900000000002
         - 220900000000003
@@ -880,7 +880,7 @@ Entities:
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
-  - Entity: 270101000000001
+  - Entity: 270102000000001
     TagComponent:
       Tag: Build Card
     RelationshipComponent:
@@ -894,7 +894,7 @@ Entities:
       Pivot: [0, 1]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.075, 0.095, 0.88]
-  - Entity: 270101000000002
+  - Entity: 270102000000002
     TagComponent:
       Tag: Build Card Rule
     RelationshipComponent:
@@ -908,7 +908,7 @@ Entities:
       Pivot: [0, 1]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.075, 0.095, 0.88]
-  - Entity: 270101000000003
+  - Entity: 270102000000003
     TagComponent:
       Tag: Build Card Title
     RelationshipComponent:
@@ -925,7 +925,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000004
+  - Entity: 270102000000004
     TagComponent:
       Tag: Build Card Price
     RelationshipComponent:
@@ -942,7 +942,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000005
+  - Entity: 270102000000005
     TagComponent:
       Tag: Build Card Name 0
     RelationshipComponent:
@@ -959,7 +959,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000006
+  - Entity: 270102000000006
     TagComponent:
       Tag: Build Card Value 0
     RelationshipComponent:
@@ -976,7 +976,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000007
+  - Entity: 270102000000007
     TagComponent:
       Tag: Build Card Name 1
     RelationshipComponent:
@@ -993,7 +993,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000008
+  - Entity: 270102000000008
     TagComponent:
       Tag: Build Card Value 1
     RelationshipComponent:
@@ -1010,7 +1010,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000009
+  - Entity: 270102000000009
     TagComponent:
       Tag: Build Card Name 2
     RelationshipComponent:
@@ -1027,7 +1027,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000010
+  - Entity: 270102000000010
     TagComponent:
       Tag: Build Card Value 2
     RelationshipComponent:
@@ -1044,7 +1044,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000011
+  - Entity: 270102000000011
     TagComponent:
       Tag: Build Card Name 3
     RelationshipComponent:
@@ -1061,7 +1061,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000012
+  - Entity: 270102000000012
     TagComponent:
       Tag: Build Card Value 3
     RelationshipComponent:
@@ -1078,7 +1078,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000013
+  - Entity: 270102000000013
     TagComponent:
       Tag: Build Card Name 4
     RelationshipComponent:
@@ -1095,7 +1095,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000014
+  - Entity: 270102000000014
     TagComponent:
       Tag: Build Card Value 4
     RelationshipComponent:
@@ -1112,7 +1112,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000015
+  - Entity: 270102000000015
     TagComponent:
       Tag: Build Card Name 5
     RelationshipComponent:
@@ -1129,7 +1129,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000016
+  - Entity: 270102000000016
     TagComponent:
       Tag: Build Card Value 5
     RelationshipComponent:
@@ -1146,7 +1146,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000017
+  - Entity: 270102000000017
     TagComponent:
       Tag: Build Card Name 6
     RelationshipComponent:
@@ -1163,7 +1163,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000018
+  - Entity: 270102000000018
     TagComponent:
       Tag: Build Card Value 6
     RelationshipComponent:
@@ -1180,7 +1180,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000019
+  - Entity: 270102000000019
     TagComponent:
       Tag: Build Card Name 7
     RelationshipComponent:
@@ -1197,7 +1197,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000020
+  - Entity: 270102000000020
     TagComponent:
       Tag: Build Card Value 7
     RelationshipComponent:
@@ -1214,7 +1214,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000021
+  - Entity: 270102000000021
     TagComponent:
       Tag: Build Card Problem Icon
     RelationshipComponent:
@@ -1229,7 +1229,7 @@ Entities:
     UIImageComponent:
       Color: [0.68, 0.12, 0.10, 1]
       IconName: "problems"
-  - Entity: 270101000000022
+  - Entity: 270102000000022
     TagComponent:
       Tag: Build Card Problem
     RelationshipComponent:
@@ -1246,7 +1246,7 @@ Entities:
       FontSize: 14
       Color: [1, 1, 1, 1]
       Alignment: 0
-  - Entity: 270101000000023
+  - Entity: 270102000000023
     TagComponent:
       Tag: Build Card Hint
     RelationshipComponent:
