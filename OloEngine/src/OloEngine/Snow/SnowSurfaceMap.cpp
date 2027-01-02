@@ -195,7 +195,7 @@ namespace OloEngine
             // Golden-ratio steps: neighbouring runs get clearly different seeds.
             const f32 number01 = std::max(glm::fract(static_cast<f32>(++number) * 0.61803399f), 0.01f);
             const f32 seed = run.Trodden ? 2.0f + number01 : run.Combed ? number01
-                                                                          : -number01;
+                                                                        : -number01;
             const i32 count = std::min(run.Points.Num(), run.HalfWidths.Num());
             for (i32 i = 1; i < count; ++i)
             {
