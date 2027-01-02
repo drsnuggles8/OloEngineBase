@@ -390,6 +390,34 @@ namespace Kestrel::FollowCamera
             }
         }
 
+        // Calls `use` once with all of it, near `whom` and near the camera.
+        void WithAround(const Scene& scene, Session& session, const glm::vec3& whom, const std::function<void(const Follow::Around&)>& use)
+        {
+            bool used = false;
+            if (const auto* site = Construction::Find(scene))
+            {
+                CollectBoxes(scene, *site, session.Boxes);
+                CollectTrees(scene, *site, session, whom);
+                CollectHeads(scene, session.Whom, session.Camera.Get().Position, session.Heads);
+                const auto* valley = GuestCrowd::ValleyFrame(scene);
+                (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& ground)
+                                                     {
+                    Follow::Around around;
+                    around.Ground = [&](const glm::vec2 at) -> std::optional<f32>
+                    {
+                        const auto raw = ground(at);
+                        return raw && valley ? std::optional(*raw + std::max(ValleyVisuals::SurfaceRise(*valley, at, *raw), 0.0f)) : raw;
+                    };
+                    around.Boxes = { session.Boxes.GetData(), static_cast<sizet>(session.Boxes.Num()) };
+                    around.Trees = { session.Trees.GetData(), static_cast<sizet>(session.Trees.Num()) };
+                    around.Heads = { session.Heads.GetData(), static_cast<sizet>(session.Heads.Num()) };
+                    use(around);
+                    used = true; });
+            }
+            if (!used)
+                use({});
+        }
+
         // ── The view ────────────────────────────────────────────────────────
 
         [[nodiscard]] std::optional<Pose> GamePose(Scene& scene)
@@ -528,8 +556,14 @@ namespace Kestrel::FollowCamera
             const f32 share = glm::smoothstep(0.0f, 1.0f, session.Going / kBackSeconds);
             const auto game = GamePose(scene);
             const auto* driver = StrategyCameraDriver::Find(scene);
-            if (share < 1.0f && game && driver && !driver->IsLent() && Draw(scene, Between(session.From, *game, share)))
-                return;
+            if (share < 1.0f && game && driver && !driver->IsLent())
+            {
+                Pose shown = Between(session.From, *game, share);
+                WithAround(scene, session, session.Camera.Place(), [&](const Follow::Around& around)
+                           { shown.Position = Follow::ClearOf(shown.Position, around); });
+                if (Draw(scene, shown))
+                    return;
+            }
             DrawTheGames(scene);
             Forget(scene);
         }
@@ -671,12 +705,16 @@ namespace Kestrel::FollowCamera
 
     void Cut(Scene& scene)
     {
-        if (!SessionOf(scene))
+        const auto* session = SessionOf(scene);
+        if (!session)
             return;
-        if (const auto* session = Following(scene); session && IsStillOurs(scene))
+        // Also on the way back: what is shown then is not yet the game's own view.
+        const bool follows = Following(scene) && IsStillOurs(scene);
+        if (follows || session->Leaving)
         {
             const Pose pose = session->ShownLast;
-            HandBack(scene, *session);
+            if (follows)
+                HandBack(scene, *session);
             if (Entity eye = scene.GetPrimaryCameraEntity(); eye && !eye.GetParent())
             {
                 auto& transform = eye.GetComponent<TransformComponent>();
@@ -745,7 +783,7 @@ namespace Kestrel::FollowCamera
         const auto* clock = Clock::Find(scene);
         const bool isStaff = session.Whom.What == Kind::Person && session.Whom.Id >= GuestCrowd::kAttendantIds &&
                              (session.Whom.Id & GuestCrowd::kRescuerMember) != GuestCrowd::kPatrolMember;
-        session.Unseen = isStaff && found.Is == Presence::Inside ? session.Unseen + (clock && clock->Pacing.Advancing ? seconds : 0.0f) : 0.0f;
+        session.Unseen = isStaff && found.Is == Presence::Inside ? session.Unseen + (clock && (clock->Pacing.Advancing || clock->Pacing.Speed > 0) ? seconds : 0.0f) : 0.0f;
         if (found.Is == Presence::Gone || session.Unseen > kStaffGoneSeconds || MovesTheCamera(intent))
         {
             Stop(scene);
@@ -755,33 +793,18 @@ namespace Kestrel::FollowCamera
 
         const Follow::Subject* seen = found.Is == Presence::Seen ? &found.As : nullptr;
         const Follow::Hands hands{ intent.Turn, intent.WheelZoom };
-        bool stepped = false;
-        if (const auto* site = Construction::Find(scene))
-        {
-            CollectBoxes(scene, *site, session.Boxes);
-            CollectTrees(scene, *site, session, seen ? seen->At : session.Camera.Get().Position);
-            CollectHeads(scene, session.Whom, session.Camera.Get().Position, session.Heads);
-            const auto* valley = GuestCrowd::ValleyFrame(scene);
-            (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& ground)
-                                                 {
-                Follow::Around around;
-                around.Ground = [&](const glm::vec2 at) -> std::optional<f32>
-                {
-                    const auto raw = ground(at);
-                    return raw && valley ? std::optional(*raw + std::max(ValleyVisuals::SurfaceRise(*valley, at, *raw), 0.0f)) : raw;
-                };
-                around.Boxes = { session.Boxes.GetData(), static_cast<sizet>(session.Boxes.Num()) };
-                around.Trees = { session.Trees.GetData(), static_cast<sizet>(session.Trees.Num()) };
-                around.Heads = { session.Heads.GetData(), static_cast<sizet>(session.Heads.Num()) };
-                (void)session.Camera.Step(seconds, seen, hands, around);
-                stepped = true; });
-        }
-        if (!stepped)
-            (void)session.Camera.Step(seconds, seen, hands, {});
-
         session.Going = std::min(session.Going + seconds, session.GoesFor);
         const f32 share = glm::smoothstep(0.0f, 1.0f, session.Going / session.GoesFor);
-        if (!Draw(scene, Between(session.From, session.Camera.Get(), share)))
+        Pose shown;
+        WithAround(scene, session, seen ? seen->At : session.Camera.Get().Position, [&](const Follow::Around& around)
+                   {
+            shown = session.Camera.Step(seconds, seen, hands, around);
+            if (share < 1.0f)
+            {
+                shown = Between(session.From, shown, share);
+                shown.Position = Follow::ClearOf(shown.Position, around);
+            } });
+        if (!Draw(scene, shown))
         {
             OLO_ERROR("[Kestrel] The view that follows somebody cannot be drawn");
             Stop(scene);

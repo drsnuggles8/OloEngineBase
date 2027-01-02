@@ -212,10 +212,12 @@ namespace Kestrel::Tests
             heads.push_back({ stands.x, *ground(stands), stands.y });
         }
         const std::array<Follow::Box, 1> houses{ { { { -11.0f, *ground({ -11.0f, 150.0f }) + 3.0f, 150.0f }, { 4.0f, 5.0f, 6.0f }, 0.4f } } };
-        for (const f32 turned : { 0.0f, 1.5f, 3.0f })
+        for (const f32 turned : { 0.0f, 1.5f, 3.0f, -1.0f })
         {
             for (const f32 faster : { 1.0f, 8.0f })
             {
+                // Once round through their eyes and back: the view changes every two seconds.
+                const bool changes = turned < 0.0f;
                 SCOPED_TRACE(std::format("turned {}, {} times as fast", turned, faster));
                 Rig rig;
                 const auto there = [&](const f32 seconds)
@@ -228,17 +230,20 @@ namespace Kestrel::Tests
                 for (u32 i = 1; i < 60 * 30 && there(static_cast<f32>(i) * kFrame).At.z < 330.0f; ++i)
                 {
                     const Subject now = there(static_cast<f32>(i) * kFrame);
-                    const auto pose = rig.Step(kFrame, &now, { { i == 1 ? turned : 0.0f, 0.0f }, 0.0f }, { ground, houses, trees, heads });
+                    if (changes && i % 120 == 0)
+                        rig.Show(i % 240 == 0 ? View::Behind : View::Eyes);
+                    const auto pose = rig.Step(kFrame, &now, { { i == 1 && !changes ? turned : 0.0f, 0.0f }, 0.0f }, { ground, houses, trees, heads });
                     const glm::vec3 eye = pose.Position;
-                    ASSERT_GT(eye.y, *ground({ eye.x, eye.z }) + 0.5f) << i;
+                    ASSERT_GT(eye.y, *ground({ eye.x, eye.z }) + 0.49f) << i;
                     for (const auto& tree : trees)
                     {
                         const f32 up = (eye.y - tree.Foot.y) / tree.Height;
                         const f32 crown = up > 0.0f && up < 1.0f ? tree.Radius * (1.0f - up) : 0.0f;
                         ASSERT_GT(glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(tree.Foot.x, tree.Foot.z)), crown) << i;
                     }
+                    // Their own way through the crowd is as close as they go.
                     for (const auto& feet : heads)
-                        ASSERT_FALSE(glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(feet.x, feet.z)) < 0.35f && eye.y > feet.y && eye.y < feet.y + 1.9f) << i;
+                        ASSERT_FALSE(!changes && glm::distance(glm::vec2(eye.x, eye.z), glm::vec2(feet.x, feet.z)) < 0.35f && eye.y > feet.y && eye.y < feet.y + 1.9f) << i;
                     const glm::vec3 from = eye - houses[0].Centre;
                     const f32 c = std::cos(houses[0].Heading), s = std::sin(houses[0].Heading);
                     ASSERT_FALSE(std::abs(c * from.x - s * from.z) < 4.0f && std::abs(from.y) < 5.0f && std::abs(s * from.x + c * from.z) < 6.0f) << i;
@@ -292,6 +297,61 @@ namespace Kestrel::Tests
         for (u32 i = 0; i < 120; ++i)
             (void)rig.Step(kFrame, &at, {}, OnTheSlope());
         EXPECT_LT(glm::distance(rig.Get().Position, at.At), 2.0f) << "and through their eyes again";
+    }
+
+    // Up to a wall, out of a door, over a bank under a roof, and straight from one place to another.
+    TEST(KestrelFollowRig, WhateverIsShownIsInNoHouse)
+    {
+        const auto level = [](glm::vec2) -> std::optional<f32>
+        { return 0.0f; };
+        const auto isIn = [](const Follow::Box& box, const glm::vec3& at)
+        { return glm::all(glm::lessThan(glm::abs(at - box.Centre), box.Half)); };
+        const std::array<Follow::Box, 1> house{ { { { 0.0f, 5.5f, 0.0f }, { 4.9f, 5.5f, 4.6f }, 0.0f } } };
+        const Around village{ level, house, {}, {} };
+        for (const View view : { View::Behind, View::Eyes })
+        {
+            SCOPED_TRACE(view == View::Eyes ? "eyes" : "behind");
+            // Walks up to it and stands a hand's breadth before it.
+            const auto walks = [](const f32 seconds)
+            {
+                Subject subject;
+                subject.At = { 0.0f, 0.0f, std::min(-12.0f + 1.4f * seconds, -4.7f) };
+                return subject;
+            };
+            Rig rig;
+            rig.Begin(walks(0.0f));
+            rig.Show(view);
+            for (u32 i = 1; i < 600; ++i)
+            {
+                const Subject now = walks(static_cast<f32>(i) * kFrame);
+                ASSERT_FALSE(isIn(house[0], rig.Step(kFrame, &now, {}, village).Position)) << i;
+            }
+            // Stands in the door and looks out.
+            Subject leaves;
+            leaves.At = { 4.5f, 0.6f, 2.19f };
+            leaves.Looks = { 1.0f, 0.0f, 0.0f };
+            rig.Begin(leaves);
+            rig.Show(view);
+            for (u32 i = 0; i < 300; ++i)
+                ASSERT_FALSE(isIn(house[0], rig.Step(kFrame, &leaves, {}, village).Position)) << i;
+        }
+        // Raised over a bank it would be under a roof.
+        const std::array<Follow::Box, 1> roof{ { { { 0.0f, 6.0f, -5.8f }, { 1.0f, 2.0f, 1.0f }, 0.0f } } };
+        const Around bank{ [](const glm::vec2 at) -> std::optional<f32>
+                           { return at.y < -4.8f ? 4.0f : 0.0f; },
+                           roof,
+                           {},
+                           {} };
+        const Subject stands;
+        Rig rig;
+        rig.Begin(stands);
+        for (u32 i = 0; i < 300; ++i)
+            ASSERT_FALSE(isIn(roof[0], rig.Step(kFrame, &stands, {}, bank).Position)) << i;
+        // From one clear place to another with the house between.
+        const Follow::Pose from{ { -20.0f, 3.0f, 0.0f }, 0.0f, 0.0f }, to{ { 20.0f, 3.0f, 0.0f }, 0.0f, 0.0f };
+        ASSERT_TRUE(isIn(house[0], Between(from, to, 0.5f).Position)) << "control";
+        for (i32 i = 0; i <= 100; ++i)
+            ASSERT_FALSE(isIn(house[0], Follow::ClearOf(Between(from, to, 0.01f * static_cast<f32>(i)).Position, village))) << i;
     }
 
     TEST(KestrelFollowRig, AWallRightBehindThemAndAWireLowOverTheSnow)
@@ -435,6 +495,9 @@ namespace Kestrel::Tests
                 const bool away = !member;
                 cameOut |= inside && !away;
                 inside |= away && guest && guest->Act == Guests::Activity::Resting;
+                ExpectClear(scene, Shown(scene).Position, std::format("guest {} frame {}", chosen->Id, i));
+                if (::testing::Test::HasFailure())
+                    return;
                 if (away || i < 120)
                     continue;
                 const auto* ride = RideOf(scene, *chosen);
@@ -662,6 +725,17 @@ namespace Kestrel::Tests
         EXPECT_EQ(FC::Followed(scene).What, FC::Kind::Nobody);
         EXPECT_LT(glm::distance(Shown(scene).Position, shown.Position), 0.5f);
         EXPECT_FALSE(FC::Start(scene, *guest)) << "picture mode has the camera";
+        mode.Leave();
+        // Also from the way back to the player's camera.
+        ASSERT_NO_FATAL_FAILURE(follow());
+        FC::Stop(scene);
+        for (u32 i = 0; i < 6; ++i)
+            resort.Frame();
+        ASSERT_NE(scene.GetPresentationOverride(), nullptr) << "control: on the way back";
+        const glm::vec3 between = Shown(scene).Position;
+        ASSERT_GT(glm::distance(between, GameEye(scene)), 2.0f) << "control";
+        ASSERT_TRUE(mode.Enter(scene, { root / "Pictures", root / "PictureMode.json" }));
+        EXPECT_LT(glm::distance(Shown(scene).Position, between), 0.5f);
         mode.Leave();
         for (u32 i = 0; i < 5; ++i)
             resort.Frame();

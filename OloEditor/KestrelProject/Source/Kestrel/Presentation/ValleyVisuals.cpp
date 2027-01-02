@@ -1327,6 +1327,7 @@ namespace Kestrel::ValleyVisuals
             if (!Project::HasAssetManager())
                 return;
             const auto& models = world.Covers[kVillageCover].Snow ? kModels : kBareModels;
+            world.ChurchFloor = FloorOf(Arrival::Places::kChurch, { 5.3f, 11.0f }, ground);
             const auto place = [&](const Arrival::Places::House& house, sizet model, glm::vec2 corner)
             {
                 const auto source = AssetManager::GetAsset<MeshSource>(AssetHandle(models[model].Asset));
@@ -2028,7 +2029,9 @@ namespace Kestrel::ValleyVisuals
     TArray<HouseWalls> WallsOfHouses(const World& world)
     {
         constexpr f32 kEaves = 0.8f; // the roof reaches out over the walls
-        constexpr f32 kTall = 11.0f;
+        // The tallest, the inn: its ridge at 12.35 m, a chimney 1.3 m over the roof beside it, and snow on both.
+        constexpr f32 kTall = 14.5f;
+        constexpr glm::vec2 kInnEaves{ 0.95f, 1.4f };
         TArray<HouseWalls> walls;
         if (!world.Valley)
             return walls;
@@ -2039,14 +2042,15 @@ namespace Kestrel::ValleyVisuals
             const f32 yaw = static_cast<f32>(house.Yaw) * 0.001f;
             const glm::vec2 at = Metres(house.At);
             const glm::vec3 middle = glm::vec3(at.x, world.Doors[i].Threshold.y - plan.Sill + 0.5f * kTall, at.y) + Heading(yaw) * plan.Back;
-            walls.Add({ middle, { plan.Half.x + kEaves, 0.5f * kTall, plan.Half.y + kEaves }, yaw });
+            const glm::vec2 eaves = PlanOf(static_cast<sizet>(i)) == kHousePlans.size() - 1 ? kInnEaves : glm::vec2(kEaves);
+            walls.Add({ middle, { plan.Half.x + eaves.x, 0.5f * kTall, plan.Half.y + eaves.y }, yaw });
         }
         if (!walls.IsEmpty())
         {
-            // The church stands by the first houses; its foot is not kept, and its tower is taller than any wrong guess.
-            constexpr f32 kTower = 30.0f;
+            // Its spire ends at 28.4 m, with a ball and a cross on it.
+            constexpr f32 kTower = 32.0f;
             const glm::vec2 at = Metres(Arrival::Places::kChurch.At);
-            walls.Add({ { at.x, walls[0].Middle.y, at.y }, { 5.3f + kEaves, kTower, 11.0f + kEaves }, static_cast<f32>(Arrival::Places::kChurch.Yaw) * 0.001f });
+            walls.Add({ { at.x, world.ChurchFloor + 0.5f * kTower, at.y }, { 5.3f + kEaves, 0.5f * kTower, 11.0f + kEaves }, static_cast<f32>(Arrival::Places::kChurch.Yaw) * 0.001f });
         }
         return walls;
     }

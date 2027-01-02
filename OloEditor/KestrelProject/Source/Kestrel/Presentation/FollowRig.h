@@ -86,6 +86,10 @@ namespace Kestrel::Follow
     // From one to the other, the shorter way round.
     [[nodiscard]] Pose Between(const Pose& from, const Pose& to, f32 share);
 
+    // The place, or the next one above it that is over the ground and in no tree or building. Whatever is shown goes
+    // through this last: each other correction may end in something else.
+    [[nodiscard]] glm::vec3 ClearOf(glm::vec3 at, const Around& around);
+
     class Rig
     {
       public:
@@ -135,6 +139,8 @@ namespace Kestrel::Follow
         void KeepInPicture();
         [[nodiscard]] Pose FromBehind(f32 dt, const Around& around);
         [[nodiscard]] Pose FromTheEyes() const;
+        // Nothing is right before their face.
+        [[nodiscard]] bool EyesAreFree(const Around& around) const;
         // The steepest the camera must look down to see the place over the ground between.
         [[nodiscard]] f32 PitchOverGround(const glm::vec3& place, f32 yaw, f32 pitch, f32 distance, const Around& around) const;
         // How much of the way back from the place is free of trees and walls, metres.
@@ -164,5 +170,6 @@ namespace Kestrel::Follow
         f32 m_Lift = 0.0f;
         f32 m_AtEyes = 0.0f; // 0 from behind, 1 at their eyes
         bool m_TooFast = false;
+        f32 m_Shut = 0.0f; // seconds until their eyes, which a wall was before, are tried again
     };
 } // namespace Kestrel::Follow

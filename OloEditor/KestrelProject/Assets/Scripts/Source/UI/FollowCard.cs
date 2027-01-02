@@ -81,7 +81,10 @@ namespace Kestrel.UI
         public void Choose(FollowTarget target)
         {
             if (IsFollowing && !m_Chosen.Is(target))
+            {
                 IsFollowing = InternalCalls.Follow_Start(ref target);
+                m_Eyes = false; // it begins from behind, and C may come in the same frame
+            }
             m_Chosen = target;
             m_ReadAgo = ReadSeconds;
         }

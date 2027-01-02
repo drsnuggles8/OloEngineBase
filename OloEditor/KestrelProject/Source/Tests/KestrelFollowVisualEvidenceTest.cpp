@@ -230,10 +230,21 @@ namespace Kestrel::Tests
         ASSERT_TRUE(scene.SetPresentationOverride(look));
         draw(240);
         capture("Snowfall_0");
-        draw(1);
-        capture("Snowfall_1");
-        draw(60);
-        capture("Snowfall_2");
+        // The player looks round meanwhile.
+        for (const i32 picture : { 1, 2 })
+        {
+            const glm::quat before = scene.GetPresentationOverride()->Orientation;
+            SyntheticInput::SetMousePosition({ 960.0f, 540.0f });
+            draw(2);
+            SyntheticInput::SetMouseButton(Mouse::ButtonRight, true);
+            draw(2);
+            SyntheticInput::SetMousePosition({ 1'110.0f, 540.0f });
+            draw(8);
+            SyntheticInput::SetMouseButton(Mouse::ButtonRight, false);
+            draw(4);
+            EXPECT_LT(std::abs(glm::dot(scene.GetPresentationOverride()->Orientation, before)), 0.9995f) << "the view turned";
+            capture(std::format("Snowfall_{}", picture));
+        }
         FC::Stop(scene);
         draw(60);
         capture("Ended");

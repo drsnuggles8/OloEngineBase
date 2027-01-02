@@ -136,6 +136,7 @@ namespace Kestrel::ValleyVisuals
             f32 Steps = 0.0f;            // metres from the wall to the foot of its steps
         };
         OloEngine::TArray<Entrance> Doors;
+        f32 ChurchFloor = 0.0f; // the height its model stands at
         // A place to stand there: alone, or with one or two others who turn to each other (the same Group).
         struct Standing
         {

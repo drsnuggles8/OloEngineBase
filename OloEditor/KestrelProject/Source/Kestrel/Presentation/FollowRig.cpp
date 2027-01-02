@@ -48,7 +48,9 @@ namespace Kestrel::Follow
         // Of the way back from them, up to kWallRoom: a post they pass within reach does not shut the camera in.
         constexpr f32 kRoomGrows = 0.25f;
         constexpr f32 kTightest = 0.1f; // a wall right behind them: straight up, not back into it
-        constexpr f32 kEyesOverGround = 0.5f;
+        constexpr f32 kOverGround = 0.5f; // whatever is shown
+        constexpr f32 kBeforeTheFace = 0.9f; // somebody walks so far while the view changes
+        constexpr f32 kShutSeconds = 0.8f;
         constexpr f32 kOverHead = 2.6f;
         constexpr f32 kInDoorway = -0.3f;
         // Further than this a tree or a house does not fill the view, and the camera rises over it.
@@ -108,6 +110,31 @@ namespace Kestrel::Follow
     Pose Between(const Pose& from, const Pose& to, const f32 share)
     {
         return { glm::mix(from.Position, to.Position, share), from.Yaw + Turned(from.Yaw, to.Yaw) * share, glm::mix(from.Pitch, to.Pitch, share) };
+    }
+
+    glm::vec3 ClearOf(glm::vec3 at, const Around& around)
+    {
+        constexpr i32 kTimes = 8; // what is raised out of one thing may be in the next
+        for (i32 i = 0; i < kTimes; ++i)
+        {
+            f32 lowest = at.y;
+            if (const auto ground = around.Ground ? around.Ground({ at.x, at.z }) : std::nullopt; ground && std::isfinite(*ground))
+                lowest = std::max(lowest, *ground + kOverGround);
+            for (const Box& box : around.Boxes)
+            {
+                if (Inside(box, at, 0.0f))
+                    lowest = std::max(lowest, box.Centre.y + box.Half.y + kWallRoom);
+            }
+            for (const Cone& tree : around.Trees)
+            {
+                if (Inside(tree, at, 0.0f))
+                    lowest = std::max(lowest, tree.Foot.y + tree.Height + kWallRoom);
+            }
+            if (!(lowest > at.y))
+                break;
+            at.y = lowest;
+        }
+        return at;
     }
 
     void Rig::Begin(const Subject& subject)
@@ -312,6 +339,10 @@ namespace Kestrel::Follow
             pose.Position.y = *hard - 0.15f;
         }
 
+        const f32 clear = ClearOf(pose.Position, around).y;
+        m_Lift += clear - pose.Position.y;
+        pose.Position.y = clear;
+
         const glm::vec3 sight = aim - pose.Position;
         const f32 flat = glm::length(glm::vec2(sight.x, sight.z));
         pose.Yaw = yaw;
@@ -331,6 +362,16 @@ namespace Kestrel::Follow
         return pose;
     }
 
+    bool Rig::EyesAreFree(const Around& around) const
+    {
+        const Pose eyes = FromTheEyes();
+        const glm::vec3 next = eyes.Position + DirectionOf(m_FaceYaw, 0.0f) * kBeforeTheFace;
+        return std::ranges::none_of(around.Boxes, [&](const Box& box)
+                                    { return Inside(box, eyes.Position, 0.0f) || Inside(box, next, 0.0f); }) &&
+               std::ranges::none_of(around.Trees, [&](const Cone& tree)
+                                    { return Inside(tree, eyes.Position, 0.0f); });
+    }
+
     const Pose& Rig::Step(const f32 dt, const Subject* subject, const Hands& hands, const Around& around)
     {
         if (!std::isfinite(dt) || dt <= 0.0f)
@@ -339,7 +380,8 @@ namespace Kestrel::Follow
         Turn(dt, hands);
         m_TooFast = m_Speed > (m_TooFast ? kEyesAgain : kEyesUntil);
         const f32 change = dt / kChangeSeconds;
-        m_AtEyes = std::clamp(m_AtEyes + (m_View == View::Eyes && !m_TooFast && subject ? change : -change), 0.0f, 1.0f);
+        m_Shut = m_View == View::Eyes && !EyesAreFree(around) ? kShutSeconds : std::max(m_Shut - dt, 0.0f);
+        m_AtEyes = std::clamp(m_AtEyes + (m_View == View::Eyes && !m_TooFast && subject && m_Shut <= 0.0f ? change : -change), 0.0f, 1.0f);
 
         const Pose behind = FromBehind(dt, around);
         if (m_AtEyes <= 0.0f)
@@ -348,9 +390,14 @@ namespace Kestrel::Follow
         m_Pose = Between(behind, FromTheEyes(), share);
         // Over the head, not through it, which is a hand's breadth from where the eyes are.
         m_Pose.Position.y += 2.2f * std::sqrt(share * (1.0f - share));
-        // A bar may hang lower than somebody stands.
-        if (const auto ground = around.Ground ? around.Ground({ m_Pose.Position.x, m_Pose.Position.z }) : std::nullopt; ground && std::isfinite(*ground))
-            m_Pose.Position.y = std::max(m_Pose.Position.y, *ground + kEyesOverGround);
+        // A bar may hang lower than somebody stands. A wall before the face all of a sudden: from behind at once.
+        const glm::vec3 clear = ClearOf(m_Pose.Position, around);
+        if (clear.y > m_Pose.Position.y + 3.0f)
+        {
+            m_AtEyes = 0.0f;
+            return m_Pose = behind;
+        }
+        m_Pose.Position = clear;
         return m_Pose;
     }
 } // namespace Kestrel::Follow
