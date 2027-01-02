@@ -612,39 +612,90 @@ namespace Kestrel::Tests
         EXPECT_EQ(through(LB::WayToQueue(plan, from, to)), 0u);
     }
 
-    // Two huts with less than a metre between them: whoever comes from any side to any other goes round both.
+    // A hut with its middle there; nothing where the ground does not take it.
+    static void BuildHut(Scene& scene, glm::vec2 at, bool& built)
+    {
+        built = false;
+        auto command = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.y);
+        const auto quote = Construction::QuotePlacement(scene, command);
+        if (!quote.Verdict.Accepted)
+            return;
+        command.QuotedCost = quote.Cost;
+        command.Uses = quote.Required;
+        ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
+        built = true;
+    }
+
+    // The way of somebody who walks there, every quarter of a metre.
+    static std::vector<glm::vec2> Walked(const Scene& scene, ValleyVisuals::World& valley, glm::vec2 from, glm::vec2 to)
+    {
+        const auto packed = [](glm::vec2 at)
+        { return Arrival::Pack({ static_cast<i32>(at.x * 100.0f), static_cast<i32>(at.y * 100.0f) }); };
+        Guests::Guest walker;
+        walker.Act = Guests::Activity::Walking;
+        walker.About = Guests::Errand::Home;
+        walker.Where = packed(from);
+        walker.Destination = packed(to);
+        ValleyVisuals::LayWay(scene, valley, walker);
+        std::vector<glm::vec2> points;
+        if (const auto way = valley.Ways.find({ walker.Where, walker.Destination }); way != valley.Ways.end())
+        {
+            for (f32 along = 0.0f; along < way->second.Length(); along += 0.25f)
+            {
+                const glm::vec3 at = way->second.At(along).Position;
+                points.push_back({ at.x, at.z });
+            }
+        }
+        return points;
+    }
+
+    // Metres from the walls of the nearest building the player built; less than 0 in it.
+    static f32 FromWalls(const Scene& scene, glm::vec2 at)
+    {
+        f32 nearest = 100.0f;
+        for (const auto& record : Construction::Find(scene)->Records)
+        {
+            if (record.Kind != Construction::Kind::Building || !record.Present)
+                continue;
+            const glm::vec2 offset(at.x - record.Center.x, at.y - record.Center.z);
+            const f32 c = std::cos(record.TargetHeight), s = std::sin(record.TargetHeight);
+            const glm::vec2 local = glm::abs(glm::vec2(offset.x * c - offset.y * s, offset.x * s + offset.y * c)) - 0.5f * glm::vec2(record.Size.x, record.Size.z);
+            nearest = std::min(nearest, std::max(local.x, local.y));
+        }
+        return nearest;
+    }
+
+    static glm::vec2 Towards(f32 angle)
+    {
+        return { std::sin(angle), std::cos(angle) };
+    }
+
+    // Two huts with less than a metre between them: whoever comes from any side to any other goes round both. And whoever goes
+    // to a door, which is nearer to the wall than people pass it, goes round the house to get there.
     TEST(KestrelPeopleKeepClear, NobodyWalksThroughHousesThatStandCloseTogether)
     {
         OpeningResort resort(OfferedWinters(1).at(0), 1, 50'000'000);
         auto& scene = *resort.Valley;
         GuestCrowd::Present(scene, 0.01f, false);
-        const auto hut = ContentRef::FromId("kestrel.building.hut");
-        const auto place = [&](glm::vec2 at)
-        {
-            auto command = Construction::BuildingAt(hut, 0, at.x, at.y);
-            const auto quote = Construction::QuotePlacement(scene, command);
-            command.QuotedCost = quote.Cost;
-            command.Uses = quote.Required;
-            return std::pair{ command, quote.Verdict.Accepted };
-        };
         const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase);
         std::optional<glm::vec2> middle;
-        f32 apart = 0.0f;
+        glm::vec2 first(0.0f), size(0.0f);
         for (f32 out = 60.0f; out < 400.0f && !middle; out += 20.0f)
         {
             for (f32 angle = 0.0f; angle < 6.2f && !middle; angle += 0.5f)
             {
-                const glm::vec2 at = base + out * glm::vec2(std::sin(angle), std::cos(angle));
-                const auto [first, accepted] = place(at);
-                if (!accepted)
+                const glm::vec2 at = base + out * Towards(angle);
+                bool built = false;
+                ASSERT_NO_FATAL_FAILURE(BuildHut(scene, at, built));
+                if (!built)
                     continue;
-                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, first));
-                apart = Construction::Find(scene)->Records.Last().Size.x + 0.7f;
-                const auto [second, beside] = place(at + glm::vec2(apart, 0.0f));
-                if (!beside)
-                    continue;
-                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, second));
-                middle = at + glm::vec2(0.5f * apart, 0.0f);
+                const auto& hut = Construction::Find(scene)->Records.Last();
+                first = at;
+                size = { hut.Size.x, hut.Size.z };
+                const glm::vec2 apart(hut.Size.x + 0.7f, 0.0f);
+                ASSERT_NO_FATAL_FAILURE(BuildHut(scene, at + apart, built));
+                if (built)
+                    middle = at + 0.5f * apart;
             }
         }
         ASSERT_TRUE(middle) << "no ground takes two huts side by side";
@@ -654,37 +705,109 @@ namespace Kestrel::Tests
         u32 passed = 0;
         for (f32 angle = 0.0f; angle < 6.2f; angle += 0.26f)
         {
-            const glm::vec2 from = *middle + 25.0f * glm::vec2(std::sin(angle), std::cos(angle)), to = *middle - 25.0f * glm::vec2(std::sin(angle), std::cos(angle));
-            const auto packed = [](glm::vec2 at)
-            { return Arrival::Pack({ static_cast<i32>(at.x * 100.0f), static_cast<i32>(at.y * 100.0f) }); };
-            Guests::Guest walker;
-            walker.Act = Guests::Activity::Walking;
-            walker.About = Guests::Errand::Home;
-            walker.Where = packed(from);
-            walker.Destination = packed(to);
-            ValleyVisuals::LayWay(scene, valley, walker);
-            const auto way = valley.Ways.find({ walker.Where, walker.Destination });
-            ASSERT_NE(way, valley.Ways.end());
+            const glm::vec2 from = *middle + 25.0f * Towards(angle), to = *middle - 25.0f * Towards(angle);
+            const auto way = Walked(scene, valley, from, to);
+            ASSERT_FALSE(way.empty());
             f32 nearest = 100.0f;
-            for (f32 along = 0.0f; along < way->second.Length(); along += 0.25f)
+            for (const glm::vec2 at : way)
             {
-                const glm::vec3 at = way->second.At(along).Position;
-                for (const auto& record : Construction::Find(scene)->Records)
-                {
-                    if (record.Kind != Construction::Kind::Building || !record.Present)
-                        continue;
-                    const glm::vec2 offset(at.x - record.Center.x, at.z - record.Center.z);
-                    const f32 c = std::cos(record.TargetHeight), s = std::sin(record.TargetHeight);
-                    const glm::vec2 local = glm::abs(glm::vec2(offset.x * c - offset.y * s, offset.x * s + offset.y * c)) - 0.5f * glm::vec2(record.Size.x, record.Size.z);
-                    if (glm::distance(glm::vec2(at.x, at.z), from) > 3.0f && glm::distance(glm::vec2(at.x, at.z), to) > 3.0f)
-                        nearest = std::min(nearest, std::max(local.x, local.y));
-                }
+                if (glm::distance(at, from) > 3.0f && glm::distance(at, to) > 3.0f)
+                    nearest = std::min(nearest, FromWalls(scene, at));
             }
             // So far people walk beside the middle of their way.
             passed += nearest < 4.0f;
             EXPECT_GT(nearest, 1.9f) << "from " << glm::degrees(angle) << " degrees";
         }
         EXPECT_GT(passed, 10u) << "control: the huts are in the way";
+
+        // To the wall on every side but the one between the two.
+        for (const glm::vec2 door : { glm::vec2(0.0f, 1.0f), glm::vec2(0.0f, -1.0f), glm::vec2(-1.0f, 0.0f) })
+        {
+            const glm::vec2 before = first + door * (0.5f * size + 1.5f);
+            for (f32 angle = 0.0f; angle < 6.2f; angle += 0.26f)
+            {
+                for (const bool leaves : { false, true })
+                {
+                    const glm::vec2 away = *middle + 25.0f * Towards(angle);
+                    const auto way = leaves ? Walked(scene, valley, before, away) : Walked(scene, valley, away, before);
+                    ASSERT_FALSE(way.empty());
+                    f32 nearest = 100.0f;
+                    for (const glm::vec2 at : way)
+                        nearest = std::min(nearest, FromWalls(scene, at));
+                    EXPECT_GT(nearest, 0.5f) << (leaves ? "to " : "from ") << glm::degrees(angle) << " degrees, door " << door.x << ", " << door.y;
+                }
+            }
+        }
+    }
+
+    // The same beside the houses of the village: the way round two huts does not lead through a third house.
+    TEST(KestrelPeopleKeepClear, TheWayRoundTwoHousesLeadsThroughNoOther)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 1, 50'000'000);
+        auto& scene = *resort.Valley;
+        GuestCrowd::Present(scene, 0.01f, false);
+        std::vector<glm::vec2> pairs;
+        for (const auto& house : Arrival::Places::kHouses)
+        {
+            const glm::vec2 centre = 0.01f * glm::vec2(static_cast<f32>(house.At.X), static_cast<f32>(house.At.Z));
+            bool done = false;
+            for (f32 out = 10.0f; out < 20.0f && !done; out += 2.0f)
+            {
+                for (f32 angle = 0.0f; angle < 6.2f && !done; angle += 0.4f)
+                {
+                    const glm::vec2 at = centre + out * Towards(angle);
+                    bool built = false;
+                    ASSERT_NO_FATAL_FAILURE(BuildHut(scene, at, built));
+                    if (!built)
+                        continue;
+                    const glm::vec2 apart(Construction::Find(scene)->Records.Last().Size.x + 0.7f, 0.0f);
+                    for (const f32 side : { 1.0f, -1.0f })
+                    {
+                        if (done)
+                            continue;
+                        ASSERT_NO_FATAL_FAILURE(BuildHut(scene, at + side * apart, done));
+                        if (done)
+                            pairs.push_back(at + 0.5f * side * apart);
+                    }
+                }
+            }
+        }
+        ASSERT_GT(pairs.size(), 3u) << "control: huts stand beside the village's houses";
+        GuestCrowd::Present(scene, 0.01f, false);
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(scene, valley);
+        const auto things = Standing(scene);
+        u32 ways = 0;
+        f64 slowest = 0.0;
+        for (const glm::vec2 middle : pairs)
+        {
+            for (f32 angle = 0.0f; angle < 6.2f; angle += 0.26f)
+            {
+                const glm::vec2 from = middle + 30.0f * Towards(angle), to = middle - 30.0f * Towards(angle);
+                // Nobody sets off in a house.
+                if (std::ranges::any_of(things, [&](const Thing& thing)
+                                        { return glm::distance(thing.At, from) < 13.0f || glm::distance(thing.At, to) < 13.0f; }))
+                    continue;
+                const auto begins = std::chrono::steady_clock::now();
+                const auto way = Walked(scene, valley, from, to);
+                slowest = std::max(slowest, std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begins).count());
+                ASSERT_FALSE(way.empty());
+                ++ways;
+                std::map<std::string, u32> through;
+                for (const glm::vec2 at : way)
+                {
+                    for (const Thing& thing : things)
+                    {
+                        if (thing.Has(at))
+                            ++through[thing.Name];
+                    }
+                }
+                for (const auto& [name, count] : through)
+                    ADD_FAILURE() << "through " << name << " for " << 0.25f * static_cast<f32>(count) << " m, from " << from.x << ", " << from.y << " to " << to.x << ", " << to.y;
+            }
+        }
+        std::cout << "[VillageWays] " << ways << " ways past " << pairs.size() << " pairs of huts, the slowest laid in " << slowest << " ms\n";
+        EXPECT_GT(ways, 20u) << "control";
     }
 
     // A restaurant built where people queue already: they stand beside it from the next picture on.
