@@ -1,0 +1,30 @@
+Scene: Wi~dFuzz
+Version: 3
+Entit(ies:
+  - Enztity:cene: WindFuzz
+Version: 2
+Entities:
+  - Ey: 1236
+    Tilet:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile/////////////////Com{ponent:////tUeneComponent:
+    AnimalPathComponent:
+  - Entitty 12sneiodEndDistanceiptComponent:
+      ÿdesComponenti/////////////tUent:
+    PlayerRigComponent:
+  - Entity: 1236
+    Tile/////////////////Com{ponent:////tUent:
+    PlayerRigComponent:
+  - Entity: 2472
+    Til£Ð///////: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 1236
+ 
+    SkeletonComponent:
+    ‡‡§‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ies:
+  - ent:////tUeneComponent:
+    AnimalPathComponent:
+  - Entitty 12sneiodEndDistanc

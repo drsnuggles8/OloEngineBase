@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 3
+Entities:
+  - tity: 1236
+    TerrainComponent:
+      Enent:
+      En   Layers:
+        
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      LvasComponent:
+    MorphTargetComponent:
+  - Ene

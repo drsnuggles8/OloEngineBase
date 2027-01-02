@@ -1,0 +1,36 @@
+Scene: WindFuzz
+Version: 3
+Entit(ies:
+  - Enztity:cene: WindFuzz
+Version: 2
+Entities:
+  - Ey: 1236
+    TilemapComponentnt:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPathÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    PerceptionComponent:
+  - Entity: 1236
+    TilemapComponent:
+     ty lPatÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿhComponent:
+  - Entity:Entity: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPathÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    PerceptionComponent:
+  - Entity: 1236
+    TilemapComponent:
+     ty lPatÿÿÿÿÿÿÿÿÿÿÿÿÿ  - ThComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    AnimalPathÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   AnimalPathComponent:
+  - Entity: 1236
+    TilemapComponent://///////leComponent:
+    PerceptionComponent:
+  - Entity: 1236
+    TilemapComponent:
+     ty lPatÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿntity: 1236
+    TilemapComponent://////

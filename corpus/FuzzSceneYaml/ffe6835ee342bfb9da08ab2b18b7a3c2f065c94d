@@ -1,0 +1,41 @@
+Scene: WindFuzz
+Version: 3
+Entit(ies:
+  - Enztity:cene: WindFuzz
+Version: 2
+Entities:
+  - Ey: 1236
+    TilemapComponent:/ÿÿÿÿÿÿÿÿÿÿÿ2agdoi/////////////tUent:
+    Plaities:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ies:
+  - EntityCs:
+  - Ey: 1236
+    TilemapComponen:
+    AnimalPathComponent:
+  - Entity: 1236
+    TilemapCom{ponent:////tUent:
+    SpotLightComponent:
+  - Entity: 2472
+    Tile/////////////////////////leComponent:
+    AnimathCompoICanvasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - ityÿÿÿÿÿÿÿÿÿÿÿ:
+  - Ey: 1236
+    TilemapComponen:
+    AnimalPa‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡~‡‡‡vasComponent:
+    ‡‡‡‡‡‡‡‡‡‡‡  ‡‡ities:
+  - Entity: 2280
+ 
+    UICanvasComponent:
+    õÿÿÿ‡‡‡‡‡‡‡‡‡‡‡s:
+  - Entity: 1236
+ 
+    UICanvasComponent:
+    ‡‡ities:
+  - Entity: 1236
+ 
+    UICanvasCoompnent:
+    ‡‡‡‡‡‡‡‡‡‡‡ 
