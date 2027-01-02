@@ -236,6 +236,7 @@ namespace Kestrel::GuestCrowd
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
         u64 LiftsKey = ~0ull;
+        u64 LinksKey = 0; // of the lifts and the places they join, when LiftsKey was set
         u64 SeatsAt = ~0ull; // the tick RecallSeats last ran at
     };
 
@@ -412,6 +413,8 @@ namespace Kestrel::GuestCrowd
 
     // The sample the current crowd members were built from, until the next Present.
     [[nodiscard]] const LiftVisuals::World* LiftFrame(const OloEngine::Scene& scene);
+    // The valley road, the coach stop and the village, likewise.
+    [[nodiscard]] const ValleyVisuals::World* ValleyFrame(const OloEngine::Scene& scene);
     // The built pistes' marks as the last Present left them (#2206).
     [[nodiscard]] const PisteMarks::World* MarkFrame(const OloEngine::Scene& scene);
     // The coaches as the last Present drew them.

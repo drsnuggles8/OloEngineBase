@@ -2778,8 +2778,14 @@ namespace Kestrel::GuestCrowd
         }
         liftsKey = Mix(liftsKey ^ groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
 
+        // What was built changes much that is worked out once. In the game no picture does all of it: first the ground, then
+        // picture by picture the queues (LiftVisuals::World::Laying), then who stands where beside them, then the classes.
+        bool busy = false;
+        const auto later = [&]
+        { return world.Cableways.Gradual && (busy || world.Cableways.Laying); };
         if (revision != world.NetworkRevision || groundKey != world.GroundKey)
         {
+            busy = true;
             world.NetworkRevision = revision;
             world.GroundKey = groundKey;
             world.Runs.clear();
@@ -2889,13 +2895,30 @@ namespace Kestrel::GuestCrowd
             }
             world.LiftsKey = ~liftsKey; // the stations may have moved
         }
+        bool placesDue = liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint;
+        u64 linksKey = world.LinksKey;
+        if (placesDue)
+        {
+            // By the lifts and where they begin and end: with others than before nothing can wait.
+            linksKey = Mix(world.Nodes.size() ^ fingerprint);
+            for (const auto& [id, at] : world.Nodes)
+                linksKey += Mix(id ^ Mix((static_cast<u64>(std::bit_cast<u32>(at.x)) << 32) | std::bit_cast<u32>(at.z)));
+            for (const Lifts::Lift& lift : lifts ? std::span(lifts->Operated.GetData(), static_cast<sizet>(lifts->Operated.Num())) : std::span<const Lifts::Lift>{})
+            {
+                const auto record = world.Cableways.Records.find(lift.Id);
+                linksKey = Mix(linksKey ^ lift.Id ^ Mix(lift.LengthMetres ^ Mix(record == world.Cableways.Records.end() ? 0 : record->second)));
+            }
+            placesDue = !later() || linksKey != world.LinksKey;
+        }
         const auto* visitors = Guests::Find(scene);
         const sizet room = std::bit_ceil(std::max<sizet>(4 * (visitors ? static_cast<sizet>(visitors->Present.Num()) : 0), 1'024));
-        if (room > world.Standing.size() || liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
+        if (room > world.Standing.size() || placesDue)
             world.Standing.assign(std::max(room, world.Standing.size()), {});
 
-        if (liftsKey != world.LiftsKey || fingerprint != world.ContentFingerprint)
+        if (placesDue)
         {
+            busy = true;
+            world.LinksKey = linksKey;
             world.LiftsKey = liftsKey;
             world.ContentFingerprint = fingerprint;
             world.Lifts.clear();
@@ -3084,7 +3107,9 @@ namespace Kestrel::GuestCrowd
             world.SeatsAt = clock->State.Now;
         }
 
-        const u64 classKey = Mix(groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
+        u64 classKey = Mix(groundKey ^ Mix(world.KeepOutKey ^ Mix(world.Cableways.QueueKey)));
+        if (world.ClassKey != ~0ull && later())
+            classKey = world.ClassKey;
         if (classKey != world.ClassKey)
         {
             world.ClassKey = classKey;
@@ -4071,6 +4096,8 @@ namespace Kestrel::GuestCrowd
         // caller passes a negative value (the frame hook, which the render
         // throttle skips), capped so a hitch does not fling the crowd ahead.
         const auto wall = std::chrono::steady_clock::now();
+        // Only in the game: whoever steps the time itself sees the whole of what it built in the next picture.
+        state.World.Cableways.Gradual = realSeconds < 0.0f;
         if (realSeconds < 0.0f)
         {
             const f64 measured = state.LastWall.time_since_epoch().count() == 0 ? 0.0 : std::chrono::duration<f64>(wall - state.LastWall).count();
@@ -4207,6 +4234,12 @@ namespace Kestrel::GuestCrowd
         if (roots.begin() == roots.end())
             return nullptr;
         return &roots.get<CrowdState>(*roots.begin()).World.Cableways;
+    }
+
+    const ValleyVisuals::World* ValleyFrame(const Scene& scene)
+    {
+        const auto roots = scene.GetAllEntitiesWith<CrowdState>();
+        return roots.begin() == roots.end() ? nullptr : &roots.get<CrowdState>(*roots.begin()).World.Valley;
     }
 
     const Guests::Guest* GuestShown(const Scene& scene, u64 id)

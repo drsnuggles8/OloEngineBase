@@ -166,6 +166,13 @@ namespace Kestrel::LiftBoarding
     // The first `most` of those places as ground that others keep off.
     void AddNearby(const Valley& plan, glm::vec2 origin, glm::vec2 forward, u32 most, OloEngine::TArray<KeepOut>& out);
 
+    // What the answers of the two go by, as a number: where it is the same, so is what they lay. Of `plan` as it is before
+    // the call, and of what there is near enough to be in the way.
+    [[nodiscard]] u64 FitKey(const Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut, std::span<const KeepOut> better = {}, f32 room = kQueueRoom);
+    [[nodiscard]] u64 WaitKey(const Valley& plan, glm::vec2 origin, glm::vec2 forward, std::span<const KeepOut> keepOut);
+    // Gives `plan` the queue that was laid for `laid`: all that FitQueue, WaitNearby and KeepHouses set.
+    void TakeQueue(Valley& plan, const Valley& laid);
+
     // `area` as ground that nobody stands on, like a road.
     [[nodiscard]] KeepOut Solid(const Area& area);
 

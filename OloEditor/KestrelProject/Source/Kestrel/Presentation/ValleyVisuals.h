@@ -108,7 +108,13 @@ namespace Kestrel::ValleyVisuals
     {
         // Null outside the start valley: then there is nothing to show.
         const Arrival::Valley* Valley = nullptr;
-        u64 GroundKey = ~0ull;
+        u64 GroundKey = ~0ull; // of the ground the road and the village are laid on: GroundRead
+        u64 GroundSeen = ~0ull; // of all the mountain's, when that was last looked at
+        // The squares of the mountain, kGroundSquare metres wide, whose height was read for them.
+        static constexpr i32 kGroundSquares = 625;
+        static constexpr f32 kGroundSquare = 16.0f;
+        OloEngine::TArray<u8> GroundRead;
+        u32 TimesLaid = 0; // how often the road was laid
 
         Track Road;                     // its middle, from the valley's lower edge upwards
         f32 StopAlong = 0;              // where the coaches' part of it ends

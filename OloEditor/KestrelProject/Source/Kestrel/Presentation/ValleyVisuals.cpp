@@ -625,28 +625,40 @@ namespace Kestrel::ValleyVisuals
             world.RoadColumns = static_cast<i32>((rmax.x - rmin.x) / kRoadCell) + 1;
             const i32 rows = static_cast<i32>((rmax.y - rmin.y) / kRoadCell) + 1;
             world.RoadCells.Reset();
-            for (i32 row = 0; row < rows; ++row)
+            world.RoadCells.SetNum(rows * world.RoadColumns);
+            const f32 reach = kRoadReach + kRoadCell * 0.7072f; // from a square's middle to its corners
+            // Calls fn(cell, its middle) for the squares around what lies between `low` and `high`.
+            const auto around = [&](glm::vec2 low, glm::vec2 high, f32 by, const auto& fn)
             {
-                for (i32 column = 0; column < world.RoadColumns; ++column)
+                const glm::ivec2 first = glm::max(glm::ivec2(glm::floor((low - by - rmin) / kRoadCell)), glm::ivec2(0));
+                const glm::ivec2 last = glm::min(glm::ivec2(glm::floor((high + by - rmin) / kRoadCell)), glm::ivec2(world.RoadColumns - 1, rows - 1));
+                for (i32 row = first.y; row <= last.y; ++row)
                 {
-                    const glm::vec2 centre = rmin + (glm::vec2(column, row) + 0.5f) * kRoadCell;
-                    const f32 reach = kRoadReach + kRoadCell * 0.7072f; // from its middle to its corners
-                    World::RoadCell cell;
-                    for (i32 i = 1; i < world.Road.Points.Num(); ++i)
-                    {
-                        const glm::vec3 &from = world.Road.Points[i - 1], &to = world.Road.Points[i];
-                        if (!LiftBoarding::KeepOut{ { from.x, from.z }, { to.x, to.z }, std::max(kHalfRoad, kHalfTrack) }.Contains(centre, reach))
-                            continue;
-                        if (!cell.Reached)
-                            cell.First = i;
-                        cell.Last = i + 1;
-                        cell.Reached = true;
-                    }
-                    const glm::vec3& yard = world.Road.Points.Last();
-                    cell.Reached = cell.Reached || glm::distance(centre, circle) < kCircleLevel + reach || glm::distance(centre, { yard.x, yard.z }) < 9.0f + reach;
-                    world.RoadCells.Add(cell);
+                    for (i32 column = first.x; column <= last.x; ++column)
+                        fn(world.RoadCells[row * world.RoadColumns + column], rmin + (glm::vec2(column, row) + 0.5f) * kRoadCell);
                 }
+            };
+            for (i32 i = 1; i < world.Road.Points.Num(); ++i)
+            {
+                const glm::vec3 &from = world.Road.Points[i - 1], &to = world.Road.Points[i];
+                const LiftBoarding::KeepOut stretch{ { from.x, from.z }, { to.x, to.z }, std::max(kHalfRoad, kHalfTrack) };
+                around(glm::min(stretch.A, stretch.B), glm::max(stretch.A, stretch.B), stretch.HalfWidth + reach, [&](World::RoadCell& cell, glm::vec2 centre)
+                       {
+                    if (!stretch.Contains(centre, reach))
+                        return;
+                    if (!cell.Reached)
+                        cell.First = i;
+                    cell.Last = i + 1;
+                    cell.Reached = true; });
             }
+            const glm::vec3& yard = world.Road.Points.Last();
+            const auto disc = [&](glm::vec2 middle, f32 radius)
+            {
+                around(middle, middle, radius + reach, [&](World::RoadCell& cell, glm::vec2 centre)
+                       { cell.Reached = cell.Reached || glm::distance(centre, middle) < radius + reach; });
+            };
+            disc(circle, kCircleLevel);
+            disc({ yard.x, yard.z }, 9.0f);
 
             // In on the right, round to the left, out on the right.
             const auto approach = world.Road.At(std::max(world.StopAlong - kTurnFrom, 0.0f));
@@ -2641,8 +2653,14 @@ namespace Kestrel::ValleyVisuals
 
     namespace
     {
-        // Runs `body` with the ground's heights as they are drawn, under one read of the parcel.
-        bool OnGround(const Scene& scene, const std::function<void(const GroundAt&)>& body)
+        // The square of World::GroundRead a place is in, along one axis.
+        [[nodiscard]] i32 GroundSquareOf(f32 metres)
+        {
+            return std::clamp(static_cast<i32>((metres + 5'000.0f) / World::kGroundSquare), 0, World::kGroundSquares - 1);
+        }
+
+        // Runs `body` with the ground's heights as they are drawn, under one read of the parcel, and notes where it reads.
+        bool OnGround(const Scene& scene, World& world, const std::function<void(const GroundAt&)>& body)
         {
             const auto* site = Construction::Find(scene);
             if (!site)
@@ -2653,10 +2671,28 @@ namespace Kestrel::ValleyVisuals
                 body([&](glm::vec2 point)
                      {
                     // The road ends at the parcel's edge: its banks reach over it.
-                    known = height(glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f))).value_or(known);
+                    point = glm::clamp(point, glm::vec2(-4'999.0f), glm::vec2(4'999.0f));
+                    world.GroundRead[GroundSquareOf(point.y) * World::kGroundSquares + GroundSquareOf(point.x)] = 1;
+                    known = height(point).value_or(known);
                     return known; });
             };
             return Construction::WithDrawnHeights(scene, *site, read).Accepted;
+        }
+
+        // Of the ground that was read. Most of what is built moves some far from here.
+        u64 KeyOfGround(const Scene& scene, const KestrelConstructionComponent& site, const World& world)
+        {
+            return Construction::ReadHeightFingerprintWhere(scene, site, [&](glm::vec2 low, glm::vec2 high)
+                                                            {
+                for (i32 row = GroundSquareOf(low.y); row <= GroundSquareOf(high.y); ++row)
+                {
+                    for (i32 column = GroundSquareOf(low.x); column <= GroundSquareOf(high.x); ++column)
+                    {
+                        if (world.GroundRead[row * World::kGroundSquares + column])
+                            return true;
+                    }
+                }
+                return false; });
         }
     } // namespace
 
@@ -2666,10 +2702,11 @@ namespace Kestrel::ValleyVisuals
         world.Valley = Arrival::Of(site);
         if (!world.Valley)
         {
-            world.GroundKey = ~0ull;
+            world.GroundKey = world.GroundSeen = ~0ull;
             return;
         }
-        const u64 key = Construction::ReadHeightFingerprint(scene, *site);
+        const u64 seen = Construction::ReadHeightFingerprint(scene, *site);
+        const bool same = world.GroundKey != ~0ull && (seen == world.GroundSeen || KeyOfGround(scene, *site, world) == world.GroundKey);
         // What the player built by the coach stop takes places there.
         const auto clearSpots = [&]
         {
@@ -2688,12 +2725,23 @@ namespace Kestrel::ValleyVisuals
                 spot.Free = std::ranges::none_of(nearby, [&](const LiftBoarding::Area& one)
                                                  { return !one.Contains(middle) && one.Crosses(middle, { spot.At.x, spot.At.z }, 0.8f); });
         };
-        if (key == world.GroundKey || !OnGround(scene, [&](const GroundAt& ground)
-                                                { LayRoad(world, ground); }))
+        if (same)
+        {
+            world.GroundSeen = seen;
             return clearSpots();
+        }
+        world.GroundRead.Init(0, World::kGroundSquares * World::kGroundSquares);
+        if (!OnGround(scene, world, [&](const GroundAt& ground)
+                      { LayRoad(world, ground); }))
+        {
+            world.GroundKey = ~0ull;
+            return clearSpots();
+        }
+        ++world.TimesLaid;
         world.SpotsKey = ~0ull;
         clearSpots();
-        world.GroundKey = key;
+        world.GroundSeen = seen;
+        world.GroundKey = KeyOfGround(scene, *site, world);
         world.Built = false;
         world.Ways.clear();
         world.Points.clear();
@@ -2721,13 +2769,16 @@ namespace Kestrel::ValleyVisuals
         if (world.Built)
             return;
         Clear(scene, world);
-        world.Built = OnGround(scene, [&](const GroundAt& ground)
+        world.Built = OnGround(scene, world, [&](const GroundAt& ground)
                                {
             BuildRoad(scene, world, ground);
             BuildGallery(scene, world, ground);
             BuildStop(scene, world, ground);
             BuildMovers(scene, world);
             BuildVillage(scene, world, ground); });
+        // The houses stand on more ground than the road: what moves there counts from now on.
+        if (const auto* site = Construction::Find(scene))
+            world.GroundKey = KeyOfGround(scene, *site, world);
     }
 
     namespace

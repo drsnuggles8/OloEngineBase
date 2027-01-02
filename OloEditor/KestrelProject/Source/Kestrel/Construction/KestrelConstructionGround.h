@@ -274,6 +274,11 @@ namespace Kestrel::Construction
     // the present grades; 0 without a height field.
     [[nodiscard]] u64 ReadHeightFingerprint(const OloEngine::Scene& scene, const KestrelConstructionComponent& site);
 
+    // The same of a part of the ground only: of what was moved there, where `reads(low, high)` says of a rectangle of world
+    // XZ whether any of it belongs to that part. Hashes every such change again: ask when ReadHeightFingerprint is another.
+    [[nodiscard]] u64 ReadHeightFingerprintWhere(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
+                                                 const std::function<bool(glm::vec2, glm::vec2)>& reads);
+
     // The parcel ground's gradient in percent (100 x rise over run) for each cell of
     // its height field, present grades applied, row-major, row 0 along the terrain's local z = 0
     // edge. `cells` is the side of the square grid (the height field's resolution

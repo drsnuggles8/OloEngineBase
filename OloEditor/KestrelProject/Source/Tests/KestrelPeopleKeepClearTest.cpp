@@ -1100,6 +1100,116 @@ namespace Kestrel::Tests
         EXPECT_GT(with, 2u) << "control";
     }
 
+    // A click must not hold the picture up: in the game what was built is worked into the crowd over some pictures, and only
+    // where it is. Counted in pieces of work, which are the same on every machine.
+    TEST(KestrelPeopleKeepClear, WhatWasBuiltIsWorkedInPictureByPicture)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 2, 50'000'000);
+        resort.AdvanceToFirstOpenDay();
+        resort.AdvanceTo(resort.Day * kSecondsPerDay + 9 * 3'600 + 1'800);
+        Scene& scene = *resort.Valley;
+        const auto picture = [&]
+        {
+            scene.OnUpdateRuntime(Timestep{ 0.0f });
+            GuestCrowd::Present(scene, -1.0f, false); // as the game does
+        };
+        const auto place = [&](const char* definition, glm::vec2 at)
+        {
+            auto command = Construction::BuildingAt(ContentRef::FromId(definition), 0, at.x, at.y);
+            const auto quote = Construction::QuotePlacement(scene, command);
+            if (!quote.Verdict.Accepted)
+                return false;
+            command.QuotedCost = quote.Cost;
+            command.Uses = quote.Required;
+            ApplyNow(scene, Construction::kPlace, command);
+            return true;
+        };
+        picture();
+        const auto& lifts = *GuestCrowd::LiftFrame(scene);
+        const auto& valley = *GuestCrowd::ValleyFrame(scene);
+        ASSERT_GE(lifts.Drawn.Num(), 2) << "control";
+        EXPECT_FALSE(lifts.Laying) << "what stands when a game begins is there at once";
+        for (u32 i = 0; i < 3; ++i)
+            picture();
+        const u32 fits = lifts.Fits, waits = lifts.Waits, laid = valley.TimesLaid;
+        EXPECT_EQ(laid, 1u);
+        EXPECT_EQ(fits, static_cast<u32>(lifts.Drawn.Num())) << "nothing is laid again while nothing is built";
+
+        // Far from every lift and from the road, on ground that is levelled for it.
+        bool built = false;
+        for (f32 x = -3'000.0f; x <= 3'000.0f && !built; x += 250.0f)
+        {
+            for (f32 z = -3'000.0f; z <= 3'000.0f && !built; z += 250.0f)
+            {
+                const glm::vec2 at(x, z);
+                if (FromRoad(at) > 400.0f && std::ranges::all_of(lifts.Lines, [&](const auto& one)
+                                                                { return glm::distance(at, glm::vec2(one.second.Layout.Bottom)) > 500.0f; }))
+                    built = place("kestrel.building.hut", at) && !Construction::Find(scene)->Records.Last().Terrain.IsEmpty();
+            }
+        }
+        ASSERT_TRUE(built) << "control";
+        for (u32 i = 0; i < 20; ++i)
+            picture();
+        EXPECT_EQ(lifts.Fits, fits) << "no queue is near it";
+        EXPECT_EQ(lifts.Waits, waits);
+        EXPECT_EQ(valley.TimesLaid, laid) << "nor the road";
+
+        // On a queue: that one moves, in some pictures, and nobody stands in the house any longer then.
+        built = false;
+        for (const u64 id : lifts.Drawn)
+        {
+            const auto& line = lifts.Lines.at(id);
+            for (f32 back = 14.0f; back < 60.0f && !built; back += 2.0f)
+            {
+                const auto at = line.Stations[0].PointAt(LB::QueuePlace(line.Bottom, 0, back, glm::vec2(0.5f)), line.Yaw);
+                built = place("kestrel.building.hut", { at.x, at.z });
+            }
+            if (built)
+                break;
+        }
+        ASSERT_TRUE(built) << "control";
+        u32 pictures = 0;
+        u32 before = lifts.Fits, groups = lifts.Waits;
+        do
+        {
+            picture();
+            EXPECT_LE(4 * (lifts.Fits - before) + lifts.Waits - groups, pictures == 0 ? 0u : 4u) << "picture " << pictures;
+            before = lifts.Fits;
+            groups = lifts.Waits;
+        } while (lifts.Laying && ++pictures < 60);
+        EXPECT_GT(pictures, 1u) << "control: there was something to do";
+        EXPECT_LT(pictures, 30u) << "half a second";
+        EXPECT_GT(lifts.Fits, fits) << "control";
+        picture();
+        // The same as all at once.
+        const auto afresh = LiftVisuals::PlanQueues(
+            [&]
+            {
+                LiftVisuals::World all;
+                all.Drawn = lifts.Drawn;
+                all.Lines = lifts.Lines;
+                return all;
+            }(),
+            lifts.KeepOut, lifts.Aprons, lifts.Buildings);
+        for (i32 i = 0; i < lifts.Drawn.Num(); ++i)
+        {
+            const auto& line = lifts.Lines.at(lifts.Drawn[i]);
+            const auto& plan = afresh[static_cast<sizet>(i)];
+            ASSERT_EQ(line.Bottom.Queue.Count, plan.Queue.Count);
+            for (u32 point = 0; point < plan.Queue.Count; ++point)
+                EXPECT_LT(glm::distance(line.Bottom.Queue.Points[point].At, plan.Queue.Points[point].At), 0.001f);
+            ASSERT_EQ(line.Bottom.Nearby.Num(), plan.Nearby.Num());
+            for (i32 one = 0; one < plan.Nearby.Num(); ++one)
+                EXPECT_LT(glm::distance(line.Bottom.Nearby[one], plan.Nearby[one]), 0.001f);
+            for (u32 ahead = 0; ahead < 60; ++ahead)
+            {
+                const auto at = line.Stations[0].PointAt(LB::QueuePlace(line.Bottom, ahead, static_cast<f32>(ahead), glm::vec2(0.5f)), line.Yaw);
+                for (const LB::Area& house : lifts.Buildings)
+                    EXPECT_FALSE(house.Contains({ at.x, at.z })) << "place " << ahead;
+            }
+        }
+    }
+
     // In the owner's own resort, from its mornings on.
     TEST(KestrelPeopleKeepClear, InTheOwnersSaves)
     {

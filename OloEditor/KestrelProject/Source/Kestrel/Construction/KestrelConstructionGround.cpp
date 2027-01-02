@@ -2361,6 +2361,30 @@ namespace Kestrel::Construction
         return hash.Finish();
     }
 
+    u64 ReadHeightFingerprintWhere(const Scene& scene, const KestrelConstructionComponent& site, const std::function<bool(glm::vec2, glm::vec2)>& reads)
+    {
+        u64 out = 0;
+        (void)WithParcel(scene, site, TerrainRead::Preview, [&](const Parcel& parcel, GroundCache& ground)
+                         {
+            CanonicalHasher hash;
+            hash.WriteU64(ground.HeightFingerprint);
+            (void)MakeOverlay(site, ground, {});
+            for (const MovedGround& moved : ground.Effects.Moved)
+            {
+                // The cells next to a moved sample slope with it.
+                const TerrainDelta& delta = *moved.Delta;
+                const glm::vec2 from = parcel.SampleAt(delta.X0, delta.Z0) - parcel.StepX - parcel.StepZ;
+                const glm::vec2 x = static_cast<f32>(delta.Width + 1) * parcel.StepX, z = static_cast<f32>(delta.Depth + 1) * parcel.StepZ;
+                const glm::vec2 low = glm::min(glm::min(from, from + x), glm::min(from + z, from + x + z));
+                const glm::vec2 high = glm::max(glm::max(from, from + x), glm::max(from + z, from + x + z));
+                if (reads(low, high))
+                    HashDelta(hash, delta);
+            }
+            out = hash.Finish();
+            return Verdict::Accept(); });
+        return out;
+    }
+
     bool ReadParcelGradients(const Scene& scene, const KestrelConstructionComponent& site, TArray<f32>& percent, u32& cells,
                              std::string& reason)
     {
