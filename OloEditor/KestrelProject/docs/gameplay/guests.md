@@ -133,16 +133,17 @@ a run when it closes finish it.
 
 **On foot between lifts and pistes.** Two things that stand beside each other are connected also where no piste joins
 them: guests step across on their skis where it is no farther than 25 m, and else carry them (`Guests::FootLinksOf`, `Errand::Across`). They walk from any station or
-piste to the bottom station of a lift, and from a station or the end of a piste to where another piste begins,
+piste to the bottom station of a lift, and from a station or either end of a piste to where another piste begins,
 
 - up to 60 m in a straight line, and up to 250 m between two stations of the valley, along the ways people take there;
 - no steeper than 30 %, as on the way from the coach;
-- not through a building, and not over the track of a T-bar or rope tow (they pass under a chairlift);
+- not through a building or a house of the village, and not over the track of a T-bar or rope tow (they pass under a chairlift);
 - not where more than 45 cm of loose snow lies, but for those few steps beside a station. In the valley the ways are kept clear.
 
 Walking takes 40 seconds for the skis, 0.9 seconds a metre and 6 seconds for each metre up; a few steps on skis 5 seconds and 1.5 a metre. In
 the tables it counts as a run everybody may take, so it opens lifts, slopes, huts and ways home. Nobody likes to carry skis: a way on foot counts
-as 10 minutes longer than it is, and is taken only where nothing on skis is quicker than that, and only to a
+as 10 minutes longer than it is (`RoutingSegment::Reluctance`: a preference; whether a guest is there or home before the lifts close
+goes by the time it takes), and is taken only where nothing on skis is quicker than that, and only to a
 lift worth more than every one within reach on skis.
 The panel of a lift or piste names what guests walk to from it (`Problems::OnFootFrom`), and the pointer over a guest says *Goes across to
 the next lift or piste*.

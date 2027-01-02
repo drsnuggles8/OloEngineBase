@@ -2635,6 +2635,49 @@ namespace Kestrel::Tests
         EXPECT_EQ(boarded(*apart, 90), 0u) << "too far to carry the skis";
     }
 
+    // That a guest would rather ski ten minutes longer than carry the skis is a taste. A clock counts the minute the
+    // way takes: who stands 40 m from the lift home twelve minutes before it closes gets home.
+    TEST_F(KestrelGuests, TheClockCountsWhatAWayOnFootTakes)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Node(20, 24'000, 10'000);
+        mountain.Node(21, 60'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+        mountain.Run(210, kHome, 10, 60, 1);
+        mountain.Run(250, 11, kHome, 300, 1);
+        mountain.Run(320, 21, 20, 300, 1);
+        const u64 close = Clock::ConfigOf(*Clock::Find(*m_Scene)).LiftsCloseSecond;
+        RunUntil(*m_Scene, close - 12 * 60);
+        auto& guest = OneVisitor(*m_Scene);
+        guest.Where = 20;
+        guest.Skill = 50;
+        guest.Leaving = G::Departure::Closing;
+        RunUntil(*m_Scene, close - 8 * 60);
+        const auto& guests = GuestsOf(*m_Scene);
+        EXPECT_EQ(guest.Act, G::Activity::WithLift) << "it walked over and rides home";
+        EXPECT_EQ(guest.Where, 101u);
+        EXPECT_EQ(guest.Leaving, G::Departure::Closing) << "nobody has to fetch it";
+
+        const auto& routing = guests.Routing;
+        const auto link = std::ranges::find_if(routing.FootLinks, [](const G::FootLink& way)
+                                               { return way.From == 20 && way.To == 10; });
+        ASSERT_NE(link, routing.FootLinks.end());
+        EXPECT_LT(link->Seconds, 90u);
+        const u32 here = G::NodeIndex(routing, 20), there = G::NodeIndex(routing, 10), home = G::HomeSlot(routing, G::NodeIndex(routing, kHome));
+        for (u32 tier = 1; tier <= 3; ++tier)
+            EXPECT_EQ(G::HomeSlackOf(routing, tier, home, here) - G::HomeSlackOf(routing, tier, home, there), link->Seconds) << "tier " << tier;
+        const auto lift = std::ranges::find(routing.Lifts, 101u, &G::RoutingLift::Id);
+        ASSERT_NE(lift, routing.Lifts.end());
+        const auto index = static_cast<u32>(lift - routing.Lifts.begin());
+        EXPECT_EQ(G::SkiToLift(routing, 1, index, here), link->Seconds + G::Tuning::kFootReluctance) << "the taste is what it weighs";
+        EXPECT_EQ(G::FootToLift(routing, 1, index, here).Seconds, link->Seconds);
+        EXPECT_EQ(G::FootToLift(routing, 1, index, here).Carried, 1u);
+    }
+
     // Where people walk: not uphill like a wall, not through a house, not over the track of a T-bar.
     TEST_F(KestrelGuests, NobodyWalksUpAWallThroughAHouseOrAcrossATBar)
     {
@@ -2667,6 +2710,14 @@ namespace Kestrel::Tests
         mountain.Node(40, 20'000, 7'000, N::NodeKind::Junction);
         mountain.Run(340, 40, kHome, 60, 1); // its start lies 1,000 m high, the station on the flat ground
         EXPECT_FALSE(joins(10, 40)) << "too steep to climb on foot";
+
+        // From the start of one piste to the next one: who walked there to find it closed meanwhile walks back.
+        mountain.Node(60, 30'000, 60'000, N::NodeKind::Junction);
+        mountain.Node(61, 33'000, 60'000, N::NodeKind::Junction);
+        mountain.Run(360, 60, kHome, 60, 1);
+        mountain.Run(361, 61, kHome, 60, 1);
+        EXPECT_TRUE(joins(60, 61));
+        EXPECT_TRUE(joins(61, 60));
 
         auto& site = m_Scene->GetEntityByUUID(UUID(kSiteId)).GetComponent<KestrelConstructionComponent>();
         C::Record house;

@@ -98,15 +98,35 @@ namespace Kestrel::Guests
             std::vector<const Construction::Record*> Buildings;
             std::vector<Track> Tracks;
 
+            [[nodiscard]] bool BlockByTrack(const Place& from, const Place& to) const
+            {
+                return std::ranges::any_of(Tracks, [&, a = glm::dvec2(from.X, from.Z), b = glm::dvec2(to.X, to.Z)](const Track& track)
+                                           { return track.Bottom != from.Id && track.Bottom != to.Id && track.Top != from.Id && track.Top != to.Id && Cross(a, b, track.From, track.To); });
+            }
+
             [[nodiscard]] bool Block(const Place& from, const Place& to) const
             {
                 const glm::dvec2 a(from.X, from.Z), b(to.X, to.Z);
                 return std::ranges::any_of(Buildings, [&](const auto* building)
                                            { return LeadsThrough(*building, a, b); }) ||
-                       std::ranges::any_of(Tracks, [&](const Track& track)
-                                           { return track.Bottom != from.Id && track.Bottom != to.Id && track.Top != from.Id && track.Top != to.Id && Cross(a, b, track.From, track.To); });
+                       BlockByTrack(from, to);
             }
         };
+
+        // Whether the straight way between them leads through a house of the village or its church.
+        bool LeadsThroughVillage(const Place& from, const Place& to)
+        {
+            const glm::dvec2 a(from.X, from.Z), way(to.X - from.X, to.Z - from.Z);
+            const auto within = [&](const Arrival::Places::House& house, f64 reach)
+            {
+                const glm::dvec2 middle(house.At.X / 100.0, house.At.Z / 100.0);
+                const f64 share = std::clamp(glm::dot(middle - a, way) / std::max(glm::dot(way, way), 1e-9), 0.0, 1.0);
+                return glm::distance(a + way * share, middle) < reach;
+            };
+            return std::ranges::any_of(Arrival::Places::kHouses, [&](const auto& house)
+                                       { return within(house, Arrival::kHouseReach); }) ||
+                   within(Arrival::Places::kChurch, Arrival::kChurchReach);
+        }
     } // namespace
 
     TArray<FootLink> FootLinksOf(const Scene& scene, const PisteNetwork::Network& network)
@@ -196,7 +216,7 @@ namespace Kestrel::Guests
             for (; next != byX.end() && places[*next].X <= from.X + reach; ++next)
             {
                 const Place& to = places[*next];
-                if (to.Id == from.Id || !(to.Board || (to.Starts && (from.Station || from.Ends))))
+                if (to.Id == from.Id || !(to.Board || (to.Starts && (from.Station || from.Ends || from.Starts))))
                     continue;
                 // Along the valley people walk further, as they do from the coach, but to a lift and from one: a piste
                 // that ends short of the lift does not lead to it.
@@ -208,7 +228,10 @@ namespace Kestrel::Guests
                 const bool onSkis = away <= Tuning::kShuffleMetres;
                 if (cleared && !onSkis)
                 {
-                    // Along the ways people take in the valley, round its houses and its road.
+                    // Along the ways people take in the valley: round its houses, its road and what the player built
+                    // (ValleyVisuals), but not round the track of a lift.
+                    if (obstacles.BlockByTrack(from, to))
+                        continue;
                     const auto seconds = Arrival::WalkSeconds(*valley, network.GetNodes().at(from.Id).Position, network.GetNodes().at(to.Id).Position);
                     if (!seconds)
                         continue;
@@ -217,7 +240,7 @@ namespace Kestrel::Guests
                 else
                 {
                     const f64 up = from.Height && to.Height ? *to.Height - *from.Height : 0.0;
-                    if (std::abs(up) > away * Tuning::kFootSlope + Tuning::kFootStep || obstacles.Block(from, to))
+                    if (std::abs(up) > away * Tuning::kFootSlope + Tuning::kFootStep || obstacles.Block(from, to) || (valley && onSkis && LeadsThroughVillage(from, to)))
                         continue;
                     walk = away * (onSkis ? Tuning::kShuffleSecondsPerMetre : Tuning::kFootSecondsPerMetre) + std::max(up, 0.0) * Tuning::kFootSecondsPerMetreUp;
                 }
@@ -228,6 +251,27 @@ namespace Kestrel::Guests
         std::ranges::sort(links, {}, [](const FootLink& link)
                           { return std::tuple(link.From, link.To); });
         return links;
+    }
+
+    std::span<const FootLink> LinksFrom(const TArray<FootLink>& links, u64 node)
+    {
+        const std::span all(links.GetData(), static_cast<sizet>(links.Num()));
+        const auto range = std::ranges::equal_range(all, node, {}, &FootLink::From);
+        return { range.begin(), range.end() };
+    }
+
+    TArray<FootLink> ByTo(TArray<FootLink> links)
+    {
+        std::ranges::sort(links, {}, [](const FootLink& link)
+                          { return std::tuple(link.To, link.From); });
+        return links;
+    }
+
+    std::span<const FootLink> LinksTo(const TArray<FootLink>& byTo, u64 node)
+    {
+        const std::span all(byTo.GetData(), static_cast<sizet>(byTo.Num()));
+        const auto range = std::ranges::equal_range(all, node, {}, &FootLink::To);
+        return { range.begin(), range.end() };
     }
 
     bool IsTooDeep(const Scene& scene, const FootLink& link)

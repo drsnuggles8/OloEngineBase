@@ -150,6 +150,8 @@ namespace Kestrel::Problems
     // guests arrive, and the way there, which is closed. One wording for lifts and pistes: one gap is one row.
     [[nodiscard]] std::optional<Problem> OfWayThere(bool lacksSnow, bool guns);
     [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow, bool guns);
+    // The loose snow on a way on foot is too deep to walk through (Guests::IsTooDeep): on the way there, or home.
+    [[nodiscard]] std::optional<Problem> OfDeepWay(bool home);
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
     [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today);

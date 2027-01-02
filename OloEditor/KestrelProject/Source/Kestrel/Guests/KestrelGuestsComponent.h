@@ -253,14 +253,15 @@ namespace Kestrel::Guests
         u64 Id = 0;
         u32 From = 0; // dense node indices
         u32 To = 0;
-        u32 Travel = 0;   // seconds for a typical skier, or the lift's ride
+        u32 Travel = 0;   // seconds for a typical skier, the lift's ride, or for everybody on foot
         u32 Capacity = 0; // skiers the segment holds comfortably; 0 = unlimited
         i32 Lift = -1;    // index into RoutingLift, for a running lift's segment
         u8 Rank = 0;      // the published difficulty, 1 (easiest) to 3; 0 for a lift
         bool Ski = true;
         bool Walk = false;   // a way on foot (FootLink), with Id and Rank 0: taken as a run is, by everybody
         bool OnSkis = false; // of those, only a few steps
-        u32 WalkSeconds = 0; // what it takes: Travel counts the reluctance to carry the skis, too
+        // How much longer a guest would rather ski than take it, seconds: a preference. No clock counts it.
+        u32 Reluctance = 0;
         u8 AssessedRank = 0; // physical difficulty, independent of advertising
         i32 SnowWidthMetres = 1;
         f32 SnowX = 0; // midpoint of the corridor's central samples, absolute metres
@@ -291,12 +292,20 @@ namespace Kestrel::Guests
         i32 BottomZ = 0;
     };
 
+    // What of a way to a lift is on foot.
+    struct FootShare
+    {
+        u32 Seconds = 0;
+        u32 Carried = 0; // how often the skis are carried
+    };
+
     struct ServiceRoute
     {
         u64 Building = 0;
         u32 Stop = 0; // dense node within walking distance
         u32 Travel = ~0u;
         u32 Next = ~0u; // next ski segment toward Stop
+        u32 Reluctance = 0; // of the ways on foot on it, not in Travel
     };
 
     // The seats of an open restaurant or hut, and the node its guests come from (#2318).
@@ -346,10 +355,11 @@ namespace Kestrel::Guests
         bool SharedHome = false;
 
         // [tier][lift][node]: seconds of skiing from the node to the lift's bottom
-        // on runs the tier may ski, kUnreachable when none.
+        // on runs the tier may ski, kUnreachable when none. With the reluctance to carry the skis:
+        // what a guest weighs, not when it is there.
         OloEngine::TArray<u32> SkiToLift;
-        // The same, 1 where the skis have to be carried on that way. Empty where nobody carries them anywhere.
-        OloEngine::TArray<u8> CarriesToLift;
+        // The same, what of that way is on foot. Empty where nobody walks anywhere.
+        OloEngine::TArray<FootShare> FootToLift;
         // The open restaurants and huts a guest can walk to, in the order they were built,
         // the way to the nearest by safe runs only, and the way over safe runs and running
         // lifts, [tier][node]. All empty without an open food stop.

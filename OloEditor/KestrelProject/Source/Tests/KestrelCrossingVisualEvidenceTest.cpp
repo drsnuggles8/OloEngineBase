@@ -174,8 +174,7 @@ namespace Kestrel::Tests
             const std::string name = steps ? "Steps" : "Carries";
             if (!chosen)
             {
-                std::cout << "[Crossing] " << name << ": nobody in three hours\n";
-                EXPECT_TRUE(steps) << "nobody walks between lifts";
+                ADD_FAILURE() << name << ": nobody in three hours, so nothing is shown";
                 continue;
             }
             const u64 from = Clock::Now(*scene);

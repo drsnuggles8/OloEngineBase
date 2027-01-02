@@ -155,6 +155,23 @@ namespace Kestrel::Guests
             return std::max<u64>(1, travel * factor / 1'000);
         }
 
+        // How long the guest takes over a run or a way on foot. On foot all are equally fast.
+        u64 SecondsOn(const Guest& guest, const RoutingSegment& segment)
+        {
+            return segment.Walk ? segment.Travel : SpeedTravel(guest, segment.Travel);
+        }
+
+        // How long the guest takes from `node` to the bottom of lift `lift`, with `via` before it: what a clock asks.
+        // What it weighs instead (SkiToLift) has the reluctance to carry the skis in it.
+        u64 SecondsToLift(const Guest& guest, const RoutingCache& cache, u32 tier, u32 lift, u32 node, const RoutingSegment* via = nullptr)
+        {
+            const FootShare onFoot = FootToLift(cache, tier, lift, node);
+            const u64 walks = static_cast<u64>(onFoot.Seconds) + (via && via->Walk ? via->Travel : 0);
+            const u64 skis = static_cast<u64>(SkiToLift(cache, tier, lift, node)) - onFoot.Seconds - static_cast<u64>(onFoot.Carried) * Tuning::kFootReluctance +
+                             (via && !via->Walk ? via->Travel : 0);
+            return walks + (skis > 0 || walks == 0 ? SpeedTravel(guest, skis) : 0);
+        }
+
         i32 TravelPoints(u64 seconds)
         {
             return static_cast<i32>(std::min<u64>(seconds * Tuning::kTravelPointsPerMinute / 60, 1'000));
@@ -691,7 +708,7 @@ namespace Kestrel::Guests
             const auto* from = PlaceOf(context.Network, nodes[static_cast<i32>(walk.From)]);
             const auto* to = PlaceOf(context.Network, nodes[static_cast<i32>(walk.To)]);
             guest.Spot = Arrival::Pack(*to);
-            StartWay(context, guest, Activity::Walking, Arrival::Pack(*from), guest.Spot, at, at + walk.WalkSeconds, Errand::Across);
+            StartWay(context, guest, Activity::Walking, Arrival::Pack(*from), guest.Spot, at, at + walk.Travel, Errand::Across);
         }
 
         // It is there, and goes on as from any other place.
@@ -825,7 +842,8 @@ namespace Kestrel::Guests
             // By index: SetActivity and PushWake leave the array alone.
             for (Guest& guest : context.Guests.Present)
             {
-                if (guest.Act == Activity::Departed || OnTheWay(guest.Act))
+                // Who walks from one lift to the next is on the mountain, too.
+                if (guest.Act == Activity::Departed || (OnTheWay(guest.Act) && guest.About != Errand::Across))
                     continue;
                 if (guest.Act == Activity::WithLift)
                     (void)Lifts::Release(context.World, guest.Where, guest.Id);
@@ -1066,7 +1084,7 @@ namespace Kestrel::Guests
                     const Lifts::Lift* record = LiftRecord(context, segment.Id);
                     queue = record ? Lifts::WaitEstimateSeconds(context.World, *record) : 0;
                 }
-                const u64 reached = at + (segment.Ski ? SpeedTravel(guest, segment.Travel) : queue + segment.Travel);
+                const u64 reached = at + (segment.Ski ? SecondsOn(guest, segment) : queue + segment.Travel);
                 if (!skiing && (HomeSlackOf(cache, tier, home, segment.To) >= slackHere || !GetsHome(cache, tier, home, segment.To, reached, close)))
                     continue;
                 context.Options.Add(cache.OutSegments[static_cast<i32>(i)]);
@@ -1076,7 +1094,7 @@ namespace Kestrel::Guests
                              {
                                  const RoutingSegment& left = cache.Segments[static_cast<i32>(a)];
                                  const RoutingSegment& right = cache.Segments[static_cast<i32>(b)];
-                                 return static_cast<u64>(left.Travel) + distance(left.To) < static_cast<u64>(right.Travel) + distance(right.To); });
+                                 return static_cast<u64>(left.Travel) + left.Reluctance + distance(left.To) < static_cast<u64>(right.Travel) + right.Reluctance + distance(right.To); });
             for (const u32 option : context.Options)
             {
                 const RoutingSegment& segment = cache.Segments[static_cast<i32>(option)];
@@ -1215,7 +1233,7 @@ namespace Kestrel::Guests
                     const u32 ski = SkiToLift(cache, tier, index, node);
                     if (!record || ski == kUnreachable || lift.TopRanks[tier - 1] == 0)
                         return false;
-                    const u64 arrive = at + SpeedTravel(guest, ski);
+                    const u64 arrive = at + SecondsToLift(guest, cache, tier, index, node);
                     wait = emptyQueue   ? 0
                            : sees(lift) ? Lifts::WaitEstimateSeconds(context.World, *record)
                                         : Lifts::AverageWaitSecondsToday(*record);
@@ -1307,13 +1325,13 @@ namespace Kestrel::Guests
                         }
                         context.Utilities.Add(worth(index, wait));
                         context.Options.Add(index);
-                        if (!CarriesToLift(cache, tier, index, node))
+                        if (FootToLift(cache, tier, index, node).Carried == 0)
                             bestOnSkis = std::max(bestOnSkis, context.Utilities.Last());
                     }
                     // Nobody carries the skis for a change, only to something better than all there is without.
                     for (i32 i = context.Options.Num() - 1; i >= 0; --i)
                     {
-                        if (context.Utilities[i] <= bestOnSkis && CarriesToLift(cache, tier, context.Options[i], node))
+                        if (context.Utilities[i] <= bestOnSkis && FootToLift(cache, tier, context.Options[i], node).Carried > 0)
                         {
                             context.Utilities.RemoveAt(i);
                             context.Options.RemoveAt(i);
@@ -1379,10 +1397,10 @@ namespace Kestrel::Guests
                         continue;
                     // This run's own timing must still reach the lift before it closes
                     // and leave a way home from its top: a longer run can miss both.
-                    const u64 arrive = at + SpeedTravel(guest, static_cast<u64>(segment.Travel) + onward);
+                    const u64 arrive = at + SecondsToLift(guest, cache, tier, static_cast<u32>(target), segment.To, &segment);
                     if (arrive >= close || !ReturnsFrom(cache, tier, home, lift, arrive + posted + lift.Ride, close))
                         continue;
-                    const u64 detour = static_cast<u64>(segment.Travel) + onward - std::min<u64>(here, static_cast<u64>(segment.Travel) + onward);
+                    const u64 weighs = static_cast<u64>(segment.Travel) + segment.Reluctance + onward, detour = weighs - std::min<u64>(here, weighs);
                     if (segment.Walk)
                     {
                         // On foot only where that is the quickest, and rather on skis.
@@ -1479,7 +1497,7 @@ namespace Kestrel::Guests
         std::optional<Leg> TakeLeg(const Context& context, const Guest& guest, const RoutingSegment& segment, u64 when, bool first, u64 close)
         {
             if (segment.Ski)
-                return Leg{ when + SpeedTravel(guest, segment.Travel), 0 };
+                return Leg{ when + SecondsOn(guest, segment), 0 };
             const Lifts::Lift* lift = LiftRecord(context, segment.Id);
             if (!lift || (first && lift->QueueLength() >= Lifts::kMaxQueue))
                 return std::nullopt;
@@ -1652,7 +1670,7 @@ namespace Kestrel::Guests
                 const auto& next = cache.Segments[static_cast<i32>(route.Next)];
                 // A closure en route must still leave a way home.
                 if (finish < close && GetsHome(cache, tier, home, route.Stop, finish, close, Tuning::kReturnMarginSeconds) &&
-                    GetsHome(cache, tier, home, next.To, at + SpeedTravel(guest, next.Travel), close, Tuning::kReturnMarginSeconds) && hasSeat(route.Stop))
+                    GetsHome(cache, tier, home, next.To, at + SecondsOn(guest, next), close, Tuning::kReturnMarginSeconds) && hasSeat(route.Stop))
                     way = &next;
             }
             const bool room = way || std::ranges::any_of(cache.SeatStops, [&](const SeatStop& stop)
@@ -1774,7 +1792,7 @@ namespace Kestrel::Guests
             const RoutingSegment* next = &cache.Segments[static_cast<i32>(route.Next)];
             // A closure on the way must still leave a way home.
             if (!endsInTime(route.Stop, at + std::max<u64>(route.Travel, SpeedTravel(guest, route.Travel))) ||
-                !GetsHome(cache, tier, home, next->To, at + SpeedTravel(guest, next->Travel), close, Tuning::kReturnMarginSeconds))
+                !GetsHome(cache, tier, home, next->To, at + SecondsOn(guest, *next), close, Tuning::kReturnMarginSeconds))
                 next = AlternativeStop(context, [&](u32 where)
                                        { return std::ranges::contains(cache.LessonStops, where, &LessonStop::Node); }, terms.Seconds, guest, node, home, at, close);
             if (!next)
@@ -3207,7 +3225,7 @@ namespace Kestrel::Guests
                         continue;
                     const u64 skiing = SpeedTravel(guest, SkiToLift(cache, tier, index, station));
                     const u64 wait = Lifts::AverageWaitSecondsToday(*record);
-                    const u64 top = at + Arrival::LongestWayIn(*walk) + skiing + wait + lift.Ride;
+                    const u64 top = at + Arrival::LongestWayIn(*walk) + SecondsToLift(guest, cache, tier, index, station) + wait + lift.Ride;
                     if (!GetsHome(cache, tier, 0, lift.Top, top, close, Tuning::kReturnMarginSeconds))
                         continue;
                     const i32 utility = TerrainFit(guest, lift, tier) - TravelPoints(skiing) - WaitPoints(guest, wait);

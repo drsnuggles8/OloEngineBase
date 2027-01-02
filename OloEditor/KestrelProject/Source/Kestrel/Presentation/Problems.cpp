@@ -197,7 +197,8 @@ namespace Kestrel::Problems
         {
             Built,  // open or not
             Opened, // what the player has opened, with or without snow
-            Usable, // open, with the snow it needs
+            Waded,  // open, with the snow it needs, and on foot through any snow
+            Usable, // and on foot only where the snow is not too deep
             Moving, // and only by lifts that run now
             Swept,  // and off the pistes the patrol still keeps guests from: what a guest can take now
             Count
@@ -232,6 +233,7 @@ namespace Kestrel::Problems
             const KestrelSkiSchoolComponent* Office = nullptr;
             Ref<ContentDatabase> Definitions;
             bool Guns = false;                                                                                                   // Snow::HasGunResearch
+            mutable std::optional<TArray<Guests::FootLink>> OnFoot; // WaysOnFoot, where the guests' routing does not have them
             mutable std::array<std::optional<std::map<PisteNetwork::Id, Station>>, static_cast<sizet>(Through::Count)> Stations; // StationsOf, once each
 
             explicit Reading(const Scene& scene)
@@ -300,6 +302,16 @@ namespace Kestrel::Problems
             return record.Status == Construction::Lifecycle::Green && record.Closures == 0;
         }
 
+        // The ways on foot, worked out once at most.
+        const TArray<Guests::FootLink>& WaysOnFoot(const Reading& reading)
+        {
+            if (reading.OnFoot)
+                return *reading.OnFoot;
+            TArray<Guests::FootLink> own;
+            const auto& ways = Guests::WaysOnFoot(reading.World, *reading.Ways, own);
+            return &ways == &own ? reading.OnFoot.emplace(std::move(own)) : ways;
+        }
+
         // The stations guests walk to from the coach stop, with the ways from and to them, as one: they come in by
         // any of them and go home from any of them (Arrival, #2209).
         const std::map<PisteNetwork::Id, Station>& StationsOf(const Reading& reading, Through through)
@@ -337,7 +349,8 @@ namespace Kestrel::Problems
                 const auto* lift = reading.Machines ? Lifts::FindLift(*reading.Machines, id) : nullptr;
                 return lift && Lifts::StatusAt(reading.World, *lift, reading.Now).Cause == Lifts::StopCause::None;
             };
-            const auto onFoot = Guests::FootLinksOf(reading.World, *reading.Ways);
+            const auto& onFoot = WaysOnFoot(reading);
+            const auto backOnFoot = Guests::ByTo(onFoot);
             TArray<PisteNetwork::Id> arrivals;
             const auto walk = [&](bool onward)
             {
@@ -354,11 +367,11 @@ namespace Kestrel::Problems
                         if (passable(id, segment) && usable(segment.ConstructionObject) && usable(nodes.at(next).ConstructionObject) && seen.insert(next).second)
                             pending.Add(next);
                     }
-                    for (const auto& link : onFoot)
+                    for (const auto& link : onward ? Guests::LinksFrom(onFoot, pending[i]) : Guests::LinksTo(backOnFoot, pending[i]))
                     {
                         const PisteNetwork::Id next = onward ? link.To : link.From;
-                        if ((onward ? link.From : link.To) == pending[i] && usable(nodes.at(next).ConstructionObject) &&
-                            (through == Through::Built || through == Through::Opened || !Guests::IsTooDeep(reading.World, link)) && seen.insert(next).second)
+                        if (usable(nodes.at(next).ConstructionObject) &&
+                            (through == Through::Built || through == Through::Opened || through == Through::Waded || !Guests::IsTooDeep(reading.World, link)) && seen.insert(next).second)
                             pending.Add(next);
                     }
                 }
@@ -417,12 +430,12 @@ namespace Kestrel::Problems
             if (!closed && onARound(Through::Built))
             {
                 if (!reached(Through::Usable))
-                    return { OfWayThere(reached(Through::Opened), reading.Guns), true };
-                return { OfWayHome(World::Link::Closed, onARound(Through::Opened), reading.Guns), true };
+                    return { reached(Through::Waded) ? OfDeepWay(false) : OfWayThere(reached(Through::Opened), reading.Guns), true };
+                return { onARound(Through::Waded) ? OfDeepWay(true) : OfWayHome(World::Link::Closed, onARound(Through::Opened), reading.Guns), true };
             }
             if (link->State == World::Link::NoAccess && reached(Through::Built))
                 return { OfWayHome(World::Link::Missing, false, reading.Guns) };
-            return { Of(link->State, record.Kind == Construction::Kind::Lift, link->LacksSnow, reading.Guns), closed };
+            return { link->TooDeep ? OfDeepWay(true) : Of(link->State, record.Kind == Construction::Kind::Lift, link->LacksSnow, reading.Guns), closed };
         }
 
         // ── Lifts ───────────────────────────────────────────────────────────
@@ -435,7 +448,7 @@ namespace Kestrel::Problems
             FoodReach& food = reading.Food.emplace();
             const auto& graph = reading.Ways->GetGraph();
             const auto& nodes = reading.Ways->GetNodes();
-            const auto onFoot = Guests::FootLinksOf(reading.World, *reading.Ways);
+            const auto backOnFoot = Guests::ByTo(WaysOnFoot(reading));
             std::map<u64, bool> ownerUsable;
             const auto usable = [&](u64 owner)
             {
@@ -473,9 +486,9 @@ namespace Kestrel::Problems
                         if (usable(segment.ConstructionObject) && take(segment.From))
                             pending.Add(segment.From);
                     }
-                    for (const auto& link : onFoot)
+                    for (const auto& link : Guests::LinksTo(backOnFoot, pending[i]))
                     {
-                        if (link.To == pending[i] && !Guests::IsTooDeep(reading.World, link) && take(link.From))
+                        if (!Guests::IsTooDeep(reading.World, link) && take(link.From))
                             pending.Add(link.From);
                     }
                 }
@@ -985,9 +998,8 @@ namespace Kestrel::Problems
         const auto* network = PisteNetwork::Find(scene);
         if (!site || !network)
             return {};
-        const auto* guests = Guests::Find(scene);
-        const bool known = guests && guests->Routing.FootNetwork == PisteNetwork::RevisionOf(scene) && guests->Routing.FootConstruction == site->Revision;
-        const auto links = known ? guests->Routing.FootLinks : Guests::FootLinksOf(scene, *network);
+        TArray<Guests::FootLink> own;
+        const auto& links = Guests::WaysOnFoot(scene, *network, own);
         const auto& graph = network->GetGraph();
         // Either station of a lift, or where a piste leads to.
         const auto belongs = [&](PisteNetwork::Id node)
@@ -1078,6 +1090,12 @@ namespace Kestrel::Problems
                 break;
         }
         return Unnamed();
+    }
+
+    std::optional<Problem> OfDeepWay(bool home)
+    {
+        return Make(home ? Cause::ReturnClosed : Cause::NoAccess, Level::Note, home ? "The snow where guests walk back is too deep." : "The snow where guests walk there is too deep.",
+                    "It settles within days. Joined by a piste, nobody has to walk.");
     }
 
     std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today)

@@ -2331,13 +2331,20 @@ namespace Kestrel::GuestCrowd
         void StepRound(const ProxyWorld& world, const ValleyVisuals::Spot& from, const ValleyVisuals::Spot& to, ValleyVisuals::Figure& figure)
         {
             const glm::vec2 begins(from.Position.x, from.Position.z), ends(to.Position.x, to.Position.z);
+            const glm::vec2 middle = 0.5f * (begins + ends);
+            const f32 halfway = 0.5f * glm::distance(begins, ends);
             TArray<LiftBoarding::Area> built;
             for (const auto& [id, line] : world.Cableways.Lines)
             {
                 for (u32 end = 0; end < 2; ++end)
                 {
-                    const glm::vec3& origin = line.Stations[end].Origin;
-                    const LiftBoarding::Area area{ { origin.x, origin.z }, { std::sin(line.Yaw), std::cos(line.Yaw) }, end == 0 ? line.Bottom.Footprint : line.Top.Footprint };
+                    // For every stepping guest and picture: most stations are far off, and one distance says so.
+                    const glm::vec2 origin(line.Stations[end].Origin.x, line.Stations[end].Origin.z);
+                    const glm::vec4& bounds = end == 0 ? line.Bottom.Footprint : line.Top.Footprint;
+                    const f32 reach = halfway + glm::length(glm::max(glm::abs(glm::vec2(bounds)), glm::abs(glm::vec2(bounds.z, bounds.w)))) + 2.0f * kStepRoom;
+                    if (const glm::vec2 off = origin - middle; glm::dot(off, off) > reach * reach)
+                        continue;
+                    const LiftBoarding::Area area{ origin, { std::sin(line.Yaw), std::cos(line.Yaw) }, bounds };
                     if (area.Crosses(begins, ends, kStepRoom))
                         built.Add(area);
                 }

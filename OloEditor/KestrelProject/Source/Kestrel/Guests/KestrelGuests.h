@@ -456,12 +456,15 @@ namespace Kestrel::Guests
     // `sweptByThen`: asked ahead of the opening, when a run whose opening sweep is still
     // to come counts as open.
     void RefreshRouting(const OloEngine::Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen = false);
+    // FootLinksOf as the guests' routing has it, if that is of this state of the world; else worked out into `own`.
+    [[nodiscard]] const OloEngine::TArray<FootLink>& WaysOnFoot(const OloEngine::Scene& scene, const PisteNetwork::Network& network,
+                                                                OloEngine::TArray<FootLink>& own);
     // The dense index of a node, or kUnreachable.
     [[nodiscard]] u32 NodeIndex(const RoutingCache& cache, u64 node);
     // Table lookups (tier 1..3).
     [[nodiscard]] u32 SkiToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
-    // Whether the skis have to be carried on that way.
-    [[nodiscard]] bool CarriesToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
+    // What of that way is on foot.
+    [[nodiscard]] FootShare FootToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
     [[nodiscard]] u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     [[nodiscard]] u32 HomeByAny(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     // HomeSlack's sentinels: no way home at all, and a way home with no lift.

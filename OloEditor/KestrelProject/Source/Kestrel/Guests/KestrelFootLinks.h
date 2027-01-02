@@ -2,7 +2,7 @@
 
 // Short ways guests go on foot, skis on the shoulder (playtest of 1 January 2027): from one lift's station
 // to the next one beside it, from the end of a piste to a lift that starts a few metres on, from the top of
-// a lift to a piste that begins beside it. Without them two things that stand next to each other are
+// a lift to a piste that begins beside it, or from the start of one piste to that of the next. Without them two things that stand next to each other are
 // connected only where the player's drawing happened to meet.
 //
 // The ways follow from where things stand alone. How deep the snow on them is changes by the hour
@@ -13,6 +13,8 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/Base.h"
+
+#include <span>
 
 namespace OloEngine
 {
@@ -63,6 +65,11 @@ namespace Kestrel::Guests
     // Every way on foot of the network, by From and then To. Whether what stands at its ends is open is the
     // caller's to ask.
     [[nodiscard]] OloEngine::TArray<FootLink> FootLinksOf(const OloEngine::Scene& scene, const PisteNetwork::Network& network);
+
+    // Those of them that begin at a node. And, in the order of ByTo, those that end at one.
+    [[nodiscard]] std::span<const FootLink> LinksFrom(const OloEngine::TArray<FootLink>& links, u64 node);
+    [[nodiscard]] OloEngine::TArray<FootLink> ByTo(OloEngine::TArray<FootLink> links);
+    [[nodiscard]] std::span<const FootLink> LinksTo(const OloEngine::TArray<FootLink>& byTo, u64 node);
 
     // Whether the loose snow on it is too deep to walk through now.
     [[nodiscard]] bool IsTooDeep(const OloEngine::Scene& scene, const FootLink& link);

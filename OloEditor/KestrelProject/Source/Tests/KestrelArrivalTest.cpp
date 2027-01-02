@@ -782,6 +782,36 @@ namespace Kestrel::Tests
         RecordProperty("evening_passengers", static_cast<int>(fullest));
     }
 
+    // And so is who walks from one lift to the next then: that is no way home yet.
+    TEST(KestrelArrival, WhoWalksBetweenLiftsLateAtNightIsFetchedToo)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(20)));
+        auto& guests = G::Ensure(scene);
+        G::Guest guest;
+        guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+        guest.Home = resort.Bottom;
+        guest.Skill = 500;
+        guest.Mood = 500;
+        guest.StaminaSeconds = 9'000;
+        guest.Act = G::Activity::Walking;
+        guest.About = G::Errand::Across;
+        guest.Where = A::Pack(Beside(-100, -300));
+        guest.Destination = guest.Spot = A::Pack(Beside(-130, -300));
+        guest.Since = At(22, 29);
+        guest.WakeAt = At(22, 35);
+        guests.Present.Add(guest);
+        ++guests.ArrivedToday;
+        G::Recount(guests);
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(22, 31)));
+        const auto* fetched = Known(scene, guest.Id);
+        ASSERT_TRUE(fetched);
+        EXPECT_EQ(fetched->Act, G::Activity::Brought);
+        EXPECT_EQ(fetched->Leaving, G::Departure::Recovered);
+    }
+
     // Whoever is still on the mountain late at night is fetched and driven home before midnight.
     TEST(KestrelArrival, StragglersAreFetchedAndLeaveByCoach)
     {
