@@ -4,7 +4,7 @@
   "version-string": "0.0.1",
   "description": "OloEngine third-party dependencies (issue #773). Everything that can be resolved from the vcpkg registry lives here; the deliberate exceptions and their reasons are listed in docs/agent-rules/vcpkg-dependency-management.md and OloEngine/vendor/CMakeLists.txt.",
   "homepage": "https://github.com/drsnuggles8/OloEngineBase",
-  "builtin-baseline": "3710e8f71233a0de393fff16da7de17394bc4300",
+  "builtin-baseline": "358e9ec4dd92fbb59d939b0c5020e325eebfe56b",
   "dependencies": [
     "assimp",
     "atomic-queue",
