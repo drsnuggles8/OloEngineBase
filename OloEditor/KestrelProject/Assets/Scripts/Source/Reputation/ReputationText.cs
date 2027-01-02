@@ -59,6 +59,7 @@ namespace Kestrel
                 case ReputationCause.TooHardRuns:
                 case ReputationCause.NothingToSki:
                 case ReputationCause.Stranded:
+                case ReputationCause.PistesEarly:
                     return MapOverlay.RunDifficulty;
                 case ReputationCause.CrowdedRuns:
                 case ReputationCause.LongWaits:

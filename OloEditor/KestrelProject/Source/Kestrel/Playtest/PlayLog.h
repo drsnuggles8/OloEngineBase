@@ -70,7 +70,7 @@ namespace Kestrel
             i64 Food = 0;
             i64 OtherIncome = 0;
             i64 Costs = 0;
-            std::array<u64, 8> Left{};       // by Guests::Departure
+            std::array<u64, 9> Left{};       // by Guests::Departure
             std::array<u64, 9> Complaints{}; // by Guests::Reason
         };
 

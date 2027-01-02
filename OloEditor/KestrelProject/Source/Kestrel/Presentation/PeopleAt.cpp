@@ -73,6 +73,8 @@ namespace Kestrel::PeopleAt
                     return "On the way home: no open piste to ski";
                 case Guests::Departure::Queue:
                     return "On the way home: the queue was too long";
+                case Guests::Departure::PistesEarly:
+                    return "On the way home: the pistes closed too early";
                 default:
                     return "On the way home";
             }

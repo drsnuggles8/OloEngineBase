@@ -39,6 +39,7 @@ by then has happened, so a guest who gets home at that second is home, and befor
 | Pistes (20 %) | runs harder than the guest wanted | runs | 1500 |
 | | runs past their comfortable number | runs | 1000 |
 | | left because nothing open suited them | guests | 1000 |
+| | their pistes [closed long before the lifts](guests.md#a-piste-outside-its-hours) | guests | 150 |
 | Lifts (20 %) | the queues at the lifts ([below](#how-long-the-queues-were)) | the average queue | 1000 |
 | Food and shelter (15 %) | hunger, cold, exhaustion | guests | 1000, 700, 500 |
 | Value (10 %) | the pass took over half their budget | guests | 1000 |
@@ -126,7 +127,7 @@ Before the resort is rated the list is today's trouble. Bars are always beside t
 
 ## Save and digest
 
-The save block is format 1: today's counts, the evidence, the guests rated and the day log. Another version, a truncated
+The save block is format 2 (1, without the early closing of pistes, is still read): today's counts, the evidence, the guests rated and the day log. Another version, a truncated
 block or a state this module could not have produced (a cause that touched more than everyone, a day log out of order, a
 score past full marks) refuses the whole load ([D-6](time-and-history.md#d-6)). The digest section `Kestrel.Reputation`
 covers the same fields. The `Economy` scenario of the [invariance suite](../validation/deterministic-core.md#command-traces-and-the-foundation-invariance-suite)

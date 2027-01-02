@@ -46,6 +46,7 @@ namespace Kestrel::Reputation
         Injuries,
         SlowRescue, // the injured waited for the patrol (#1857)
         Stranded,   // brought home by staff
+        PistesEarly, // went home because their pistes closed long before the lifts (#2294)
         Count
     };
     inline constexpr u32 kCauses = static_cast<u32>(Cause::Count);

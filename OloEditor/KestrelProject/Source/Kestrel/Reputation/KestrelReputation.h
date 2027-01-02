@@ -98,6 +98,7 @@ namespace Kestrel::Reputation
         { Category::Safety, Base::Guests, 40'000 }, // Injuries
         { Category::Safety, Base::Guests, 300 },    // SlowRescue
         { Category::Safety, Base::Guests, 10'000 }, // Stranded
+        { Category::Pistes, Base::Guests, 150 },    // PistesEarly: a little, a twenty-minute queue for all costs more than twice that
     } };
 
     // What happened to the guests and what helps, in words: what the rating panel and the list

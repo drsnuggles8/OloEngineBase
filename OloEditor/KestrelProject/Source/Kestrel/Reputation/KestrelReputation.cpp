@@ -29,7 +29,10 @@ namespace Kestrel::Reputation
         using Component = KestrelReputationComponent;
 
         // 1: today's counts, the evidence, the guests rated and the day log (#1860).
-        constexpr u32 kSaveVersion = 1;
+        // 2: the cause PistesEarly (#2294).
+        constexpr u32 kSaveVersion = 2;
+        constexpr u32 kSaveWithoutPistesEarly = 1; // KESTREL saves 27 and 28, see kOldestSaveVersion
+        static_assert(static_cast<u32>(Cause::PistesEarly) + 1 == kCauses, "format 1 is format 2 without the last cause");
 
         static_assert(std::accumulate(Tuning::kWeights.begin(), Tuning::kWeights.end(), 0u) == 100, "the weights are percent");
         static_assert(kMaxEvidence <= ~0ull / kPerMillion, "a share is worked out without overflow");
@@ -142,14 +145,16 @@ namespace Kestrel::Reputation
             };
             u32 version = kSaveVersion;
             ar << version;
-            if (ar.IsLoading() && version != kSaveVersion)
+            if (ar.IsLoading() && version != kSaveVersion && version != kSaveWithoutPistesEarly)
                 return refuse(std::format("it is format {} and this build reads format {}", version, kSaveVersion));
 
             Inputs& today = reputation.Today;
             ar << today.Runs << today.BareRuns << today.IcyRuns << today.CrudRuns << today.SoftRuns << today.TooHardRuns << today.CrowdedRuns << today.Waits << today.LongWaitSeconds;
             ar << reputation.Memory.Guests << reputation.Memory.Runs;
-            for (u64& cause : reputation.Memory.Causes)
-                ar << cause;
+            if (ar.IsLoading())
+                reputation.Memory.Causes.back() = 0;
+            for (u32 i = 0; i < kCauses - (version == kSaveWithoutPistesEarly ? 1 : 0); ++i)
+                ar << reputation.Memory.Causes[i];
             ar << reputation.GuestsRated;
             u32 count = static_cast<u32>(reputation.Days.Num());
             ar << count;
@@ -474,6 +479,8 @@ namespace Kestrel::Reputation
                 return { "The injured waited for help", "Hire more patrollers in a piste's details" };
             case Cause::Stranded:
                 return { "Brought home by staff", "Keep a way home open until closing" };
+            case Cause::PistesEarly:
+                return { "Pistes closed too early", "Keep a piste for their level open longer" };
             case Cause::Count:
                 break;
         }
@@ -509,6 +516,7 @@ namespace Kestrel::Reputation
         at(Cause::TooHardRuns) = inputs.TooHardRuns;
         at(Cause::CrowdedRuns) = inputs.CrowdedRuns;
         at(Cause::NothingToSki) = left(Guests::Departure::NoTerrain);
+        at(Cause::PistesEarly) = left(Guests::Departure::PistesEarly);
         // Not Reason::Queue: nearly everybody waits too long once in a day, at a good resort
         // too. How long the average queue took, as a share of the guests.
         if (inputs.Waits > 0)

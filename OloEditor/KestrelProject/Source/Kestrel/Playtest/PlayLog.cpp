@@ -43,7 +43,7 @@ namespace Kestrel
     {
         // The numbers are the enums' own; a new entry must get its word here.
         constexpr std::array<std::string_view, Guests::kDepartureCount> kLeft{ "", "tired", "unhappy", "at closing", "nothing to ride",
-                                                                               "stranded", "injured", "queue too long" };
+                                                                               "stranded", "injured", "queue too long", "pistes closed early" };
         constexpr std::array<std::string_view, Guests::kReasons> kComplaints{ "queue", "run", "crowding", "crash", "price",
                                                                               "weather", "hunger", "cold", "tired" };
 

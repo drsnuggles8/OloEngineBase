@@ -29,11 +29,11 @@ namespace Kestrel::ReputationAudit
         constexpr std::array<const char*, kCategories> kCategoryNames{ "snow", "pistes", "lifts", "comfort", "value", "safety" };
         constexpr std::array<const char*, kCauses> kCauseNames{ "bare_runs", "icy_runs", "crud_runs", "soft_runs", "too_hard_runs", "crowded_runs",
                                                                 "nothing_to_ski", "long_waits", "hunger", "cold", "fatigue", "dear_pass", "crashes",
-                                                                "injuries", "slow_rescue", "stranded" };
+                                                                "injuries", "slow_rescue", "stranded", "pistes_early" };
 
-        // A cause's points are whole, so 16 of them can be off by a point of a quarter
+        // A cause's points are whole, so all of them can be off by a point of a quarter
         // of the rating each, in hundredths, and the rating by half a point.
-        constexpr i64 kRoundingHundredths = 16 * 25 + 50;
+        constexpr i64 kRoundingHundredths = kCauses * 25 + 50;
 
         // The economy logs every day's visitors on its own. From the day the resort is
         // rated, each such day with visitors is the next entry of the day log.

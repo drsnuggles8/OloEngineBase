@@ -16,6 +16,7 @@
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
+#include "Kestrel/Guests/KestrelGuestHours.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
@@ -799,7 +800,7 @@ namespace Kestrel::Tests
     }
 
     // The only way down closes at noon, which guests know: nobody rides up too late for it, and everybody goes home
-    // because it is late, not for want of a piste.
+    // because the piste closes so early, not for want of one.
     TEST_F(KestrelGuests, NobodyRidesUpTooLateForTheLastWayDown)
     {
         StartWorld(*m_Scene);
@@ -822,7 +823,61 @@ namespace Kestrel::Tests
         EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
         EXPECT_EQ(LeftFor(*m_Scene, G::Departure::Recovered), 0u);
         EXPECT_EQ(LeftFor(*m_Scene, G::Departure::NoTerrain), 0u);
+        EXPECT_GT(LeftFor(*m_Scene, G::Departure::PistesEarly), 0u);
+        ExpectConserved(*m_Scene);
+    }
+
+    // Guests mind a day that ends long before the lifts stop or it gets dark, and nothing less (#2294).
+    TEST_F(KestrelGuests, OnlyPistesThatCloseLongBeforeTheEndOfTheDayAreTooEarly)
+    {
+        G::RoutingCache cache;
+        cache.Lifts.Add({});
+        G::RoutingSegment piste;
+        piste.Piste = 1;
+        piste.Rank = 1;
+        piste.Closes = static_cast<u32>(At(12));
+        cache.Segments.Add(piste);
+        EXPECT_TRUE(G::ClosesEarly(cache, 1, At(11, 30), At(16, 30))) << "no time for another ride";
+        EXPECT_FALSE(G::ClosesEarly(cache, 1, At(10), At(16, 30))) << "it is not its hours that keep it from skiing";
+        EXPECT_FALSE(G::ClosesEarly(cache, 1, At(11, 30), At(12, 45))) << "it gets dark soon";
+        cache.Segments[0].Closes = static_cast<u32>(At(15, 45));
+        EXPECT_FALSE(G::ClosesEarly(cache, 1, At(15, 15), At(16, 30))) << "the last rides of the day";
+
+        // Closed already: it is the time the guest still had that counts.
+        cache.Segments[0].Opens = PisteHours::kNever;
+        cache.AfterHours.Add(cache.Segments[0]);
+        cache.Segments.Reset();
+        EXPECT_TRUE(G::ClosesEarly(cache, 1, At(13), At(16, 30)));
+        EXPECT_FALSE(G::ClosesEarly(cache, 1, At(16), At(16, 30))) << "it would have left anyway";
+        // One that follows the lifts is open to it, or only to a better skier.
+        piste.Closes = PisteHours::kNever;
+        piste.Rank = 2;
+        cache.Segments.Add(piste);
+        EXPECT_TRUE(G::ClosesEarly(cache, 1, At(13), At(16, 30)));
+        EXPECT_FALSE(G::ClosesEarly(cache, 2, At(13), At(16, 30)));
+        cache.Lifts.Reset();
+        EXPECT_FALSE(G::ClosesEarly(cache, 1, At(13), At(16, 30))) << "without a lift the piste is not to blame";
+    }
+
+    // The only piste closes shortly before the lifts: everybody goes home, and nobody minds.
+    TEST_F(KestrelGuests, APisteThatClosesShortlyBeforeTheLiftsIsNotTooEarly)
+    {
+        StartWorld(*m_Scene);
+        Mountain mountain(*m_Scene);
+        mountain.Node(10, 20'000, 10'000);
+        mountain.Node(11, 20'000, 90'000);
+        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+        const u64 trail = mountain.Object(1);
+        mountain.Run(201, kHome, 10, 60, 1);
+        mountain.Run(202, 10, kHome, 60, 1);
+        mountain.Run(301, 11, 10, 300, 1, trail);
+        SetHours(*m_Scene, trail, PisteHours::kFollowsLifts, Clock::ConfigOf(*Clock::Find(*m_Scene)).LiftsCloseSecond / 60 - 30);
+        Arrivals(*m_Scene, 500);
+        RunUntil(*m_Scene, At(19));
+        EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u);
         EXPECT_GT(LeftFor(*m_Scene, G::Departure::Closing), 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::PistesEarly), 0u);
+        EXPECT_EQ(LeftFor(*m_Scene, G::Departure::NoTerrain), 0u);
         ExpectConserved(*m_Scene);
     }
 
@@ -2367,7 +2422,24 @@ namespace Kestrel::Tests
         }
         u32 savedVersion = 0;
         std::memcpy(&savedVersion, bytes.data(), sizeof(u32));
-        ASSERT_EQ(savedVersion, 7u) << "the format version leads the block";
+        ASSERT_EQ(savedVersion, 8u) << "the format version leads the block";
+        {
+            // Format 7 had every count but the last of those who left (#2294): saves 27 and 28.
+            KestrelGuestsComponent with = guests;
+            with.LeftToday[static_cast<u32>(G::Departure::Queue)] = 1;
+            with.ArrivedToday = 3;
+            auto older = write(with);
+            constexpr std::ptrdiff_t kLast = sizeof(u32) + (5 + G::kDepartureCount - 1) * sizeof(u64);
+            older.erase(older.begin() + kLast, older.begin() + kLast + sizeof(u64));
+            older[0] = 7;
+            KestrelGuestsComponent loaded;
+            loaded.LeftToday.back() = 5; // what the world had before the load
+            FMemoryReader reader(older);
+            info->SerializeSaveGame(reader, &loaded);
+            ASSERT_FALSE(reader.IsError());
+            EXPECT_EQ(loaded.LeftToday, with.LeftToday);
+            EXPECT_EQ(loaded.Present.Num(), 2);
+        }
         {
             KestrelGuestsComponent most = guests;
             most.Present[0].Day.Spent = G::Energy::kFull;
@@ -2380,7 +2452,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(again.Present[0].Day.Spent, G::Energy::kFull);
             EXPECT_EQ(again.Present[0].Day.Fatigue, 5 * kSecondsPerDay);
         }
-        for (const u32 other : { 0u, 2u, 5u, 6u, 8u })
+        for (const u32 other : { 0u, 2u, 5u, 6u, 9u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));

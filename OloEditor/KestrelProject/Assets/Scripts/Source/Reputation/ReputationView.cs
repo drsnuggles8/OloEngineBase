@@ -32,7 +32,8 @@ namespace Kestrel
         Crashes,
         Injuries,
         SlowRescue,
-        Stranded
+        Stranded,
+        PistesEarly
     }
 
     /// <summary>One row of Kestrel.ReputationCategories. Scores are stars, 0 to 5; null without evidence.</summary>

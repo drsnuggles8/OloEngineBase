@@ -331,6 +331,7 @@ namespace Kestrel::Tests
         guests.LeftToday[At(Guests::Departure::NoTerrain)] = 3;
         guests.LeftToday[At(Guests::Departure::Injured)] = 4;
         guests.LeftToday[At(Guests::Departure::Recovered)] = 5;
+        guests.LeftToday[At(Guests::Departure::PistesEarly)] = 8;
         for (u32 i = 0; i < Guests::kReasons; ++i)
             guests.Day.Complaints[i] = 10 + i;
         guests.Day.Crashes = 6; // fewer than the guests who complain of a crash: some only saw one
@@ -352,6 +353,7 @@ namespace Kestrel::Tests
             { R::Cause::Injuries, 5 },     // the four taken down and the one midnight found on the snow
             { R::Cause::SlowRescue, 100 }, // on average half as slow as the worst
             { R::Cause::Stranded, 7 },
+            { R::Cause::PistesEarly, 8 },
         };
         ASSERT_EQ(expected.size(), R::kCauses);
         EXPECT_EQ(day.Guests, 200u);
@@ -535,13 +537,23 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Read(bytes, loaded));
         EXPECT_TRUE(Same(loaded, sample));
 
-        for (const u32 other : { 0u, 2u })
+        for (const u32 other : { 0u, 3u })
         {
             auto foreign = bytes;
             std::memcpy(foreign.data(), &other, sizeof(other));
             EXPECT_FALSE(Read(foreign, loaded)) << "format " << other;
             EXPECT_TRUE(Same(loaded, {})) << "and leaves nothing behind";
         }
+        // Format 1 had every cause but the last (#2294): saves 27 and 28.
+        auto older = bytes;
+        constexpr sizet kLastCause = sizeof(u32) + (9 + 2 + R::kCauses - 1) * sizeof(u64);
+        older.erase(older.begin() + static_cast<std::ptrdiff_t>(kLastCause), older.begin() + static_cast<std::ptrdiff_t>(kLastCause + sizeof(u64)));
+        older[0] = 1;
+        ASSERT_TRUE(Read(older, loaded));
+        auto expected = sample;
+        expected.Memory.Causes.back() = 0;
+        EXPECT_TRUE(Same(loaded, expected));
+        loaded = {};
         for (const sizet cut : { sizet{ 1 }, bytes.size() / 2 })
             EXPECT_FALSE(Read({ bytes.begin(), bytes.end() - static_cast<std::ptrdiff_t>(cut) }, loaded)) << "truncated by " << cut;
 

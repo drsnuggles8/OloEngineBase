@@ -94,7 +94,10 @@ namespace Kestrel::Guests
         // 5: who sits on a terrace or found every place full, and which place was (#2318).
         // 6: a guest's strength (#2358).
         // 7: what each of them served, and how often guests came to a stop (#2318).
-        constexpr u32 kSaveVersion = 7;
+        // 8: how many went home because the pistes closed early (#2294).
+        constexpr u32 kSaveVersion = 8;
+        constexpr u32 kSaveWithoutPistesEarly = 7; // KESTREL saves 27 and 28, see kOldestSaveVersion
+        static_assert(static_cast<u32>(Departure::PistesEarly) + 1 == kDepartureCount, "format 7 is format 8 without the last count");
         // What SerializeGuest writes for one guest.
         constexpr u32 kGuestBytes = 7 * 8 + 2 * 8 + 8 + 2 * 4 + 7 * 2 + 4 + 3 + 8 + 3 * 8 + 3 * 4 + 2 + 2 + 2 + 2 + 8 + 4;
         constexpr u32 kFoodPlaceBytes = 8 + 3 * 4;
@@ -1118,7 +1121,11 @@ namespace Kestrel::Guests
             const u32 tier = TierOf(guest.Skill);
             if (const auto seconds = SecondsToNextPiste(cache, tier, at); seconds && StandAbout(context, guest, at, node, home, Halt::Opening, *seconds))
                 return;
-            guest.Leaving = at >= CloseOf(context.Config, at) || IsLateForPistes(cache, tier, at) ? Departure::Closing : Departure::NoTerrain;
+            const u64 close = CloseOf(context.Config, at);
+            if (at >= close || IsLateForPistes(cache, tier, at))
+                guest.Leaving = ClosesEarly(cache, tier, at, close) && ClosesEarly(cache, tier, at, EndOfSkiing(context.World, at, close)) ? Departure::PistesEarly : Departure::Closing;
+            else
+                guest.Leaving = Departure::NoTerrain;
             HeadHome(context, guest, at, node, home, homeNode);
         }
 
@@ -2520,7 +2527,7 @@ namespace Kestrel::Guests
         {
             u32 version = kSaveVersion;
             ar << version;
-            if (ar.IsLoading() && version != kSaveVersion)
+            if (ar.IsLoading() && version != kSaveVersion && version != kSaveWithoutPistesEarly)
             {
                 OLO_ERROR("[Kestrel.Guests] The save's guests are format {}; this build reads format {}. The load is refused rather than "
                           "misreading the guests on the mountain: load a save made by this build, or start a new game.",
@@ -2531,8 +2538,9 @@ namespace Kestrel::Guests
             }
             ar << guests.DayPassPrice << guests.NextSerial << guests.UnpostedRevenue;
             ar << guests.ArrivedToday << guests.DeclinedToday;
-            for (u64& left : guests.LeftToday)
-                ar << left;
+            guests.LeftToday.back() = ar.IsLoading() ? 0 : guests.LeftToday.back();
+            for (u32 i = 0; i < kDepartureCount - (version == kSaveWithoutPistesEarly ? 1 : 0); ++i)
+                ar << guests.LeftToday[i];
             ar << guests.RunsToday << guests.RidesToday << guests.DivertedToday << guests.ReroutedToday << guests.TurnedAwayToday
                << guests.QueueBreaksToday << guests.RevenueToday << guests.PeakToday << guests.RecoveredOvernight;
             ar << guests.UnpostedFood << guests.Day.DepartedMood << guests.Day.Crashes << guests.Day.Meals << guests.Day.FoodRevenue;
@@ -2792,6 +2800,7 @@ namespace Kestrel::Guests
             row.Column<u64>("ColdComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Cold)];
             row.Column<u64>("FatigueComplaints")[0] = guests.Day.Complaints[static_cast<u32>(Reason::Fatigue)];
             row.Column<u64>("LeftQueueToday")[0] = guests.LeftToday[static_cast<u32>(Departure::Queue)];
+            row.Column<u64>("LeftPistesEarlyToday")[0] = guests.LeftToday[static_cast<u32>(Departure::PistesEarly)];
             row.Column<u64>("QueueBreaksToday")[0] = guests.QueueBreaksToday;
             guests.PublishedRevision = guests.Revision;
         }
@@ -3641,6 +3650,7 @@ namespace Kestrel::Guests
                                   { "ColdComplaints", GameViewColumnType::U64 },
                                   { "FatigueComplaints", GameViewColumnType::U64 },
                                   { "LeftQueueToday", GameViewColumnType::U64 },
+                                  { "LeftPistesEarlyToday", GameViewColumnType::U64 },
                                   { "QueueBreaksToday", GameViewColumnType::U64 },
                                   { "RecoveredLastNight", GameViewColumnType::U64 },
                                   { "OnTheWay", GameViewColumnType::U32 } } });

@@ -11,6 +11,11 @@
 
 #include <optional>
 
+namespace OloEngine
+{
+    class Scene;
+} // namespace OloEngine
+
 namespace Kestrel::Guests
 {
     // How long guests wait for a piste to open, and how far ahead those at home look.
@@ -29,4 +34,13 @@ namespace Kestrel::Guests
     // Whether a piste the tier may ski has closed for the day, or closes too soon for another ride: a guest
     // who finds nothing more goes home because it is late, not because the resort has nothing for it.
     [[nodiscard]] bool IsLateForPistes(const RoutingCache& cache, u32 tier, u64 at);
+
+    // By how much the last piste has to close before the day ends for guests to mind.
+    inline constexpr u32 kEarlySeconds = 3'600;
+
+    // Whether that guest would still have skied: lifts run, every piste the tier may ski has closed for the day or
+    // does so soon, and both that and `at` are kEarlySeconds or more before `end`.
+    [[nodiscard]] bool ClosesEarly(const RoutingCache& cache, u32 tier, u64 at, u64 end);
+    // When nobody expects to ski any more: the lifts stop at `close`, or it gets dark before.
+    [[nodiscard]] u64 EndOfSkiing(const OloEngine::Scene& scene, u64 at, u64 close);
 } // namespace Kestrel::Guests

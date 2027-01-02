@@ -191,6 +191,8 @@ one point plus patience / 2 per 10 minutes past 10 minutes. A turned-away queue 
   its queue at closing time.
 - A guest who finds nothing to ski waits up to an hour for a piste that opens (`Halt::Opening`, "Waits for a piste to open").
 - If a piste it can ski has closed for the day, or closes within the hour and leaves no time for another ride, it goes home because it is late (`LeftClosingToday`), not for want of a piste.
+- If that is an hour or more before the lifts stop and before dark, for the last of its pistes and for the guest, it says "the pistes closed too early" (`LeftPistesEarlyToday`) and the
+  [rating](reputation.md) loses a little. It costs nothing while a piste for its skill that follows the lifts is open, or when no lift runs. Whoever was going home already does not count.
 
 Without opening hours nothing of this does anything.
 
@@ -411,12 +413,12 @@ does not.
 `AverageMood`, `DayPassPrice`, `RevenueToday`, `UnpostedRevenue`, `RecoveredLastNight`. The HUD's guest indicator reads
 `Present`. The same row publishes `Resting`, `Learning` (in a ski lesson), `MealsToday`, `FoodRevenueToday`, `UnpostedFood`,
 `CrashesToday`, `InjuriesRecoveredToday`, `Satisfaction` (mean for all arrivals today) and a count
-ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue, `LeftQueueToday` and `QueueBreaksToday`.
+ending in `Complaints` for each of Queue, Run, Crowding, Crash, Price, Weather, Hunger, Cold and Fatigue, `LeftQueueToday`, `LeftPistesEarlyToday` and `QueueBreaksToday`.
 The resort's panel in the HUD shows satisfaction as a percentage, the meals and how many guests complained about what. The native read-only `FindGuest` exposes the individual reasons. Selecting a guest on screen is G-12's (not built).
 
 ## Save and digest
 
-The guests are a save-game block (format 7, including a guest's strength (#2358), seats, full places, what each building served and how often guests came to each stop (#2318), needs, breaks because of a queue, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
+The guests are a save-game block (format 8, which still reads 7, including a guest's strength (#2358), seats, full places, what each building served and how often guests came to each stop (#2318), needs, breaks because of a queue, breaks, pending injuries, complaints, the day report, each guest's way in or out and the coaches' runs): the price, the next serial, the unposted revenue, today's
 figures and the last night's recoveries, the arrival sources and every guest still out, in ID order. A save from another format, or one
 this module could not have written (out of order, an ID without the rider bit or beyond the next serial,
 an activity, skill or mood out of range, a run that ends before it starts, a source's credit or mix out

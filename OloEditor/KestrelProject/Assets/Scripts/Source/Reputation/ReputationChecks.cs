@@ -48,12 +48,12 @@ namespace Kestrel
             for (ReputationCategory category = ReputationCategory.Snow; category <= ReputationCategory.Safety; ++category)
                 Require(!string.IsNullOrEmpty(ReputationText.Category(category)), $"{category} has a name");
             Require(ReputationText.Category(ReputationCategory.Safety + 1) == null, "six categories");
-            for (ReputationCause cause = ReputationCause.BareRuns; cause <= ReputationCause.Stranded; ++cause)
+            for (ReputationCause cause = ReputationCause.BareRuns; cause <= ReputationCause.PistesEarly; ++cause)
             {
                 (string what, string remedy, MapOverlay _) = ReputationText.Cause(cause);
                 Require(!string.IsNullOrEmpty(what) && !string.IsNullOrEmpty(remedy), $"{cause} says what happened and what helps");
             }
-            Require(ReputationText.Cause(ReputationCause.Stranded + 1).What == null, "sixteen causes");
+            Require(ReputationText.Cause(ReputationCause.PistesEarly + 1).What == null, "seventeen causes");
             Require(ReputationText.Cause(ReputationCause.IcyRuns).Map == MapOverlay.SnowQuality && ReputationText.Cause(ReputationCause.BareRuns).Map == MapOverlay.SnowDepth &&
                     ReputationText.Cause(ReputationCause.LongWaits).Map == MapOverlay.Guests, "what lies on the mountain is shown on the mountain");
 

@@ -103,7 +103,7 @@ namespace Kestrel::Guests
     //   Resting u32, Learning u32 (in a ski lesson, #1859), MealsToday u64, FoodRevenueToday i64, UnpostedFood i64,
     //   CrashesToday u64, InjuriesRecoveredToday u64, Satisfaction u32,
     //   <reason>Complaints u64 (distinct visitors today, departed included),
-    //   LeftQueueToday u64 (went home because of a queue), QueueBreaksToday u64,
+    //   LeftQueueToday u64 (went home because of a queue), LeftPistesEarlyToday u64, QueueBreaksToday u64,
     //   OnTheWay u32 (of Present: in a coach, on foot, waiting or on a sled, #2209).
     inline constexpr std::string_view kView = "Kestrel.Guests";
 

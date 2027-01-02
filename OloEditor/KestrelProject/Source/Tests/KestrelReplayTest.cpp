@@ -1502,7 +1502,7 @@ namespace Kestrel::Tests
                     // The only piste closes with guests on the tow and on the way down (#2294).
                     ASSERT_NO_FATAL_FAILURE(apply(PisteHours::kSetCommand, PisteHours::SetCommand{ objects[1], PisteHours::kFollowsLifts, 10 * 60 + 15 }));
                     ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, kCP1End + 45 * 60));
-                    EXPECT_GT(visitors->LeftToday[static_cast<u32>(Guests::Departure::Closing)], 0u) << "nobody noticed";
+                    EXPECT_GT(visitors->LeftToday[static_cast<u32>(Guests::Departure::PistesEarly)], 0u) << "nobody noticed";
                 }
             }
             ASSERT_TRUE(recorder);

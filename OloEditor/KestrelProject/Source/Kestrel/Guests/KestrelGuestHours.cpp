@@ -6,6 +6,7 @@
 #include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 
+#include <algorithm>
 #include <functional>
 #include <queue>
 #include <utility>
@@ -95,5 +96,30 @@ namespace Kestrel::Guests
                 return true;
         }
         return false;
+    }
+
+    bool ClosesEarly(const RoutingCache& cache, u32 tier, u64 at, u64 end)
+    {
+        if (cache.Lifts.IsEmpty() || !IsLateForPistes(cache, tier, at))
+            return false;
+        const u64 today = at - at % kSecondsPerDay;
+        u64 last = at;
+        for (const RoutingSegment& segment : cache.Segments)
+        {
+            // Only what a ride takes it to: a run from the village to the lifts is no day's skiing.
+            if (!segment.Ski || segment.Rank > tier || std::ranges::none_of(cache.Lifts, [&](const RoutingLift& lift)
+                                                                            { return lift.Top == segment.From; }))
+                continue;
+            if (segment.Closes == PisteHours::kNever)
+                return false; // one that follows the lifts is open to it
+            last = std::max(last, today + segment.Closes);
+        }
+        return last + kEarlySeconds <= end;
+    }
+
+    u64 EndOfSkiing(const Scene& scene, u64 at, u64 close)
+    {
+        const auto light = PisteHours::DaylightOf(scene, at);
+        return light ? std::min(close, at - at % kSecondsPerDay + u64{ light->Until } * 60) : close;
     }
 } // namespace Kestrel::Guests
