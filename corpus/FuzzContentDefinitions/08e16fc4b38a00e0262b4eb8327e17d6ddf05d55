@@ -1,0 +1,12 @@
+Definitions:
+  - Type   
+  - Type: Thing
+    Id: fuzz.t1
+    Name: 
+    Flag: true
+    Size: [1, 2zz/b.olocontent, +++++++++++++++++k++++++++++++++++++++++++3]
+    Color: [0.5, 0.25,0.1 25, 1]
+  - Type: Thing
+    Id: fuzue
+    Size: [1, 2fuzz/b.olocontent,+++N4YAML15ParserExc++++3]
+    Color: [0.5, 0.25,.1 25oot, fuzz.node.root3]

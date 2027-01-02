@@ -1,0 +1,11 @@
+Definitions:
+  - Type: Node
+    .roo n:
+    Next: fodt1
+  - {Type: Node, Id: fuzz.nod, Sch@laVerion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SiniFons:
+  - Type: Node
+    Id: fuzoz.root
+    Sc4]

@@ -1,0 +1,21 @@
+Definitions:
+  - Type: Thing
+    Type: Thing2
+    Weight: .nan
+    Flag: yes
+    SF Coiinitions:
+  - Type: Thing
+    Type: T 2
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    TypSchemaVersion: 1
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    Type:  2
+    Weight: .nan
+    Flag: yes
+    Sze: [1, 2]
