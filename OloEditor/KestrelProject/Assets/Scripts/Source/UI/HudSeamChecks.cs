@@ -281,6 +281,9 @@ namespace Kestrel.UI
             PisteStatus over = PisteStatus.Of(row, new[] { Hours("Closed for today.") }, 2, null);
             Expect(over.Head == "Closed for today" && over.Why == "2 guests are still on the way down", $"or that it is over, and who is still on it: '{over.Head}', '{over.Why}'");
             Expect(PisteStatus.Of(row, new[] { Hours("Closed for today."), stuck }, 1, null).Sign == PisteSign.Trouble, "a hurt skier comes before its hours too");
+            var tooLong = new ResortProblem(ProblemLevel.Note, "Larch Meadow is open too long", "The lifts stop at 16:30 already.", "Drag the grips of its opening hours closer together.", -1, 7, 0, ProblemList.HoursTooLong, new[] { 7UL });
+            PisteStatus late = PisteStatus.Of(row, new[] { tooLong }, 1, null);
+            Expect(late.Head == "Open" && late.Why == "1 guest is skiing here" && late.Helps.Length == 0, $"what is odd about its hours stands under their bar only: '{late.Why}'");
             var shutWay = new ResortProblem(ProblemLevel.Expected, "Larch Meadow cannot be reached at this hour", "A piste on the way is closed at this hour.", "", -1, 7, 0, ProblemList.WayOutsideHours, new[] { 7UL });
             PisteStatus cutOff = PisteStatus.Of(row, new[] { shutWay }, 0, null);
             Expect(cutOff.Sign == PisteSign.Waits && cutOff.Head == "Out of reach now" && cutOff.Why == shutWay.Why, $"nobody can get to it at this hour: '{cutOff.Head}'");
@@ -319,6 +322,8 @@ namespace Kestrel.UI
             Expect(day.Moved(false, -50).Opens == 0 && day.Moved(true, 2_000).Closes == 1_440, "nor leave the day");
             PisteHours night = day.Moved(true, 1_205);
             Expect(night.Closes == 1_200 && night.ScaleUntil == 1_200, $"the bar grows with it: {night.ScaleUntil}");
+            night.Hint = "The lifts stop at 16:30 already. It gets dark at 16:50.";
+            ExpectEqual("Lifts run 08:30 to 16:30.", night.NoteOverHint, "when it gets dark is said once");
             day.LightUntil = day.LightFrom = 0;
             ExpectEqual("It follows the lifts, which run 08:30 to 16:30.", day.Note, "without a sun to go by");
         }

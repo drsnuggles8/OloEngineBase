@@ -141,6 +141,9 @@ namespace Kestrel.UI
             ResortProblem? first = null, worst = null;
             foreach (ResortProblem problem in about ?? Array.Empty<ResortProblem>())
             {
+                // Said under the bar of its hours, not over it.
+                if (problem.Cause == ProblemList.HoursTooLong)
+                    continue;
                 first ??= problem;
                 if (worst == null || problem.Level > worst.Value.Level)
                     worst = problem;

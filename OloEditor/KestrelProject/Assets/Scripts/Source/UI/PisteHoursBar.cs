@@ -46,8 +46,12 @@ namespace Kestrel.UI
         public bool HasDaylight => LightUntil > LightFrom;
 
         /// <summary>The line under the bar: what the hours go by.</summary>
-        public string Note => $"{(OpensWithLifts && ClosesWithLifts ? "It follows the lifts, which run" : "Lifts run")} {Time(LiftsOpen)} to {Time(LiftsClose)}." +
-                              (HasDaylight ? $" It gets dark at {Time(LightUntil)}." : "");
+        public string Note => Lifts + (HasDaylight ? $" It gets dark at {Time(LightUntil)}." : "");
+
+        private string Lifts => $"{(OpensWithLifts && ClosesWithLifts ? "It follows the lifts, which run" : "Lifts run")} {Time(LiftsOpen)} to {Time(LiftsClose)}.";
+
+        /// <summary>The same over a hint, which may have said already when it gets dark.</summary>
+        public string NoteOverHint => Hint.Contains("gets dark") ? Lifts : Note;
 
         public static string Time(int minute) => $"{minute / 60:00}:{minute % 60:00}";
 
@@ -142,7 +146,16 @@ namespace Kestrel.UI
             KestrelChrome.Bar(m_Open?.GetComponent<UIPanelComponent>(), new Vector4(0.25f, 0.62f, 0.33f, 1), Vector4.Zero);
             KestrelChrome.Bar(m_Now?.GetComponent<UIPanelComponent>(), new Vector4(0.85f, 0.13f, 0.11f, 1), Vector4.Zero);
             foreach (Entity grip in m_Grip)
-                KestrelChrome.Control(grip?.GetComponent<UIButtonComponent>());
+            {
+                var button = grip?.GetComponent<UIButtonComponent>();
+                KestrelChrome.Control(button);
+                // A flat look's buttons are as dark as the panel: on the bar they would not be seen.
+                if (button == null || KestrelChrome.HasForm)
+                    continue;
+                button.NormalColor = new Vector4(0.84f, 0.89f, 0.94f, 1);
+                button.HoveredColor = new Vector4(1, 1, 1, 1);
+                button.PressedColor = new Vector4(0.62f, 0.78f, 0.92f, 1);
+            }
         }
 
         /// <summary>Once per frame: drags the grips. The piste gets its new hours when one is let go.</summary>
@@ -243,12 +256,13 @@ namespace Kestrel.UI
             }
             y += line + KestrelChrome.Px(4);
 
-            SetText(m_Note, hours.Note);
+            // The module's words are about the hours the piste has, not about those under the pointer.
+            bool hinted = hours.Hint.Length > 0 && m_Held < 0 && m_Sent == 0;
+            SetText(m_Note, hinted ? hours.NoteOverHint : hours.Note);
             float note = UiText.Wrap(m_Note, width);
             put(m_Note?.Entity, pad, y, width, note);
             y += note;
-            // The module's words are about the hours the piste has, not about those under the pointer.
-            if (hours.Hint.Length > 0 && m_Held < 0 && m_Sent == 0)
+            if (hinted)
             {
                 SetText(m_Hint, hours.Hint);
                 float hint = UiText.Wrap(m_Hint, width);
