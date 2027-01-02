@@ -51,11 +51,17 @@ that has some: there [the snow passes over](#between-the-tiles).
 | Ice | Refrozen crust with little new snow on it, or a lane worn to its bed |
 | Tracks | Wear, strongest inside runs |
 | Lift tracks | The track of a running surface lift, two ski grooves for each rider |
-| Comb lines | Old snow packed past 295 to 318 kg/m³ with little wear, only in a run whose last night shift worked cells |
+| Comb lines | Old snow packed past 295 to 318 kg/m³ with little wear, only in a run whose last shift worked cells. While a crew works there, only behind it |
 | Wind crests | Snow carried out of the sector in the last 72 hours |
 | Snow in the trees | Fresh mass, so it settles, blows out and melts with the column. A thaw drops it sooner. In lasting cold a trace stays |
 
-The simulation steps once an hour. The picture moves to each new state over a second or two, and jumps
+In the hour before the lifts open the crews are on the pistes: the groomer with its drag, or the snow roller with two men
+at its crossbar, one for each crew and at most four. They are drawn where the simulation has them
+([how the shift works](../gameplay/snowpack.md#night-shifts-and-snow-guns)), and the comb lines begin behind the first
+one. One pass combs the whole width. Crews on foot are not drawn. At a high clock speed they are as fast as the clock, and
+when the hour is skipped only the finished piste is seen: nothing is played afterwards.
+
+The simulation steps once an hour, and every minute while the crews work. The picture moves to each new state over a second or two, and jumps
 only when more than twelve hours pass at once, or a save loads. Mountains outside the parcel take the average
 depth of ground at their height. Ground materials carry no snow colour of their own.
 

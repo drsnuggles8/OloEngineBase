@@ -8,6 +8,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/GroomingVisuals.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
@@ -102,8 +103,6 @@ namespace Kestrel::ResortSound
 
         constexpr f32 kCountSeconds = 0.2f; // between two counts of the waiting guests
 
-        // The night shift, as Snow::Groom plans it.
-        constexpr u64 kShiftSeconds = 8 * 3600;
         constexpr f32 kRollerStrength = 0.5f;
 
         struct Machines
@@ -249,77 +248,19 @@ namespace Kestrel::ResortSound
             put(Bed::LiftClatter, clatter);
         }
 
-        // One vehicle per crew, working its way along the runs last night's shift packed, whole or in part.
-        void HearGrooming(const Scene& scene, const SoundMap& map, const Audio::AmbientListener& listener, Mix& mix)
+        // One vehicle per crew, where it is drawn.
+        void HearGrooming(const Scene& scene, const SoundMap&, const Audio::AmbientListener& listener, Mix& mix)
         {
-            const auto* field = Snow::Find(scene);
-            const auto* clock = Clock::Find(scene);
-            if (!field || !clock || field->Operations.IsEmpty())
-                return;
-            const auto& config = Clock::ConfigOf(*clock);
-            const f64 now = GuestCrowd::PresentationSeconds(scene);
-            if (Calendar::PhaseAt(static_cast<u64>(now), config) != OperatingPhase::Night)
-                return;
-            const u32 second = Calendar::DateOf(static_cast<u64>(now), config).SecondOfDay;
-            // The crews finish as the lifts open.
-            const u64 shift = std::min<u64>(kShiftSeconds, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond);
-            const u64 sinceStart = (second + kSecondsPerDay + shift - config.LiftsOpenSecond) % kSecondsPerDay;
-            if (sinceStart >= shift)
-                return;
-
-            const auto content = Content::ForScene(scene);
-            const auto known = [&](std::string_view node)
-            {
-                return content && Research::StatusOf(*content, Research::Find(scene), node, Research::CurrentYear(scene)) == Research::NodeStatus::Unlocked;
-            };
-            // Crews on foot make no sound that carries.
-            f32 strength = 0.0f;
-            if (known("kestrel.tech.machine_grooming"))
-                strength = 1.0f;
-            else if (known("kestrel.tech.roller_packing"))
-                strength = kRollerStrength;
-            else
-                return;
-
-            i32 crews = 1;
-            TArray<const TArray<glm::vec3>*> route;
-            i32 total = 0;
-            for (const auto& operation : field->Operations)
-            {
-                if (operation.Kind == Snow::Service::Depot && operation.Result == Snow::Outcome::Working)
-                    ++crews;
-                if (!Snow::WasGroomed(operation))
-                    continue;
-                const auto run = map.RunOf.find(operation.Id);
-                if (run == map.RunOf.end())
-                    continue;
-                if (const auto points = map.Runs.find(run->second); points != map.Runs.end() && !points->second.IsEmpty())
-                {
-                    route.Add(&points->second);
-                    total += points->second.Num();
-                }
-            }
-            if (total == 0)
-                return;
-
-            const f64 worked = (static_cast<f64>(sinceStart) + now - std::floor(now)) / static_cast<f64>(shift);
             Audio::AmbientField vehicles(listener, kDiesel);
-            for (i32 crew = 0; crew < crews; ++crew)
+            bool any = false;
+            // A roller drawn by two men is heard by its boards.
+            for (const auto& vehicle : GroomingVisuals::Place(scene, GuestCrowd::PresentationSeconds(scene)))
             {
-                const f64 along = (static_cast<f64>(crew) + worked) / static_cast<f64>(crews) * static_cast<f64>(total);
-                i32 index = std::clamp(static_cast<i32>(along), 0, total - 1);
-                for (const auto* points : route)
-                {
-                    if (index < points->Num())
-                    {
-                        const f32 part = static_cast<f32>(along - std::floor(along));
-                        vehicles.Add(glm::mix((*points)[index], (*points)[std::min(index + 1, points->Num() - 1)], part), strength);
-                        break;
-                    }
-                    index -= points->Num();
-                }
+                vehicles.Add(vehicle.Position, vehicle.What == GroomingVisuals::Kind::Groomer ? 1.0f : kRollerStrength);
+                any = true;
             }
-            mix.Beds[static_cast<u32>(Bed::Groomer)] = vehicles.Resolve();
+            if (any)
+                mix.Beds[static_cast<u32>(Bed::Groomer)] = vehicles.Resolve();
         }
 
         SoundState* EnsureState(Scene& scene)

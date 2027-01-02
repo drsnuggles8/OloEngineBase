@@ -15,6 +15,9 @@ and in the trees (issue #2165). A game that has no simulation keeps using the pr
    floating-origin rebase call `Configure` again, and `SetOutside` too: its heights are the scene's own.
    Loading a save drops the published map, so the game publishes one for the world it loaded.
 
+5. While a machine combs a run, call `SetCombFront` each frame with the place of its comb and its heading, and
+   `ClearCombFront` after it. Ahead of that line this run is drawn without comb lines, though its cells say groomed.
+
 A cell can be far larger than what is drawn: KESTREL's are 62.5 m. The shader adds everything finer.
 
 ## What each part does

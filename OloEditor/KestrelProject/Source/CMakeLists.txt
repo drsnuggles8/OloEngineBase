@@ -153,6 +153,7 @@ olo_add_game_module(Kestrel
         Kestrel/Presentation/SkiClass.cpp
         Kestrel/Presentation/SkiClass.h
         Kestrel/Presentation/SkierAnimation.cpp
+        Kestrel/Presentation/GroomingVisuals.cpp
         Kestrel/Presentation/ValleyVisuals.cpp
         Kestrel/Presentation/ValleyVisuals.h
         Kestrel/Presentation/SkierAnimation.h

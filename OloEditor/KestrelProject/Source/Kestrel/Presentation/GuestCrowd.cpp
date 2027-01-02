@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Presentation/GuestCrowd.h"
+#include "Kestrel/Presentation/GroomingVisuals.h"
 #include "Kestrel/Presentation/WinterLook.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
@@ -2473,6 +2474,7 @@ namespace Kestrel::GuestCrowd
             Construction::DrawBuildings(scene);
             WinterLook::Present(scene, frameSeconds);
             Present(scene, frameSeconds, scene.IsRenderingEnabled());
+            GroomingVisuals::Present(scene);
             Picture::Mode::PresentFrame(scene);
             return;
         }
@@ -2483,6 +2485,7 @@ namespace Kestrel::GuestCrowd
         OLO_PERF_SCOPE_AUTO("Kestrel.GuestCrowd");
         if (!Stress::Preview(scene, frameSeconds))
             Present(scene, -1.0f, true);
+        GroomingVisuals::Present(scene);
         // After everyone is in place: a picture mode's camera may follow one of them.
         Picture::Mode::PresentFrame(scene);
     }
@@ -3821,6 +3824,25 @@ namespace Kestrel::GuestCrowd
                 proxy.Upright = 0.0f;
                 proxy.Body = static_cast<u8>((world.Motion ? *world.Motion : GuestMotion::Active()).Patroller);
                 place(kHelperMember | sled.Guest);
+            }
+            // And the two men at the crossbar of every snow roller.
+            for (const auto& vehicle : GroomingVisuals::Place(scene, now))
+            {
+                if (vehicle.What != GroomingVisuals::Kind::Roller)
+                    continue;
+                const glm::vec3 ahead(std::sin(vehicle.Yaw) * std::cos(vehicle.Pitch), std::sin(vehicle.Pitch), std::cos(vehicle.Yaw) * std::cos(vehicle.Pitch));
+                const glm::vec3 left(std::cos(vehicle.Yaw), 0.0f, -std::sin(vehicle.Yaw));
+                for (const u64 man : { 0ull, 1ull })
+                {
+                    const u64 stable = kRollerMember | (vehicle.Id * 2 + man);
+                    proxy = Proxy{};
+                    Standing(vehicle.Position + 2.25f * ahead + (man == 0 ? 0.45f : -0.45f) * left, vehicle.Yaw, animation, stable, proxy);
+                    proxy.Ground = glm::cross(ahead, left);
+                    proxy.Pose = Clip::Sled;
+                    proxy.Upright = 0.0f;
+                    proxy.Body = static_cast<u8>((world.Motion ? *world.Motion : GuestMotion::Active()).Patroller);
+                    place(stable);
+                }
             }
         };
         bool read = false;

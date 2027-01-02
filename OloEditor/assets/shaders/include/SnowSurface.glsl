@@ -303,6 +303,15 @@ OloSnowSurface oloSnowSurfaceEvaluate(vec3 absPos, vec3 posDx, vec3 posDy, vec3 
     // that the combed snow still lies open. A cell the crew left out, between two it groomed,
     // reads 2/9: none. A negative seed: no machine works here.
     float groomed = run.w >= 0.0 ? smoothstep(0.23, 0.46, ground.Groomed) * inRun : 0.0;
+    if (u_SnowCombFront.w > 0.0 && groomed > 0.0 && abs(run.w - u_SnowCombFront.w) < 0.002)
+    {
+        // A machine combs this run (SnowSurfaceMap::SetCombFront). Ahead of it nothing is combed yet, and
+        // beside its own lane the crews behind it follow.
+        vec2 from = absPos.xz - u_SnowCombFront.xy;
+        vec2 heading = vec2(sin(u_SnowCombFront.z), cos(u_SnowCombFront.z));
+        float ahead = dot(from, heading) + 1.6 * max(abs(from.x * heading.y - from.y * heading.x) - 1.2, 0.0);
+        groomed *= 1.0 - smoothstep(-0.1, 0.1, ahead) * (1.0 - smoothstep(110.0, 150.0, length(from)));
+    }
     // A lift's track, two more in the seed: everybody goes up in the same metre or two, so it
     // is firm whatever lies on the cell around it.
     float trodden = smoothstep(1.2, 1.9, run.w) * inRun;

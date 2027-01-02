@@ -23,6 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <numbers>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -320,6 +321,35 @@ TEST(SnowSurfaceMap, TheGroundBetweenTwoNearRunsIsNoRun)
         for (f32 s = -60.0f; s < 60.0f; s += 0.37f)
             ASSERT_LT(map->SampleRun(along * s + side * (kHalf + 0.5f * kGap)).Edge, 0.0f) << degrees << " degrees, " << s << " m along";
     }
+}
+
+TEST(SnowSurfaceMap, OnlyARunThatIsCombedHasACombFront)
+{
+    std::array<Map::Run, 3> runs;
+    for (sizet i = 0; i < runs.size(); ++i)
+    {
+        const f32 x = static_cast<f32>(i) * 60.0f;
+        runs[i].Points = { { x, -150.0f }, { x, 150.0f } };
+        runs[i].HalfWidths = { 8.0f, 8.0f };
+    }
+    runs[1].Combed = false;
+    runs[2].Combed = false;
+    runs[2].Trodden = true;
+    auto map = Mountain();
+    map->SetRuns(runs);
+    EXPECT_EQ(map->GetCombFront().w, 0.0f);
+    map->SetCombFront({ 2.0f, 30.0f }, { 1.0f, 0.0f });
+    EXPECT_FLOAT_EQ(map->GetCombFront().w, map->SampleRun({ 0.0f, -90.0f }).Seed);
+    EXPECT_FLOAT_EQ(map->GetCombFront().y, 30.0f);
+    EXPECT_NEAR(map->GetCombFront().z, std::numbers::pi_v<f32> * 0.5f, 1e-5f) << "from +Z to +X";
+    for (const f32 x : { 30.0f, 60.0f, 120.0f })
+    {
+        map->SetCombFront({ x, 30.0f }, { 0.0f, 1.0f });
+        EXPECT_EQ(map->GetCombFront().w, 0.0f) << x;
+    }
+    map->SetCombFront({ 2.0f, 30.0f }, { 0.0f, 1.0f });
+    map->ClearCombFront();
+    EXPECT_EQ(map->GetCombFront().w, 0.0f);
 }
 
 TEST(SnowSurfaceMap, GroundOutsideTheMapTakesItsHeightsDepth)

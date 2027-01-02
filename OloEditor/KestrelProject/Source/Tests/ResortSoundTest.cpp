@@ -21,6 +21,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
+#include "Kestrel/Presentation/GroomingVisuals.h"
 #include "Kestrel/Presentation/ResortSound.h"
 #include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Research/KestrelResearchComponent.h"
@@ -420,16 +421,30 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
     }
 
-    // The night shift: heard along the runs it packed, from the roller era on.
-    TEST_F(ResortSoundTest, AtNightAVehicleWorksThePackedRuns)
+    // The crews of the morning: heard where they are drawn, from the roller era on.
+    TEST_F(ResortSoundTest, InTheMorningTheCrewsAreHeardWhereTheyWork)
     {
         ASSERT_NO_FATAL_FAILURE(Open("guests-1k", 12 * 60 + 30));
         auto& field = Simulation::WorldEntity(*m_Scene).HasComponent<KestrelSnowpackComponent>()
                           ? Simulation::WorldEntity(*m_Scene).GetComponent<KestrelSnowpackComponent>().Mountain
                           : Simulation::WorldEntity(*m_Scene).AddComponent<KestrelSnowpackComponent>().Mountain;
         constexpr u64 kTrail = 900'001;
-        const u64 run = m_Map.Runs.begin()->first;
-        m_Map.RunOf[kTrail] = run;
+        auto sites = m_Scene->GetAllEntitiesWith<KestrelConstructionComponent>();
+        auto& site = sites.begin() == sites.end() ? m_Scene->CreateEntity("Site").AddComponent<KestrelConstructionComponent>()
+                                                  : sites.get<KestrelConstructionComponent>(*sites.begin());
+        Construction::Record piste;
+        piste.Id = kTrail;
+        piste.Asset = kTrail;
+        piste.Kind = Construction::Kind::Trail;
+        piste.Present = true;
+        piste.Status = Construction::Lifecycle::Green;
+        for (const auto& point : m_Map.Runs.begin()->second)
+            piste.Shape.Points.Add({ point.x, point.z });
+        piste.Shape.HalfWidth = 8.0f;
+        site.Records.Add(piste);
+        auto& cells = field.Runs.AddDefaulted_GetRef();
+        cells.Asset = kTrail;
+        cells.Metres = 2000.0f;
         Snow::Operation shift;
         shift.Id = kTrail;
         shift.Kind = Snow::Service::Piste;
@@ -439,12 +454,14 @@ namespace Kestrel::Tests
         field.Operations.Add(shift);
 
         auto& clock = *Clock::Find(*m_Scene);
+        const u64 opening = Clock::ConfigOf(clock).LiftsOpenSecond;
+        // Halfway down with the roller.
+        const u64 working = opening - 667;
+        glm::vec3 at{ 0.0f };
         const auto groomer = [&](u64 secondOfDay) -> f32
         {
             clock.State.Now = secondOfDay;
-            const auto& points = m_Map.Runs.at(run);
-            const glm::vec3 middle = points[points.Num() / 2];
-            return RS::Listen(*m_Scene, m_Map, RS::Memory{}, LookingAt(middle + glm::vec3(0.0f, 60.0f, 80.0f), middle), true)[RS::Bed::Groomer].Level;
+            return RS::Listen(*m_Scene, m_Map, RS::Memory{}, LookingAt(at + glm::vec3(0.0f, 60.0f, 80.0f), at), true)[RS::Bed::Groomer].Level;
         };
         auto& research = Research::Ensure(*m_Scene);
         const auto known = [&research](const char* node)
@@ -456,20 +473,24 @@ namespace Kestrel::Tests
                       [](const auto& a, const auto& b)
                       { return a.Node.ToView() < b.Node.ToView(); });
         };
-        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "crews on foot are not heard";
+        EXPECT_TRUE(GroomingVisuals::Place(*m_Scene, static_cast<f64>(working)).IsEmpty()) << "crews on foot are not drawn";
         known("kestrel.tech.roller_packing");
-        const f32 roller = groomer(4 * 3'600);
+        const auto crews = GroomingVisuals::Place(*m_Scene, static_cast<f64>(working));
+        ASSERT_EQ(crews.Num(), 1);
+        at = crews[0].Position;
+        const f32 roller = groomer(working);
         EXPECT_GT(roller, 0.0f);
+        EXPECT_LT(groomer(opening - 60), roller) << "they have gone down the piste";
         EXPECT_EQ(groomer(12 * 3'600), 0.0f) << "not while the lifts run";
-        EXPECT_EQ(groomer(20 * 3'600), 0.0f) << "the crews start eight hours before the lifts";
+        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "the crews start an hour before the lifts";
         // A run longer than the shift, or too steep in places, is still packed in part.
         for (const auto partly : { Snow::Outcome::NoShift, Snow::Outcome::Steep })
         {
             field.Operations[0].Result = partly;
-            EXPECT_FLOAT_EQ(groomer(4 * 3'600), roller) << "worked in part, result " << static_cast<u32>(partly);
+            EXPECT_FLOAT_EQ(groomer(working), roller) << "worked in part, result " << static_cast<u32>(partly);
         }
         field.Operations[0].Units = 0;
-        EXPECT_EQ(groomer(4 * 3'600), 0.0f) << "a run nobody packed";
+        EXPECT_EQ(groomer(working), 0.0f) << "a run nobody packed";
     }
 
     // The shipped bed file against the shipped clips: every bed is there, at the

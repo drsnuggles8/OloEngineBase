@@ -117,7 +117,9 @@ namespace Kestrel
         struct RunCells
         {
             u64 Asset = 0;
-            OloEngine::TArray<i32> Addresses;
+            OloEngine::TArray<i32> Addresses; // from its top down
+            OloEngine::TArray<f32> Grades;    // the steepness of each
+            f32 Metres = 0.0f;                // down the run
         };
 
         inline constexpr u64 kTankMg = 2'000'000'000'000ull;

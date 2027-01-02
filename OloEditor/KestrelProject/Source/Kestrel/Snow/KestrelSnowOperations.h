@@ -54,8 +54,41 @@ namespace Kestrel::Snow
     // shift, a building's state now. Empty for a record that is none.
     [[nodiscard]] std::optional<Operation> OperationOf(const Field& field, const Construction::Record& record);
 
+    // What the crews pack with: the best that is researched.
+    enum class Gear : u8
+    {
+        None,
+        Boots,
+        Roller,
+        Machine
+    };
+
+    // The crews at work: on which piste, how far down it, and with what.
+    struct Crew
+    {
+        u64 Piste = 0;    // construction record
+        f32 Share = 0.0f; // of the piste that lies behind them, from its top
+        i64 Crews = 1;    // side by side
+        Gear With = Gear::None;
+    };
+
+    // The crews work in the last hour before the lifts open: at its begin the shift is planned and paid
+    // (PlanShift), then they go down one piste after the other, at the speed of what they pack with and done as the
+    // lifts open, and pack what they have passed (WorkShift). How far they are follows from the time and the saved
+    // plan (Operation::Units), so a save in the middle of it needs nothing more.
+    inline constexpr u64 kShiftSeconds = 3600;
+
     [[nodiscard]] i32 OutputPermille(f32 wetBulbC);
-    void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 close);
+    // `late`: only what was not there at the begin of the hour, a piste opened since, for one.
+    void PlanShift(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 at, bool late);
+    // Packs what the crews have passed by `until`, simulated seconds.
+    void WorkShift(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 until);
+    // A whole shift at once.
+    void Groom(OloEngine::Scene& scene, Field& field, const CalendarConfig& config, u64 at);
+    // Any piste in the plan of the last shift.
+    [[nodiscard]] bool HasShift(const Field& field);
+    // Where they are at `now`, with the part of a second the picture shows. Nothing outside their hour.
+    [[nodiscard]] std::optional<Crew> CrewAt(const OloEngine::Scene& scene, f64 now);
     void OperateHour(OloEngine::Scene& scene, Field& field, const KestrelWeatherComponent& weather,
                      const GeoReference::Frame& geo, const CalendarDate& date, u32 hour);
     // The track of every running surface lift: its operator treads it firm before the lifts open, and a

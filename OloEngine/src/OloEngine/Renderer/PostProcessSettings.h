@@ -1412,6 +1412,8 @@ namespace OloEngine
         glm::vec4 Look[6] = {};
         // The same six kinds' Relief: vec4(Powder, Packed, Groomed, Tracked), vec4(Ice, Wet, pad, pad)
         glm::vec4 LookRelief[2] = {};
+        // SnowSurfaceMap::GetCombFront: vec4(x, z, heading, the run's seed or 0)
+        glm::vec4 CombFront = glm::vec4(0.0f);
 
         static constexpr u32 GetSize()
         {

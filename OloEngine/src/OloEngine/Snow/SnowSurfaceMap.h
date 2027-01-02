@@ -126,6 +126,18 @@ namespace OloEngine
 
         // Ground outside the map, a horizon say: snow depth by world height, eight samples evenly spaced from lowestY to highestY, and the
         // powder, wetness and canopy load it has everywhere.
+        // A machine combs the run under `worldXZ` on its way `heading`: ahead of it that run is not
+        // combed yet, whatever the cells say, which are far longer than a machine. `heading` has length 1.
+        void SetCombFront(glm::vec2 worldXZ, glm::vec2 heading);
+        void ClearCombFront()
+        {
+            m_CombFront = glm::vec4(0.0f);
+        }
+        // The place, the heading as an angle from +Z to +X, the run's seed; no seed: nothing is combed now.
+        [[nodiscard]] const glm::vec4& GetCombFront() const
+        {
+            return m_CombFront;
+        }
         void SetOutside(f32 lowestY, f32 highestY, const std::array<f32, 8>& depthMetres, const State& typical);
 
         // The CPU twins of the shader's reads, for tests and tools.
@@ -196,6 +208,7 @@ namespace OloEngine
         glm::vec2 m_EdgeV{ 0.0f, 1.0f };
         glm::vec3 m_WorldToU{ 0.0f };
         glm::vec3 m_WorldToV{ 0.0f };
+        glm::vec4 m_CombFront{ 0.0f };
         glm::vec2 m_OutsideRange{ 0.0f, 1.0f };
         std::array<f32, 8> m_OutsideDepth{};
         glm::vec3 m_OutsideTypical{ 0.0f };

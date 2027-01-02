@@ -39,7 +39,10 @@ namespace Kestrel::Snow
             if (event.Class == ClockEventClass::LiftsOpen && event.Sequence == 0)
             {
                 if (auto* field = Find(scene))
-                    Groom(scene, *field, config, event.Due);
+                {
+                    PlanShift(scene, *field, config, event.Due, true);
+                    WorkShift(scene, *field, config, event.Due);
+                }
                 return;
             }
             if (event.Class != ClockEventClass::Day || event.Sequence != 0 || Find(scene))
@@ -60,7 +63,15 @@ namespace Kestrel::Snow
             // The *start* of the elementary tick completing the hour. A tick
             // divides a day but need not divide an hour.
             const u64 remaining = kHour - from % kHour;
-            return from + ((remaining - 1) / config.TickSeconds) * config.TickSeconds;
+            const u64 hourly = from + ((remaining - 1) / config.TickSeconds) * config.TickSeconds;
+            // The crews' hour begins on the tick that holds its first second, and then every tick packs.
+            const u64 day = from - from % kSecondsPerDay;
+            const u64 opening = day + config.LiftsOpenSecond;
+            const u64 begin = opening - std::min<u64>(kShiftSeconds, config.LiftsOpenSecond);
+            const u64 tick = begin - begin % config.TickSeconds;
+            if (from <= tick)
+                return std::min(hourly, tick);
+            return from < opening && HasShift(*field) ? from : hourly;
         }
 
         void Tick(Scene& scene, const CalendarConfig& config, ClockState& state, u64 start, u32 seconds)
@@ -74,6 +85,13 @@ namespace Kestrel::Snow
             // consumes that day's weather, before midnight rolls a new one.
             const auto date = Calendar::DateOf(start, config);
             const auto first = static_cast<u32>(start % kSecondsPerDay);
+            const u64 opening = start - first + config.LiftsOpenSecond;
+            const u64 begin = opening - std::min<u64>(kShiftSeconds, config.LiftsOpenSecond);
+            if (start <= begin && begin < start + seconds)
+                PlanShift(scene, *field, config, begin, false);
+            // As far as they get by the end of the next tick: the picture shows them on their way there.
+            if (start + seconds > begin && start < opening)
+                WorkShift(scene, *field, config, std::min(start + seconds + config.TickSeconds, opening));
             const auto survey = [&](u32 measured, bool beforeOpening)
             {
                 const bool skiing = Calendar::PhaseAt(start - first + measured, config) == OperatingPhase::LiftsOpen;

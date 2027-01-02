@@ -19,11 +19,11 @@ using namespace OloEngine; // NOLINT(google-build-using-namespace) — test file
 // SnowUBOData Layout (std140 alignment)
 // =============================================================================
 
-TEST(SnowUBOData, SizeIs352Bytes)
+TEST(SnowUBOData, SizeIs368Bytes)
 {
-    // 5 vec4s of procedural snow, then 17 of the published map (issue #2165)
-    EXPECT_EQ(SnowUBOData::GetSize(), 22u * 16u);
-    EXPECT_EQ(sizeof(SnowUBOData), 22u * 16u);
+    // 5 vec4s of procedural snow, then 18 of the published map (issue #2165)
+    EXPECT_EQ(SnowUBOData::GetSize(), 23u * 16u);
+    EXPECT_EQ(sizeof(SnowUBOData), 23u * 16u);
 }
 
 TEST(SnowUBOData, FieldOffsets_Std140Compatible)
@@ -48,6 +48,7 @@ TEST(SnowUBOData, FieldOffsets_Std140Compatible)
     EXPECT_EQ(offsetof(SnowUBOData, TreeSnow), 208u);
     EXPECT_EQ(offsetof(SnowUBOData, Look), 224u);
     EXPECT_EQ(offsetof(SnowUBOData, LookRelief), 320u);
+    EXPECT_EQ(offsetof(SnowUBOData, CombFront), 352u);
 }
 
 TEST(SnowUBOData, DefaultsMatchSettings)

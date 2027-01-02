@@ -66,6 +66,7 @@ layout(std140, binding = 13) uniform SnowParams {
     vec4 u_SnowTreeSnow;             // (tree snow rgb, amount)
     vec4 u_SnowLook[6];              // powder, packed, groomed, tracked, ice, wet: (albedo.rgb, roughness)
     vec4 u_SnowLookRelief[2];        // the same six kinds' relief
+    vec4 u_SnowCombFront;            // a machine at work: (x, z, heading, its run's seed or 0)
 };
 
 bool oloSnowLayerEnabled()

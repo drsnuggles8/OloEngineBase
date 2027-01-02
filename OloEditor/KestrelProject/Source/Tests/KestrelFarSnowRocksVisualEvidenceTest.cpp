@@ -15,7 +15,8 @@
 //   OLO_KESTREL_FAR_SNOW_ROCKS_SAVE=<file>              (a saved game; a copy of it is loaded)
 //   OLO_KESTREL_FAR_SNOW_ROCKS_UNTIL=4091400            (the simulated second the save is played on to first)
 //   OLO_KESTREL_FAR_SNOW_ROCKS_VIEWS=name,x,z,yaw,pitch,distance;...
-//                                                       (degrees and metres; default: the save's steepest piste)
+//                                                       (degrees and metres; default: the save's steepest piste;
+//                                                       a name that begins with Crew: x and z beside the grooming crew)
 //   OLO_KESTREL_FAR_SNOW_ROCKS_OVERLAY=Quality|Depth    (the save under this map)
 //   Kestrel-Tests --gtest_filter=KestrelFarSnowRocksVisualEvidence.*
 // PNGs: OloEditor/assets/tests/visual/<Prefix>_<Backend>_<Path>_<Spot>_<Dist>m.png
@@ -28,6 +29,7 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
+#include "Kestrel/Presentation/GroomingVisuals.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/KestrelOverlays.h"
 #include "Kestrel/Presentation/PisteMarks.h"
@@ -529,6 +531,15 @@ namespace Kestrel::Tests
                 f32 pitch = 0.0f;
                 f32 distance = 0.0f;
                 ASSERT_TRUE(fields >> name >> x >> z >> yaw >> pitch >> distance) << "not a view: " << entry;
+                if (name.starts_with("Crew"))
+                {
+                    const auto crews = GroomingVisuals::Place(*scene, GuestCrowd::PresentationSeconds(*scene));
+                    ASSERT_FALSE(crews.IsEmpty()) << "nobody grooms at this time";
+                    x += crews[0].Position.x;
+                    z += crews[0].Position.z;
+                    // 0 degrees: from ahead of them.
+                    yaw += glm::degrees(crews[0].Yaw);
+                }
                 yaw = glm::radians(yaw);
                 pitch = glm::radians(pitch);
                 views.push_back({ name, onGround({ x, z }), { std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch) }, distance });

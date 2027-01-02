@@ -26,6 +26,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -47,10 +48,13 @@ namespace Kestrel::Snow
             i32 CellsPerHour;
             f32 MaxGrade;
             i64 CostPerCell;
+            f32 MetresPerSecond; // down a piste, at work
         };
-        constexpr Equipment kBoots{ 2, 0.25f, 90 };
-        constexpr Equipment kRoller{ 8, 0.40f, 45 };
-        constexpr Equipment kMachine{ 20, 0.60f, 35 };
+        constexpr Equipment kBoots{ 2, 0.25f, 90, 0.5f };
+        constexpr Equipment kRoller{ 8, 0.40f, 45, 1.5f };
+        constexpr Equipment kMachine{ 20, 0.60f, 35, 2.8f };
+        // The work of a whole night, which the crews' hour stands for: how many cells they can pack.
+        constexpr i64 kNightHours = 8;
         // New snow that hides a trodden track, g/m²: 3 cm of powder.
         constexpr i32 kTrackBuried = 3'000;
         constexpr f32 kWaterReach = 500.0f;
@@ -291,33 +295,56 @@ namespace Kestrel::Snow
             ++field.Revision;
         }
 
-        // The cells of a run, swept once: the hourly measurement only reads them.
-        const TArray<i32>& CellsOf(Field& field, const Record& run, const MicroclimateGrid& terrain)
+        bool IsPacked(const Snowpack::Column& snow, i32 wear)
+        {
+            return snow.FreshDensity >= kPackedDensity && snow.OldDensity >= kPackedDensity && snow.Crust == 0 && wear == 0;
+        }
+
+        // The cells of a run from its top down, swept once: the hourly measurement and the crews only read them.
+        const RunCells& CellsOf(Field& field, const Record& run, const MicroclimateGrid& terrain)
         {
             for (const auto& known : field.Runs)
                 if (known.Asset == run.Asset)
-                    return known.Addresses;
+                    return known;
             auto& added = field.Runs.AddDefaulted_GetRef();
             added.Asset = run.Asset;
             std::vector<bool> seen(static_cast<sizet>(kResolution) * kResolution);
-            Sweep(run, terrain, [&](i32 address, glm::vec2)
+            Sweep(run, terrain, [&](i32 address, glm::vec2 uv)
                   {
                 if (!seen[static_cast<sizet>(address)])
                 {
                     seen[static_cast<sizet>(address)] = true;
                     added.Addresses.Add(address);
+                    added.Grades.Add(glm::length(Weather::SampleTerrainUV(terrain, uv).Local.Downslope));
                 } });
-            return added.Addresses;
+            const auto points = Construction::TracedShape(run).Points;
+            for (i32 i = 1; i < points.Num(); ++i)
+                added.Metres += glm::distance(points[i - 1], points[i]);
+            return added;
         }
+
+        // What keeps the crews off a cell, or nothing.
+        std::optional<Outcome> Refuses(const Field& field, i32 address, f32 grade, const Equipment& gear)
+        {
+            const auto& snow = field.Grid[Index(field, address)].Snow;
+            if (snow.DepthMm() == 0)
+                return Outcome::NoSnow;
+            if (Classify(snow, 0) == Quality::Slush)
+                return Outcome::Soaked;
+            return grade > gear.MaxGrade ? std::optional(Outcome::Steep) : std::nullopt;
+        }
+
+        // A shared physical cell belongs to the first piste that has it, even where two cross.
+        using Taken = std::array<bool, kResolution * kResolution>;
 
         struct Shift
         {
             Equipment Gear;
             i64 Remaining;
-            std::array<bool, kResolution * kResolution> Reserved{};
+            Taken Reserved{};
         };
 
-        void Pass(Scene& scene, Field& field, const MicroclimateGrid& terrain, const CalendarDate& date,
+        void Plan(Scene& scene, Field& field, const MicroclimateGrid& terrain, const CalendarDate& date,
                   const Record& run, Operation& op, Shift& shift)
         {
             op.Units = 0;
@@ -327,11 +354,12 @@ namespace Kestrel::Snow
                 op.Result = Outcome::Closed;
                 return;
             }
+            const auto& cells = CellsOf(field, run, terrain);
             if (op.Order == Priority::Natural)
             {
                 op.Result = Outcome::Natural;
-                Sweep(run, terrain, [&](i32 address, glm::vec2)
-                      { shift.Reserved[address] = true; });
+                for (const i32 address : cells.Addresses)
+                    shift.Reserved[address] = true;
                 return;
             }
             if (shift.Gear.CellsPerHour == 0)
@@ -342,30 +370,27 @@ namespace Kestrel::Snow
 
             TArray<i32> work;
             op.Result = Outcome::NoSnow;
-            Sweep(run, terrain, [&](i32 address, glm::vec2 uv)
-                  {
+            for (i32 i = 0; i < cells.Addresses.Num(); ++i)
+            {
+                const i32 address = cells.Addresses[i];
                 if (shift.Reserved[address])
-                    return;
-                const auto& snow = field.Grid[Index(field, address)].Snow;
-                if (snow.DepthMm() == 0)
-                    return;
-                if (Classify(snow, 0) == Quality::Slush)
+                    continue;
+                const auto refused = Refuses(field, address, cells.Grades[i], shift.Gear);
+                if (refused == Outcome::NoSnow)
+                    continue;
+                if (refused == Outcome::Soaked)
                 {
                     op.Result = Outcome::Soaked;
-                    return;
+                    continue;
                 }
                 shift.Reserved[address] = true;
-                if (glm::length(Weather::SampleTerrainUV(terrain, uv).Local.Downslope) > shift.Gear.MaxGrade)
-                {
-                    op.Result = Outcome::Steep;
-                    return;
-                }
-                if (work.Num() >= shift.Remaining)
-                {
+                if (refused)
+                    op.Result = *refused;
+                else if (work.Num() >= shift.Remaining)
                     op.Result = Outcome::NoShift;
-                    return;
-                }
-                work.Add(address); });
+                else
+                    work.Add(address);
+            }
             if (work.IsEmpty())
                 return;
             const i64 cost = shift.Gear.CostPerCell * work.Num();
@@ -376,13 +401,93 @@ namespace Kestrel::Snow
                     shift.Reserved[address] = false;
                 return;
             }
-            for (i32 address : work)
-                Pack(field, address);
             shift.Remaining -= work.Num();
             op.Units = work.Num();
             op.Cost = cost;
             if (op.Result == Outcome::NoSnow || op.Result == Outcome::Soaked)
                 op.Result = Outcome::Packed;
+        }
+
+        Equipment EquipmentOf(Gear gear)
+        {
+            switch (gear)
+            {
+                case Gear::Machine:
+                    return kMachine;
+                case Gear::Roller:
+                    return kRoller;
+                case Gear::Boots:
+                    return kBoots;
+                case Gear::None:
+                    break;
+            }
+            return {};
+        }
+
+        Gear GearOf(const Scene& scene)
+        {
+            if (Known(scene, "kestrel.tech.machine_grooming"))
+                return Gear::Machine;
+            if (Known(scene, "kestrel.tech.roller_packing"))
+                return Gear::Roller;
+            return Known(scene, "kestrel.tech.boot_packing") ? Gear::Boots : Gear::None;
+        }
+
+        // A piste the crews go down in their hour: its order, and how long it is.
+        struct Stage
+        {
+            const Operation* Order;
+            const Record* Piste;
+            f32 Metres;
+        };
+
+        // All of them, in the order the crews work.
+        TArray<Stage> StagesOf(const Field& field, const KestrelConstructionComponent& site)
+        {
+            TArray<Stage> stages;
+            for (const auto priority : { Priority::First, Priority::Normal })
+            {
+                for (const auto& op : field.Operations)
+                {
+                    if (op.Kind != Service::Piste || op.Order != priority || !WasGroomed(op))
+                        continue;
+                    const auto record = std::ranges::find(site.Records, op.Id, &Record::Id);
+                    if (record == site.Records.end() || !Open(*record))
+                        continue;
+                    const auto cells = std::ranges::find(field.Runs, record->Asset, &RunCells::Asset);
+                    if (cells != field.Runs.end() && cells->Metres > 0.0f)
+                        stages.Add({ &op, &*record, cells->Metres });
+                }
+            }
+            return stages;
+        }
+
+        // Metres they have gone down the pistes together at `now`. They are done as the lifts open, and hurry when
+        // their hour is too short.
+        f64 Gone(const TArray<Stage>& stages, const Equipment& gear, const CalendarConfig& config, f64 now)
+        {
+            f64 whole = 0.0;
+            for (const auto& stage : stages)
+                whole += stage.Metres;
+            if (!(whole > 0.0) || !(gear.MetresPerSecond > 0.0f))
+                return 0.0;
+            const f64 hour = static_cast<f64>(std::min<u64>(kShiftSeconds, config.LiftsOpenSecond));
+            const f64 takes = std::min(whole / static_cast<f64>(gear.MetresPerSecond), hour);
+            const f64 left = static_cast<f64>(config.LiftsOpenSecond) - std::fmod(now, static_cast<f64>(kSecondsPerDay));
+            return whole * std::clamp(1.0 - left / std::max(takes, 1.0), 0.0, 1.0);
+        }
+
+        i64 CrewsOf(const Field& field, const KestrelConstructionComponent& site, Gear gear)
+        {
+            i64 crews = 1;
+            for (const auto& op : field.Operations)
+            {
+                if (op.Kind != Service::Depot || gear < Gear::Roller)
+                    continue;
+                const auto record = std::ranges::find(site.Records, op.Id, &Record::Id);
+                crews += record != site.Records.end() && Open(*record) ? 1 : 0;
+            }
+            return crews;
         }
 
         // Guns are placed beside the trail (buildings cannot overlap a
@@ -688,43 +793,140 @@ namespace Kestrel::Snow
         return operation.Kind == Service::Piste && operation.Order != Priority::Natural && operation.Units > 0;
     }
 
-    void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 close)
+    void PlanShift(Scene& scene, Field& field, const CalendarConfig& config, u64 at, bool late)
     {
         const auto* weather = Weather::Find(scene);
         const auto* site = Construction::Find(scene);
         if (!site || !weather || !weather->Microclimate || (site->Records.IsEmpty() && field.Operations.IsEmpty()))
             return;
         const auto records = Refresh(field, *site);
-        const auto date = Calendar::DateOf(close, config);
-        Equipment gear{};
-        if (Known(scene, "kestrel.tech.machine_grooming"))
-            gear = kMachine;
-        else if (Known(scene, "kestrel.tech.roller_packing"))
-            gear = kRoller;
-        else if (Known(scene, "kestrel.tech.boot_packing"))
-            gear = kBoots;
-        const auto shiftSeconds = std::min<u64>(8 * 3600, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond);
-        i64 crews = 1;
+        const auto date = Calendar::DateOf(at, config);
+        const auto gear = GearOf(scene);
+        const auto hours = static_cast<i64>(std::min<u64>(kNightHours * 3600, kSecondsPerDay - config.LiftsCloseSecond + config.LiftsOpenSecond)) / 3600;
+        const i64 crews = CrewsOf(field, *site, gear);
         for (i32 i = 0; i < records.Num(); ++i)
         {
             auto& op = field.Operations[i];
             if (op.Kind != Service::Depot)
                 continue;
-            const bool available = Open(*records[i]) && gear.CellsPerHour > kBoots.CellsPerHour;
+            const bool available = Open(*records[i]) && gear >= Gear::Roller;
             op.Result = available ? Outcome::Working : Outcome::Closed;
-            op.Units = available ? static_cast<i32>(shiftSeconds / 3600) : 0;
-            crews += available ? 1 : 0;
+            op.Units = available ? static_cast<i32>(hours) : 0;
         }
-        Shift shift{ gear, crews * static_cast<i64>(shiftSeconds) * gear.CellsPerHour / 3600 };
+        const auto equipment = EquipmentOf(gear);
+        Shift shift{ equipment, crews * hours * equipment.CellsPerHour };
+        // What the plan of this morning left alone.
+        const auto isNew = [](const Operation& op)
+        { return op.Result == Outcome::Waiting || op.Result == Outcome::Closed; };
+        if (late)
+        {
+            for (i32 i = 0; i < records.Num(); ++i)
+            {
+                const auto& op = field.Operations[i];
+                if (op.Kind != Service::Piste || isNew(op))
+                    continue;
+                shift.Remaining -= op.Units;
+                for (const i32 address : CellsOf(field, *records[i], *weather->Microclimate).Addresses)
+                    shift.Reserved[address] = true;
+            }
+            shift.Remaining = std::max<i64>(shift.Remaining, 0);
+        }
         // Mark deliberate exclusions first. A shared physical cell is never
         // paid for twice, even where two pistes cross.
         for (const auto priority : { Priority::Natural, Priority::First, Priority::Normal })
             for (i32 i = 0; i < records.Num(); ++i)
             {
                 auto& op = field.Operations[i];
-                if (op.Kind == Service::Piste && op.Order == priority)
-                    Pass(scene, field, *weather->Microclimate, date, *records[i], op, shift);
+                if (op.Kind == Service::Piste && op.Order == priority && (!late || isNew(op)))
+                    Plan(scene, field, *weather->Microclimate, date, *records[i], op, shift);
             }
+    }
+
+    void Groom(Scene& scene, Field& field, const CalendarConfig& config, u64 at)
+    {
+        PlanShift(scene, field, config, at, false);
+        WorkShift(scene, field, config, at - at % kSecondsPerDay + config.LiftsOpenSecond);
+    }
+
+    bool HasShift(const Field& field)
+    {
+        return std::ranges::any_of(field.Operations, &WasGroomed);
+    }
+
+    void WorkShift(Scene& scene, Field& field, const CalendarConfig& config, u64 until)
+    {
+        const auto* weather = Weather::Find(scene);
+        const auto* site = Construction::Find(scene);
+        if (!site || !weather || !weather->Microclimate || !HasShift(field))
+            return;
+        const auto& terrain = *weather->Microclimate;
+        auto taken = std::make_unique<Taken>();
+        taken->fill(false);
+        // After loading, and for StagesOf: every run's cells are known.
+        for (const auto& record : site->Records)
+        {
+            if (KindOf(record) != Service::Piste)
+                continue;
+            const auto& cells = CellsOf(field, record, terrain);
+            if (Open(record) && Read(field, record, Service::Piste).Order == Priority::Natural)
+                for (const i32 address : cells.Addresses)
+                    (*taken)[address] = true;
+        }
+        const auto gear = EquipmentOf(GearOf(scene));
+        const auto stages = StagesOf(field, *site);
+        // The last second of their hour belongs to it: the whole plan is done by then.
+        const bool done = until % kSecondsPerDay == config.LiftsOpenSecond;
+        f64 gone = Gone(stages, gear, config, static_cast<f64>(until));
+        for (const auto& stage : stages)
+        {
+            const f64 share = done ? 1.0 : std::clamp(gone / static_cast<f64>(stage.Metres), 0.0, 1.0);
+            gone -= stage.Metres;
+            if (!(share > 0.0))
+                break;
+            auto passed = static_cast<i32>(std::ceil(share * stage.Order->Units));
+            const auto& cells = CellsOf(field, *stage.Piste, terrain);
+            for (i32 i = 0; i < cells.Addresses.Num() && passed > 0; ++i)
+            {
+                const i32 address = cells.Addresses[i];
+                if ((*taken)[address])
+                    continue;
+                const auto refused = Refuses(field, address, cells.Grades[i], gear);
+                if (refused && *refused != Outcome::Steep)
+                    continue;
+                (*taken)[address] = true;
+                if (refused)
+                    continue;
+                --passed;
+                const i32 index = Index(field, address);
+                if (!IsPacked(field.Grid[index].Snow, field.Wear[index]))
+                    Pack(field, address);
+            }
+        }
+    }
+
+    std::optional<Crew> CrewAt(const Scene& scene, f64 now)
+    {
+        const auto* field = Find(scene);
+        const auto* site = Construction::Find(scene);
+        const auto* clock = Clock::Find(scene);
+        if (!field || !site || !clock || !(now >= 0.0))
+            return std::nullopt;
+        const auto config = Clock::ConfigOf(*clock);
+        const f64 second = std::fmod(now, static_cast<f64>(kSecondsPerDay));
+        if (second >= config.LiftsOpenSecond || second + static_cast<f64>(kShiftSeconds) < config.LiftsOpenSecond || !HasShift(*field))
+            return std::nullopt;
+        const auto gear = GearOf(scene);
+        const auto stages = StagesOf(*field, *site);
+        f64 gone = Gone(stages, EquipmentOf(gear), config, now);
+        if (!(gone > 0.0))
+            return std::nullopt;
+        for (const auto& stage : stages)
+        {
+            if (gone < stage.Metres)
+                return Crew{ stage.Order->Id, static_cast<f32>(gone / static_cast<f64>(stage.Metres)), CrewsOf(*field, *site, gear), gear };
+            gone -= stage.Metres;
+        }
+        return std::nullopt;
     }
 
     void OperateHour(Scene& scene, Field& field, const KestrelWeatherComponent& weather,
@@ -842,7 +1044,7 @@ namespace Kestrel::Snow
             const auto need = NeedOf(content.Raw(), records[i]->Trail.Advertised.ToView());
             i32 thinnest = std::numeric_limits<i32>::max();
             i32 where = -1;
-            for (const i32 address : CellsOf(field, *records[i], terrain))
+            for (const i32 address : CellsOf(field, *records[i], terrain).Addresses)
             {
                 const i32 depth = PackedMm(field.Grid[Index(field, address)].Snow);
                 if (depth < thinnest)

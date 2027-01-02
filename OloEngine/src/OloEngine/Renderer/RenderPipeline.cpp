@@ -78,6 +78,7 @@ namespace OloEngine
             gpu.SurfaceShape = glm::vec4(look.SlopeStart, look.SlopeFull, look.HalfCoverDepth, look.GroomerWidth);
             gpu.SurfaceShape2 = glm::vec4(look.CorduroySpacing, map.GetOutsideTypical());
             gpu.TreeSnow = glm::vec4(look.TreeAlbedo, look.TreeSnow);
+            gpu.CombFront = map.GetCombFront();
             const std::array looks{ &look.Powder, &look.Packed, &look.Groomed, &look.Tracked, &look.Ice, &look.Wet };
             for (i32 i = 0; i < 6; ++i)
             {

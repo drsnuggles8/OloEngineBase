@@ -297,6 +297,7 @@ namespace Kestrel::GuestCrowd
     inline constexpr u64 kPatrolMember = kAttendantIds | (1ull << 61);
     inline constexpr u64 kRescuerMember = kPatrolMember | (1ull << 60);
     inline constexpr u64 kHelperMember = kRescuerMember | (1ull << 59); // | the serial of the guest on the sled
+    inline constexpr u64 kRollerMember = kHelperMember | (1ull << 58); // who draws a snow roller
     // A patroller standing by at its node or skiing the run it sweeps, `index`
     // its place in the crew. False while it is on its way (the state holds no
     // route) and on a call, where MapRescuer draws it.

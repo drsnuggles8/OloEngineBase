@@ -349,6 +349,14 @@ namespace OloEngine
         return { value.x, value.y, std::min(value.y - std::abs(value.x), value.z + kink * kink / (2.0f * diagonal)), value.w };
     }
 
+    void SnowSurfaceMap::SetCombFront(glm::vec2 worldXZ, glm::vec2 heading)
+    {
+        const auto run = SampleRun(worldXZ);
+        // Beside every run, or on one no machine works: nothing to hide.
+        const bool combed = run.Edge > 0.0f && run.Seed > 0.0f && run.Seed < 1.0f;
+        m_CombFront = combed && Math::IsFinite(heading) ? glm::vec4(worldXZ, std::atan2(heading.x, heading.y), run.Seed) : glm::vec4(0.0f);
+    }
+
     f32 SnowSurfaceMap::SampleOutside(f32 worldY) const
     {
         if (std::isnan(worldY))
