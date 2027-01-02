@@ -11,6 +11,7 @@
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Names/KestrelNames.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Patrol/KestrelPatrol.h"
 #include "Kestrel/Playtest/HiddenInterface.h"

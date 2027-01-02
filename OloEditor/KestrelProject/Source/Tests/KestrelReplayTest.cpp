@@ -29,6 +29,7 @@
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLiftTool.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
+#include "Kestrel/Network/KestrelPisteHours.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Network/KestrelTrailTool.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
@@ -1496,6 +1497,13 @@ namespace Kestrel::Tests
                 EXPECT_TRUE(std::ranges::any_of(visitors->Present, [&](const Guests::Guest& guest)
                                                 { return guest.Home == built->Bottom && guest.Rides >= 2 && guest.Runs > 0; }))
                     << "a visitor returned to the base and rode again";
+                if (which == CP1Trace::Guests)
+                {
+                    // The only piste closes with guests on the tow and on the way down (#2294).
+                    ASSERT_NO_FATAL_FAILURE(apply(PisteHours::kSetCommand, PisteHours::SetCommand{ objects[1], PisteHours::kFollowsLifts, 10 * 60 + 15 }));
+                    ASSERT_NO_FATAL_FAILURE(AdvanceCP1(scene, frame, kCP1End + 45 * 60));
+                    EXPECT_GT(visitors->LeftToday[static_cast<u32>(Guests::Departure::Closing)], 0u) << "nobody noticed";
+                }
             }
             ASSERT_TRUE(recorder);
             auto trace = recorder->Finish(scene, &error);
