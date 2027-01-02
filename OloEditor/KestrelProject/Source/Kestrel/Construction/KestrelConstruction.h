@@ -210,6 +210,15 @@ namespace Kestrel::Construction
     [[nodiscard]] OloEngine::TArray<GroundPad>& PreviewPads();
     // The record kUndo takes back when it names none, or 0. It reads the ground: for a click, not for a frame.
     [[nodiscard]] u64 NextUndoable(const OloEngine::Scene& scene);
+    // What kUndo or kDemolish of a record closes besides it, for the question before it: open pistes that lose their
+    // last way up, and whether it waits for people on it first. For kUndo, ID 0 is NextUndoable. For a click as well.
+    struct DeparturePreview
+    {
+        u64 Record = 0;
+        u32 Closing = 0;
+        bool Waits = false;
+    };
+    [[nodiscard]] DeparturePreview PreviewDeparture(const OloEngine::Scene& scene, u64 id, bool undo);
     // Whether kUndo would take this record back.
     [[nodiscard]] bool IsUndoable(const OloEngine::Scene& scene, u64 id);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);

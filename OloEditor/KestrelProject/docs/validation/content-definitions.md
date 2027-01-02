@@ -104,14 +104,17 @@ without one cannot place either. The values are first values for the owner's pla
 
 ### PisteRule
 
-IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention. Schema version 2.
+IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention. Schema version 3.
 
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation |
 | `Convention` | case-sensitive identifier string | names the regional convention. All three of a piste's rules must share the same nonempty identifier. |
 | `Rank` | integer 1–10 | easiest first within the convention |
-| `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
+| `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows: the mean over any `SustainedMetres` of the line |
+| `SustainedMetres` | number 5–1000 | optional, default 100 |
+| `ShortGradientPercent` | number 0–200 | optional, default 0. What the mean over any `ShortMetres` may reach instead; below `MaxGradientPercent` there is no exception for short stretches |
+| `ShortMetres` | number 5–1000 | optional, default 25 |
 | `OpenSnowCm` | integer 3–1000 | optional, default 30. A run closed for want of snow opens again when its thinnest place holds this much |
 | `CloseSnowCm` | integer 3–1000 | optional, default 15. An open run closes before the morning's opening when its thinnest place holds less. A value above `OpenSnowCm` counts as `OpenSnowCm` |
 | `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |

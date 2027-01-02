@@ -70,6 +70,12 @@ namespace Kestrel.UI
             Way way = WayTo(seen, canvas, low, high);
             float unit = Unit * UiText.Growth;
             Vector2 size = SizeOf(way, unit), at = Place(seen, canvas, size, low, high, out _);
+            // At the largest text a build card can take all the room there is.
+            if (high.Y - low.Y < size.Y)
+            {
+                Hide();
+                return;
+            }
             ShowOnly((int)way);
             m_Visibility.Place(m_Pictures[(int)way], new Vector2(at.X + (size.X - Side * unit) * 0.5f, at.Y + (size.Y - Side * unit) * 0.5f), new Vector2(Side * unit, Side * unit));
         }

@@ -816,13 +816,30 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kPlace, Building(*m_Scene, "kestrel.building.hut", 100, 200)); // 3
         EXPECT_TRUE(site.Records[2].GroundSources.IsEmpty());
 
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "uses the ground levelled");
+        // Newest first, each leaves the ground as it found it.
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 3 });
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 0 }); // the newest that can go: 2
-        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1));
-        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 2));
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        const auto terrace = GroundOf(*m_Scene);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 0 }); // 2
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 0 }); // 1
         EXPECT_EQ(GroundOf(*m_Scene), untouched);
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 2 });
+        ASSERT_EQ(GroundOf(*m_Scene), terrace);
+
+        // The older one first: it goes, and the ground its neighbour stands on stays, also in a save.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
+        EXPECT_EQ(GroundOf(*m_Scene), terrace);
+        const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto copy = Scene::Create();
+        copy->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*copy, saved));
+        EXPECT_EQ(StateDigest::Compute(*copy), StateDigest::Compute(*m_Scene));
+        // Something new can stand where it was, on the same level.
+        const auto again = C::QuotePlacement(*m_Scene, Building(*m_Scene, "kestrel.building.hut", 100, 100));
+        EXPECT_TRUE(again.Verdict.Accepted) << again.Verdict.Reason;
+        EXPECT_EQ(again.Earthworks, 0) << "the terrace is still there";
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
 
         // Two levels at once cannot be joined: a wide building between terraces 4 m apart.
@@ -838,7 +855,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelLevelGround, ANamedPisteFollowsTheGroundAndIsRatedAgain)
     {
-        StartSlope(*m_Scene, Slope(0.0f, 0.12f), kCoarse);
+        StartSlope(*m_Scene, Slope(0.0f, 0.25f), kCoarse);
         Apply(*m_Scene, Trails::kBuildTrail, Piste(*m_Scene, "kestrel.piste_rule.eu_red", { { 100, 200 }, { 100, 40 } }));
         const auto drawn = NetworkOf(*m_Scene);
         const auto rating = [&]
@@ -854,11 +871,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(rating(), "kestrel.piste_rule.eu_blue");
 
         // The terrace of a restaurant beside the piste reaches under its centre line.
-        const auto restaurant = Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 120);
+        const auto restaurant = Building(*m_Scene, "kestrel.building.restaurant", 114.5f, 155);
         ASSERT_TRUE(C::QuotePlacement(*m_Scene, restaurant).Verdict.Accepted) << C::QuotePlacement(*m_Scene, restaurant).Verdict.Reason;
         Apply(*m_Scene, C::kPlace, restaurant);
         EXPECT_NE(NetworkOf(*m_Scene), drawn);
-        EXPECT_EQ(rating(), "kestrel.piste_rule.eu_red") << "its bank is steeper than a blue run";
+        EXPECT_EQ(rating(), "kestrel.piste_rule.eu_red") << "from the terrace down it falls more than a blue run may";
         profileMatchesGround();
         // The piste can still go first: it only stands on the ground, it did not make it.
         const auto saved = SaveGameSerializer::CaptureSceneState(*m_Scene);
@@ -876,9 +893,9 @@ namespace Kestrel::Tests
         auto blue = Scene::Create();
         blue->SetRenderingEnabled(false);
         blue->PinGameContent();
-        StartSlope(*blue, Slope(0.0f, 0.12f), kCoarse);
+        StartSlope(*blue, Slope(0.0f, 0.25f), kCoarse);
         Apply(*blue, Trails::kBuildTrail, Piste(*blue, "kestrel.piste_rule.eu_blue", { { 100, 200 }, { 100, 40 } }));
-        const auto refused = C::QuotePlacement(*blue, Building(*blue, "kestrel.building.restaurant", 114.5f, 120));
+        const auto refused = C::QuotePlacement(*blue, Building(*blue, "kestrel.building.restaurant", 114.5f, 155));
         EXPECT_NE(refused.Verdict.Reason.find("the piste Larch Meadow"), std::string::npos) << refused.Verdict.Reason;
         EXPECT_NE(refused.Verdict.Reason.find("steeper there than its grade allows"), std::string::npos) << refused.Verdict.Reason;
     }
@@ -1308,7 +1325,7 @@ namespace Kestrel::Tests
     }
 
     // The last of three lifts took away what the second had put under the first. Without the second, only what the last one did is left.
-    TEST_F(KestrelLevelGround, ALiftBetweenTwoCanBeTakenBackUnlessTheLastOneThenSpoilsTheFirst)
+    TEST_F(KestrelLevelGround, ALiftBetweenTwoCanBeTakenBackAndLeavesTheGroundTheFirstNeeds)
     {
         constexpr std::string_view id = "kestrel.lift.rope_tow";
         constexpr u32 kColumn = 15; // the posts at x = 120, eight metres apart
@@ -1341,10 +1358,13 @@ namespace Kestrel::Tests
             site.Records[1].Terrain.Add({ kColumn, row, 1, 1, { -offset } });
             site.Records[2].Terrain.Add({ kColumn, row, 1, 1, { offset } });
             site.EffectStamp = C::NextEffectStamp();
-            const auto receipt = Submit(*scene, C::kUndo, C::ObjectCommand{ second });
-            EXPECT_EQ(receipt.Accepted, metres < 1.0f) << receipt.Reason;
+            const glm::vec2 post(8.0f * kColumn, 8.0f * static_cast<f32>(row));
+            const f32 before = Height(*scene, post);
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kUndo, C::ObjectCommand{ second }));
+            EXPECT_FALSE(C::QueryAvailability(*scene, second)) << "it is gone";
+            // Without the second one's ground the last one's would stand three metres under the first lift's line.
             if (metres > 1.0f)
-                EXPECT_NE(receipt.Reason.find("under another lift"), std::string::npos) << receipt.Reason;
+                EXPECT_NEAR(Height(*scene, post), before, 0.01f) << "the ground stays";
         }
     }
 

@@ -219,11 +219,12 @@ namespace Kestrel.UI
             var view = new PisteView
             {
                 Row = row, About = m_Resort.About(row.Id), Surface = PisteSurface.Read(row.Id), Shape = m_PisteShape, Service = m_BuildMode.Construction.Snow.PisteOf(row.Id),
-                Patrol = m_Resort.Patrol, Demolish = GivesMoneyBack(row.Id) ? "Undo build" : "Demolish"
+                Patrol = m_Resort.Patrol, Demolish = RemoveLabel(row.Id)
             };
             SetText(m_LiftEyebrow, PanelEyebrow(true, false, false));
             SetText(m_LiftTitle, m_Name.Shown(row.Id, row.Name));
-            SetText(m_LiftSubtitle, row.Built is ResortDate built && built.Year != 0 ? $"Piste, built {built.Year}" : "Piste");
+            SetText(m_LiftSubtitle, view.Demolish == "Keep it" ? "Goes when the last people are down"
+                                    : row.Built is ResortDate built && built.Year != 0 ? $"Piste, built {built.Year}" : "Piste");
             if (m_FramedSubject != (m_SelectedLift, m_SelectedBuilding))
             {
                 m_FramedSubject = (m_SelectedLift, m_SelectedBuilding);

@@ -1256,7 +1256,13 @@ namespace OloEngine
                 return SaveGameRestoreResult::Refused;
             }
             restoredContent = GameModuleHost::GetActiveContent();
-            if (!restoredContent->Database || savedFingerprint.ToView() != restoredContent->Database->GetFingerprint().ToString())
+            const bool same = restoredContent->Database && savedFingerprint.ToView() == restoredContent->Database->GetFingerprint().ToString();
+            if (!same && restoredContent->Database && std::ranges::contains(module->GetLoadedContent(), savedFingerprint.ToView()))
+            {
+                OLO_CORE_WARN("[SaveGameSerializer] This save was made with the older game content {}. It goes on with today's, {}.",
+                              savedFingerprint.ToView(), restoredContent->Database->GetFingerprint().ToString());
+            }
+            else if (!same)
             {
                 OLO_CORE_ERROR("[SaveGameSerializer] Checkpoint content {} is unavailable in this project. Restore matching definitions to continue.",
                                savedFingerprint.ToView());

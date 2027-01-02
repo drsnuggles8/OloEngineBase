@@ -328,11 +328,12 @@ namespace Kestrel::Tests
         ASSERT_NE(clock, systems.end());
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
                                      std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
-                                     "Kestrel.ConstructionState", // a lift opens when its test ends
+                                     "Kestrel.ConstructionState", // a lift opens when its test ends, and a piste goes when its last skier is down
+                                     std::string(Guests::kStateChannel), std::string(Patrol::kStateChannel),
                                      std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather),
                                      std::string(Lifts::kStateChannel), std::string(Economy::kStateChannel),
-                                     Simulation::RngChannel(RngDomain::Economy), std::string(Guests::kStateChannel), std::string(Reputation::kStateChannel),
-                                     Simulation::RngChannel(RngDomain::Guests), std::string(Patrol::kStateChannel), std::string(SkiSchool::kStateChannel),
+                                     Simulation::RngChannel(RngDomain::Economy), std::string(Reputation::kStateChannel),
+                                     Simulation::RngChannel(RngDomain::Guests), std::string(SkiSchool::kStateChannel),
                                      std::string(Snow::kChannel) }));
     }
 
@@ -1840,6 +1841,9 @@ namespace Kestrel::Tests
             // Each pair: the first draws under the second.
             const std::pair<const char*, const char*> under[] = {
                 { "Build Readout", "Build Status" },
+                { "Build Card", "Build Card Title" },
+                { "Build Card", "Build Card Value 0" },
+                { "Build Card", "Build Card Problem" },
                 { "Undo Button", "Undo Button Icon" },
                 { "Legend Swatch 0", "Legend Pattern 0" },
                 { "Lift Panel", "Lift Status Card" },

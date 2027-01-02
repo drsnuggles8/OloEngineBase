@@ -106,6 +106,8 @@ namespace Kestrel.UI
         public static float BarBottom { get; private set; } = AuthoredTop - KestrelStyle.PanelGap;
         /// <summary>Where the tools and maps on the left edge end.</summary>
         public static float RailRight { get; private set; } = 67;
+        /// <summary>Where they end at the largest text too, when a panel may cover their last column.</summary>
+        public static float ToolsRight { get; set; } = 67;
         /// <summary>The lowest strip on the left: the undo buttons, over the corner the frame rate stands in.
         /// The tools end above it.</summary>
         public static float StripTop { get; private set; } = 677;

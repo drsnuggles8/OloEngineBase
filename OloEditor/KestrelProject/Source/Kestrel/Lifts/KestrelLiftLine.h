@@ -248,6 +248,11 @@ namespace Kestrel::LiftLine
         f64 HalfWidth = 0.0;
     };
 
+    // How far aside of an existing lift one of this type runs at least when both of its stations stand beside that
+    // lift's own: the riders' bands and all four station yards are clear. `right` is seen from the bottom up. Zero:
+    // no distance up to 60 m is enough.
+    [[nodiscard]] f64 LeastSideBySide(const Geometry& type, f64 halfWidth, const CrossingLine& other, bool right);
+
     // The 3D clearance check between a new line and an existing lift (`other`,
     // named by `otherName` in the reason), conservative: the upper line's loaded
     // carriers against the lower line's empty rope and riders, over the whole

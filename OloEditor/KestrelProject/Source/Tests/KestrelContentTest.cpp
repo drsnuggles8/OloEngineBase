@@ -305,7 +305,7 @@ namespace Kestrel::Tests
         std::string diamondId = "kestrel.piste_rule.fixture_diamond";
         diamondId.append(128 - diamondId.size(), 'x');
         const std::string diamond = "Definitions:\n  - Type: PisteRule\n    Id: " + diamondId + R"(
-    SchemaVersion: 2
+    SchemaVersion: 3
     Name: Fixture diamond
     Convention: FixtureRegionalDiamonds
     Rank: 1
