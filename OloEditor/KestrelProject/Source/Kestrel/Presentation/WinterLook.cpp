@@ -387,7 +387,8 @@ namespace Kestrel::WinterLook
                 if (op.Kind != Snow::Service::Track || op.Result != Snow::Outcome::Packed)
                     continue;
                 const auto record = std::ranges::find(site->Records, op.Id, &Construction::Record::Id);
-                const auto* type = record == site->Records.end() ? nullptr : content->Find(record->Definition.ToView());
+                // Demolished or undone, it has its operation until the next hour.
+                const auto* type = record == site->Records.end() || !record->Present ? nullptr : content->Find(record->Definition.ToView());
                 const auto machine = type ? Lifts::MachineOf(*type) : std::nullopt;
                 const auto width = type ? type->GetNumber("TrackWidthMetres") : std::nullopt;
                 if (!machine || !width || *width <= 0.0 || record->Shape.Points.Num() < 2)
@@ -413,6 +414,7 @@ namespace Kestrel::WinterLook
         void BuildRuns(Mountain& map, const Scene& scene, const Snow::Field& field)
         {
             const auto* network = PisteNetwork::Find(scene);
+            const auto* site = Construction::Find(scene);
             CanonicalHasher hash;
             hash.WriteU64(PisteNetwork::RevisionOf(scene));
             if (network)
@@ -422,7 +424,10 @@ namespace Kestrel::WinterLook
             }
             for (const auto& op : field.Operations)
             {
-                if (op.Kind == Snow::Service::Track && op.Result == Snow::Outcome::Packed)
+                if (op.Kind != Snow::Service::Track || op.Result != Snow::Outcome::Packed || !site)
+                    continue;
+                const auto record = std::ranges::find(site->Records, op.Id, &Construction::Record::Id);
+                if (record != site->Records.end() && record->Present)
                     hash.WriteU64(op.Id);
             }
             const u64 key = hash.Finish();

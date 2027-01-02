@@ -12,6 +12,7 @@
 #include "Kestrel/Presentation/GuestFlow.h"
 #include "Kestrel/Presentation/OverlayPlacement.h"
 #include "Kestrel/Presentation/ScriptText.h"
+#include "Kestrel/Snow/KestrelSnowOperations.h"
 #include "Kestrel/Snow/KestrelRunSnow.h"
 #include "Kestrel/Snow/KestrelSnowpack.h"
 #include "Kestrel/Snow/KestrelSnowpackComponent.h"
@@ -37,6 +38,7 @@
 #include <vector>
 #include <cstring>
 #include <format>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -489,7 +491,9 @@ namespace Kestrel::Overlays
         // A track is drawn this wide: its own 2 m would fall between the map's cells.
         constexpr f32 kTrackDrawnHalfWidth = 3.0f;
 
-        std::vector<Strip> Strips(const Scene& scene, const Snow::Field& mountain)
+        // In the order they are drawn: where two cross, the later one covers the other. `where`: only those
+        // that can reach this place.
+        std::vector<Strip> Strips(const Scene& scene, const Snow::Field& mountain, const glm::vec2* where = nullptr)
         {
             std::vector<Strip> strips;
             const auto* site = Construction::Find(scene);
@@ -509,7 +513,8 @@ namespace Kestrel::Overlays
             for (const auto& op : mountain.Operations)
             {
                 const auto* record = op.Kind == Snow::Service::Track ? recordOf(op.Id) : nullptr;
-                if (!record)
+                // Nobody treads the track of a closed lift, and nobody needs it.
+                if (!record || Snow::OperationOf(mountain, *record).value_or(op).Result == Snow::Outcome::Closed)
                     continue;
                 auto& strip = strips.emplace_back();
                 strip.Object = op.Id;
@@ -524,6 +529,20 @@ namespace Kestrel::Overlays
             {
                 for (const auto& [key, corridor] : network->GetCorridors())
                 {
+                    if (where)
+                    {
+                        // Asked ten times a second: a look at its box before anything is copied.
+                        glm::vec2 low(std::numeric_limits<f32>::max()), high(std::numeric_limits<f32>::lowest());
+                        for (const auto& sample : corridor.Samples)
+                        {
+                            const glm::vec2 at(static_cast<f32>(sample.Position.X) * 0.01f, static_cast<f32>(sample.Position.Z) * 0.01f);
+                            const f32 half = static_cast<f32>(sample.Width) * 0.005f;
+                            low = glm::min(low, at - half);
+                            high = glm::max(high, at + half);
+                        }
+                        if (glm::any(glm::lessThan(*where, low)) || glm::any(glm::greaterThan(*where, high)))
+                            continue;
+                    }
                     auto& strip = strips.emplace_back();
                     strip.Object = corridor.Edge.ConstructionObject;
                     strip.Order = orderOf(strip.Object);
@@ -545,9 +564,53 @@ namespace Kestrel::Overlays
         {
             if (!strip.Order || strip.Order->Kind != Snow::Service::Track)
                 return NeedAt(surface.Snow, surface.Wear, strip.OpenMm);
-            if (Snow::PackedMm(surface.Snow) < Snow::kBareRunMm)
+            if (Snow::PackedMm(surface.Snow) < Snow::kBareRunMm || strip.Order->Result == Snow::Outcome::NoSnow)
                 return Need::Snow;
             return strip.Order->Result == Snow::Outcome::Packed ? Need::Nothing : Need::Grooming;
+        }
+
+        // A part of a strip, short enough to be of one quality: painted, and described, as the snow in its middle.
+        struct Part
+        {
+            glm::vec2 From;
+            glm::vec2 To;
+            f32 HalfFrom;
+            f32 HalfTo;
+
+            [[nodiscard]] glm::vec2 Middle() const
+            {
+                return 0.5f * (From + To);
+            }
+
+            [[nodiscard]] bool Covers(glm::vec2 at) const
+            {
+                const glm::vec2 along = To - From;
+                const f32 length = glm::dot(along, along);
+                const f32 t = length > 0.0f ? std::clamp(glm::dot(at - From, along) / length, 0.0f, 1.0f) : 0.0f;
+                return glm::distance(at, From + along * t) <= std::lerp(HalfFrom, HalfTo, t);
+            }
+        };
+
+        // In the order they are painted. `visit` returns false to stop.
+        template<typename Visit>
+        bool ForEachPart(const Strip& strip, Visit&& visit)
+        {
+            // The snow changes from cell to cell of its own field, 62.5 m wide, not with a run's points.
+            constexpr f32 kStep = 20.0f;
+            for (i32 i = 0; i + 1 < strip.Points.Num(); ++i)
+            {
+                const glm::vec2 from = strip.Points[i], along = strip.Points[i + 1] - from;
+                const f32 width = strip.HalfWidths[i], wider = strip.HalfWidths[i + 1] - width;
+                const auto parts = static_cast<i32>(std::clamp(std::ceil(glm::length(along) / kStep), 1.0f, 1000.0f));
+                for (i32 part = 0; part < parts; ++part)
+                {
+                    const f32 begin = static_cast<f32>(part) / static_cast<f32>(parts);
+                    const f32 end = static_cast<f32>(part + 1) / static_cast<f32>(parts);
+                    if (!visit(Part{ from + along * begin, from + along * end, width + wider * begin, width + wider * end }))
+                        return false;
+                }
+            }
+            return true;
         }
 
         bool QualityField(const Scene& scene, TerrainOverlayField& field, u64& terrainId, std::string& reason)
@@ -565,29 +628,16 @@ namespace Kestrel::Overlays
             auto placement = PlanPlacement::Create(scene, parcel, field, reason);
             if (!placement)
                 return false;
-            // The snow changes from cell to cell of its own field, 62.5 m wide, not with a run's points.
-            constexpr f32 kStep = 20.0f;
             for (const Strip& strip : Strips(scene, *mountain))
             {
-                for (i32 i = 0; i + 1 < strip.Points.Num(); ++i)
+                const bool drawn = ForEachPart(strip, [&](const Part& part)
+                                               {
+                                                   const auto surface = Snow::SurfaceAt(scene, part.Middle());
+                                                   return !surface || placement->Paint(field, placement->CellOf(part.From), placement->CellOf(part.To), part.HalfFrom, part.HalfTo, static_cast<u8>(NeedOn(strip, *surface))); });
+                if (!drawn)
                 {
-                    const glm::vec2 from = strip.Points[i], along = strip.Points[i + 1] - from;
-                    const f32 width = strip.HalfWidths[i], wider = strip.HalfWidths[i + 1] - width;
-                    const auto parts = static_cast<i32>(std::clamp(std::ceil(glm::length(along) / kStep), 1.0f, 1000.0f));
-                    glm::vec2 cell = placement->CellOf(from);
-                    for (i32 part = 0; part < parts; ++part)
-                    {
-                        const f32 begin = static_cast<f32>(part) / static_cast<f32>(parts);
-                        const f32 end = static_cast<f32>(part + 1) / static_cast<f32>(parts);
-                        const glm::vec2 next = placement->CellOf(from + along * end);
-                        const auto surface = Snow::SurfaceAt(scene, from + along * (0.5f * (begin + end)));
-                        if (surface && !placement->Paint(field, cell, next, width + wider * begin, width + wider * end, static_cast<u8>(NeedOn(strip, *surface))))
-                        {
-                            reason = "The pistes cannot be drawn: the parcel terrain's scale is too small to measure their width.";
-                            return false;
-                        }
-                        cell = next;
-                    }
+                    reason = "The pistes cannot be drawn: the parcel terrain's scale is too small to measure their width.";
+                    return false;
                 }
             }
             if (placement->Unplaced())
@@ -890,27 +940,25 @@ namespace Kestrel::Overlays
         const auto* mountain = Snow::Find(scene);
         const auto* site = Construction::Find(scene);
         const glm::vec2 at{ absolute.x, absolute.z };
-        const auto surface = Snow::SurfaceAt(scene, at);
-        if (!mountain || !site || !surface)
+        if (!mountain || !site)
             return {};
-        // The strip whose middle is nearest in shares of its width, as it is drawn last.
-        const std::vector<Strip> strips = Strips(scene, *mountain);
+        // The last part painted here: its colour is what the player points at, so its snow is what the words are about.
+        std::optional<Snow::Surface> surface;
+        const std::vector<Strip> strips = Strips(scene, *mountain, &at);
         const Strip* over = nullptr;
-        f32 nearest = 1.0f;
         for (const Strip& strip : strips)
         {
-            for (i32 i = 0; i + 1 < strip.Points.Num(); ++i)
-            {
-                const glm::vec2 from = strip.Points[i], along = strip.Points[i + 1] - from;
-                const f32 length = glm::dot(along, along);
-                const f32 t = length > 0.0f ? std::clamp(glm::dot(at - from, along) / length, 0.0f, 1.0f) : 0.0f;
-                const f32 share = glm::distance(at, from + along * t) / std::max(0.1f, std::lerp(strip.HalfWidths[i], strip.HalfWidths[i + 1], t));
-                if (share <= nearest)
-                {
-                    nearest = share;
-                    over = &strip;
-                }
-            }
+            (void)ForEachPart(strip, [&](const Part& part)
+                              {
+                                  if (part.Covers(at))
+                                  {
+                                      if (const auto here = Snow::SurfaceAt(scene, part.Middle()))
+                                      {
+                                          over = &strip;
+                                          surface = here;
+                                      }
+                                  }
+                                  return true; });
         }
         if (!over)
             return {};
@@ -926,17 +974,17 @@ namespace Kestrel::Overlays
                 why = track ? "Track trodden firm" : "Good: firm and smooth";
                 break;
             case Need::Grooming:
-                why = track ? "New snow on the track; it is trodden before the lifts open"
+                why = track ? (surface->Snow.Fresh > 0 ? "New snow on the track; it is trodden when the lift runs" : "Not trodden yet; that happens when the lift runs")
                             : (quality == Snow::Quality::Powder ? "Loose new snow: grooming packs it" : "Bumps from many skiers: grooming smooths them");
                 break;
             case Need::Ice:
-                why = surface->Snow.Crust > 0 ? "It thawed and froze again: grooming breaks the ice up" : "Skiers scraped it down to ice: grooming breaks it up";
+                why = surface->Snow.Crust >= Snow::kIceCrust ? "It thawed and froze again: grooming breaks the ice up" : "Skiers scraped it down to ice: grooming breaks it up";
                 break;
             case Need::Wet:
                 why = quality == Snow::Quality::Slush ? "Soaked: only cold weather helps" : "Thawing: it freezes hard when it gets cold";
                 break;
             case Need::Snow:
-                why = track ? "Too little snow for a track" : std::format("Too thin: {} cm packed, it needs {}", packedCm, std::max(over->OpenMm, Snow::kBareRunMm) / 10);
+                why = track ? "Too little snow on this track" : std::format("Too thin: {} cm packed, it needs {}", packedCm, std::max(over->OpenMm, Snow::kBareRunMm) / 10);
                 break;
             case Need::Count:
                 break;
@@ -957,6 +1005,31 @@ namespace Kestrel::Overlays
     {
         CanonicalHasher hash;
         hash.WriteU32(static_cast<u32>(kind));
+        // What places absolute metres on the terrain's field. Whether it was moved counts only for what is stored in them.
+        const auto hashPlacement = [&](const Entity& terrain, bool moved)
+        {
+            const auto& surface = terrain.GetComponent<TerrainComponent>();
+            hash.WriteF32(surface.m_WorldSizeX);
+            hash.WriteF32(surface.m_WorldSizeZ);
+            hash.WriteF32(surface.m_HeightScale);
+            // Its rotation and scale change world slopes; a translation (a rebase) does not.
+            const glm::mat4 world = scene.GetWorldTransform(static_cast<entt::entity>(terrain));
+            const glm::mat3 basis(world);
+            for (i32 column = 0; column < 3; ++column)
+                for (i32 row = 0; row < 3; ++row)
+                    hash.WriteF32(basis[column][row]);
+            // Runs are stored in absolute centimetres, so moving the terrain moves them
+            // across its field; a rebase leaves its absolute position where it was.
+            if (moved)
+            {
+                // Whole centimetres: the f32 sum can differ in its last bit after a
+                // rebase, which must not count as a move.
+                const glm::vec3 absolute = scene.RebasedToAbsolute(glm::vec3(world[3]));
+                hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.x) * 100.0)));
+                hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.y) * 100.0)));
+                hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.z) * 100.0)));
+            }
+        };
         if (kind == Kind::SnowDepth || kind == Kind::SnowQuality)
         {
             if (const auto* mountain = Snow::Find(scene))
@@ -966,6 +1039,13 @@ namespace Kestrel::Overlays
                 {
                     hash.WriteU64(mountain->OperationsRevision);
                     hash.WriteU64(PisteNetwork::RevisionOf(scene));
+                    // A lift that is built, closed or demolished changes none of those before the next hour.
+                    if (const auto* site = Construction::Find(scene))
+                    {
+                        hash.WriteU64(site->Revision);
+                        if (const auto terrain = scene.TryGetEntityWithUUID(UUID(site->Parcel)); terrain && terrain->HasComponent<TerrainComponent>())
+                            hashPlacement(*terrain, true);
+                    }
                 }
             }
             if (const auto geo = GeoReference::Find(scene))
@@ -990,29 +1070,7 @@ namespace Kestrel::Overlays
             // scale it (an inspector edit during Play changes those, not the samples).
             hash.WriteU64(Construction::ReadHeightFingerprint(scene, *site));
             if (const auto terrain = scene.TryGetEntityWithUUID(UUID(site->Parcel)); terrain && terrain->HasComponent<TerrainComponent>())
-            {
-                const auto& surface = terrain->GetComponent<TerrainComponent>();
-                hash.WriteF32(surface.m_WorldSizeX);
-                hash.WriteF32(surface.m_WorldSizeZ);
-                hash.WriteF32(surface.m_HeightScale);
-                // Its rotation and scale change world slopes; a translation (a rebase) does not.
-                const glm::mat4 world = scene.GetWorldTransform(static_cast<entt::entity>(*terrain));
-                const glm::mat3 basis(world);
-                for (i32 column = 0; column < 3; ++column)
-                    for (i32 row = 0; row < 3; ++row)
-                        hash.WriteF32(basis[column][row]);
-                // Runs are stored in absolute centimetres, so moving the terrain moves them
-                // across its field; a rebase leaves its absolute position where it was.
-                if (kind == Kind::RunDifficulty || kind == Kind::Guests)
-                {
-                    // Whole centimetres: the f32 sum can differ in its last bit after a
-                    // rebase, which must not count as a move.
-                    const glm::vec3 absolute = scene.RebasedToAbsolute(glm::vec3(world[3]));
-                    hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.x) * 100.0)));
-                    hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.y) * 100.0)));
-                    hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.z) * 100.0)));
-                }
-            }
+                hashPlacement(*terrain, kind == Kind::RunDifficulty || kind == Kind::Guests);
         }
         if (kind == Kind::RunDifficulty)
         {

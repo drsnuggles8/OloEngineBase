@@ -360,8 +360,11 @@ namespace Kestrel.UI
             if (m_HoverAge >= 0.1f)
             {
                 m_HoverAge = 0;
+                bool had = m_HoverMap != null;
                 m_HoverMap = TryGetGround(cursor, viewport, out Vector3 at) ? InternalCalls.Overlay_GetTextAt((uint)map, ref at) : null;
-                m_Visibility.SetShown(m_Hover, m_HoverMap != null);
+                // Without words of its own the card may be a lift's (UpdateLiftHover), and stays.
+                if (had || m_HoverMap != null)
+                    m_Visibility.SetShown(m_Hover, m_HoverMap != null);
                 if (m_HoverMap != null)
                     SetText(m_HoverText, m_HoverMap);
             }
