@@ -120,6 +120,7 @@ namespace Kestrel::Tests
         const auto& network = *PisteNetwork::Find(scene);
         const auto& cache = resort.Visitors().Routing;
 
+        resort.AdvanceToHour(0); // the rest of the day it was saved on is nobody's
         for (u64 day = 0; day < days; ++day, ++resort.Day)
         {
             std::map<u64, std::array<u64, 4>> runs; // by piste: the three tiers, and falls
