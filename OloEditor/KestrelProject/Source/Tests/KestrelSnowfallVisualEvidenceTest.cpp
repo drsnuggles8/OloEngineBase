@@ -20,11 +20,13 @@
 #include "OloEngine/Gameplay/Strategy/StrategyCameraRig.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Snow/SnowEjectaSystem.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <format>
@@ -290,11 +292,147 @@ namespace Kestrel::Tests
             }
         }
 
+        // The real guard of what is up and what is down: it looks for the particle in the picture. The tests around
+        // it follow flakes by their positions, which were right all the while Vulkan drew them upside down.
+        TEST(KestrelSnowfallVisualEvidence, AParticleIsDrawnWhereItIsAndFallsDownThePicture)
+        {
+            const auto mode = Env::Get("OLO_KESTREL_SNOWFALL");
+            if (!mode || mode->empty())
+                GTEST_SKIP() << "Set OLO_KESTREL_SNOWFALL=vulkan or gl, in a process of its own";
+            ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
+
+            VisualCaptureDevice device;
+            ASSERT_NO_FATAL_FAILURE(device.Start(*mode == "vulkan", "KESTREL one particle"));
+            Ref<Scene> scene;
+            ASSERT_NO_FATAL_FAILURE(OpenValley(scene));
+            ASSERT_NO_FATAL_FAILURE(AdvanceToAWinterDay(*scene, 10, 11));
+            for (int i = 0; i < 12; ++i)
+                scene->OnUpdateRuntime(Timestep{ 1.0f });
+            StartPicture(*scene);
+            Entity camera = scene->GetPrimaryCameraEntity();
+            ASSERT_TRUE(camera);
+            const f32 tanHalfFov = std::tan(0.5f * camera.GetComponent<CameraComponent>().Camera.GetPerspectiveVerticalFOV());
+            const glm::vec3 focus = scene->AbsoluteToRebased(FirstDescent::OverlookTarget());
+            StrategyCameraRig rig;
+            rig.LookFrom({ glm::vec2(-4990.0f), glm::vec2(4990.0f) }, focus, 0.0f, glm::radians(27.0f), 60.0f);
+            auto& at = camera.GetComponent<TransformComponent>();
+            at.Translation = rig.GetPose().Position;
+            at.SetRotationEuler(rig.GetPose().Rotation);
+            const auto frame = [&](const f32 step)
+            {
+                device.Frame([&]()
+                             {
+                    WinterLook::Present(*scene, step);
+                    scene->OnUpdateRuntime(Timestep{ step }); });
+            };
+            for (int i = 0; i < kWarmupFrames; ++i)
+                frame(kStep);
+
+            const auto directory = ProjectDirectory().parent_path() / "assets/tests/visual/snowfall" / *mode;
+            std::filesystem::create_directories(directory);
+            const glm::mat4 pose = at.GetTransform();
+            constexpr f32 kAhead = 20.0f;
+            constexpr f32 kUp = 0.5f; // of half the picture's height
+            const glm::vec3 place = glm::vec3(pose * glm::vec4(0.3f * kAhead * tanHalfFov, kUp * kAhead * tanHalfFov, -kAhead, 1.0f));
+            // The magenta in the picture: how much of it, and its middle in pixels from the top left.
+            struct Found
+            {
+                u32 Pixels = 0;
+                glm::vec2 Middle{};
+            };
+            const auto find = [&](const std::vector<u8>& pixels)
+            {
+                Found found;
+                for (u32 y = 0; y < kCaptureHeight; ++y)
+                {
+                    for (u32 x = 0; x < kCaptureWidth; ++x)
+                    {
+                        const u8* pixel = pixels.data() + (static_cast<sizet>(y) * kCaptureWidth + x) * 4;
+                        if (pixel[0] < pixel[1] + 60 || pixel[2] < pixel[1] + 60)
+                            continue;
+                        ++found.Pixels;
+                        found.Middle += glm::vec2(static_cast<f32>(x), static_cast<f32>(y));
+                    }
+                }
+                found.Middle /= static_cast<f32>(std::max(found.Pixels, 1u));
+                return found;
+            };
+            ASSERT_EQ(find(ReadUIComposite()).Pixels, 0u) << "the valley is magenta without any particle";
+
+            for (const bool onTheCard : { false, true })
+            {
+                const char* name = onTheCard ? "moved on the card" : "moved by the processor";
+                Entity entity = scene->CreateEntity("A particle");
+                entity.GetComponent<TransformComponent>().Translation = place;
+                auto& system = entity.AddComponent<ParticleSystemComponent>().System;
+                system.UseGPU = onTheCard;
+                system.Looping = false;
+                system.WindInfluence = 0.0f;
+                system.Emitter.RateOverTime = 0.0f;
+                system.Emitter.Bursts.Add({ 0.0f, 1, 1.0f });
+                system.Emitter.InitialSpeed = 0.0f;
+                system.Emitter.LifetimeMin = system.Emitter.LifetimeMax = 60.0f;
+                system.Emitter.InitialSize = 0.8f;
+                system.Emitter.InitialColor = { 1.0f, 0.0f, 1.0f, 1.0f };
+                for (int i = 0; i < 3; ++i)
+                    frame(kStep);
+                const auto still = find(CaptureUIComposite(directory / std::format("OneParticle_{}.png", onTheCard ? "Card" : "Processor")));
+                system.GravityModule.Enabled = true;
+                system.GravityModule.Gravity = { 0.0f, -2.0f, 0.0f };
+                for (int i = 0; i < 30; ++i)
+                    frame(kStep);
+                const auto fallen = find(ReadUIComposite());
+                std::cout << std::format("[Snowfall] {} one particle {}: {} pixels around {:.0f}, {:.0f}; a second later {} around {:.0f}, {:.0f}\n", *mode, name, still.Pixels, still.Middle.x, still.Middle.y,
+                                         fallen.Pixels, fallen.Middle.x, fallen.Middle.y);
+                EXPECT_GT(still.Pixels, 100u) << name;
+                EXPECT_NEAR(still.Middle.x, 0.5f * kCaptureWidth + 0.3f * 0.5f * kCaptureHeight, 4.0f) << name;
+                EXPECT_NEAR(still.Middle.y, (1.0f - kUp) * 0.5f * kCaptureHeight, 4.0f) << name << ": not at its height in the picture";
+                EXPECT_GT(fallen.Pixels, 100u) << name;
+                EXPECT_GT(fallen.Middle.y, still.Middle.y + 15.0f) << name << ": what falls does not go down in the picture";
+                scene->DestroyEntity(entity);
+                for (int i = 0; i < 3; ++i)
+                    frame(kStep);
+                ASSERT_EQ(find(ReadUIComposite()).Pixels, 0u) << name;
+            }
+
+            // For the eye: smoke that rises from the ground, and snow thrown up by something in it.
+            {
+                Entity entity = scene->CreateEntity("Smoke");
+                entity.GetComponent<TransformComponent>().Translation = focus + glm::vec3(-6.0f, 1.0f, 0.0f);
+                auto& system = entity.AddComponent<ParticleSystemComponent>().System;
+                system.LODDistance1 = 500.0f;
+                system.LODMaxDistance = 1000.0f;
+                system.SoftParticlesEnabled = true;
+                system.Emitter.RateOverTime = 12.0f;
+                system.Emitter.InitialSpeed = 0.3f;
+                system.Emitter.LifetimeMin = system.Emitter.LifetimeMax = 6.0f;
+                system.Emitter.InitialSize = 1.5f;
+                system.Emitter.InitialColor = { 0.12f, 0.12f, 0.13f, 0.5f };
+                system.GravityModule.Enabled = true;
+                system.GravityModule.Gravity = { 0.15f, 0.6f, 0.0f };
+                auto& ejecta = Renderer3D::GetSnowEjectaSettings();
+                ejecta.Enabled = true;
+                ejecta.ParticlesPerDeform = 40;
+                ejecta.InitialSize = 0.25f;
+                ejecta.EjectaSpeed = 7.0f;
+                ejecta.Color = { 0.1f, 0.3f, 0.9f, 1.0f }; // blue, or nobody sees snow on snow
+                ejecta.GroundY = focus.y - 20.0f;
+                for (int i = 0; i < 180; ++i)
+                {
+                    SnowEjectaSystem::EmitAt(focus + glm::vec3(6.0f, 0.5f, 0.0f), glm::vec3(3.0f, 0.0f, 0.0f), 0.5f, 0.5f, ejecta);
+                    frame(kStep);
+                }
+                (void)CaptureUIComposite(directory / "SmokeAndSpray.png");
+                ejecta = {};
+            }
+        }
+
         // What falls, as the eye has it: a spot or a streak, in pixels from the picture's middle, y up.
         struct Shape
         {
             glm::vec2 Tail{};
             glm::vec2 Head{};
+            f32 Across = 0.0f;
             sizet Slot = 0; // its place in the buffer, to tell afterwards what a wrong pair was
         };
 
@@ -307,13 +445,16 @@ namespace Kestrel::Tests
             {
                 const auto& flake = reading.Flakes[slot];
                 const auto head = reading.OnScreen(flake);
-                if (!head || flake.InitialVelocitySize.w * kHalf / (head->z * reading.View.TanHalfFov) < kSmallest)
+                if (!head)
+                    continue;
+                const f32 across = flake.InitialVelocitySize.w * kHalf / (head->z * reading.View.TanHalfFov);
+                if (across < kSmallest)
                     continue;
                 // Drawn in its own plane (ParticleBillboardGPUVertex.glsl).
                 const glm::vec3 way = glm::vec3(flake.VelocityMaxLifetime) * streakSeconds;
                 const glm::vec2 course = glm::vec2(glm::dot(way, reading.View.Right), glm::dot(way, reading.View.Up)) * (kHalf / (head->z * reading.View.TanHalfFov));
                 const glm::vec2 at = glm::vec2(*head) * kHalf;
-                shapes.push_back({ at - course, at, slot });
+                shapes.push_back({ at - course, at, across, slot });
             }
             return shapes;
         }
@@ -368,6 +509,27 @@ namespace Kestrel::Tests
                 SeenByMiddle += count(middle, middle, RisingByMiddle);
             }
         };
+
+        // Positions say where a flake should be drawn, only the picture says where it is: Vulkan drew them upside
+        // down, and every flake that fell climbed (owner, 1 January 2027).
+        // How much brighter the picture is at the flakes' places than the same places without them, in grey levels.
+        f32 BrighterAt(const std::vector<Shape>& shapes, const std::vector<u8>& with, const std::vector<u8>& without, const f32 up, const i32 lower = 0)
+        {
+            f64 sum = 0.0;
+            u32 count = 0;
+            for (const auto& shape : shapes)
+            {
+                const glm::vec2 middle = 0.5f * (shape.Tail + shape.Head);
+                const i32 x = static_cast<i32>(std::lround(middle.x)) + static_cast<i32>(kCaptureWidth / 2);
+                const i32 y = static_cast<i32>(kCaptureHeight / 2) - static_cast<i32>(std::lround(up * middle.y)) + lower;
+                if (shape.Across < 3.0f || x < 0 || y < 0 || x >= static_cast<i32>(kCaptureWidth) || y >= static_cast<i32>(kCaptureHeight))
+                    continue;
+                const sizet pixel = (static_cast<sizet>(y) * kCaptureWidth + static_cast<sizet>(x)) * 4;
+                sum += static_cast<f64>(with[pixel + 1]) - static_cast<f64>(without[pixel + 1]);
+                ++count;
+            }
+            return count == 0 ? 0.0f : static_cast<f32>(sum / count);
+        }
 
         // The middle of the picture at its full size: half as large, a flake is gone.
         void SaveMiddle(const std::filesystem::path& file, const std::vector<u8>& pixels)
@@ -540,29 +702,76 @@ namespace Kestrel::Tests
                     Followed followed;
                     sizet shapes = 0;
                     auto before = ShapesOf(SnowfallReading::Take(view(), kAspect), streak);
-                    for (u32 i = 0; i < 60; ++i)
+                    const bool filmed = film && shot.PicturesASecond == 30 && shot.At == When::Watched && shot.Distance < 500.0f;
+                    std::vector<Shape> pictured;
+                    std::vector<u8> picture;
+                    std::vector<u8> next;
+                    f32 upright = 0.0f;
+                    f32 mirrored = 0.0f;
+                    i32 sank = 0; // rows the flakes went down in the picture within one frame
+                    std::array<u32, 9> where{}; // the picture in three by three parts, from the top left
+                    std::ofstream places(directory / (name + ".csv"));
+                    places << "picture,tail_x,tail_y,head_x,head_y,across,slot\n";
+                    for (u32 i = 0; i < (filmed ? 240u : 60u); ++i)
                     {
                         frame(step);
-                        if (i % 6 < 2) // two pictures in a row, ten times in the 60
+                        if (i < 60 && i % 6 < 2) // two pictures in a row, ten times in the 60
                         {
                             auto seen = ShapesOf(SnowfallReading::Take(view(), kAspect), streak);
+                            for (const auto& shape : seen)
+                                places << i << ',' << shape.Tail.x << ',' << shape.Tail.y << ',' << shape.Head.x << ',' << shape.Head.y << ',' << shape.Across << ',' << shape.Slot << '\n';
                             if (i % 6 == 1)
                             {
                                 followed.Count(before, seen);
                                 shapes += seen.size();
+                                for (const auto& shape : seen)
+                                {
+                                    const glm::vec2 at = glm::clamp((shape.Head * glm::vec2(1.0f, -1.0f) + 0.5f * glm::vec2(kCaptureWidth, kCaptureHeight)) * 3.0f / glm::vec2(kCaptureWidth, kCaptureHeight), 0.0f, 2.99f);
+                                    ++where[static_cast<sizet>(at.y) * 3 + static_cast<sizet>(at.x)];
+                                }
+                            }
+                            if (i == 30)
+                            {
+                                pictured = seen;
+                                picture = ReadUIComposite();
                             }
                             before = std::move(seen);
                         }
-                        if (film && shot.PicturesASecond == 30 && shot.At == When::Watched && shot.Distance < 500.0f)
+                        if (i == 31)
+                            next = ReadUIComposite();
+                        if (i == 50)
+                        {
+                            const auto later = ReadUIComposite();
+                            upright = BrighterAt(pictured, picture, later, 1.0f);
+                            mirrored = BrighterAt(pictured, picture, later, -1.0f);
+                            f32 best = 0.0f;
+                            const f32 drawn = upright >= mirrored ? 1.0f : -1.0f;
+                            for (i32 rows = -40; rows <= 40; ++rows)
+                            {
+                                const f32 there = BrighterAt(pictured, next, later, drawn, rows);
+                                if (there > best)
+                                {
+                                    best = there;
+                                    sank = rows;
+                                }
+                            }
+                        }
+                        if (filmed)
                             ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("{}_{:03}.jpg", name, i), ReadUIComposite()));
                     }
                     (void)CaptureUIComposite(directory / (name + ".png"));
                     const auto air = PrecipitationSystem::GetStatistics();
                     const auto percent = [](u32 of, u32 seen)
                     { return 100.0 * of / std::max(seen, 1u); };
-                    std::cout << std::format("[Snowfall] {} {} type {} strength {:.2f}: {} shapes in the picture; {:.2f} % of {} seem to rise, {} of them carried up, {} gone ({:.2f} % by their middles); {} near, {} far, {:.2f} ms\n", *mode, name,
-                                             static_cast<u32>(falling.Type), falling.Intensity, shapes / 10, percent(followed.Rising, followed.Seen), followed.Seen, followed.Itself, followed.Gone, percent(followed.RisingByMiddle, followed.SeenByMiddle), air.NearFieldAlive, air.FarFieldAlive, air.GPUTimeMs);
+                    std::cout << std::format("[Snowfall] {} {} type {} strength {:.2f}: {} shapes in the picture; {:.2f} % of {} seem to rise, {} of them carried up, {} gone ({:.2f} % by their middles); {} near, {} far, {:.2f} ms; where: {} {} {} / {} {} {} / {} {} {}; in the picture: {:.1f} brighter at the flakes, {:.1f} mirrored, {} rows down in a frame\n", *mode, name,
+                                             static_cast<u32>(falling.Type), falling.Intensity, shapes / 10, percent(followed.Rising, followed.Seen), followed.Seen, followed.Itself, followed.Gone, percent(followed.RisingByMiddle, followed.SeenByMiddle), air.NearFieldAlive, air.FarFieldAlive, air.GPUTimeMs, where[0], where[1], where[2], where[3], where[4], where[5], where[6], where[7], where[8], upright, mirrored, sank);
                     EXPECT_GT(followed.Seen, 50u) << name;
+                    if (falling.Type == PrecipitationType::Snow)
+                    {
+                        EXPECT_GT(upright, 4.0f) << name << ": the flakes are not where they should be in the picture";
+                        EXPECT_GT(upright, 2.0f * std::abs(mirrored)) << name << ": the flakes are drawn upside down";
+                        EXPECT_GE(sank, 0) << name << ": the flakes climb in the picture";
+                    }
                     // At 240 a second a flake moves far less than its neighbour is away, so what rises there is the
                     // count's own error. It is none in some 6,000 flakes of a storm, and none is the limit.
                     if (mended || shot.PicturesASecond == 240)
