@@ -855,12 +855,6 @@ namespace Kestrel::Tests
                 return rest;
             }
 
-            void Add(const Middle& other, f32 share)
-            {
-                for (sizet i = 0; i < Light.size(); ++i)
-                    Light[i] += share * other.Light[i];
-            }
-
             // How well this picture is `earlier` moved down by `down` rows and `right` columns: a correlation, 1 at most.
             [[nodiscard]] f64 Matches(const Middle& earlier, i32 down, i32 right) const
             {
@@ -1178,28 +1172,23 @@ namespace Kestrel::Tests
                 ASSERT_NO_FATAL_FAILURE(choose(Clock::kWatchSpeed));
             }
 
-            // Which way the sheets of snow in the middle distance go, seen in the pictures themselves: each picture less the
-            // mean of many, in which nothing is left that stands, and the same a fifth of a second earlier. No particles
-            // and no banks of haze.
+            // Which way the sheets of snow in the middle distance go, seen in the pictures themselves: what changed from one
+            // picture to the next, compared with what changed from there to a third. What stands is in neither. No
+            // particles and no banks of haze.
             stand(kPlaces[1], 0.0f);
             asAuthored(true);
             falling.BaseEmissionRate = 0;
             falling.StormHaze = 0.0f;
             settle(kLives);
-            Middle mean;
-            constexpr u32 kMean = 24;
-            for (u32 i = 0; i < kMean; ++i)
+            std::array<std::vector<u8>, 3> pictures;
+            for (u32 i = 0; i < pictures.size(); ++i)
             {
-                frames(15, kStep);
-                mean.Add(Middle::Of(ReadUIComposite()), 1.0f / kMean);
+                frames(6, kStep);
+                pictures[i] = ReadUIComposite();
+                ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("Sheets_{:02}h_{}.jpg", hour, i), pictures[i]));
             }
-            const auto first = ReadUIComposite();
-            frames(6, kStep);
-            const auto second = ReadUIComposite();
-            ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("Sheets_{:02}h_0.jpg", hour), first));
-            ASSERT_NO_FATAL_FAILURE(SaveMiddle(directory / std::format("Sheets_{:02}h_1.jpg", hour), second));
-            const auto before = Middle::Of(first).Without(mean);
-            const auto after = Middle::Of(second).Without(mean);
+            const auto before = Middle::Of(pictures[1]).Without(Middle::Of(pictures[0]));
+            const auto after = Middle::Of(pictures[2]).Without(Middle::Of(pictures[1]));
             i32 moved = 0;
             i32 aside = 0;
             f64 best = -1.0;
