@@ -47,8 +47,8 @@ namespace Kestrel::Follow
         constexpr f32 kWallRoom = 0.6f;
         // Of the way back from them, up to kWallRoom: a post they pass within reach does not shut the camera in.
         constexpr f32 kRoomGrows = 0.25f;
-        constexpr f32 kTightest = 0.1f; // a wall right behind them: straight up, not back into it
-        constexpr f32 kOverGround = 0.5f; // whatever is shown
+        constexpr f32 kTightest = 0.1f;      // a wall right behind them: straight up, not back into it
+        constexpr f32 kOverGround = 0.5f;    // whatever is shown
         constexpr f32 kBeforeTheFace = 0.9f; // somebody walks so far while the view changes
         constexpr f32 kShutSeconds = 0.8f;
         constexpr f32 kOverHead = 2.6f;
