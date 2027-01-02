@@ -182,9 +182,13 @@ namespace Kestrel::Tests
             const auto leaves = Arrival::Unpack(chosen->Where), comes = Arrival::Unpack(chosen->Destination);
             const glm::vec2 way = glm::vec2(static_cast<f32>(comes.X - leaves.X), static_cast<f32>(comes.Z - leaves.Z)) * 0.01f;
             std::cout << std::format("[Crossing] {}: guest {} {:.0f} m in {} s\n", name, chosen->Id, glm::length(way), chosen->WakeAt - chosen->Since);
+            // The shown sun follows a jump of the clock at its own pace: until it is there, every picture is too dark.
+            for (u32 i = 0; i < 2'000 && clock.Rate.SolarHandoff; ++i)
+                ASSERT_NO_FATAL_FAILURE(frame(1.0f / 60.0f));
+            EXPECT_FALSE(clock.Rate.SolarHandoff);
             std::optional<glm::vec3> last;
             f32 fastest = 0.0f, covered = 0.0f;
-            u32 missing = 0;
+            u32 missing = 0, inLift = 0;
             sizet shot = 0;
             constexpr std::array kShares{ 0.08, 0.35, 0.6, 0.95 };
             const auto until = static_cast<f64>(chosen->WakeAt);
@@ -212,6 +216,20 @@ namespace Kestrel::Tests
                     covered += 0.1f * speed;
                 }
                 last = at;
+                // Not through what is built at a lift.
+                const auto* lifts = GuestCrowd::LiftFrame(*scene);
+                ASSERT_NE(lifts, nullptr);
+                for (const auto& [id, line] : lifts->Lines)
+                {
+                    for (u32 end = 0; end < 2; ++end)
+                    {
+                        const glm::vec3 offset = at - line.Stations[end].Origin;
+                        const glm::vec4& box = end == 0 ? line.Bottom.Footprint : line.Top.Footprint;
+                        const f32 c = std::cos(line.Yaw), s = std::sin(line.Yaw);
+                        const glm::vec2 here(offset.x * c - offset.z * s, offset.x * s + offset.z * c);
+                        inLift += here.x > box.x && here.y > box.y && here.x < box.z && here.y < box.w ? 1u : 0u;
+                    }
+                }
                 if (!dry && shot < kShares.size() && now - static_cast<f64>(chosen->Since) >= kShares[shot] * (until - static_cast<f64>(chosen->Since)))
                 {
                     const glm::vec2 side = glm::normalize(glm::vec2(-way.y, way.x) + 0.4f * way);
@@ -231,6 +249,7 @@ namespace Kestrel::Tests
             clock.State.Now = from; // the simulation goes on from where it was
             clock.Pacing.OwedMicroseconds = 0;
             EXPECT_EQ(missing, 0u) << name;
+            EXPECT_EQ(inLift, 0u) << name << ": through a lift's station";
             EXPECT_LT(fastest, 4.0f) << name << ": somebody jumps";
         }
     }

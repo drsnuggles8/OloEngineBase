@@ -186,6 +186,7 @@ namespace Kestrel::GuestCrowd
         constexpr f32 kStepMetres = LiftBoarding::kStride;
         // On average, over the way to the queue: faster than that is three steps a second.
         constexpr f32 kFastestWalk = 2.6f;
+        constexpr f32 kStepRoom = 0.4f; // metres somebody who steps past a lift's station keeps from it
         constexpr f32 kJoinLeast = 2.0f;
         constexpr f32 kJoinMost = 6.0f;
         // How long the clips of sitting in a chair and of being drawn up are.
@@ -2326,6 +2327,58 @@ namespace Kestrel::GuestCrowd
             return true;
         }
 
+        // A few steps across from `from` to `to` lead round what is built at the lifts there, not through it.
+        void StepRound(const ProxyWorld& world, const ValleyVisuals::Spot& from, const ValleyVisuals::Spot& to, ValleyVisuals::Figure& figure)
+        {
+            const glm::vec2 begins(from.Position.x, from.Position.z), ends(to.Position.x, to.Position.z);
+            TArray<LiftBoarding::Area> built;
+            for (const auto& [id, line] : world.Cableways.Lines)
+            {
+                for (u32 end = 0; end < 2; ++end)
+                {
+                    const glm::vec3& origin = line.Stations[end].Origin;
+                    const LiftBoarding::Area area{ { origin.x, origin.z }, { std::sin(line.Yaw), std::cos(line.Yaw) }, end == 0 ? line.Bottom.Footprint : line.Top.Footprint };
+                    if (area.Crosses(begins, ends, kStepRoom))
+                        built.Add(area);
+                }
+            }
+            if (built.IsEmpty())
+                return;
+            TArray<glm::vec2> way;
+            way.Add(begins);
+            (void)LiftBoarding::RoundAreas({ built.GetData(), static_cast<sizet>(built.Num()) }, begins, ends, way);
+            way.Add(ends);
+            f32 length = 0.0f;
+            for (i32 i = 1; i < way.Num(); ++i)
+                length += glm::distance(way[i - 1], way[i]);
+            const f32 walked = length * figure.Walked / std::max(figure.Walked + figure.Left, 1e-3f);
+            f32 before = 0.0f;
+            for (i32 i = 1; i < way.Num(); ++i)
+            {
+                const glm::vec2 piece = way[i] - way[i - 1];
+                const f32 metres = glm::length(piece);
+                if (before + metres < walked && i + 1 < way.Num())
+                {
+                    before += metres;
+                    continue;
+                }
+                const glm::vec2 at = way[i - 1] + piece * (metres > 1e-3f ? std::min((walked - before) / metres, 1.0f) : 0.0f);
+                figure.At.Position.x = at.x;
+                figure.At.Position.z = at.y;
+                // It turns into the next piece over its last steps, and the last of them into the way it stands.
+                const auto facing = [&](i32 piece)
+                { return YawOf(glm::vec3(way[piece].x - way[piece - 1].x, 0.0f, way[piece].y - way[piece - 1].y)); };
+                const f32 onwards = i + 1 < way.Num() ? facing(i + 1) : to.Yaw;
+                f32 yaw = MixAngle(onwards, facing(i), Ease((before + metres - walked) / 1.2f));
+                if (i == 1)
+                    yaw = MixAngle(from.Yaw, yaw, Ease(walked / 1.2f));
+                figure.At.Yaw = yaw;
+                break;
+            }
+            figure.Walked = walked;
+            figure.Left = length - walked;
+        }
+
         // In the start valley, between the edge of the map or the village and the lift.
         bool MapOnTheWay(const Guests::Guest& guest, const ProxyWorld& world, f64 now, f32 animation, const Passage& passage, Proxy& out)
         {
@@ -2346,9 +2399,11 @@ namespace Kestrel::GuestCrowd
             if (const auto stand = across                                      ? StandBeside(world, nodeAt(guest.Destination), guest.Id)
                                    : guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id) : StandBeside(world, guest.Home, guest.Id))
                 seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
-            const auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
+            auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
             if (!figure)
                 return false;
+            if (figure->Pose == ValleyVisuals::Look::Shuffle)
+                StepRound(world, *seen.Leaves, *seen.Station, *figure);
             Standing(figure->At.Position, figure->At.Yaw, animation, guest.Id, out);
             switch (figure->Pose)
             {

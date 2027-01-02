@@ -99,7 +99,9 @@ namespace Kestrel::Tests
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
         // Midwinter: without the snow of the autumn before it the run closes and nobody queues (#2169).
-        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        auto start = World::MidwinterStart();
+        start["opening_capital_minor"] = 10'000'000; // enough for a second tow
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = start });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
