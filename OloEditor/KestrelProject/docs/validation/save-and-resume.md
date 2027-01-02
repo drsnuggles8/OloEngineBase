@@ -61,7 +61,7 @@ The world's content IDs and fingerprint travel in the engine's `GameContent` blo
 | 25 | Names block 1 holds the names the player gave lifts, pistes and buildings, and the steps undo and redo take (#2286). A world without it has the game's own names. 24 belongs to another branch |
 | 26 | Guest block 6 adds a guest's strength (#2358) |
 | 27 | Construction block 10 adds a hut's extension; guest block 7 each kitchen's meals and how often guests came to each stop (#2318) |
-| 29 | Piste network block 3 begins with the opening hours of the pistes that have their own (#2294). 28 belongs to another branch. Saves 27 and 28 still load for now: their pistes follow the lifts |
+| 29 | Piste network block 3 begins with the opening hours of the pistes that have their own; guests 8 and reputation 2 count who left because they closed early (#2294). 28 belongs to another branch. Saves 27 and 28 still load for now: their pistes follow the lifts |
 
 The save records the module's name and save version twice:
 - **in the file header,** with a hash of the content the world is pinned to: so the load list marks an incompatible save, with the reason, without reading its payload, and a save about to overwrite such a file keeps a copy;

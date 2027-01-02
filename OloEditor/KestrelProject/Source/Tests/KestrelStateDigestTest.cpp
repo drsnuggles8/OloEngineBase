@@ -105,7 +105,7 @@ namespace Kestrel::Tests
             hasher.WriteI64(500);
             hasher.WriteU64(1);
             hasher.WriteI64(0);
-            for (int count = 0; count < 2 + 8 + 6; ++count) // version 31: one more way to leave, and the breaks because of a queue (#2293)
+            for (int count = 0; count < 2 + 9 + 6; ++count) // version 31: one more way to leave, and the breaks because of a queue (#2293); 37: another way to leave (#2294)
                 hasher.WriteU64(0);
             hasher.WriteI64(0);
             hasher.WriteU32(0);
@@ -322,7 +322,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v37@2e21ecb0df33db99:d798ae1732cfec71");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v37@0bfbe4c7559b4ee9:052399b6948cac13");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

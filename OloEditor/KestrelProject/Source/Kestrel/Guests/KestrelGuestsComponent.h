@@ -47,13 +47,13 @@ namespace Kestrel::Guests
     enum class Departure : u8
     {
         None,
-        Tired,     // exhausted without rest
-        Unhappy,   // low mood, hunger or cold
-        Closing,   // the lifts closed
-        NoTerrain, // nothing it can and wants to ride is open
-        Recovered, // stranded with no ordinary way home: staff brought it back (G-14)
-        Injured,   // taken away after an injury: by the ski patrol (#1857), or abstractly without one
-        Queue,     // the queue was longer than it waits, and still was after its breaks (#2293)
+        Tired,       // exhausted without rest
+        Unhappy,     // low mood, hunger or cold
+        Closing,     // the lifts closed
+        NoTerrain,   // nothing it can and wants to ride is open
+        Recovered,   // stranded with no ordinary way home: staff brought it back (G-14)
+        Injured,     // taken away after an injury: by the ski patrol (#1857), or abstractly without one
+        Queue,       // the queue was longer than it waits, and still was after its breaks (#2293)
         PistesEarly, // the pistes' own hours ended long before the lifts' day and the daylight (#2294)
         Count,
     };

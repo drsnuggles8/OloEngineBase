@@ -44,8 +44,8 @@ namespace Kestrel::Reputation
         DearPass,
         Crashes,
         Injuries,
-        SlowRescue, // the injured waited for the patrol (#1857)
-        Stranded,   // brought home by staff
+        SlowRescue,  // the injured waited for the patrol (#1857)
+        Stranded,    // brought home by staff
         PistesEarly, // went home because their pistes closed long before the lifts (#2294)
         Count
     };

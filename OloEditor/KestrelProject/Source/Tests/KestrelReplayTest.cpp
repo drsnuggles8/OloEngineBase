@@ -2643,21 +2643,21 @@ namespace Kestrel::Tests
         // v25 adds names 1 (#2286); 24 is another branch's.
         // v26 adds a guest's strength to guests 6 (#2358).
         // v27 adds a hut's extension to construction 10, each kitchen's meals and the stops guests came to to guests 7 (#2318).
-        // v29 puts the pistes' opening hours in front of the network: piste network 3 (#2294); 28 is another branch's.
+        // v29 puts the pistes' opening hours in front of the network: piste network 3, and who left because they closed early: guests 8, reputation 2 (#2294); 28 is another branch's.
         const std::map<std::string, u32> pinned = {
             { "KestrelClockComponent", 3 },
             { "KestrelConstructionComponent", 10 },
             { "KestrelEconomyComponent", 3 },
             { "KestrelGeoReferenceComponent", kUnversioned },
             { "KestrelGoalsComponent", 1 },
-            { "KestrelGuestsComponent", 7 },
+            { "KestrelGuestsComponent", 8 },
             { "KestrelLedgerComponent", 4 },
             { "KestrelLiftsComponent", 4 },
             { "KestrelNamesComponent", 1 },
             { "KestrelPatrolComponent", 1 },
             { "KestrelPisteNetworkComponent", 3 },
             { "KestrelProbeComponent", 2 },
-            { "KestrelReputationComponent", 1 },
+            { "KestrelReputationComponent", 2 },
             { "KestrelResearchComponent", 1 },
             { "KestrelSignEditsComponent", 1 },
             { "KestrelSimulationComponent", 2 },
