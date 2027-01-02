@@ -822,7 +822,8 @@ namespace Kestrel::Tests
                     // own error: 0 or 1 of some 5,000, as its neighbour stands in for a flake that left the picture.
                     // The limit is that error and as much again. Of the few drops of rain such a one is 1 of 350.
                     // At the old 6 m/s it is up to 6.
-                    const u32 error = !mended ? 12u : falling.Type == PrecipitationType::Rain ? 3u : 2u;
+                    const u32 error = !mended ? 12u : falling.Type == PrecipitationType::Rain ? 3u
+                                                                                              : 2u;
                     if (mended || shot.PicturesASecond == 240)
                         EXPECT_LE(followed.Rising, error) << name;
                     else if (look == Look::Before && falling.Type == PrecipitationType::Snow && shot.At != When::Paused)
