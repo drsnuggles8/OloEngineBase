@@ -213,10 +213,7 @@ namespace Kestrel::Tests
         std::vector<Thing> Standing(const Scene& scene)
         {
             static const std::map<std::string_view, std::string> kFiles{
-                { "ticket_office", "Buildings/TicketOffice/TicketOffice.gltf" }, { "ski_school", "Buildings/SkiSchool/SkiSchool.gltf" },
-                { "restaurant", "Buildings/Restaurant/Restaurant.gltf" }, { "parking", "Buildings/Parking/Parking.gltf" },
-                { "hut", "Buildings/Hut/Hut.gltf" }, { "first_aid_hut", "Buildings/FirstAidHut/FirstAidHut.gltf" },
-                { "groomer_depot", "Buildings/GroomerDepot/GroomerDepot.gltf" }, { "reservoir", "Buildings/PumpHouse/PumpHouse.gltf" }
+                { "ticket_office", "Buildings/TicketOffice/TicketOffice.gltf" }, { "ski_school", "Buildings/SkiSchool/SkiSchool.gltf" }, { "restaurant", "Buildings/Restaurant/Restaurant.gltf" }, { "parking", "Buildings/Parking/Parking.gltf" }, { "hut", "Buildings/Hut/Hut.gltf" }, { "first_aid_hut", "Buildings/FirstAidHut/FirstAidHut.gltf" }, { "groomer_depot", "Buildings/GroomerDepot/GroomerDepot.gltf" }, { "reservoir", "Buildings/PumpHouse/PumpHouse.gltf" }
             };
             std::vector<Thing> things;
             for (const auto& record : Construction::Find(scene)->Records)
@@ -230,10 +227,13 @@ namespace Kestrel::Tests
             for (const auto& [id, line] : GuestCrowd::LiftFrame(scene)->Lines)
             {
                 const auto kind = line.Bottom.Type;
-                const std::string type = kind == LiftBoarding::Kind::RopeTow ? "RopeTow" : kind == LiftBoarding::Kind::TBar ? "TBar" : line.Machine.CarrierCapacity > 1 ? "DoubleChair" : "SingleChair";
+                const std::string type = kind == LiftBoarding::Kind::RopeTow ? "RopeTow" : kind == LiftBoarding::Kind::TBar ? "TBar"
+                                                                                       : line.Machine.CarrierCapacity > 1   ? "DoubleChair"
+                                                                                                                            : "SingleChair";
                 for (i32 end = 0; end < 2; ++end)
                 {
-                    const std::string part = type == "RopeTow" ? (end == 0 ? "Drive" : "Return") : end == 0 ? "ValleyStation" : "TopStation";
+                    const std::string part = type == "RopeTow" ? (end == 0 ? "Drive" : "Return") : end == 0 ? "ValleyStation"
+                                                                                                            : "TopStation";
                     things.push_back({ std::format("station {} of {}", end, id), &Plan::Of(std::format("Lifts/{0}/{0}{1}.gltf", type, part)), { line.Stations[end].Origin.x, line.Stations[end].Origin.z }, line.Yaw });
                 }
             }
@@ -363,7 +363,7 @@ namespace Kestrel::Tests
             std::map<std::string, u32> Inside; // who in what
             std::map<std::string, u32> Coaches;
             std::map<std::string, u32> Before; // who stands before a coach that is late
-            u32 Missing = 0; // in a lift's queue and not drawn
+            u32 Missing = 0;                   // in a lift's queue and not drawn
             u32 Looked = 0, Queued = 0, Learning = 0, LongestQueue = 0;
             f32 LongestHeld = 0.0f;
         };
@@ -696,7 +696,7 @@ namespace Kestrel::Tests
         world.Nodes.emplace(1, glm::vec3(100.0f, 50.0f, 240.0f));
         world.Buildings.Add({ { 100.0f, 200.0f }, { 0.0f, 1.0f }, { -7.5f, -5.5f, 7.5f, 5.5f } });
         world.Classes.Meadows.emplace(school.Id, SkiClass::LayOut(school, 24, { 100.0f, 240.0f }, [](glm::vec2 at) -> std::optional<f32>
-                                                                 { return 60.0f - 0.1f * at.x; }));
+                                                                  { return 60.0f - 0.1f * at.x; }));
         Guests::Guest guest;
         guest.Id = Lifts::kGuestRiderBit | 5;
         guest.Act = Guests::Activity::Learning;
@@ -1278,7 +1278,7 @@ namespace Kestrel::Tests
             {
                 const glm::vec2 at(x, z);
                 if (FromRoad(at) > 400.0f && std::ranges::all_of(lifts.Lines, [&](const auto& one)
-                                                                { return glm::distance(at, glm::vec2(one.second.Layout.Bottom)) > 500.0f; }))
+                                                                 { return glm::distance(at, glm::vec2(one.second.Layout.Bottom)) > 500.0f; }))
                     built = place("kestrel.building.hut", at) && !Construction::Find(scene)->Records.Last().Terrain.IsEmpty();
             }
         }

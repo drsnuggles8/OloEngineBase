@@ -2959,7 +2959,7 @@ namespace Kestrel::GuestCrowd
                         forward = glm::length(forward) > 1e-3f ? glm::normalize(forward) : glm::vec2(0.0f, 1.0f);
                         line.Queue = LiftBoarding::PlanValley(*machine, plainHalfGauge);
                         if (!built)
-                            {
+                        {
                             LiftBoarding::FitQueue(line.Queue, { line.Bottom.x, line.Bottom.z }, forward, keepOut, { world.Aprons.GetData(), static_cast<sizet>(world.Aprons.Num()) });
                             LiftBoarding::KeepHouses(line.Queue, { line.Bottom.x, line.Bottom.z }, forward, world.Cableways.Buildings);
                         }

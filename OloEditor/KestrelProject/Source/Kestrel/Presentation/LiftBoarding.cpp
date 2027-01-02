@@ -33,8 +33,8 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kUntidyAlong = 0.24f;
         constexpr f32 kUntidyYaw = 0.22f;
         constexpr f32 kCornerRadius = 0.6f;
-        constexpr f32 kLaneCorner = 1.8f;    // likewise where a folded queue turns, four abreast
-        constexpr f32 kCornerHolds = 0.6f;   // and how many metres of a straight queue have room there: one row at most
+        constexpr f32 kLaneCorner = 1.8f;  // likewise where a folded queue turns, four abreast
+        constexpr f32 kCornerHolds = 0.6f; // and how many metres of a straight queue have room there: one row at most
         // The row moves up over kShuffleSeconds, each place a moment after the one ahead.
         constexpr f32 kShuffleSeconds = 1.2f;
         constexpr f32 kWavePerPlace = 0.2f;
@@ -717,9 +717,9 @@ namespace Kestrel::LiftBoarding
 
     namespace
     {
-        constexpr f32 kGroupRound = 1.2f;  // from the middle of a loose group to each of its people, who look at each other
-        constexpr f32 kGroupMetres = 4.6f; // from one group to the next: the skis reach out behind them
-        constexpr f32 kGroupReach = 2.2f;  // from its middle to the tails of their skis
+        constexpr f32 kGroupRound = 1.2f;    // from the middle of a loose group to each of its people, who look at each other
+        constexpr f32 kGroupMetres = 4.6f;   // from one group to the next: the skis reach out behind them
+        constexpr f32 kGroupReach = 2.2f;    // from its middle to the tails of their skis
         constexpr f32 kGroupsWithin = 80.0f; // from the end of the queue
     } // namespace
 
@@ -1005,7 +1005,7 @@ namespace Kestrel::LiftBoarding
         constexpr f32 kQueueHead = 15.0f;
         // All of it where it was laid to an end, else as far as it is to have room.
         f32 left = !laid ? kQueueHead : plan.Ends ? plan.Queue.Length()
-                                                      : plan.Queue.Along[plan.Queue.Count - 2] + kQueueRoom;
+                                                  : plan.Queue.Along[plan.Queue.Count - 2] + kQueueRoom;
         const f32 half = (1.5f * kFileWidth + kRowAside + 0.35f) * (laid ? plan.Tightness : 1.0f);
         for (u32 i = 1; i < plan.Queue.Count && left > 0.0f; ++i)
         {
@@ -1906,7 +1906,8 @@ namespace Kestrel::LiftBoarding
         { AddObstacle(all, count, { ground, room, wide, 0.0f }, from, to); };
         // The people going up, and those who stand before that place.
         add(box(-plan.HalfGauge - 0.6f, plan.Footprint.w, plan.HalfGauge + 0.9f, plan.Footprint.w + 40.0f), kBodyRoom, 0.8f);
-        const f32 until = others ? behind + 0.5f : loose ? plan.Queue.Length() : 0.0f;
+        const f32 until = others ? behind + 0.5f : loose ? plan.Queue.Length()
+                                                         : 0.0f;
         const f32 narrow = QueueDistance(plan, kWidenFrom), wide = std::max(QueueDistance(plan, kWidenTo), narrow + 0.1f);
         for (u32 i = 0; i + 1 < plan.Queue.Count && plan.Queue.Along[i] < until; ++i)
         {

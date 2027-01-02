@@ -126,10 +126,10 @@ namespace Kestrel::SkiClass
 
     struct World
     {
-        std::unordered_map<u64, Meadow> Meadows; // by school
+        std::unordered_map<u64, Meadow> Meadows;       // by school
         mutable std::unordered_map<u64, Visit> Visits; // by guest
-        OloEngine::TArray<Attendance> Pupils;    // by Guest
-        OloEngine::TArray<Teaching> Instructors; // by School, then Group: one per class with pupils in it
+        OloEngine::TArray<Attendance> Pupils;          // by Guest
+        OloEngine::TArray<Teaching> Instructors;       // by School, then Group: one per class with pupils in it
         u64 GroundKey = ~0ull;
         bool Found = false; // all of them, with the trees known
         u64 Content = ~0ull;

@@ -2256,7 +2256,7 @@ namespace Kestrel::Tests
     {
         auto& scene = *m_Scene;
         constexpr u32 count = LiftBoarding::kMostInLine - 50; // 140 m of queue and the groups by its end
-        constexpr f32 foot = 900.0f; // metres from the edge of the land
+        constexpr f32 foot = 900.0f;                          // metres from the edge of the land
         const auto built = OpenWithQueue(scene, "kestrel.lift.t_bar", count, 100.0f, false, false, foot);
         scene.OnViewportResize(1280, 720);
         auto camera = scene.CreateEntityWithUUID(UUID(0x2175), "Station camera");

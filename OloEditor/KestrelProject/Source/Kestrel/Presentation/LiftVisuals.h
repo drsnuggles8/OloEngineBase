@@ -266,7 +266,7 @@ namespace Kestrel::LiftVisuals
         std::span<const LiftBoarding::KeepOut> Aprons;
         std::span<const LiftBoarding::Area> Buildings;
         u64 KeepOutKey = 0;
-        u64 QueueKey = 0;             // of those and every lift drawn, when the queues were laid: where they are goes by it
+        u64 QueueKey = 0; // of those and every lift drawn, when the queues were laid: where they are goes by it
         // Set before Present: that what was built may take some pictures to show in the queues. Laying one takes milliseconds,
         // so each picture lays a part of those that change, and until the last one has its place all stay where they are.
         bool Gradual = false;
@@ -279,7 +279,7 @@ namespace Kestrel::LiftVisuals
         };
         std::unordered_map<u64, LaidQueue> Laid; // what every lift's came to, to be laid again only where something changed
         u32 Fits = 0, Waits = 0;                 // how many queues, and groups near their ends, were laid in all
-        OloEngine::TArray<u64> Drawn; // the lifts with a layout, in the order they were built
+        OloEngine::TArray<u64> Drawn;            // the lifts with a layout, in the order they were built
         OloEngine::TArray<Attendant> Attendants;
         OloEngine::TArray<SymbolSlot> SymbolCandidates;
         OloEngine::TArray<SymbolSlot> PlacedSymbols; // on screen this frame

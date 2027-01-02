@@ -1573,132 +1573,132 @@ namespace Kestrel::LiftVisuals
 
     namespace
     {
-    std::vector<LiftBoarding::Valley> Plan(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
-                                           std::span<const LiftBoarding::Area> buildings, const LiftBoarding::Area* added, QueueWork* work)
-    {
-        struct Place
+        std::vector<LiftBoarding::Valley> Plan(const World& world, std::span<const LiftBoarding::KeepOut> keepOut, std::span<const LiftBoarding::KeepOut> aprons,
+                                               std::span<const LiftBoarding::Area> buildings, const LiftBoarding::Area* added, QueueWork* work)
         {
-            const Line* Of = nullptr;
-            glm::vec2 Ahead, Bottom, Top;
-        };
-        std::vector<Place> places;
-        std::vector<LiftBoarding::Valley> out;
-        for (const u64 id : world.Drawn)
-        {
-            const Line& line = world.Lines.at(id);
-            places.push_back({ &line, glm::vec2(line.Layout.Direction()), glm::vec2(line.Layout.Bottom), glm::vec2(line.Layout.Top) });
-            out.push_back(LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge));
-        }
-        const auto all = [](const TArray<LiftBoarding::KeepOut>& some)
-        { return std::span(some.GetData(), static_cast<sizet>(some.Num())); };
-        // Off the roads, buildings and pistes of today, and off the lifts beside it. They are laid in the order the lifts
-        // were built, and each keeps off those before it.
-        std::vector<sizet> moved;
-        const auto known = [&](sizet i) -> const World::LaidQueue*
-        {
-            const auto found = world.Laid.find(world.Drawn[static_cast<i32>(i)]);
-            return found == world.Laid.end() ? nullptr : &found->second;
-        };
-        const auto stays = [&](sizet i)
-        {
-            const Line& line = *places[i].Of;
-            constexpr f32 kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
-            if (!added || world.QueueKey == 0 || line.QueueKey != world.QueueKey || !line.Bottom.Ends ||
-                std::ranges::any_of(moved, [&](sizet other)
-                                    { return glm::distance(places[other].Bottom, places[i].Bottom) < kBeside; }))
-                return false;
-            const LiftBoarding::KeepOut house = LiftBoarding::Solid(*added);
-            const glm::vec2 ahead = places[i].Ahead, right(ahead.y, -ahead.x);
-            const auto toWorld = [&](const glm::vec3& at)
-            { return places[i].Bottom + at.x * right + at.z * ahead; };
-            const auto& queue = line.Bottom.Queue;
-            for (u32 point = 1; point < queue.Count; ++point)
+            struct Place
             {
-                // Somewhat more than half the width of one.
-                if (house.Crosses(toWorld(queue.Points[point - 1].At), toWorld(queue.Points[point].At), 2.3f))
+                const Line* Of = nullptr;
+                glm::vec2 Ahead, Bottom, Top;
+            };
+            std::vector<Place> places;
+            std::vector<LiftBoarding::Valley> out;
+            for (const u64 id : world.Drawn)
+            {
+                const Line& line = world.Lines.at(id);
+                places.push_back({ &line, glm::vec2(line.Layout.Direction()), glm::vec2(line.Layout.Bottom), glm::vec2(line.Layout.Top) });
+                out.push_back(LiftBoarding::PlanValley(line.Machine, 0.5f * line.Gauge));
+            }
+            const auto all = [](const TArray<LiftBoarding::KeepOut>& some)
+            { return std::span(some.GetData(), static_cast<sizet>(some.Num())); };
+            // Off the roads, buildings and pistes of today, and off the lifts beside it. They are laid in the order the lifts
+            // were built, and each keeps off those before it.
+            std::vector<sizet> moved;
+            const auto known = [&](sizet i) -> const World::LaidQueue*
+            {
+                const auto found = world.Laid.find(world.Drawn[static_cast<i32>(i)]);
+                return found == world.Laid.end() ? nullptr : &found->second;
+            };
+            const auto stays = [&](sizet i)
+            {
+                const Line& line = *places[i].Of;
+                constexpr f32 kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
+                if (!added || world.QueueKey == 0 || line.QueueKey != world.QueueKey || !line.Bottom.Ends ||
+                    std::ranges::any_of(moved, [&](sizet other)
+                                        { return glm::distance(places[other].Bottom, places[i].Bottom) < kBeside; }))
                     return false;
-            }
-            return true;
-        };
-        for (sizet i = 0; i < places.size(); ++i)
-        {
-            const Place& mine = places[i];
-            if (stays(i))
+                const LiftBoarding::KeepOut house = LiftBoarding::Solid(*added);
+                const glm::vec2 ahead = places[i].Ahead, right(ahead.y, -ahead.x);
+                const auto toWorld = [&](const glm::vec3& at)
+                { return places[i].Bottom + at.x * right + at.z * ahead; };
+                const auto& queue = line.Bottom.Queue;
+                for (u32 point = 1; point < queue.Count; ++point)
+                {
+                    // Somewhat more than half the width of one.
+                    if (house.Crosses(toWorld(queue.Points[point - 1].At), toWorld(queue.Points[point].At), 2.3f))
+                        return false;
+                }
+                return true;
+            };
+            for (sizet i = 0; i < places.size(); ++i)
             {
-                out[i] = mine.Of->Bottom;
+                const Place& mine = places[i];
+                if (stays(i))
+                {
+                    out[i] = mine.Of->Bottom;
+                    LiftBoarding::KeepHouses(out[i], mine.Bottom, mine.Ahead, buildings);
+                    continue;
+                }
+                moved.push_back(i);
+                TArray<LiftBoarding::KeepOut> around;
+                around.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
+                for (sizet j = 0; j < places.size(); ++j)
+                {
+                    const Place& other = places[j];
+                    // Two can begin at one place, and one where another ends: there is no way off that one.
+                    constexpr f32 kOnePlace = 5.0f, kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
+                    if (const f32 away = glm::distance(other.Bottom, mine.Bottom); i != j && away > kOnePlace && away < kBeside)
+                        LiftBoarding::AddKeepOuts(out[j], other.Bottom, other.Ahead, j < i, around);
+                    if (const f32 away = glm::distance(other.Top, mine.Bottom); i != j && away > kOnePlace && away < kBeside)
+                        LiftBoarding::AddKeepOuts(other.Of->Top, other.Top, other.Ahead, around);
+                }
+                const u64 key = LiftBoarding::FitKey(out[i], mine.Bottom, mine.Ahead, all(around), aprons);
+                if (const auto* before = known(i); before && before->FitKey == key)
+                    LiftBoarding::TakeQueue(out[i], before->Fit);
+                else
+                {
+                    if (work && !work->Take(kFitWork))
+                        return {};
+                    LiftBoarding::FitQueue(out[i], mine.Bottom, mine.Ahead, all(around), aprons);
+                    if (work)
+                    {
+                        ++work->Of->Fits;
+                        auto& kept = work->Of->Laid[world.Drawn[static_cast<i32>(i)]];
+                        kept.FitKey = key;
+                        kept.Fit = out[i];
+                    }
+                }
                 LiftBoarding::KeepHouses(out[i], mine.Bottom, mine.Ahead, buildings);
-                continue;
             }
-            moved.push_back(i);
+            // Where those wait who find no place in a queue: when all of them are laid.
             TArray<LiftBoarding::KeepOut> around;
             around.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
-            for (sizet j = 0; j < places.size(); ++j)
+            around.Append(aprons.data(), static_cast<i32>(aprons.size()));
+            for (sizet i = 0; i < places.size(); ++i)
             {
-                const Place& other = places[j];
-                // Two can begin at one place, and one where another ends: there is no way off that one.
-                constexpr f32 kOnePlace = 5.0f, kBeside = 2.0f * LiftBoarding::kQueueRoom + 60.0f;
-                if (const f32 away = glm::distance(other.Bottom, mine.Bottom); i != j && away > kOnePlace && away < kBeside)
-                    LiftBoarding::AddKeepOuts(out[j], other.Bottom, other.Ahead, j < i, around);
-                if (const f32 away = glm::distance(other.Top, mine.Bottom); i != j && away > kOnePlace && away < kBeside)
-                    LiftBoarding::AddKeepOuts(other.Of->Top, other.Top, other.Ahead, around);
+                const Place& mine = places[i];
+                LiftBoarding::AddKeepOuts(out[i], mine.Bottom, mine.Ahead, true, around);
+                LiftBoarding::AddKeepOuts(mine.Of->Top, mine.Top, mine.Ahead, around);
+                // Those who ride a tow are on the snow, and those who rest or meet stand round the stations.
+                around.Add({ mine.Bottom, mine.Top, 0.5f * mine.Of->Gauge + 1.5f, false, false, true });
+                for (const glm::vec2 node : { mine.Bottom, mine.Top })
+                    around.Add({ node, node, LiftBoarding::kBesideMetres, false, false, false });
             }
-            const u64 key = LiftBoarding::FitKey(out[i], mine.Bottom, mine.Ahead, all(around), aprons);
-            if (const auto* before = known(i); before && before->FitKey == key)
-                LiftBoarding::TakeQueue(out[i], before->Fit);
-            else
+            for (sizet i = 0; i < places.size(); ++i)
             {
-                if (work && !work->Take(kFitWork))
-                    return {};
-                LiftBoarding::FitQueue(out[i], mine.Bottom, mine.Ahead, all(around), aprons);
-                if (work)
+                const u64 key = LiftBoarding::WaitKey(out[i], places[i].Bottom, places[i].Ahead, all(around));
+                if (const auto* before = known(i); before && before->WaitKey == key)
                 {
-                    ++work->Of->Fits;
-                    auto& kept = work->Of->Laid[world.Drawn[static_cast<i32>(i)]];
-                    kept.FitKey = key;
-                    kept.Fit = out[i];
+                    out[i].Nearby = before->Whole.Nearby;
+                    out[i].Holds = before->Whole.Holds;
                 }
-            }
-            LiftBoarding::KeepHouses(out[i], mine.Bottom, mine.Ahead, buildings);
-        }
-        // Where those wait who find no place in a queue: when all of them are laid.
-        TArray<LiftBoarding::KeepOut> around;
-        around.Append(keepOut.data(), static_cast<i32>(keepOut.size()));
-        around.Append(aprons.data(), static_cast<i32>(aprons.size()));
-        for (sizet i = 0; i < places.size(); ++i)
-        {
-            const Place& mine = places[i];
-            LiftBoarding::AddKeepOuts(out[i], mine.Bottom, mine.Ahead, true, around);
-            LiftBoarding::AddKeepOuts(mine.Of->Top, mine.Top, mine.Ahead, around);
-            // Those who ride a tow are on the snow, and those who rest or meet stand round the stations.
-            around.Add({ mine.Bottom, mine.Top, 0.5f * mine.Of->Gauge + 1.5f, false, false, true });
-            for (const glm::vec2 node : { mine.Bottom, mine.Top })
-                around.Add({ node, node, LiftBoarding::kBesideMetres, false, false, false });
-        }
-        for (sizet i = 0; i < places.size(); ++i)
-        {
-            const u64 key = LiftBoarding::WaitKey(out[i], places[i].Bottom, places[i].Ahead, all(around));
-            if (const auto* before = known(i); before && before->WaitKey == key)
-            {
-                out[i].Nearby = before->Whole.Nearby;
-                out[i].Holds = before->Whole.Holds;
-            }
-            else
-            {
-                if (work && !work->Take(kWaitWork))
-                    return {};
-                LiftBoarding::WaitNearby(out[i], places[i].Bottom, places[i].Ahead, all(around));
-                if (work)
+                else
                 {
-                    ++work->Of->Waits;
-                    auto& kept = work->Of->Laid[world.Drawn[static_cast<i32>(i)]];
-                    kept.WaitKey = key;
-                    kept.Whole = out[i];
+                    if (work && !work->Take(kWaitWork))
+                        return {};
+                    LiftBoarding::WaitNearby(out[i], places[i].Bottom, places[i].Ahead, all(around));
+                    if (work)
+                    {
+                        ++work->Of->Waits;
+                        auto& kept = work->Of->Laid[world.Drawn[static_cast<i32>(i)]];
+                        kept.WaitKey = key;
+                        kept.Whole = out[i];
+                    }
                 }
+                LiftBoarding::AddNearby(out[i], places[i].Bottom, places[i].Ahead, LiftBoarding::kMostInLine, around);
             }
-            LiftBoarding::AddNearby(out[i], places[i].Bottom, places[i].Ahead, LiftBoarding::kMostInLine, around);
+            return out;
         }
-        return out;
-    }
     } // namespace
 
     SupportParts SupportPartsFor(const Lifts::Machine& machine)

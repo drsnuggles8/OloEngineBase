@@ -108,7 +108,7 @@ namespace Kestrel::ValleyVisuals
     {
         // Null outside the start valley: then there is nothing to show.
         const Arrival::Valley* Valley = nullptr;
-        u64 GroundKey = ~0ull; // of the ground the road and the village are laid on: GroundRead
+        u64 GroundKey = ~0ull;  // of the ground the road and the village are laid on: GroundRead
         u64 GroundSeen = ~0ull; // of all the mountain's, when that was last looked at
         // The squares of the mountain, kGroundSquare metres wide, whose height was read for them.
         static constexpr i32 kGroundSquares = 625;
@@ -152,7 +152,7 @@ namespace Kestrel::ValleyVisuals
         };
         OloEngine::TArray<Standing> Spots; // where people can stand there; the first WideSpots with room for skis
         i32 WideSpots = 0;
-        u64 SpotsKey = ~0ull; // the construction revision whose buildings they are clear of (Standing::Free)
+        u64 SpotsKey = ~0ull;        // the construction revision whose buildings they are clear of (Standing::Free)
         std::map<u64, i32> StandsOn; // who has which of them (GiveSpots)
         std::vector<u64> Here;       // its scratch
         // Whether snow lies there, as the simulation has it: at the stop, in the village and along the road. What stands
@@ -214,7 +214,7 @@ namespace Kestrel::ValleyVisuals
         // village, and what drives, which no ground changes.
         static constexpr u32 kRoadParts = 4, kPlacesPart = kRoadParts, kStopPart = kRoadParts + 1, kVillagePart = kRoadParts + 2, kMoversPart = kRoadParts + 3;
         std::array<OloEngine::TArray<u64>, kMoversPart + 1> Owners;
-        u32 Part = 0; // the one that is built next, while not Built
+        u32 Part = 0;                               // the one that is built next, while not Built
         OloEngine::Ref<OloEngine::Texture2D> Unlit; // one black pixel, for where no light gets to
         OloEngine::TArray<Mover> Movers;            // coaches and sleds, written every frame
 

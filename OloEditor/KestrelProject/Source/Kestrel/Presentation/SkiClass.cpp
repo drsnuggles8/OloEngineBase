@@ -259,7 +259,8 @@ namespace Kestrel::SkiClass
             for (const auto& tree : trees)
                 feet.emplace_back(tree.Foot.x, tree.Foot.z);
             if (!site)
-                return LayOut(school, places, stop, [](glm::vec2) { return std::optional<f32>{}; }, keepOut, feet);
+                return LayOut(school, places, stop, [](glm::vec2)
+                              { return std::optional<f32>{}; }, keepOut, feet);
             // Chosen on the ground as it was when the school was built: then it is the one its preview showed.
             std::optional<Meadow> meadow;
             (void)Construction::WithGroundHeights(
@@ -268,7 +269,8 @@ namespace Kestrel::SkiClass
                 { meadow = LayOut(school, places, stop, ground, keepOut, feet); },
                 Construction::GroundChange{ .Without = school.Id, .Until = school.Id });
             if (!meadow)
-                return LayOut(school, places, stop, [](glm::vec2) { return std::optional<f32>{}; }, keepOut, feet);
+                return LayOut(school, places, stop, [](glm::vec2)
+                              { return std::optional<f32>{}; }, keepOut, feet);
             (void)Construction::WithDrawnHeights(scene, *site, [&](const Construction::GroundHeightQuery& ground)
                                                  {
                 for (Lane& lane : meadow->Lanes)
@@ -295,7 +297,8 @@ namespace Kestrel::SkiClass
                 return std::nullopt;
             for (u32 group = 0; group < static_cast<u32>(meadow->Outside.Num()); ++group)
             {
-                if (const auto corners = GroundOf(*meadow, group, [](glm::vec2) { return std::optional<f32>{}; }))
+                if (const auto corners = GroundOf(*meadow, group, [](glm::vec2)
+                                                  { return std::optional<f32>{}; }))
                 {
                     const glm::vec3 middle = 0.5f * ((*corners)[0] + (*corners)[2]);
                     const glm::vec2 half = 0.5f * kGroupGround;

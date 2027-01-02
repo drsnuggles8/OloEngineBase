@@ -208,7 +208,7 @@ namespace Kestrel::GuestCrowd
         // Of the plain nodes: the buildings within reach of those who stop there.
         std::unordered_map<u64, OloEngine::TArray<LiftBoarding::KeepOut>> Junctions;
         std::unordered_map<u64, Shelter> Shelters; // by construction record
-        ValleyVisuals::World Valley;                           // the way in and out (#2209)
+        ValleyVisuals::World Valley;               // the way in and out (#2209)
         CalendarConfig Calendar;
         // The clock's tick. What a guest decides inside one is known, and shown,
         // from its end. 0: shown from the second it happens (fixtures).
@@ -236,8 +236,8 @@ namespace Kestrel::GuestCrowd
         u64 GroundKey = ~0ull;
         u64 ContentFingerprint = ~0ull;
         u64 LiftsKey = ~0ull;
-        bool Busy = false; // what was built is still being worked in, or took this picture's time
-        u64 LinksKey = 0; // of the lifts and the places they join, when LiftsKey was set
+        bool Busy = false;   // what was built is still being worked in, or took this picture's time
+        u64 LinksKey = 0;    // of the lifts and the places they join, when LiftsKey was set
         u64 SeatsAt = ~0ull; // the tick RecallSeats last ran at
     };
 

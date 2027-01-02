@@ -121,7 +121,7 @@ namespace Kestrel::LiftBoarding
         // FitQueue: how close people stand (1: as usual), and whether there was too little room for that.
         f32 Tightness = 1.0f;
         bool Cramped = false;
-        u32 Head = 0; // of a folded Queue: the point its first lane ends at. 0: it goes straight back
+        u32 Head = 0;      // of a folded Queue: the point its first lane ends at. 0: it goes straight back
         bool Ends = false; // what lies past the end of Queue is not free
         // Whoever finds no place in it stands in a loose group nearby (WaitNearby) until there is one: x, z and heading
         // in the station's frame, one place after the other, kLooseGroup of them to a group.
