@@ -2146,6 +2146,8 @@ namespace OloEngine
                 ImGui::Checkbox("Falls Down The Screen##Precip", &settings.FallsDownTheScreen);
                 if (ImGui::IsItemHovered())
                     ImGui::SetTooltip("For a camera that looks down: no particle climbs the picture, at any tilt and while the camera moves");
+                ImGui::DragFloat("Snow Fall Speed (m/s, 0 = gravity and drag)##Precip", &settings.SnowFallSpeed, 0.05f, 0.0f, 20.0f, "%.2f");
+                ImGui::Checkbox("Motion Streaks##Precip", &settings.MotionStreaks);
                 ImGui::DragFloat("Drag##Precip", &settings.DragCoefficient, 0.1f, 0.0f, 10.0f, "%.1f");
                 ImGui::DragFloat("Turbulence##Precip", &settings.TurbulenceStrength, 0.01f, 0.0f, 5.0f, "%.2f");
                 ImGui::DragFloat("Turbulence Freq##Precip", &settings.TurbulenceFrequency, 0.1f, 0.0f, 20.0f, "%.1f");

@@ -72,6 +72,15 @@ tilt, and particles go along with a camera that pans, zooms or tilts
 ([PrecipitationView.h](../../OloEngine/src/OloEngine/Precipitation/PrecipitationView.h)). Turning to
 the side still sweeps them across.
 
+`PrecipitationSettings::SnowFallSpeed` sets how fast snow and sleet fall (0 = gravity and drag, about 6 m/s),
+with the same number of flakes in the air. `MotionStreaks` draws each particle as the way it came in
+the last frame, so at 30 frames a second the eye can follow a flake that jumps farther than its neighbours are away.
+
+Positions do not show which way particles go in the picture. Until January 2027 Vulkan drew every particle
+upside down, because the particle camera block did not go through `RHI::AdjustProjectionForBackend`: snow rose
+while every test that read positions passed. `KestrelSnowfallVisualEvidence.AParticleIsDrawnWhereItIsAndFallsDownThePicture`
+looks for a particle in the picture itself, on Vulkan and OpenGL. It is the guard to run after a change here.
+
 ## Where the trees stop
 
 A plant stops evaluating the wind where its largest sway covers less than half a pixel. The distance

@@ -525,7 +525,7 @@ namespace Kestrel
                 running += Lifts::ServesQueue(Lifts::StatusOf(scene, lift).State) ? 1u : 0u;
                 queued += lift.QueueLength();
             }
-            text += std::format("; {} of {} lifts running, {} in queues", running, lifts->Operated.Num(), queued);
+            text += std::format("; {} of {} lifts running, {} in queues", running, Lifts::StandingCount(scene), queued);
         }
         if (const auto* site = Construction::Find(scene))
         {

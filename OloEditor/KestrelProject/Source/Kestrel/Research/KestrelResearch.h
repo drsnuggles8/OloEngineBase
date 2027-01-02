@@ -7,10 +7,14 @@
 // prerequisites. Buildings and lift types name the nodes they need in their
 // RequiresTech field. Nothing here hard-codes a technology.
 //
+// A node's Year is the winter it comes with: it is there from the 1 November before that year begins, so that a
+// player can build with it before the season (D-37). kArrivalMonth and kArrivalDay below are the only place that
+// holds the day.
+//
 // A node is UNLOCKED when the resort has researched it, or when it costs nothing,
 // its year has come and every prerequisite is unlocked (the technology a 1950
-// resort starts with). A node is researchable when its year has come (the
-// calendar year from the clock, never a wall clock), every prerequisite is
+// resort starts with). A node is researchable when its year has come (by the
+// clock's date, never a wall clock), every prerequisite is
 // unlocked and the resort can pay. Research is the Kestrel.ResearchTechnology
 // command, so it is journalled and replayed like every other command, and its
 // cost posts to the resort ledger as a Research expense.
@@ -38,11 +42,17 @@ namespace OloEngine
 
 namespace Kestrel::Research
 {
+    // New technology comes on this day, before the season: a node of Year 1952 on 1 November 1951.
+    inline constexpr u32 kArrivalMonth = 11;
+    inline constexpr u32 kArrivalDay = 1;
+
     // The command that researches one technology.
     inline constexpr std::string_view kResearchCommand = "Kestrel.ResearchTechnology";
 
     // One row per TechNode, by ID ascending: NodeKey (u64, the node's ContentRef),
     // Status (u32, NodeStatus), Year (i32), Cost (i64, ledger minor units),
+    // FirstDay (i32, the first day it can be had in this world as 19511101: the day it
+    // comes, or the day the world began when that is later),
     // ResearchedAt (u64, the simulated second it was researched; zero also when it
     // was not, so read Status to tell),
     // MissingPrerequisite (u64, the NodeKey of the first prerequisite that is not
@@ -83,10 +93,10 @@ namespace Kestrel::Research
     // The scene's research, created on the world entity when it has none.
     KestrelResearchComponent& Ensure(OloEngine::Scene& scene);
 
-    // The calendar year the clock is in now (the clock's start year without a clock).
-    [[nodiscard]] i32 CurrentYear(const OloEngine::Scene& scene);
+    // The newest Year that is here now: the calendar year, and from the arrival day on the next one.
+    [[nodiscard]] i32 TechYear(const OloEngine::Scene& scene);
 
-    // The status of one TechNode in `year`, against `research` (null: nothing
+    // The status of one TechNode while `year` is TechYear, against `research` (null: nothing
     // researched). Unknown IDs and other definition types are NeedsPrerequisite.
     [[nodiscard]] NodeStatus StatusOf(const OloEngine::ContentDatabase& content, const KestrelResearchComponent* research,
                                       std::string_view nodeId, i32 year);

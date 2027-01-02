@@ -279,8 +279,10 @@ namespace Kestrel
             // The chosen one stays in view under the tree.
             bool available = selected?.Status == ResearchStatus.Available, affordable = available && money >= selected.Cost;
             SetText(m_Name, m_View.Problem != null ? "No research" : selected?.Name ?? "");
-            SetText(m_Detail, m_View.Problem != null ? $"There is nothing to show: {m_View.Problem}." : selected != null ? ResearchText.Detail(selected, year) : "");
-            SetText(m_Result, m_ResultText);
+            SetText(m_Detail, m_View.Problem != null ? $"There is nothing to show: {m_View.Problem}." : selected != null ? ResearchText.Detail(selected) : "");
+            // What the last click did, or else when something new comes.
+            string news = m_ResultText.Length > 0 ? m_ResultText : m_View.Problem == null ? ResearchText.Next(m_View.Nodes) ?? "" : "";
+            SetText(m_Result, news);
             SetText(m_GoLabel, available ? ResearchText.Action(selected) : "");
             SetText(m_Left, available ? ResearchText.Left(selected, money) : "");
             KestrelChrome.Icon(m_DiscIcon, ResearchText.IconOf(selected?.Branch), form ? KestrelChrome.KnobInk : KestrelChrome.AccentInk);
@@ -302,7 +304,7 @@ namespace Kestrel
             bool under = available && room < KestrelChrome.Px(260) * Math.Min(g, 1.6f);
             if (under)
                 room = inner - disc - gap;
-            float name = UiText.Wrap(m_Name, room), detail = UiText.Wrap(m_Detail, room), result = m_ResultText.Length > 0 ? UiText.Wrap(m_Result, room) : 0;
+            float name = UiText.Wrap(m_Name, room), detail = UiText.Wrap(m_Detail, room), result = news.Length > 0 ? UiText.Wrap(m_Result, room) : 0;
             float words = name + detail + result, buyTall = available ? go + KestrelChrome.Px(4) + leftLine : 0, tall = under ? Math.Max(disc, words) + gap * 0.5f + buyTall : Math.Max(Math.Max(disc, words), buyTall);
             float foot = KestrelChrome.Px(8) + rule + tall + (form ? KestrelChrome.Px(26) : 10);
             float at = m_Frame.Fit(head, y, foot, HudLayout.RoomBelow(top)) + KestrelChrome.Px(8);
@@ -327,7 +329,7 @@ namespace Kestrel
             int first = int.MaxValue;
             foreach (ResearchNode node in m_View.Nodes)
                 if (node.Branch == branch)
-                    first = Math.Min(first, node.Year * 2 + (node.IsFree ? 0 : 1));
+                    first = Math.Min(first, node.From.Year * 2 + (node.IsFree ? 0 : 1));
             return branch == "Lifts" ? 0 : first;
         }
 
@@ -346,8 +348,8 @@ namespace Kestrel
                 node = Math.Max(node, Math.Max(UiText.Width(m_NodeName[i]), UiText.Width(m_NodeNote[i])) + KestrelChrome.Px(20));
                 if (it.IsFree)
                     continue;
-                first = Math.Min(first, it.Year);
-                last = Math.Max(last, it.Year);
+                first = Math.Min(first, it.From.Year);
+                last = Math.Max(last, it.From.Year);
             }
             float icon = KestrelChrome.Px(26) * g, plate = 0;
             for (int i = 0; i < count; ++i)
@@ -454,7 +456,7 @@ namespace Kestrel
 
         private bool Needs(int node, int other) => Array.IndexOf(m_View.Nodes[node].PrerequisiteIds, m_View.Nodes[other].Id) >= 0;
 
-        private int Column(int node) => m_View.Nodes[node].IsFree ? int.MinValue : m_View.Nodes[node].Year;
+        private int Column(int node) => m_View.Nodes[node].IsFree ? int.MinValue : m_View.Nodes[node].From.Year;
 
         private float LayRowsOverYears(int count, int first, float start, float from, float step, float node, float plate, float pad, float inner, float icon, float y, Vector2[] places)
         {
@@ -465,7 +467,7 @@ namespace Kestrel
                 List<int> nodes = InRow(r, count);
                 var middles = new float[nodes.Count];
                 for (int k = 0; k < nodes.Count; ++k)
-                    middles[k] = m_View.Nodes[nodes[k]].IsFree ? start : from + (m_View.Nodes[nodes[k]].Year - first) * step;
+                    middles[k] = m_View.Nodes[nodes[k]].IsFree ? start : from + (m_View.Nodes[nodes[k]].From.Year - first) * step;
                 middles = Spread(middles, node, KestrelChrome.Px(10), pad + inner);
                 float middle = y + row * 0.5f;
                 for (int k = 0; k < nodes.Count; ++k)
