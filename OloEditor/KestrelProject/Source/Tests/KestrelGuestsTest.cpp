@@ -13,7 +13,6 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
-#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
@@ -139,13 +138,18 @@ namespace Kestrel::Tests
         // A world that starts at 00:00 on Monday 6 January 1958 (in the ski season,
         // late enough for every 1950-65 lift type), with every lift technology
         // researched and the test-only staffing policy.
-        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30, bool withSnow = false, bool fixtureStaff = true)
+        void StartWorld(Scene& scene, u32 tickSeconds = 60, u32 openMinute = 8 * 60 + 30, bool withSnow = false, bool fixtureStaff = true, const std::filesystem::path& heights = {})
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             // Flat and 8 km square: room for each lift's whole line (#1990).
             auto& ground = terrain.AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = 8192.0f;
             ground.m_WorldSizeZ = 8192.0f;
+            if (!heights.empty())
+            {
+                ground.m_HeightmapPath = heights.string();
+                ground.m_HeightScale = 100.0f;
+            }
             if (withSnow)
             {
                 terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
@@ -2736,20 +2740,6 @@ namespace Kestrel::Tests
     // The ends are level with each other, and between them the ground was heaped up.
     TEST_F(KestrelGuests, NobodyWalksOverARidgeBetweenTwoStations)
     {
-        StartWorld(*m_Scene);
-        Mountain mountain(*m_Scene);
-        mountain.Node(10, 60'000, 50'000);
-        mountain.Node(11, 60'000, 90'000);
-        mountain.Node(20, 65'000, 50'000);
-        mountain.Node(21, 90'000, 90'000);
-        mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
-        mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
-        const auto joins = [&]
-        {
-            return std::ranges::any_of(G::FootLinksOf(*m_Scene, *N::Find(*m_Scene)), [](const G::FootLink& link)
-                                       { return link.From == 10 && link.To == 20; });
-        };
-        EXPECT_TRUE(joins());
         // A height every 8 m, and 20 m more along x = 624 m.
         const auto file = FreshTempDir("foot-ridge") / "ridge.pgm";
         {
@@ -2761,14 +2751,28 @@ namespace Kestrel::Tests
             out << "P5\n1025 1025\n255\n"
                 << samples;
         }
-        auto& terrain = m_Scene->GetEntityByUUID(UUID(kTerrainId)).GetComponent<TerrainComponent>();
-        terrain.m_HeightmapPath = file.string();
-        terrain.m_HeightScale = 100.0f;
-        const auto& site = *C::Find(*m_Scene);
-        (void)C::WithGroundHeights(*m_Scene, site, C::TerrainRead::VerifySource, [](const auto&, const auto&, const auto&) {});
-        EXPECT_NEAR(C::GroundHeight(*m_Scene, { 600.0f, 500.0f }).value(), C::GroundHeight(*m_Scene, { 650.0f, 500.0f }).value(), 0.01f);
-        EXPECT_GT(C::GroundHeight(*m_Scene, { 624.0f, 500.0f }).value(), C::GroundHeight(*m_Scene, { 600.0f, 500.0f }).value() + 15.0f);
-        EXPECT_FALSE(joins());
+        const auto joins = [](Scene& scene, const std::filesystem::path& heights)
+        {
+            StartWorld(scene, 60, 8 * 60 + 30, false, true, heights);
+            Mountain mountain(scene);
+            mountain.Node(10, 60'000, 50'000);
+            mountain.Node(11, 60'000, 90'000);
+            mountain.Node(20, 65'000, 50'000);
+            mountain.Node(21, 90'000, 90'000);
+            mountain.Lift(101, 10, 11, "kestrel.lift.double_chair");
+            mountain.Lift(102, 20, 21, "kestrel.lift.double_chair");
+            const auto height = [&](f32 x)
+            { return C::GroundHeight(scene, { x, 500.0f }).value_or(-1.0f); };
+            EXPECT_NEAR(height(600.0f), height(650.0f), 0.01f);
+            EXPECT_NEAR(height(624.0f) - height(600.0f), heights.empty() ? 0.0f : 20.0f, 0.1f);
+            return std::ranges::any_of(G::FootLinksOf(scene, *N::Find(scene)), [](const G::FootLink& link)
+                                       { return link.From == 10 && link.To == 20; });
+        };
+        EXPECT_TRUE(joins(*m_Scene, {}));
+        auto ridged = Scene::Create();
+        ridged->SetRenderingEnabled(false);
+        ridged->PinGameContent();
+        EXPECT_FALSE(joins(*ridged, file));
     }
 
     // Two stations can lie on the same point: who walks to one of them comes to that one.
