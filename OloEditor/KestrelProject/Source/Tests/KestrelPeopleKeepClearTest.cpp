@@ -797,6 +797,126 @@ namespace Kestrel::Tests
         }
     }
 
+    // Two runs that should both have left are still on their way out: the later one stays behind the earlier one.
+    TEST(KestrelPeopleKeepClear, OverdueCoachesKeepTheirOrder)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0));
+        ValleyVisuals::World valley;
+        ValleyVisuals::Refresh(*resort.Valley, valley);
+        ASSERT_FALSE(valley.Drive.Points.IsEmpty());
+        constexpr f64 kNow = 50'000.0;
+        const auto held = [&](u64 run, f32 along)
+        {
+            ValleyVisuals::Coach coach;
+            coach.Run = run;
+            coach.Leaves = run + 600;
+            coach.Along = along;
+            coach.Came = coach.Late = true;
+            return coach;
+        };
+        const auto last = static_cast<u64>(kNow) - 6'000;
+        TArray<ValleyVisuals::Coach> coaches;
+        // The earlier run is ahead, and overdue; the later one is on the timetable until the next picture.
+        valley.CoachesWere.Add(held(last - 1'800, valley.StandsAt + 60.0f));
+        valley.CoachesWere.Add(held(last, valley.StandsAt + 48.0f));
+        valley.CoachAt = kNow;
+        coaches.Add(held(last, valley.Drive.Length()));
+        ValleyVisuals::HoldCoachesForPeople(valley, kNow + 0.1, {}, coaches);
+        ASSERT_EQ(coaches.Num(), 2) << "control: both are there";
+        u32 together = 0;
+        for (f64 now = kNow + 0.2; now < kNow + 5.0; now += 0.1)
+        {
+            coaches.Reset();
+            ValleyVisuals::HoldCoachesForPeople(valley, now, {}, coaches);
+            ASSERT_EQ(coaches.Num(), 2);
+            const auto of = [&](u64 run)
+            { return std::ranges::find(coaches, run, &ValleyVisuals::Coach::Run)->Along; };
+            EXPECT_GT(of(last - 1'800), of(last) + 10.0f);
+            EXPECT_GT(of(last - 1'800), valley.StandsAt + 61.0f) << "it is not held up by the one behind it";
+            ++together;
+        }
+        EXPECT_GT(together, 40u);
+    }
+
+    // Two stand next to each other at a ticket office, and something is built where one of them is.
+    TEST(KestrelPeopleKeepClear, NobodyIsSentToATakenPlaceAtTheTicketOffice)
+    {
+        ValleyVisuals::World valley;
+        auto& office = valley.Offices[7];
+        for (const u64 guest : { 1u, 2u, 3u })
+            valley.Turns[guest] = { .Place = 7, .Window = 1, .Beside = static_cast<i32>(guest) - 1, .Seen = true };
+        ValleyVisuals::FitOffices(valley, {});
+        EXPECT_EQ(valley.Turns.at(1).Beside, 0) << "control: nothing is in the way";
+        const LB::KeepOut house{ { 2.4f, 5.5f }, { 2.4f, 5.5f }, 0.1f };
+        ValleyVisuals::FitOffices(valley, std::span(&house, 1));
+        ASSERT_TRUE(office.Taken[1][0]) << "control: the first place is gone";
+        EXPECT_EQ(valley.Turns.at(2).Beside, 1);
+        EXPECT_EQ(valley.Turns.at(3).Beside, 2);
+        EXPECT_EQ(valley.Turns.at(1).Beside, 3) << "the next one that is free";
+    }
+
+    // A world that was just opened, or an office just built: the queues keep off its windows from the first picture on.
+    TEST(KestrelPeopleKeepClear, TheGroundBeforeANewTicketOfficeCountsAtOnce)
+    {
+        OpeningResort resort(OfferedWinters(1).at(0), 2, 50'000'000);
+        auto& scene = *resort.Valley;
+        const auto& tow = Construction::Find(scene)->Records;
+        const auto lift = std::ranges::find_if(tow, [](const auto& record)
+                                               { return record.Present && record.Kind == Construction::Kind::Lift; });
+        ASSERT_NE(lift, tow.end());
+        const glm::vec2 foot = lift->Shape.Points[0];
+        bool built = false;
+        for (f32 out = 30.0f; out < 120.0f && !built; out += 10.0f)
+        {
+            for (f32 angle = 0.0f; angle < 6.2f && !built; angle += 0.5f)
+            {
+                const glm::vec2 at = foot + out * glm::vec2(std::sin(angle), std::cos(angle));
+                auto command = Construction::BuildingAt(ContentRef::FromId(Arrival::kTicketOffice), 0, at.x, at.y);
+                const auto quote = Construction::QuotePlacement(scene, command);
+                if (!quote.Verdict.Accepted)
+                    continue;
+                command.QuotedCost = quote.Cost;
+                command.Uses = quote.Required;
+                ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, command));
+                built = true;
+            }
+        }
+        ASSERT_TRUE(built) << "control";
+        GuestCrowd::Present(scene, 0.0f, false);
+        const auto& offices = GuestCrowd::ValleyFrame(scene)->Offices;
+        ASSERT_FALSE(offices.empty()) << "control";
+        for (const auto& [place, office] : offices)
+        {
+            const glm::vec2 before = office.Middle + 7.0f * glm::vec2(std::sin(office.Heading), std::cos(office.Heading));
+            EXPECT_TRUE(std::ranges::any_of(GuestCrowd::LiftFrame(scene)->Aprons, [&](const LB::KeepOut& one)
+                                            { return one.Contains(before); }));
+        }
+    }
+
+    // The only free ground is as far off as anybody walks: the other groups find theirs there too, on other sides.
+    TEST(KestrelPeopleKeepClear, EveryGroupLooksRoundTheSchoolBeforeItLooksFartherOff)
+    {
+        SkiSchool::School school;
+        school.Id = 42;
+        school.Center = { 0.0f, 3.5f, 0.0f };
+        school.Size = { 15.0f, 7.0f, 11.0f };
+        std::vector<glm::vec2> trees;
+        for (f32 x = -99.0f; x <= 99.0f; x += 3.0f)
+        {
+            for (f32 z = -99.0f; z <= 99.0f; z += 3.0f)
+            {
+                if (const f32 away = std::hypot(x, z); away >= 14.0f && away <= 98.0f)
+                    trees.emplace_back(x, z);
+            }
+        }
+        const auto meadow = SkiClass::LayOut(school, 48, { 40.0f, 40.0f }, [](glm::vec2 at) -> std::optional<f32>
+                                             { return -0.1f * at.x; }, {}, trees);
+        ASSERT_GE(meadow.Outside.Num(), 3);
+        EXPECT_TRUE(meadow.Outside[0]) << "control";
+        for (i32 group = 1; group < meadow.Outside.Num(); ++group)
+            EXPECT_TRUE(meadow.Outside[group]) << group;
+    }
+
     // A whole day's timetable of two and three coaches, with somebody on the lane again and again: each of them stops,
     // and each of them has left the valley before long.
     TEST(KestrelPeopleKeepClear, EveryCoachOfADayComesAndLeaves)
@@ -1038,28 +1158,42 @@ namespace Kestrel::Tests
             return std::ranges::any_of(Problems::About(scene, school), [](const auto& one)
                                        { return one.Cause == Problems::Cause::NoMeadow; });
         };
-        u64 found = 0;
+        std::vector<u64> having;
         for (const auto& school : SkiSchool::SchoolsOf(scene))
         {
             const bool has = BuildPreview::PracticeOf(scene, school.Id).Found();
             EXPECT_EQ(told(school.Id), !has) << school.Id;
             if (has)
-                found = school.Id;
+                having.push_back(school.Id);
         }
-        // Huts on the meadow it has, wherever that goes, until there is none: then it says so as well.
-        ASSERT_NE(found, 0u);
+        // Huts on the meadow one has, wherever that goes, until there is none: then it says so as well. Not every meadow
+        // takes a hut, so the last school is tried first and then the others.
+        ASSERT_FALSE(having.empty());
         u32 huts = 0;
-        for (bool built = true; built && huts < 40 && BuildPreview::PracticeOf(scene, found).Found();)
+        u64 found = having.back();
+        std::string refused;
+        for (bool built = true; huts < 60 && BuildPreview::PracticeOf(scene, found).Found();)
         {
+            if (!built)
+            {
+                std::cout << "  no hut on the meadow of school " << found << ": " << refused << '\n';
+                having.pop_back();
+                if (having.empty())
+                    break;
+                found = having.back();
+            }
             built = false;
             const auto meadow = BuildPreview::PracticeOf(scene, found).Meadows[0];
-            for (const f32 share : { 0.5f, 0.3f, 0.7f })
+            for (const glm::vec2 share : { glm::vec2(0.5f), glm::vec2(0.3f), glm::vec2(0.7f), glm::vec2(0.3f, 0.7f), glm::vec2(0.7f, 0.3f), glm::vec2(0.1f), glm::vec2(0.9f), glm::vec2(0.1f, 0.9f), glm::vec2(0.9f, 0.1f) })
             {
-                const glm::vec3 at = glm::mix(meadow[0], meadow[2], share);
+                const glm::vec3 at = glm::mix(glm::mix(meadow[0], meadow[1], share.x), glm::mix(meadow[3], meadow[2], share.x), share.y);
                 auto hut = Construction::BuildingAt(ContentRef::FromId("kestrel.building.hut"), 0, at.x, at.z);
                 const auto quote = Construction::QuotePlacement(scene, hut);
                 if (!quote.Verdict.Accepted)
+                {
+                    refused = quote.Verdict.Reason;
                     continue;
+                }
                 hut.QuotedCost = quote.Cost;
                 hut.Uses = quote.Required;
                 ASSERT_NO_FATAL_FAILURE(ApplyNow(scene, Construction::kPlace, hut));
@@ -1081,6 +1215,7 @@ namespace Kestrel::Tests
         u32 with = 0, without = 0;
         for (const glm::vec2 aside : { glm::vec2(0.0f, 20.0f), glm::vec2(70.0f, 0.0f), glm::vec2(-70.0f, 0.0f), glm::vec2(0.0f, 90.0f) })
         {
+            ResetWaterSystems();
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(ProjectDirectory() / "Assets/Scenes/KestrelStart.olo"));

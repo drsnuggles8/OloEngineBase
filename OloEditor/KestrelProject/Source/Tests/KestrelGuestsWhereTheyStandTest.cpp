@@ -15,6 +15,7 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Guests/KestrelEnergy.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/KestrelModule.h"
@@ -790,13 +791,26 @@ namespace Kestrel::Tests
 
         // Simulate 1 hour forward and count how many lift deliveries immediately ski off vs stop (Halt::Looking),
         // and measure what a ride takes out of them (of those who still stand at the top, so that no run is in it).
-        std::map<u64, std::pair<u32, u16>> prevState; // guest -> (strength used up, Rides)
+        // A wait in the queue is a rest and is counted with the ride, at the top: an hour of it in the afternoon gives back
+        // more than a tow takes. So what a ride took is what is missing compared with that rest alone.
+        struct Before
+        {
+            u32 Spent = 0;
+            u16 Rides = 0;
+            bool WithLift = false;
+            u64 Since = 0;
+        };
+        std::map<u64, Before> prevState;
+        const auto keep = [&](const Guests::Guest& g)
+        { prevState[g.Id] = { g.Day.Spent, g.Rides, g.Act == Guests::Activity::WithLift, g.Since }; };
         for (const auto& g : guests->Present)
-            prevState[g.Id] = { g.Day.Spent, g.Rides };
+            keep(g);
+        const auto content = Content::ForScene(*scene);
 
         u32 deliveries = 0, stoppedAtTop = 0;
         i64 spentSum = 0;
         u32 spentSamples = 0;
+        u64 waited = 0;
         const u64 end = Clock::Now(*scene) + 3'600;
         while (Clock::Now(*scene) < end)
         {
@@ -804,28 +818,42 @@ namespace Kestrel::Tests
             for (const auto& g : Guests::Find(*scene)->Present)
             {
                 auto it = prevState.find(g.Id);
-                if (it != prevState.end() && g.Rides > it->second.second)
+                if (it != prevState.end() && g.Rides > it->second.Rides)
                 {
                     ++deliveries;
                     if (g.Act == Guests::Activity::Deciding && g.Day.Standing == Guests::Halt::Looking)
                     {
                         ++stoppedAtTop;
-                        spentSum += static_cast<i64>(g.Day.Spent) - static_cast<i64>(it->second.first);
+                        const auto& operated = Lifts::Find(*scene)->Operated;
+                        const auto lift = std::ranges::find(operated, g.Recent[0], &Lifts::Lift::Id);
+                        const auto* effort = lift == operated.end() ? nullptr : Guests::Energy::EffortOf(lift->Type.ToView());
+                        if (!it->second.WithLift || !effort || effort->RestHalfSeconds != 0)
+                        {
+                            keep(g);
+                            continue;
+                        }
+                        const auto machine = Lifts::MachineOf(*content->Find(lift->Type.ToView()));
+                        ASSERT_TRUE(machine);
+                        const u64 both = g.Since - std::min(it->second.Since, g.Since);
+                        const u64 wait = both - std::min<u64>(Lifts::RideSeconds(*machine, lift->LengthMetres), both);
+                        const u32 rested = Guests::Energy::Rest(it->second.Spent, Guests::Energy::Floor(g.Day.Fatigue, g.StaminaSeconds), wait, Guests::Energy::kMoveHalf);
+                        spentSum += static_cast<i64>(g.Day.Spent) - static_cast<i64>(rested);
+                        waited += wait;
                         ++spentSamples;
                     }
                 }
-                prevState[g.Id] = { g.Day.Spent, g.Rides };
+                keep(g);
             }
         }
         const f64 stopShare = deliveries ? 100.0 * static_cast<f64>(stoppedAtTop) / static_cast<f64>(deliveries) : 0.0;
         const f64 spentByRide = spentSamples ? static_cast<f64>(spentSum) / static_cast<f64>(spentSamples) : 0.0;
         std::cout << "[TopOfLift1h] deliveries=" << deliveries << " stoppedAtTop=" << stoppedAtTop
                   << " (" << std::format("{:.1f}", stopShare) << "%)"
-                  << " strengthUsedByARide=" << std::format("{:.1f}", spentByRide) << "\n";
+                  << " strengthUsedByARide=" << std::format("{:.1f}", spentByRide) << " of " << spentSamples << " after " << (spentSamples ? waited / spentSamples : 0) << " s in the queue\n";
 
         EXPECT_GT(deliveries, 50u) << "control: guests rode lifts";
         EXPECT_LT(stopShare, 40.0) << "most guests should ski off at once instead of stopping at the top";
-        // All of these lifts are held on to (KestrelEnergy.h): more than standing in the queue gives back.
+        EXPECT_GE(spentSamples, 5u) << "control: some held on to a lift";
         EXPECT_GT(spentByRide, 0.01 * Guests::Energy::kFull) << "holding on costs strength";
         EXPECT_GT(stopShare, 5.0) << "some do stop";
     }
