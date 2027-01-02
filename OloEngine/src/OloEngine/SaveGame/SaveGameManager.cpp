@@ -115,7 +115,7 @@ namespace OloEngine
             // where there is usable content to go on with: the restore refuses it otherwise.
             const u64 active = ActiveContentHash();
             const bool older = active != 0 && module && std::ranges::any_of(module->GetLoadedContent(), [&](const std::string& fingerprint)
-                                                             { return Hash::FNV1a64(fingerprint) == header.GameContentHash; });
+                                                                            { return Hash::FNV1a64(fingerprint) == header.GameContentHash; });
             if (header.GameContentHash != active && !older)
             {
                 return Incompatibility{ "made with game content this project does not have",
