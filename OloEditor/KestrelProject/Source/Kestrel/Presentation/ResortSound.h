@@ -90,7 +90,7 @@ namespace Kestrel::ResortSound
         f32 SinceCount = 1.0e9f;
         // How much of the world is heard: 0 while an advance goes over days and for a moment after it, 1 as it is.
         f32 Opened = 1.0f;
-        f32 SinceAdvance = 1.0e9f; // real seconds
+        f32 SinceAdvance = 1.0e9f;  // real seconds
         std::optional<u64> HeardAt; // the clock at the last call: a short advance is over within one picture
         // The ground under the listener, kept while it is beyond the map's edge.
         std::optional<f32> Ground;
