@@ -17,6 +17,7 @@
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Presentation/GuestCrowd.h"
 #include "Kestrel/Presentation/GuestFlow.h"
+#include "Kestrel/Presentation/Problems.h"
 #include "Kestrel/Presentation/WinterLook.h"
 #include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -98,7 +99,9 @@ namespace Kestrel::Tests
         Renderer3D::OnWindowResize(kCaptureWidth, kCaptureHeight);
         scene->PinGameContent();
         // Midwinter: without the snow of the autumn before it the run closes and nobody queues (#2169).
-        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = World::MidwinterStart() });
+        auto start = World::MidwinterStart();
+        start["opening_capital_minor"] = 10'000'000; // enough for a second tow
+        scene->PrepareNewGameWorld({ .Seed = std::nullopt, .Data = start });
         scene->OnRuntimeStart();
         struct StopRuntimeOnExit
         {
@@ -227,6 +230,19 @@ namespace Kestrel::Tests
         EXPECT_GT(closeChanged, 5'000u);
         EXPECT_GT(distantChanged, 5'000u);
         EXPECT_LT(distantChanged, closeChanged) << "further away the overlay covers less of the frame";
+
+        // A second tow beside the first: its panel names where guests walk to.
+        const std::array line{ glm::vec2(3'575.0f, -2'805.0f), glm::vec2(3'585.0f, -3'020.0f) };
+        auto second = Construction::ShapeAt(Construction::Kind::Lift, ContentRef::FromId("kestrel.lift.rope_tow"), 0, line, 2.0f);
+        const auto quote = Construction::QuotePlacement(*scene, second);
+        ASSERT_TRUE(quote.Verdict.Accepted) << quote.Verdict.Reason;
+        second.QuotedCost = quote.Cost;
+        second.Uses = quote.Required;
+        ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, second));
+        const auto said = Problems::OnFootFrom(*scene, liftId);
+        std::cout << "[GuestFlow] " << said << '\n';
+        EXPECT_FALSE(said.empty());
+        (void)capture("OnFoot", 0, 9);
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

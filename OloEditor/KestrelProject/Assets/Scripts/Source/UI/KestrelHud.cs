@@ -1826,7 +1826,9 @@ namespace Kestrel.UI
             string slower = lift?.Status == LiftStatus.Running && !string.IsNullOrEmpty(lift.StatusCause) ? lift.StatusCause : null;
             InternalCalls.Construction_GetOperation(row.Id, out ulong remaining, out _, out _, out long testCost);
             bool paused = view.Speed == SimSpeed.Paused && !view.Advancing;
-            return InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line, slower, paused);
+            InfoPanelContent content = InfoPanel.ForRoute(row, isLift, (view as IResortProblems)?.About(row.Id), remaining, testCost, line, slower, paused);
+            string onFoot = InternalCalls.Problems_GetOnFoot(row.Id);
+            return string.IsNullOrEmpty(onFoot) ? content : new InfoPanelContent(content.Title, content.Subtitle, content.Badge, content.Summary + "\n" + onFoot, content.Detail);
         }
 
         internal static string PanelEyebrow(bool route, bool isLift, bool line) =>

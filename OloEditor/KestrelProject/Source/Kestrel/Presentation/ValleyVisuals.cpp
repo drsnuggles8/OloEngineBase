@@ -2330,10 +2330,28 @@ namespace Kestrel::ValleyVisuals
         return std::min(off, Ease((least - kHalfRoad - 1.2f) / 0.8f));
     }
 
-    std::optional<Figure> Person(const World& world, const Guests::Guest& guest, f64 now, const Seen& seen)
+    namespace
+    {
+        // Who walks across on the mountain goes from node to node: here with their places, as everybody else has them.
+        Guests::Guest OnPlaces(const World& world, Guests::Guest guest)
+        {
+            const auto placeOf = [&](u64 node)
+            {
+                const auto known = world.NodePlaces.find(node);
+                return known != world.NodePlaces.end() ? known->second : guest.Spot;
+            };
+            guest.Where = placeOf(guest.Where);
+            guest.Destination = placeOf(guest.Destination);
+            return guest;
+        }
+    } // namespace
+
+    std::optional<Figure> Person(const World& world, const Guests::Guest& who, f64 now, const Seen& seen)
     {
         using Guests::Activity;
         using Guests::Errand;
+        const auto placed = who.About == Errand::Across ? std::optional(OnPlaces(world, who)) : std::nullopt;
+        const Guests::Guest& guest = placed ? *placed : who;
         if (!world.Valley || guest.Act == Activity::Travelling || now < static_cast<f64>(guest.Since))
             return std::nullopt;
         const f64 since = static_cast<f64>(guest.Since), until = static_cast<f64>(guest.WakeAt);
@@ -2420,12 +2438,32 @@ namespace Kestrel::ValleyVisuals
             case Errand::Office:
             case Errand::Station:
             case Errand::Home:
+            case Errand::Across:
                 break;
             case Errand::None:
             case Errand::Count:
                 return std::nullopt;
         }
 
+        // Across, it leaves one lift and comes to another. So near, the skis stay on, and it goes straight over from its
+        // place at the one to its place at the other.
+        const bool across = guest.About == Errand::Across;
+        const auto& leaves = across ? seen.Leaves : seen.Station;
+        if (across && leaves && seen.Station &&
+            glm::distance(Metres(Arrival::Unpack(guest.Where)), Metres(Arrival::Unpack(guest.Destination))) <= static_cast<f32>(Guests::Tuning::kShuffleMetres))
+        {
+            const f32 share = static_cast<f32>(std::clamp((now - setsOff) / std::max(until - setsOff, 0.01), 0.0, 1.0));
+            const glm::vec3 over = seen.Station->Position - leaves->Position;
+            const f32 length = glm::length(glm::vec2(over.x, over.z));
+            Figure figure{ { glm::mix(leaves->Position, seen.Station->Position, share), length > 0.1f ? YawOf(over) : seen.Station->Yaw }, Look::Shuffle };
+            figure.Walked = share * length;
+            figure.Left = length - figure.Walked;
+            figure.At.Yaw = MixAngle(seen.Station->Yaw, MixAngle(leaves->Yaw, figure.At.Yaw, Ease(figure.Walked / 1.2f)), Ease(figure.Left / 1.2f));
+            return figure;
+        }
+        // Where it set off was built away before the game was loaded: nobody knows its way any more, so it stands where it arrives.
+        if (across && guest.Where == guest.Destination && seen.Station)
+            return Figure{ *seen.Station, Look::Stand };
         const auto way = world.Ways.find({ guest.Where, guest.Destination });
         if (way == world.Ways.end() || way->second.Points.Num() < 2)
             return std::nullopt;
@@ -2434,16 +2472,19 @@ namespace Kestrel::ValleyVisuals
         // By a lift the way ends where everybody can go straight to their own place: that stretch comes on top. Not on
         // the sled, whose way leads past the station to the coach stop.
         const auto besides = [&](u64 place, const glm::vec3& end)
-        { return !brought && seen.Station && StationAt(world, place) ? glm::distance(glm::vec2(seen.Station->Position.x, seen.Station->Position.z), glm::vec2(end.x, end.z)) : 0.0f; };
+        {
+            const auto& own = place == guest.Where ? leaves : seen.Station;
+            return !brought && own && StationAt(world, place) ? glm::distance(glm::vec2(own->Position.x, own->Position.z), glm::vec2(end.x, end.z)) : 0.0f;
+        };
         const f32 before = besides(guest.Where, track.Points[0]), after = besides(guest.Destination, track.Points.Last());
         const f32 length = before + track.Length() + after;
         // At the lift the skis are put on before the way is over, and taken off before it begins.
-        const f64 dresses = brought || late || !seen.Station ? 0.0 : std::min(kPutsOnSkis, 0.4 * (until - begin));
-        const bool putsOn = guest.About == Errand::Station && dresses > 0.0, takesOff = guest.About == Errand::Home && dresses > 0.0;
+        const f64 dresses = brought || late || !seen.Station || !leaves ? 0.0 : std::min(kPutsOnSkis, (across ? 0.25 : 0.4) * (until - begin));
+        const bool putsOn = (across || guest.About == Errand::Station) && dresses > 0.0, takesOff = (across || guest.About == Errand::Home) && dresses > 0.0;
         if (putsOn && now >= until - dresses)
             return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp((now - until + dresses) / dresses, 0.0, 1.0)) };
         if (takesOff && now < begin + dresses)
-            return Figure{ *seen.Station, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
+            return Figure{ *leaves, Look::PutOnSkis, 0.0f, { 0.0f, 1.0f, 0.0f }, static_cast<f32>(std::clamp(1.0 - (now - begin) / dresses, 0.0, 1.0)) };
         // Who was at the ticket office together, or comes there together, does not set off in one step: one after the other, and the last a
         // little faster. Otherwise all of them walk in one row, shoulder in shoulder.
         const bool byOffice = seen.AtOnce && !brought && world.Offices.contains(guest.About == Errand::Office ? guest.Destination : guest.Where);
@@ -2472,7 +2513,7 @@ namespace Kestrel::ValleyVisuals
                 return PlatformSpot(world, guest.Id);
             const bool office = (place == guest.Where && guest.About == Errand::Station) || (place == guest.Destination && guest.About == Errand::Office);
             if (!office)
-                return seen.Station;
+                return place == guest.Where ? leaves : seen.Station;
             // Up to its place in the line. It moves while others are served.
             const auto stands = world.Offices.find(place);
             const auto turn = world.Turns.find(guest.Id);
@@ -2722,8 +2763,22 @@ namespace Kestrel::ValleyVisuals
             world.Arriving.clear();
         }
 
-        void LayGuestWay(const Scene& scene, const KestrelConstructionComponent& site, World& world, const Guests::Guest& guest)
+        void LayGuestWay(const Scene& scene, const KestrelConstructionComponent& site, World& world, const Guests::Guest& walks)
         {
+            std::optional<Guests::Guest> across;
+            if (walks.About == Guests::Errand::Across)
+            {
+                const auto* network = PisteNetwork::Find(scene);
+                for (const u64 id : { walks.Where, walks.Destination })
+                {
+                    if (!network)
+                        break;
+                    if (const auto node = network->GetNodes().find(id); node != network->GetNodes().end())
+                        world.NodePlaces.insert_or_assign(id, Arrival::Pack(node->second.Position));
+                }
+                across = OnPlaces(world, walks);
+            }
+            const Guests::Guest& guest = across ? *across : walks;
             const bool goes = guest.Act == Guests::Activity::Walking || guest.Act == Guests::Activity::Brought;
             if (!goes && guest.About != Guests::Errand::Paying)
                 return;

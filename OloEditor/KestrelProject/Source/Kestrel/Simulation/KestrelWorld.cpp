@@ -5,6 +5,7 @@
 #include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Guests/KestrelFootLinks.h"
 #include "Kestrel/Guests/KestrelGuests.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Lifts/KestrelLifts.h"
@@ -163,8 +164,10 @@ namespace Kestrel::World
 
         // A junction can be reached both via the selected piste and via a
         // bypass. Keep those visits distinct, even when the bypass is shorter.
-        bool HasReturn(const PisteNetwork::Network& network, const Arrival::Valley* valley, const PisteNetwork::Segment& line, u64 requiredTrail,
-                       const PisteNetwork::AvailabilityProvider& availability = {})
+        // `onFoot`: the ways guests walk from one lift or piste to the next (Guests::FootLinksOf), with `snow` only
+        // those whose snow there is not too deep now.
+        bool HasReturn(const PisteNetwork::Network& network, const Arrival::Valley* valley, const TArray<Guests::FootLink>& onFoot, const PisteNetwork::Segment& line, u64 requiredTrail,
+                       const PisteNetwork::AvailabilityProvider& availability = {}, const Scene* snow = nullptr)
         {
             using namespace PisteNetwork;
             const auto& graph = network.GetGraph();
@@ -198,6 +201,11 @@ namespace Kestrel::World
                     if (edge.Kind == SegmentKind::Ski && open(ElementKind::Segment, id) && (edge.To == line.From || open(ElementKind::Node, edge.To)))
                         pending.Add({ edge.To, included || edge.ConstructionObject == requiredTrail });
                 }
+                for (const auto& link : Guests::LinksFrom(onFoot, node))
+                {
+                    if ((link.To == line.From || open(ElementKind::Node, link.To)) && !(snow && Guests::IsTooDeep(*snow, link)))
+                        pending.Add({ link.To, included });
+                }
             }
             return false;
         }
@@ -215,11 +223,13 @@ namespace Kestrel::World
             const auto& graph = network->GetGraph();
             const auto* valley = Arrival::Of(*scene);
             const auto available = MakeAvailabilitySnapshot(*scene, *network);
+            TArray<Guests::FootLink> own;
+            const auto& onFoot = Guests::WaysOnFoot(*scene, *network, own);
             for (const auto& [key, line] : graph.Segments)
             {
                 if (line.Kind != SegmentKind::Lift || line.ConstructionObject != object)
                     continue;
-                if (HasReturn(*network, valley, line, 0, available))
+                if (HasReturn(*network, valley, onFoot, line, 0, available, scene))
                     return 0;
                 // A junction can belong to a third piste. Opening that owner
                 // makes the node usable even if neither branch runs along it.
@@ -266,6 +276,11 @@ namespace Kestrel::World
                                 next = owner;
                         }
                         pending.Add({ edge.To, next });
+                    }
+                    for (const auto& link : Guests::LinksFrom(onFoot, node))
+                    {
+                        if ((link.To == line.From || available(ElementKind::Node, link.To).State == Availability::Open) && !Guests::IsTooDeep(*scene, link))
+                            pending.Add({ link.To, first });
                     }
                 }
             }
@@ -481,6 +496,8 @@ namespace Kestrel::World
             }
             return window;
         };
+        TArray<Guests::FootLink> own;
+        const auto& onFoot = Guests::WaysOnFoot(scene, *network, own);
         const auto* lifts = Lifts::Find(scene);
         const u64 requiredTrail = selected.Trail.Piste ? selected.Id : 0;
         ReturnStatus best;
@@ -495,8 +512,8 @@ namespace Kestrel::World
             const bool access = valley && Arrival::OnFoot(*valley, *network, bottom);
             if (!access && !requiredTrail)
                 return ReturnStatus{ Link::NoAccess };
-            const bool connected = access && HasReturn(*network, valley, line, requiredTrail, availability);
-            if (!connected && !HasReturn(*network, valley, line, requiredTrail))
+            const bool connected = access && HasReturn(*network, valley, onFoot, line, requiredTrail, availability, &scene);
+            if (!connected && !HasReturn(*network, valley, onFoot, line, requiredTrail))
                 continue;
 
             const auto* lift = lifts ? Lifts::FindLift(*lifts, id) : nullptr;
@@ -504,7 +521,8 @@ namespace Kestrel::World
             candidate.State = access ? Link::Closed : Link::NoAccess;
             if (connected)
                 candidate.State = Link::Connected;
-            candidate.LacksSnow = candidate.State == Link::Closed && HasReturn(*network, valley, line, requiredTrail, opened);
+            candidate.TooDeep = candidate.State == Link::Closed && HasReturn(*network, valley, onFoot, line, requiredTrail, availability);
+            candidate.LacksSnow = candidate.State == Link::Closed && !candidate.TooDeep && HasReturn(*network, valley, onFoot, line, requiredTrail, opened);
             candidate.Cause = lift ? Lifts::StatusAt(scene, *lift, at).Cause : Lifts::StopCause::NotInNetwork;
             if (connected && candidate.Cause == Lifts::StopCause::None)
                 return candidate;

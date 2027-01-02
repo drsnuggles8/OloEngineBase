@@ -303,6 +303,16 @@ namespace Kestrel::Snow
         return index ? static_cast<f32>(field->Grid[*index].Snow.DepthMm()) * 0.001f : 0.0f;
     }
 
+    f32 LooseAt(const Scene& scene, glm::vec2 absoluteXZ)
+    {
+        const auto* field = Find(scene);
+        const auto index = CellAt(scene, field, absoluteXZ);
+        if (!index)
+            return 0.0f;
+        const auto& snow = field->Grid[*index].Snow;
+        return static_cast<f32>(snow.Fresh / snow.FreshDensity) * 0.001f;
+    }
+
     Snowpack::Forcing ForcingOf(const Climate::Hour& hour, f32 altitudeMetres)
     {
         const auto& local = hour.Weather;

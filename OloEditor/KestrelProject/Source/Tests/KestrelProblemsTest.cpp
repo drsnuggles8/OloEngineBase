@@ -14,6 +14,7 @@
 #include "KestrelGuestFlowTestSupport.h"
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Arrival/KestrelArrival.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Economy/KestrelEconomy.h"
 #include "Kestrel/Economy/KestrelEconomyComponent.h"
@@ -137,7 +138,7 @@ namespace Kestrel::Tests
 
         // A flat 8 km parcel without snow or weather, from 00:00 on Monday 6 January 1958,
         // with operators from the test fixture.
-        void StartWorld(Scene& scene, u64 parcel = kTerrainId)
+        void StartWorld(Scene& scene, u64 parcel = kTerrainId, bool withSnow = false)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(parcel), "Ground");
             // The valley's coach stop is on it too: guests walk from there (#2209).
@@ -145,6 +146,11 @@ namespace Kestrel::Tests
                 terrain.GetComponent<TransformComponent>().Translation = glm::vec3(-4'096.0f, 0.0f, -4'096.0f);
             auto& ground = terrain.AddComponent<TerrainComponent>();
             ground.m_WorldSizeX = ground.m_WorldSizeZ = 8192.0f;
+            if (withSnow)
+            {
+                terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
+                terrain.AddComponent<KestrelWeatherComponent>();
+            }
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = parcel;
             site.OpeningCapital = 1'000'000;
@@ -265,6 +271,8 @@ namespace Kestrel::Tests
         WalkThrough<World::Link>("a way home", { World::Link::Connected }, [](World::Link link)
                                  { return Problems::OfWayHome(link, false, true); });
         ExpectNamed(Problems::OfWayThere(false, true), "a closed way there");
+        ExpectNamed(Problems::OfDeepWay(true), "deep snow on foot on the way home");
+        ExpectNamed(Problems::OfDeepWay(false), "deep snow on foot on the way there");
         EXPECT_EQ(Problems::OfWayHome(World::Link::Closed, true, true)->Level, Level::Expected);
         // A way back that only lacks snow is the piste's row in the list; the player has nothing to open.
         for (const bool lift : { true, false })
@@ -747,8 +755,8 @@ namespace Kestrel::Tests
         { return N::Point{ base.X, base.Z - metres * 100 }; };
         ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
         ApplyNow(scene, N::kEditNode, N::Node{ 11, up(1'250), N::NodeKind::LiftStation, tow });
-        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(1'200), N::NodeKind::LiftStation, upper });
-        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'290), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, up(1'170), N::NodeKind::LiftStation, upper });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, up(1'330), N::NodeKind::LiftStation, upper });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 20, 21, 300, 200, upper });
         EXPECT_NE(FindCause(Problems::About(scene, upper), Cause::NoAccess), nullptr) << "nobody gets to it: more than 15 minutes on foot";
@@ -831,7 +839,7 @@ namespace Kestrel::Tests
         ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, first });
         ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, first });
         ApplyNow(scene, N::kEditNode, N::Node{ 30, { base.X + 3'000, base.Z }, N::NodeKind::LiftStation, second });
-        ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 10'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, first });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 30, 31, 300, 200, second });
         AddPiste(scene, 201, 11, 30, run);
@@ -877,9 +885,9 @@ namespace Kestrel::Tests
         ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, first });
         ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 60'000 }, N::NodeKind::LiftStation, first });
         ApplyNow(scene, N::kEditNode, N::Node{ 30, { base.X + 3'000, base.Z }, N::NodeKind::LiftStation, second });
-        ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second });
+        ApplyNow(scene, N::kEditNode, N::Node{ 31, { base.X + 10'000, base.Z - 60'000 }, N::NodeKind::LiftStation, second }); // too far to walk to from 11
         ApplyNow(scene, N::kEditNode, N::Node{ 50, { base.X - 3'000, base.Z }, N::NodeKind::LiftStation, third });
-        ApplyNow(scene, N::kEditNode, N::Node{ 51, { base.X - 3'000, base.Z - 60'000 }, N::NodeKind::LiftStation, third });
+        ApplyNow(scene, N::kEditNode, N::Node{ 51, { base.X - 10'000, base.Z - 60'000 }, N::NodeKind::LiftStation, third });
         ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, first });
         ApplyNow(scene, N::kEditLift, N::Link{ 102, 30, 31, 300, 200, second });
         ApplyNow(scene, N::kEditLift, N::Link{ 103, 50, 51, 300, 200, third });
@@ -987,6 +995,156 @@ namespace Kestrel::Tests
         const auto* reach = FindCause(about, Cause::NoAccess);
         ASSERT_NE(reach, nullptr);
         EXPECT_EQ(reach->Level, Level::Expected) << "said at the piste: the list has its snow";
+    }
+
+    // An open lift that carries nobody because its piste lacks snow says so in the list, with the reason, while
+    // the rest of the resort works. The owner's 925 m chairlift ran empty for a winter and nothing said why.
+    TEST_F(KestrelProblems, AnOpenLiftWithoutASnowyWayBackIsInTheList)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const u64 tow = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), chair = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 100.0f);
+        const u64 easy = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f), back = Place(scene, C::Kind::Trail, "kestrel.work.trail", 125.0f);
+        const auto base = FirstDescent::kBase;
+        ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 30'000 }, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 20, { base.X + 7'000, base.Z }, N::NodeKind::LiftStation, chair });
+        ApplyNow(scene, N::kEditNode, N::Node{ 21, { base.X + 20'000, base.Z - 30'000 }, N::NodeKind::LiftStation, chair });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
+        ApplyNow(scene, N::kEditLift, N::Link{ 102, 20, 21, 300, 200, chair });
+        AddPiste(scene, 201, 11, 10, easy);
+        AddPiste(scene, 202, 21, 20, back);
+        for (const u64 lift : { tow, chair })
+            ApplyNow(scene, C::kTest, C::ObjectCommand{ lift });
+        RunUntil(scene, At(9));
+        for (const u64 thing : { tow, chair, easy, back })
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
+        ApplyNow(scene, L::kRegisterCommand, L::RegisterLiftCommand{ 101, ContentRef::FromId("kestrel.lift.t_bar"), tow, 600, 0 });
+        ApplyNow(scene, L::kRegisterCommand, L::RegisterLiftCommand{ 102, ContentRef::FromId("kestrel.lift.t_bar"), chair, 600, 0 });
+        EXPECT_EQ(FindCause(Problems::About(scene, chair), Cause::ReturnClosed), nullptr);
+
+        const auto cover = [&](u64 run, Snow::RunCover covered)
+        {
+            const auto& record = *std::ranges::find(C::Find(scene)->Records, run, &C::Record::Id);
+            auto world = Simulation::WorldEntity(scene);
+            auto& snow = world.HasComponent<KestrelSnowpackComponent>() ? world.GetComponent<KestrelSnowpackComponent>() : world.AddComponent<KestrelSnowpackComponent>();
+            snow.Mountain.Operations.RemoveAll([&](const auto& known)
+                                               { return known.Id == run; });
+            snow.Mountain.Operations.Add({ .Id = run, .Asset = record.Asset, .Kind = Snow::Service::Piste, .Cover = covered, .SnowMm = covered == Snow::RunCover::Open ? 400 : 50 });
+        };
+        cover(easy, Snow::RunCover::Open);
+        cover(back, Snow::RunCover::Thin);
+        const auto about = Problems::About(scene, chair);
+        const auto* way = FindCause(about, Cause::ReturnClosed);
+        ASSERT_NE(way, nullptr);
+        EXPECT_EQ(way->Level, Level::Note);
+        EXPECT_NE(way->Why.ToView().find("snow"), std::string_view::npos) << way->Why.ToView();
+        const auto words = [](const TArray<Problem>& problems)
+        {
+            const auto* row = FindCause(problems, Cause::ReturnClosed);
+            return row ? std::string(row->What.ToView()) : std::string();
+        };
+        EXPECT_TRUE(words(about).ends_with(" carries nobody: its pistes lack snow")) << words(about);
+        EXPECT_EQ(words(Problems::Collect(scene)), words(about)) << "and it is in the list, in the same words";
+        // Before the first snow all of them wait, and the pistes say so.
+        cover(easy, Snow::RunCover::Thin);
+        way = nullptr;
+        const auto early = Problems::About(scene, chair);
+        way = FindCause(early, Cause::ReturnClosed);
+        ASSERT_NE(way, nullptr);
+        EXPECT_EQ(way->Level, Level::Expected);
+    }
+
+    // The last 40 m back to the lift are on foot, and after a storm nobody wades through: the lift carries nobody, and the
+    // reason is not a lack of snow.
+    TEST_F(KestrelProblems, AWayOnFootBuriedInSnowIsInTheList)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel, true));
+        const u64 tow = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", 50.0f), easy = Place(scene, C::Kind::Trail, "kestrel.work.trail", 75.0f);
+        const auto base = FirstDescent::kBase;
+        ApplyNow(scene, N::kEditNode, N::Node{ 10, base, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 11, { base.X, base.Z - 30'000 }, N::NodeKind::LiftStation, tow });
+        ApplyNow(scene, N::kEditNode, N::Node{ 15, { base.X, base.Z - 4'000 }, N::NodeKind::Junction });
+        ApplyNow(scene, N::kEditLift, N::Link{ 101, 10, 11, 300, 200, tow });
+        N::CorridorEdit corridor;
+        corridor.Edge = { 201, 11, 15, 300, 200, easy };
+        corridor.SampleCount = 2;
+        corridor.Samples[0] = { { base.X, base.Z - 30'000 }, 5'000, 3'000 };
+        corridor.Samples[1] = { { base.X, base.Z - 4'000 }, static_cast<i32>(C::Find(scene)->Records[0].Supports[0].Ground * 100.0), 3'000 };
+        ApplyNow(scene, N::kEditCorridor, corridor);
+        ApplyNow(scene, C::kTest, C::ObjectCommand{ tow });
+        RunUntil(scene, At(9));
+        for (const u64 thing : { tow, easy })
+            ApplyNow(scene, C::kOpen, C::ObjectCommand{ thing });
+        ApplyNow(scene, L::kRegisterCommand, L::RegisterLiftCommand{ 101, ContentRef::FromId("kestrel.lift.t_bar"), tow, 600, 0 });
+
+        auto world = Simulation::WorldEntity(scene);
+        ASSERT_TRUE(world.HasComponent<KestrelSnowpackComponent>()) << "the georeferenced parcel must have a snow field";
+        auto& field = world.GetComponent<KestrelSnowpackComponent>().Mountain;
+        field.Operations.RemoveAll([&](const auto& known)
+                                   { return known.Id == easy; });
+        field.Operations.Add({ .Id = easy, .Asset = std::ranges::find(C::Find(scene)->Records, easy, &C::Record::Id)->Asset, .Kind = Snow::Service::Piste, .Cover = Snow::RunCover::Open, .SnowMm = 400 });
+        const auto snow = [&](const Snowpack::Column& column)
+        {
+            const auto cell = [](i32 centimetres)
+            { return static_cast<i32>((static_cast<f32>(centimetres) * 0.01f + 4'096.0f) / 8192.0f * static_cast<f32>(Snow::kResolution)); };
+            field.Grid[field.Grid.Index(cell(base.X), cell(base.Z - 2'000))].Snow = column;
+        };
+        snow({ .Old = 60'000 });
+        EXPECT_EQ(FindCause(Problems::About(scene, tow), Cause::ReturnClosed), nullptr);
+        EXPECT_TRUE(Problems::OnFootFrom(scene, easy).starts_with("Guests walk from here to "));
+        snow({ .Fresh = 80'000 });
+        EXPECT_EQ(Problems::OnFootFrom(scene, easy), "") << "not while the snow is too deep";
+        const auto about = Problems::About(scene, tow);
+        const auto* way = FindCause(about, Cause::ReturnClosed);
+        ASSERT_NE(way, nullptr);
+        EXPECT_EQ(way->Why, Problems::OfDeepWay(true)->Why);
+        EXPECT_EQ(way->Level, Level::Note);
+        EXPECT_NE(FindCause(Problems::Collect(scene), Cause::ReturnClosed), nullptr) << "and it is in the list";
+
+        // Deep snow anywhere on the way is in the way, not only in its middle.
+        const f32 x = static_cast<f32>(base.X) * 0.01f;
+        f32 edge = static_cast<f32>(base.Z) * 0.01f - 20.0f;
+        for (u32 i = 0; i < 400 && Snow::LooseAt(scene, { x, edge }) > Guests::Tuning::kFootLooseSnow; ++i)
+            edge += 1.0f;
+        ASSERT_LT(Snow::LooseAt(scene, { x, edge }), Guests::Tuning::kFootLooseSnow) << "the snow ends somewhere";
+        EXPECT_TRUE(Guests::IsTooDeep(scene, { .X = x, .Z = edge + 5.0f, .HalfZ = 20.0f }));
+        EXPECT_FALSE(Guests::IsTooDeep(scene, { .X = x, .Z = edge + 21.0f, .HalfZ = 20.0f }));
+    }
+
+    // In the valley people walk further, round houses. A T-bar's track they cannot go round.
+    TEST_F(KestrelProblems, NobodyWalksOverATBarsTrackOrThroughAHouseInTheValley)
+    {
+        Scene& scene = *m_Scene;
+        ASSERT_NO_FATAL_FAILURE(StartWorld(scene, FirstDescent::kParcel));
+        const auto base = FirstDescent::kBase;
+        const auto lift = [&](N::Id line, N::Id bottom, N::Point at, f32 x)
+        {
+            const u64 record = Place(scene, C::Kind::Lift, "kestrel.lift.t_bar", x);
+            ApplyNow(scene, N::kEditNode, N::Node{ bottom, at, N::NodeKind::LiftStation, record });
+            ApplyNow(scene, N::kEditNode, N::Node{ bottom + 1, { at.X, at.Z - 30'000 }, N::NodeKind::LiftStation, record });
+            ApplyNow(scene, N::kEditLift, N::Link{ line, bottom, bottom + 1, 300, 200, record });
+        };
+        const auto joins = [&](N::Id from, N::Id to)
+        {
+            return std::ranges::any_of(Guests::FootLinksOf(scene, *N::Find(scene)), [&](const Guests::FootLink& link)
+                                       { return link.From == from && link.To == to; });
+        };
+        lift(101, 10, base, 50.0f);
+        lift(102, 20, { base.X + 8'000, base.Z }, 75.0f);
+        EXPECT_TRUE(joins(10, 20)) << "80 m along the valley";
+        lift(103, 30, { base.X + 4'000, base.Z + 3'000 }, 100.0f);
+        EXPECT_FALSE(joins(10, 20)) << "the third lift's track lies between them";
+
+        // 22 m apart, and the same with a house of the village between.
+        const auto house = Arrival::Places::kHouses[3].At;
+        lift(104, 40, { house.X - 1'100, house.Z }, 125.0f);
+        lift(105, 50, { house.X + 1'100, house.Z }, 150.0f);
+        EXPECT_FALSE(joins(40, 50));
+        lift(106, 60, { base.X - 30'000, base.Z }, 175.0f);
+        lift(107, 70, { base.X - 27'800, base.Z }, 200.0f);
+        EXPECT_TRUE(joins(60, 70));
     }
 
     // A descent of two pistes: the lower one says that the upper one is closed.

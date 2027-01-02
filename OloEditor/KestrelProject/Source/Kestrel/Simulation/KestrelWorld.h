@@ -78,6 +78,7 @@ namespace Kestrel::World
         Link State = Link::Missing;
         Lifts::StopCause Cause = Lifts::StopCause::None; // of the lift it goes through
         bool LacksSnow = false;                          // Closed, and only for want of snow (#2169)
+        bool TooDeep = false;                            // Closed, and only by the loose snow on a way on foot
 
         // For equal routes prefer a running lift. Otherwise its stopped
         // neighbour's cause can hide the closure of their shared piste.

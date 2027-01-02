@@ -14,6 +14,7 @@ namespace Kestrel.UI
         public PisteService? Service;
         public PatrolView Patrol;
         public string Demolish; // or the undo that gives the money back
+        public string OnFoot;   // where guests walk to from it, or null
     }
 
     /// <summary>What was pressed in the panel.</summary>
@@ -330,7 +331,7 @@ namespace Kestrel.UI
                                : status.Level == ProblemLevel.Serious ? MessageLevel.Serious : MessageLevel.Warning;
             KestrelChrome.MessageSign(m_Sign?.GetComponent<UIPanelComponent>(), m_SignIcon, icon, level);
             SetText(m_State, status.Head);
-            SetText(m_Why, status.Why);
+            SetText(m_Why, string.IsNullOrEmpty(view.OnFoot) ? status.Why : status.Why.Length > 0 ? status.Why + "\n" + view.OnFoot : view.OnFoot);
             SetText(m_ToggleLabel, open ? "Close piste" : "Open piste");
             var toggle = m_Toggle?.GetComponent<UIButtonComponent>();
             if (KestrelChrome.HasForm)

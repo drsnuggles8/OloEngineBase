@@ -10,12 +10,12 @@
 // decision is a weighted draw from the Kestrel.Guests random domain over the
 // options' utilities, in whole points: 8 points halve an option's weight.
 //
-//   which lift next: the terrain its top serves this guest (skill fit), minus
-//     the wait it expects (the queue it can see at the station it stands at,
+//   which lift next: the terrain its top serves this guest or leads on to (skill
+//     fit, less the way there), minus the wait it expects (the queues in sight,
 //     the lift's posted average wait elsewhere: G-08), minus the skiing to its
 //     bottom, plus novelty; only lifts from whose top the guest can still get
 //     home by a run it may ski, or by lifts before they close (G-05, G-14);
-//   which run toward it: skill fit of the run's published rating, minus the
+//   which run toward it, or way on foot (KestrelFootLinks.h): skill fit of the run's published rating, minus the
 //     detour, minus crowding (G-07);
 //   safety bound: a guest never chooses a run rated above what its skill allows
 //     (G-02, G-06), so its choices are probabilistic only among safe runs.
@@ -132,7 +132,9 @@ namespace Kestrel::Guests
         inline constexpr u32 kFitStep = 25;
         // A guest's preferred challenge offset is drawn in [-kChallengeSpread, +kChallengeSpread].
         inline constexpr i32 kChallengeSpread = 150;
-        // Patience: points per 10 minutes of expected queue, drawn in [min, max].
+        // Patience: points per kPatienceSeconds of expected queue, drawn in [min, max]. Standing in a queue is
+        // worse than as long on skis.
+        inline constexpr u32 kPatienceSeconds = 2 * 60;
         inline constexpr u32 kPatienceMin = 2;
         inline constexpr u32 kPatienceMax = 8;
         // Novelty: points for a lift not among the last two ridden, drawn in [0, max].
@@ -142,6 +144,12 @@ namespace Kestrel::Guests
         // Diversion: at its target's bottom station a guest chooses again only when
         // the queue it sees is this much longer than the wait the lift posts.
         inline constexpr u32 kSurpriseSeconds = 5 * 60;
+        // A guest sees the queues of the lifts that start this near, and goes to the next one when it is worth
+        // so many points more than the one whose queue it has come to.
+        inline constexpr i64 kSeenQueueCentimetres = 150 * 100;
+        inline constexpr i32 kWorthChanging = 4;
+        // And it would rather ski than carry its skis, by so many points.
+        inline constexpr i32 kOnFootPoints = 8;
         // The longest queue a guest joins: the most impatient's and the most patient's.
         inline constexpr u32 kQueueLimitMin = 16 * 60;
         inline constexpr u32 kQueueLimitMax = 34 * 60;
@@ -229,12 +237,21 @@ namespace Kestrel::Guests
         inline constexpr f32 kTerraceCold = -5.0f;
         inline constexpr u32 kRiskScale = 1'000'000;
 
+        // Falls that stop a skier, per million kilometres on packed snow at the usual speed, and for each step
+        // of skill that is missing. One in ten of them is an injury. A fall is a matter of how far somebody
+        // skis, not of how many runs that is.
+        // Real: 7.6 injuries per 1,000 skiers and day at Sun Valley 1952-1957 (Earle and others, in Hunter,
+        // Skiing Injuries), 5.9 at Mount Snow 1961 (Haddon and others 1962), on days of about 2,400 metres of
+        // descent.
+        inline constexpr u32 kFallsPerKilometre = 600;
+        inline constexpr u32 kFallsPerMismatch = 10;
+
         // With a ski patrol (#1857). A guest lies patiently for this long, then
         // loses a mood point per kWaitSecondsPerPoint, at most kWaitLossMax.
         inline constexpr u32 kToleratedHelpSeconds = 5 * 60;
         inline constexpr u32 kWaitSecondsPerPoint = 10;
         inline constexpr u32 kWaitLossMax = 300;
-        // Skiing past somebody injured with nobody there yet, once a day.
+        // Skiing past somebody injured with nobody there yet: whoever comes by first.
         inline constexpr i32 kUnattendedMood = 40;
         // A crash is half as likely again on a run nobody has swept today: the
         // roll is taken at two thirds.
@@ -249,10 +266,10 @@ namespace Kestrel::Guests
         inline constexpr std::array<i32, 7> kSurfaceMood{ -12, 3, 0, -3, -8, -5, -2 };
     } // namespace Tuning
 
-    // Risk per million runs. Speed is relative to the segment's published
+    // Falls per million kilometres. Speed is relative to the segment's published
     // travel time, in per mille.
     [[nodiscard]] u32 CrashRisk(u32 skill, u32 rank, Snow::Quality surface, u32 speed);
-    [[nodiscard]] bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 roll);
+    [[nodiscard]] bool Crashes(u32 skill, u32 rank, Snow::Quality surface, u32 speed, u32 metres, u32 roll);
     [[nodiscard]] u32 ExposureRate(f32 temperature, f32 wind, f32 precipitation);
     // Whether guests sit on a terrace in this weather, or what keeps them inside. Mirrored by
     // TerraceState in Assets/Scripts/Source/UI/BuildingService.cs.
@@ -439,10 +456,15 @@ namespace Kestrel::Guests
     // `sweptByThen`: asked ahead of the opening, when a run whose opening sweep is still
     // to come counts as open.
     void RefreshRouting(const OloEngine::Scene& scene, RoutingCache& cache, u64 at, bool sweptByThen = false);
+    // FootLinksOf as the guests' routing has it, if that is of this state of the world; else worked out into `own`.
+    [[nodiscard]] const OloEngine::TArray<FootLink>& WaysOnFoot(const OloEngine::Scene& scene, const PisteNetwork::Network& network,
+                                                                OloEngine::TArray<FootLink>& own);
     // The dense index of a node, or kUnreachable.
     [[nodiscard]] u32 NodeIndex(const RoutingCache& cache, u64 node);
     // Table lookups (tier 1..3).
     [[nodiscard]] u32 SkiToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
+    // What of that way is on foot.
+    [[nodiscard]] FootShare FootToLift(const RoutingCache& cache, u32 tier, u32 lift, u32 node);
     [[nodiscard]] u32 HomeBySkiing(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     [[nodiscard]] u32 HomeByAny(const RoutingCache& cache, u32 tier, u32 home, u32 node);
     // HomeSlack's sentinels: no way home at all, and a way home with no lift.

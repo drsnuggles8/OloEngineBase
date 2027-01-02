@@ -150,6 +150,8 @@ namespace Kestrel::Problems
     // guests arrive, and the way there, which is closed. One wording for lifts and pistes: one gap is one row.
     [[nodiscard]] std::optional<Problem> OfWayThere(bool lacksSnow, bool guns);
     [[nodiscard]] std::optional<Problem> OfWayHome(World::Link link, bool lacksSnow, bool guns);
+    // The loose snow on a way on foot is too deep to walk through (Guests::IsTooDeep): on the way there, or home.
+    [[nodiscard]] std::optional<Problem> OfDeepWay(bool home);
     // Whether a run the player opened has the snow it needs (#2169): Operation's Cover, SnowMm and
     // OpensInDays, and RunNeed::OpenMm.
     [[nodiscard]] std::optional<Problem> OfCover(Snow::RunCover cover, i32 snowMm, i32 openMm, i32 opensInDays, bool guns, const CalendarDate& today);
@@ -175,6 +177,9 @@ namespace Kestrel::Problems
     // Everything a construction record does not do, why it is so first. Empty for one that
     // works, or that is not there.
     [[nodiscard]] OloEngine::TArray<Problem> About(const OloEngine::Scene& scene, u64 record);
+    // The lifts and pistes guests walk to from this one, skis on the shoulder (Guests::FootLinksOf), in one
+    // sentence for its panel. Empty where there are none.
+    [[nodiscard]] std::string OnFootFrom(const OloEngine::Scene& scene, u64 record);
     // The list: nothing Expected, equal causes in one row, the worst first.
     [[nodiscard]] OloEngine::TArray<Problem> Collect(const OloEngine::Scene& scene);
 

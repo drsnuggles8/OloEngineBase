@@ -219,7 +219,8 @@ namespace Kestrel.UI
             var view = new PisteView
             {
                 Row = row, About = m_Resort.About(row.Id), Surface = PisteSurface.Read(row.Id), Shape = m_PisteShape, Service = m_BuildMode.Construction.Snow.PisteOf(row.Id),
-                Patrol = m_Resort.Patrol, Demolish = GivesMoneyBack(row.Id) ? "Undo build" : "Demolish"
+                Patrol = m_Resort.Patrol, Demolish = GivesMoneyBack(row.Id) ? "Undo build" : "Demolish",
+                OnFoot = InternalCalls.Problems_GetOnFoot(row.Id)
             };
             SetText(m_LiftEyebrow, PanelEyebrow(true, false, false));
             SetText(m_LiftTitle, m_Name.Shown(row.Id, row.Name));

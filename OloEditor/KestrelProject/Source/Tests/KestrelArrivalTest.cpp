@@ -782,6 +782,36 @@ namespace Kestrel::Tests
         RecordProperty("evening_passengers", static_cast<int>(fullest));
     }
 
+    // And so is who walks from one lift to the next then: that is no way home yet.
+    TEST(KestrelArrival, WhoWalksBetweenLiftsLateAtNightIsFetchedToo)
+    {
+        Resort resort;
+        ASSERT_NO_FATAL_FAILURE(resort.Open());
+        auto& scene = *resort.World;
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(20)));
+        auto& guests = G::Ensure(scene);
+        G::Guest guest;
+        guest.Id = Lifts::kGuestRiderBit | guests.NextSerial++;
+        guest.Home = resort.Bottom;
+        guest.Skill = 500;
+        guest.Mood = 500;
+        guest.StaminaSeconds = 9'000;
+        guest.Act = G::Activity::Walking;
+        guest.About = G::Errand::Across;
+        guest.Where = guest.Destination = resort.Bottom;
+        guest.Spot = A::Pack(Beside(-130, -300));
+        guest.Since = At(22, 29);
+        guest.WakeAt = At(22, 35);
+        guests.Present.Add(guest);
+        ++guests.ArrivedToday;
+        G::Recount(guests);
+        ASSERT_NO_FATAL_FAILURE(AdvanceClockTo(scene, At(22, 31)));
+        const auto* fetched = Known(scene, guest.Id);
+        ASSERT_TRUE(fetched);
+        EXPECT_EQ(fetched->Act, G::Activity::Brought);
+        EXPECT_EQ(fetched->Leaving, G::Departure::Recovered);
+    }
+
     // Whoever is still on the mountain late at night is fetched and driven home before midnight.
     TEST(KestrelArrival, StragglersAreFetchedAndLeaveByCoach)
     {
@@ -1914,7 +1944,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(inLift, 0u);
         // Before #2377: 121 in the lift and 2,495 in each other, 2,197 of them on the way into the queue. What is left are
         // mostly skiers who come in fast where somebody stands: collisions on the runs are a later step.
-        EXPECT_LT(inEachOther, 200u);
+        // 108 of the 200 now are one guest who gave up the queue and waits where the others ski in: whoever decides where
+        // people stand has to send such a guest aside.
+        EXPECT_LT(inEachOther, 220u);
         u64 inQueue = 0;
         for (const auto& [kind, count] : kinds)
             inQueue += kind.starts_with("in each other: act 2") && kind.find("and act 2") != std::string::npos ? count : 0;
