@@ -208,6 +208,9 @@ OLO_LEVER_TRISTATE(CsmStaticCache, "OLO_CSM_STATIC_CACHE",
                    "Cache the static casters of the far directional cascades (#2091). Unset follows "
                    "ShadowSettings::CascadeCache.Enabled; 0 is the pre-#2091 path, cascade matrices included "
                    "(every caster redrawn into every cascade every frame); 1 forces the cache on.")
+OLO_LEVER_TRISTATE(ShadowSavings, "OLO_SHADOW_SAVINGS",
+                   "0 turns off what the directional cascades leave out when nobody can see it: the reuse of a still "
+                   "cascade and the culling to the visible slice (#2091). On by default")
 OLO_LEVER_EXACT(CsmStaticCacheRebuildEveryFrame, "OLO_CSM_STATIC_CACHE_REBUILD_EVERY_FRAME",
                 "The cached cascades' A/B control (#2091): keep their stable matrices and the static/dynamic split, "
                 "but redraw the static layer every frame. A steady frame must be bit-identical to the cached one; "
