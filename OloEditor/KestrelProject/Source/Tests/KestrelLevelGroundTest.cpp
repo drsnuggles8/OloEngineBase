@@ -1360,8 +1360,8 @@ namespace Kestrel::Tests
             site.EffectStamp = C::NextEffectStamp();
             const glm::vec2 post(8.0f * kColumn, 8.0f * static_cast<f32>(row));
             const f32 before = Height(*scene, post);
-            const auto receipt = Submit(*scene, C::kUndo, C::ObjectCommand{ second });
-            EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
+            ASSERT_NO_FATAL_FAILURE(Apply(*scene, C::kUndo, C::ObjectCommand{ second }));
+            EXPECT_FALSE(C::QueryAvailability(*scene, second)) << "it is gone";
             // Without the second one's ground the last one's would stand three metres under the first lift's line.
             if (metres > 1.0f)
                 EXPECT_NEAR(Height(*scene, post), before, 0.01f) << "the ground stays";

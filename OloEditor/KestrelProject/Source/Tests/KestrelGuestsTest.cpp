@@ -1223,6 +1223,7 @@ namespace Kestrel::Tests
         RunUntil(*m_Scene, At(20));
         EXPECT_GT(L::FindLift(*L::Find(*m_Scene), 102)->BoardedToday, 0u);
         EXPECT_EQ(G::CensusOf(GuestsOf(*m_Scene)).Present, 0u) << "everyone got home";
+        EXPECT_EQ(GuestsOf(*m_Scene).LeftToday[static_cast<sizet>(G::Departure::Recovered)], 0u) << "on their own: staff fetched nobody";
         ExpectConserved(*m_Scene);
     }
 

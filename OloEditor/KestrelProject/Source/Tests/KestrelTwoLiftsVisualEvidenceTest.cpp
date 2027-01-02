@@ -41,6 +41,7 @@
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -162,6 +163,7 @@ namespace Kestrel::Tests
 
         // The first line from around the base that takes two chairs and two pistes.
         std::vector<u64> lifts;
+        std::vector<u64> placed; // what this try has built, to take it back if it fails
         glm::vec2 firstBottom(0.0f), firstTop(0.0f), secondBottom(0.0f);
         const glm::vec2 base = FirstDescent::Metres(FirstDescent::kBase), up = glm::normalize(FirstDescent::Metres(FirstDescent::kTowTop) - base);
         std::string last = "nothing was tried";
@@ -181,9 +183,9 @@ namespace Kestrel::Tests
                         last = verdict.Reason;
                         continue;
                     }
-                    const auto before = Construction::Find(*scene)->Records.Num();
                     ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, first));
                     lifts.push_back(Construction::Find(*scene)->Records.Last().Id);
+                    placed = { lifts.back() };
                     const auto built = LiftTool::FindBuilt(*scene, lifts.back());
                     ASSERT_TRUE(built);
                     const auto run = piste(*built, top, bottom, -1.0f, "Larch Meadow");
@@ -191,6 +193,7 @@ namespace Kestrel::Tests
                     if (run.second.Accepted)
                     {
                         ASSERT_NO_FATAL_FAILURE(apply(PisteNetwork::kBuildTrail, run.first));
+                        placed.push_back(Construction::Find(*scene)->Records.Last().Id);
                         const auto snap = LiftTool::SnapStation(*scene, chair, bottom + glm::vec2(-way.y, way.x) * 14.0f);
                         if (snap && snap->Top && snap->Beside == lifts.back() && glm::length(snap->At - bottom) < 15.0f)
                         {
@@ -200,6 +203,7 @@ namespace Kestrel::Tests
                             {
                                 ASSERT_NO_FATAL_FAILURE(apply(LiftTool::kBuildCommand, second));
                                 lifts.push_back(Construction::Find(*scene)->Records.Last().Id);
+                                placed.push_back(lifts.back());
                                 const auto beside = LiftTool::FindBuilt(*scene, lifts.back());
                                 ASSERT_TRUE(beside);
                                 const auto other = piste(*beside, *snap->Top, snap->At, 1.0f, "Ptarmigan");
@@ -218,8 +222,11 @@ namespace Kestrel::Tests
                         else
                             last = "no place close beside it was offered";
                     }
-                    while (Construction::Find(*scene)->Records.Num() > before && Construction::Find(*scene)->Undo.Num() > 0)
-                        ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{}));
+                    for (const u64 record : placed | std::views::reverse)
+                    {
+                        ASSERT_NO_FATAL_FAILURE(apply(Construction::kUndo, Construction::ObjectCommand{ record }));
+                        ASSERT_FALSE(Construction::QueryAvailability(*scene, record));
+                    }
                     lifts.clear();
                 }
             }

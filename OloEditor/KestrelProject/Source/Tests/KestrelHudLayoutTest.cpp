@@ -309,14 +309,22 @@ namespace Kestrel::Tests
             SetTextSize(3.0f);
             for (i32 theme = 0; theme < 4; ++theme)
             {
-                for (const i32 stage : { 41, 42 })
+                for (const i32 stage : { 22, 41, 42 }) // a lift with the goals beside it, and a hut
                 {
                     SCOPED_TRACE(std::format("theme {}, stage {}", theme, stage));
                     ASSERT_NO_FATAL_FAILURE(Show(theme, stage));
                     const auto card = BoxOf("Build Card");
                     ASSERT_TRUE(card);
                     ExpectOnScreen(*card);
-                    for (const char* name : { "Dock Build", "Dock Slope", "Dock Runs", "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button", "Advance Button", "Undo Button", "Redo Button" })
+                    if (stage == 22)
+                        ASSERT_TRUE(BoxOf("HUD Goals"));
+                    for (i32 speed = 0; speed < 7; ++speed)
+                    {
+                        const auto button = BoxOf(std::format("Speed Button {}", speed).c_str());
+                        ASSERT_TRUE(button) << speed;
+                        ExpectApart(*card, *button);
+                    }
+                    for (const char* name : { "HUD Goals", "Dock Build", "Dock Slope", "Dock Runs", "Dock Depth", "Dock Quality", "Dock Guests", "Problems Button", "Advance Button", "Undo Button", "Redo Button" })
                     {
                         if (const auto box = BoxOf(name))
                             ExpectApart(*card, *box);
