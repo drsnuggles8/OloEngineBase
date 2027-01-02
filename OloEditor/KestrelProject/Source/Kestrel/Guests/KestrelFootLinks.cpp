@@ -31,7 +31,7 @@ namespace Kestrel::Guests
             f64 X = 0.0; // metres
             f64 Z = 0.0;
             std::optional<f64> Height;
-            bool Board = false;  // a lift starts here
+            bool Board = false; // a lift starts here
             bool Station = false;
             bool Starts = false; // a piste starts here
             bool Ends = false;   // a piste ends here

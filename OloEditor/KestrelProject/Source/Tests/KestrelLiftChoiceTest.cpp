@@ -90,7 +90,8 @@ namespace Kestrel::Tests
                 const auto record = std::ranges::find(records, segment.ConstructionObject, &Construction::Record::Id);
                 std::cout << std::format("[Closed] {} object {} {}->{} light {} present {} snow {}\n", id, segment.ConstructionObject, G::NodeIndex(cache, segment.From), G::NodeIndex(cache, segment.To),
                                          record != records.end() ? static_cast<i32>(record->Status) : -1, record != records.end() && record->Present,
-                                         Snow::IsRunClosedForSnow(scene, segment.ConstructionObject) ? "thin" : Patrol::Find(scene) && Patrol::HoldsRun(*Patrol::Find(scene), id) ? "enough, held by the patrol" : "enough");
+                                         Snow::IsRunClosedForSnow(scene, segment.ConstructionObject) ? "thin" : Patrol::Find(scene) && Patrol::HoldsRun(*Patrol::Find(scene), id) ? "enough, held by the patrol"
+                                                                                                                                                                                  : "enough");
             }
         }
         for (const auto& lift : Lifts::Find(scene)->Operated)

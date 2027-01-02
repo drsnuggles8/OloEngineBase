@@ -1022,7 +1022,7 @@ namespace Kestrel::Problems
             if (found == site->Records.end() || !found->Present)
                 continue;
             names += names.empty() ? "" : i + 1 == there.size() ? " and "
-                                                               : ", ";
+                                                                : ", ";
             names += Names::Of(scene, *found);
         }
         return names.empty() ? names : std::format("Guests walk from here to {}", names);

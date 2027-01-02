@@ -2396,8 +2396,9 @@ namespace Kestrel::GuestCrowd
             if (const auto stand = across ? StoppedBeside(world, nodeAt(guest.Where), guest.Id) : std::nullopt)
                 seen.Leaves = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             // It comes to its own place by the station, and goes home from where it stopped.
-            if (const auto stand = across                                      ? StandBeside(world, nodeAt(guest.Destination), guest.Id)
-                                   : guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id) : StandBeside(world, guest.Home, guest.Id))
+            if (const auto stand = across                                ? StandBeside(world, nodeAt(guest.Destination), guest.Id)
+                                   : guest.About == Guests::Errand::Home ? StoppedBeside(world, guest.Home, guest.Id)
+                                                                         : StandBeside(world, guest.Home, guest.Id))
                 seen.Station = ValleyVisuals::Spot{ stand->Position, stand->Yaw };
             auto figure = ValleyVisuals::Person(world.Valley, guest, now, seen);
             if (!figure)
