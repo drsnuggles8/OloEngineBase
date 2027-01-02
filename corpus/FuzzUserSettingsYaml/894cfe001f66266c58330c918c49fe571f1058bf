@@ -1,0 +1,10 @@
+UserSettings:
+  SchemaVersion: 1
+  : tru
+  Graphics:
+    Preset: Custom
+   
+  Audio:
+   e: 
+  Interface:
+    Theme: Usg
