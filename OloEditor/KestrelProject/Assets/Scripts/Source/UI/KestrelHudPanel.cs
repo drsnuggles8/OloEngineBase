@@ -167,6 +167,7 @@ namespace Kestrel.UI
                 y += LayFacts(pad, y, width);
             bool staffed = m_ShowDetail && line is IOperatorCoverage coverage && !coverage.FixtureStaffing;
             m_LiftCrew.Show(staffed);
+            y += LayTicketPrices(operable && IsTicketOffice(building.Id), pad, y, width);
             if (staffed)
             {
                 var staff = (IOperatorCoverage)line;
@@ -201,6 +202,22 @@ namespace Kestrel.UI
             }
         }
 
+        // The ticket office is where a player looks for the prices: both passes, each with its - and +.
+        private float LayTicketPrices(bool shown, float x, float y, float width)
+        {
+            float top = y;
+            for (int i = 0; i < m_PassRows.Length; ++i)
+            {
+                if (!shown || !(m_Finance.PassPrice(i) is { } pass))
+                {
+                    m_PassRows[i].Show(false);
+                    continue;
+                }
+                y += m_PassRows[i].Place($"{pass.Name}: {KestrelMoney.FormatMoney(pass.Price)}", pass.Note, true, pass.Price > 0, true, x, y, width) + KestrelChrome.Px(10);
+            }
+            return y - top;
+        }
+
         private PisteShape m_PisteShape;
         private (ulong Piste, long Construction) m_PisteShapeOf;
 
@@ -211,6 +228,7 @@ namespace Kestrel.UI
                 m_Visibility.SetShown(part, false);
             m_QueueCard.Present(null, 0, 0, 0);
             m_LiftCrew.Show(false);
+            LayTicketPrices(false, 0, 0, 0);
             if (m_PisteShapeOf != (row.Id, m_Resort.ConstructionVersion))
             {
                 m_PisteShapeOf = (row.Id, m_Resort.ConstructionVersion);
@@ -513,6 +531,8 @@ namespace Kestrel.UI
             m_QueueCard?.ApplyStyle();
             m_Piste?.ApplyStyle();
             m_LiftCrew?.ApplyStyle();
+            foreach (CrewRow row in m_PassRows)
+                row?.ApplyStyle();
             KestrelChrome.IconButton(m_LiftCloseEntity?.GetComponent<UIButtonComponent>());
             KestrelChrome.Icon(m_LiftCloseIcon, "close", KestrelChrome.KnobInk);
             KestrelChrome.Control(m_LiftDetailsButton?.GetComponent<UIButtonComponent>());

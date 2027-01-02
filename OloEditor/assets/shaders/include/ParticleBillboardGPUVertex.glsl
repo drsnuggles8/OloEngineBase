@@ -86,6 +86,7 @@ layout(std140, binding = 2) uniform ParticleParams
 	float u_NearClip;
 	float u_FarClip;
 	vec2 u_ViewportSize;
+	float u_StreakSeconds;
 };
 
 struct VertexOutput
@@ -112,7 +113,6 @@ void main()
 	float size = p.InitialVelocitySize.w;
 	float rotation = p.Misc.y;
 	vec3 velocity = p.VelocityMaxLifetime.xyz;
-	float stretchFactor = 0.0; // GPU path: billboard only
 
 	vec3 right;
 	vec3 up;
@@ -131,6 +131,23 @@ void main()
 		vec3 newUp = -right * sinR + up * cosR;
 		right = newRight;
 		up = newUp;
+	}
+
+	// Drawn as the way it came (MotionStreaks): from where it was u_StreakSeconds ago to where it is,
+	// along its velocity over the picture, and as much fainter as it is longer.
+	float faint = 1.0;
+	vec2 course = vec2(dot(velocity, u_CameraRight), dot(velocity, u_CameraUp)) * u_StreakSeconds;
+	float way = length(course);
+	bool streak = way > 0.05 * size;
+	vec3 streakUp = vec3(0.0);
+	if (streak)
+	{
+		vec2 along = course / way;
+		streakUp = -(along.x * u_CameraRight + along.y * u_CameraUp);
+		right = (along.x * u_CameraUp - along.y * u_CameraRight) * halfSize;
+		up = streakUp * (halfSize + 0.5 * way);
+		position += streakUp * (0.5 * way);
+		faint = size / (size + way);
 	}
 
 	// Construct world position from unit quad corner offset. For the prev
@@ -156,6 +173,13 @@ void main()
 		prevRight = newRight;
 		prevUp = newUp;
 	}
+	if (streak)
+	{
+		// The same shape, moved: what the last frame drew ended where this one begins.
+		prevRight = right;
+		prevUp = up;
+		prevCenter += streakUp * (0.5 * way);
+	}
 	vec3 prevWorldPos = prevCenter + a_QuadPos.x * prevRight + a_QuadPos.y * prevUp;
 	vec4 clipCurr = u_ViewProjection     * vec4(worldPos, 1.0);
 	vec4 clipPrev = u_PrevViewProjection * vec4(prevWorldPos, 1.0);
@@ -166,7 +190,7 @@ void main()
 	// Full [0,1] UV from the quad pos
 	vec2 uv01 = a_QuadPos + vec2(0.5);
 	Output.TexCoord = uv01;
-	Output.Color = p.Color;
+	Output.Color = vec4(p.Color.rgb, p.Color.a * faint);
 	v_EntityID = int(p.Misc.w);
 }
 

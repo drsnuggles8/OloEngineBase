@@ -326,8 +326,8 @@ namespace Kestrel::ResortSaves
     std::string Progress(const Scene& scene)
     {
         std::string text = GameDate(scene);
-        if (const auto* lifts = Lifts::Find(scene); lifts && !lifts->Operated.IsEmpty())
-            text += (text.empty() ? "" : ", ") + Counted(static_cast<sizet>(lifts->Operated.Num()), "lift");
+        if (const u32 lifts = Lifts::StandingCount(scene); lifts > 0)
+            text += (text.empty() ? "" : ", ") + Counted(lifts, "lift");
         return text;
     }
 

@@ -9626,6 +9626,10 @@ TEST_F(VulkanPassSuite, ParticleBillboardsTrailsOitAndGpuIndirectDraw)
         ParticleBatchRenderer::Submit(glm::vec3(0.5f, 0.0f, 0.0f), 0.5f, 0.0f,
                                       glm::vec4(0.0f, 1.0f, 0.0f, 1.0f), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), 12,
                                       glm::vec3(0.5f, 0.0f, 0.0f), 0.5f, 0.0f);
+        // High up: the two above are symmetric in y and look the same upside down.
+        ParticleBatchRenderer::Submit(glm::vec3(0.5f, 0.75f, 0.0f), 0.25f, 0.0f,
+                                      glm::vec4(0.0f, 1.0f, 0.0f, 1.0f), glm::vec4(0.0f, 0.0f, 1.0f, 1.0f), 14,
+                                      glm::vec3(0.5f, 0.75f, 0.0f), 0.25f, 0.0f);
         if (withTrail)
         {
             const std::array<glm::vec3, 4> corners{ glm::vec3(-0.2f, -0.15f, 0.0f), glm::vec3(0.2f, -0.15f, 0.0f),
@@ -9731,6 +9735,10 @@ TEST_F(VulkanPassSuite, ParticleBillboardsTrailsOitAndGpuIndirectDraw)
         EXPECT_EQ(blue[2], 255) << "trail quad colour (V7 lane 3..6 at stride 10 floats)";
         const auto background = px(rendered, 5, 5);
         EXPECT_EQ(background[0], 16) << "uncovered pixels keep the producer pattern";
+        const auto high = px(rendered, 96, 16);
+        EXPECT_TRUE(high[0] == 0 && high[1] == 255 && high[2] == 0) << "what is up in the world is up in the picture";
+        const auto low = px(rendered, 96, 112);
+        EXPECT_FALSE(low[0] == 0 && low[1] == 255 && low[2] == 0) << "a particle is drawn upside down";
     }
 
     // ---- (b) WB-OIT per-attachment blend variant ---------------------------

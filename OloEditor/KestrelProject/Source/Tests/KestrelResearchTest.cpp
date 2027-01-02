@@ -153,7 +153,7 @@ namespace Kestrel::Tests
         {
             const auto content = Content::ForScene(scene);
             EXPECT_TRUE(content);
-            return content ? R::StatusOf(*content, R::Find(scene), node, R::CurrentYear(scene)) : R::NodeStatus::NeedsPrerequisite;
+            return content ? R::StatusOf(*content, R::Find(scene), node, R::TechYear(scene)) : R::NodeStatus::NeedsPrerequisite;
         }
 
         // The published row of one key in a view's key column, or -1.
@@ -185,12 +185,12 @@ namespace Kestrel::Tests
 
     using KestrelResearch = KestrelSceneTest;
 
-    // Acceptance: a node gated to 1958 cannot be researched in 1957, even with
-    // every prerequisite met; on 1 January 1958 the same command is applied.
-    TEST_F(KestrelResearch, ANodeGatedTo1958CannotBeResearchedIn1957EvenWithItsPrerequisitesMet)
+    // Acceptance: a node gated to 1958 cannot be researched in October 1957, even with
+    // every prerequisite met; on 1 November 1957, before that winter, the same command is applied.
+    TEST_F(KestrelResearch, ANodeGatedTo1958ComesOnTheFirstOfNovember1957AndNotADayEarlier)
     {
-        StartWorld(*m_Scene, { 1957, 12, 31 });
-        ASSERT_EQ(R::CurrentYear(*m_Scene), 1957);
+        StartWorld(*m_Scene, { 1957, 10, 31 });
+        ASSERT_EQ(R::TechYear(*m_Scene), 1957);
         Apply(*m_Scene, R::kResearchCommand, Request("kestrel.tech.t_bar"));
         Apply(*m_Scene, R::kResearchCommand, Request("kestrel.tech.chairlift"));
         ASSERT_EQ(Status(*m_Scene, "kestrel.tech.chairlift"), R::NodeStatus::Unlocked) << "the prerequisite is met";
@@ -198,20 +198,64 @@ namespace Kestrel::Tests
         EXPECT_EQ(Status(*m_Scene, "kestrel.tech.double_chairlift"), R::NodeStatus::NeedsYear);
         EXPECT_EQ(PublishedStatus(*m_Scene, "kestrel.tech.double_chairlift"), static_cast<u32>(R::NodeStatus::NeedsYear));
         ExpectRefused(*m_Scene, R::kResearchCommand, Request("kestrel.tech.double_chairlift"),
-                      "Double chairlifts becomes available in 1958; it is 1957.");
-        // A command queued in 1957 is checked again when it is applied.
+                      "Double chairlifts becomes available on 1 November 1957.");
+        // A command queued the day before is checked again when it is applied.
         const auto* validator = GameModuleHost::GetActive()->FindCommand(R::kResearchCommand);
         ASSERT_NE(validator, nullptr);
         const auto early = Request("kestrel.tech.double_chairlift");
         EXPECT_FALSE(validator->Validate(*m_Scene, &early).Accepted);
 
         AdvanceTo(*m_Scene, kSecondsPerDay);
-        ASSERT_EQ(R::CurrentYear(*m_Scene), 1958);
+        ASSERT_EQ(R::TechYear(*m_Scene), 1958);
         EXPECT_EQ(PublishedStatus(*m_Scene, "kestrel.tech.double_chairlift"), static_cast<u32>(R::NodeStatus::Available))
-            << "the view is published again when the year changes";
+            << "the view is published again on the day";
         Apply(*m_Scene, R::kResearchCommand, Request("kestrel.tech.double_chairlift"));
         EXPECT_EQ(Status(*m_Scene, "kestrel.tech.double_chairlift"), R::NodeStatus::Unlocked);
         EXPECT_TRUE(PublishedAvailable(*m_Scene, "kestrel.lift.double_chair"));
+    }
+
+    // A game saved the day before and loaded gets the technology on the day, and an advance over years finds
+    // everything those years brought. Every technology keeps the day it comes on, whenever it is looked at.
+    TEST_F(KestrelResearch, ASavedGameGetsNewTechnologyOnItsDayAndAnAdvanceSkipsNone)
+    {
+        StartWorld(*m_Scene, { 1951, 10, 31 });
+        const auto firstDay = [](Scene& scene, std::string_view node)
+        {
+            const i32 row = RowOf(scene, R::kNodesView, "NodeKey", node);
+            return row < 0 ? 0 : scene.GetGameState().Views.GetColumn<i32>(R::kNodesView, "FirstDay")[row];
+        };
+        EXPECT_EQ(firstDay(*m_Scene, "kestrel.tech.roller_packing"), 19511101);
+        EXPECT_EQ(firstDay(*m_Scene, "kestrel.tech.snow_guns"), 19621101);
+        EXPECT_EQ(firstDay(*m_Scene, "kestrel.tech.t_bar"), 19511031) << "not before the world began";
+        AdvanceTo(*m_Scene, kSecondsPerDay - 60);
+        EXPECT_EQ(Status(*m_Scene, "kestrel.tech.roller_packing"), R::NodeStatus::NeedsYear);
+
+        const auto payload = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        Ref<Scene> loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, payload));
+        loaded->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(PublishedStatus(*loaded, "kestrel.tech.roller_packing"), static_cast<u32>(R::NodeStatus::NeedsYear));
+        AdvanceTo(*loaded, kSecondsPerDay);
+        EXPECT_EQ(PublishedStatus(*loaded, "kestrel.tech.roller_packing"), static_cast<u32>(R::NodeStatus::Available));
+        EXPECT_EQ(firstDay(*loaded, "kestrel.tech.roller_packing"), 19511101);
+
+        AdvanceTo(*loaded, 366 * kSecondsPerDay * 4); // into November 1955
+        EXPECT_EQ(Status(*loaded, "kestrel.tech.chairlift"), R::NodeStatus::NeedsPrerequisite) << "its year has come";
+        EXPECT_EQ(Status(*loaded, "kestrel.tech.double_chairlift"), R::NodeStatus::NeedsYear);
+    }
+
+    // The first winter is as it was: a new game begins on 1 November 1950 with what it always had.
+    TEST_F(KestrelResearch, ANewGameBeginsWithWhatItAlwaysHad)
+    {
+        StartWorld(*m_Scene, { 1950, 11, 1 });
+        const auto content = Content::ForScene(*m_Scene);
+        ASSERT_TRUE(content);
+        for (const auto* node : content->GetDefinitions(Content::kTechNode))
+        {
+            const bool here = Status(*m_Scene, node->Id.ToView()) != R::NodeStatus::NeedsYear;
+            EXPECT_EQ(here, node->GetInteger("Year").value() == 1950) << node->Id.ToView();
+        }
     }
 
     // The year gate binds with or without prerequisites: a node whose year has
@@ -220,7 +264,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelResearch, EveryRefusalSaysWhyInWordsAndChangesNothing)
     {
         StartWorld(*m_Scene, {}, 1000); // first aid (800) is affordable, the T-bar (5,000) is not
-        ExpectRefused(*m_Scene, R::kResearchCommand, Request("kestrel.tech.chairlift"), "Single chairlifts becomes available in 1955; it is 1950.");
+        ExpectRefused(*m_Scene, R::kResearchCommand, Request("kestrel.tech.chairlift"), "Single chairlifts becomes available on 1 November 1954.");
         ExpectRefused(*m_Scene, R::kResearchCommand, Request("kestrel.tech.rope_tow"), "Rope tows is already known; it needs no research.");
         ExpectRefused(*m_Scene, R::kResearchCommand, Request("kestrel.tech.t_bar"), "Insufficient funds in the resort ledger for T-bar lifts.");
         auto stale = Request("kestrel.tech.first_aid");
@@ -534,7 +578,7 @@ namespace Kestrel::Tests
         auto gated = Scene::Create();
         gated->SetRenderingEnabled(false);
         StartWorld(*gated);
-        ExpectRefused(*gated, R::kResearchCommand, Request("kestrel.tech.t_bar"), "T-bar lifts becomes available in 1951; it is 1950.");
+        ExpectRefused(*gated, R::kResearchCommand, Request("kestrel.tech.t_bar"), "T-bar lifts becomes available on 1 November 1950.");
         EXPECT_EQ(Status(*gated, "kestrel.tech.funicular"), R::NodeStatus::NeedsPrerequisite);
 
         write(1950, "the T-bar year edited");

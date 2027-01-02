@@ -226,8 +226,8 @@ anything is super annoying"). `Departure` holds what goes on around it, in the o
 - **Levelled ground** that a neighbour stands on, or that cannot go back without harm to one, stays (`Site::Kept`). A
   building or lift on it costs no levelling again.
 - **The player is asked once**, by a second click, and only when open pistes would close (`PreviewDeparture`): for **Demolish**,
-  **Undo build** and Ctrl+Z alike, and before a piste with people on it starts to wait, as the others close only when it goes. A way up
-  that is itself waiting to go does not count in the question; the closing itself happens when the last way up has gone.
+  **Undo build** and Ctrl+Z alike, and before a piste with people on it starts to wait, as the others close only when it goes. The
+  question names what closes at once and what closes later because its other way up is waiting to go.
 
 Still refused: a record another one names as its support, grading or clearing, and land that has changed hands. An undo
 that has to leave something behind cannot be done again; every other undo goes to the redo stack.

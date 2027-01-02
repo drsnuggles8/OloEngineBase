@@ -151,6 +151,7 @@ namespace OloEngine
             PrecipitationType m_FallingType = PrecipitationType::Snow;
             u32 m_LastBaseEmissionRate = 4000;
             PrecipitationView m_LastView;
+            f32 m_StreakSeconds = 0.0f; // the way each particle is drawn with; what stands keeps the last one
             bool m_HasLastView = false; // not before the first update
             f32 m_AccumulatedTime = 0.0f;
 

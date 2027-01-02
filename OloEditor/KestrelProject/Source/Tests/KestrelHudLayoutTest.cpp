@@ -14,6 +14,8 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Economy/KestrelEconomy.h"
+#include "Kestrel/Simulation/FirstDescentLab.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Names/KestrelNames.h"
 #include "Kestrel/Playtest/FrameRateCounter.h"
@@ -144,10 +146,10 @@ namespace Kestrel::Tests
                     m_Scene->OnUpdateRuntimeFixed(Timestep{ kFixedStep }, kFixedStep);
             }
 
-            void Show(i32 theme, i32 stage)
+            void Show(i32 theme, i32 stage, u64 selected = 0)
             {
-                u64 lift = 0;
-                if (const auto* site = Construction::Find(*m_Scene); site && !site->Records.IsEmpty())
+                u64 lift = selected;
+                if (const auto* site = Construction::Find(*m_Scene); lift == 0 && site && !site->Records.IsEmpty())
                 {
                     lift = site->Records[0].Id;
                     // These two show a piste.
@@ -699,6 +701,96 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(Click("Lift Crew Fewer"));
             EXPECT_TRUE(BoxOf("Lift Crew Automatic")) << "a limit is set now";
             EXPECT_TRUE(usable("Lift Crew More")) << "and can be raised";
+        }
+
+        // "There's no way to set ticket prices?" (owner, 1 January 2027): it was only under Finance. The ticket office
+        // sets both, and leads to the rest.
+        TEST_F(KestrelHudLayout, TheTicketOfficeSetsThePricesAndLeadsToTheFinances)
+        {
+            ASSERT_TRUE(Ledger::Find(*m_Scene));
+            auto& queue = m_Scene->GetGameState().Commands;
+            const auto placed = queue.Submit(*m_Scene, Construction::kPlace, FirstDescent::Restaurant(*m_Scene, "kestrel.building.ticket_office"));
+            ASSERT_TRUE(placed.Accepted) << placed.Reason;
+            Steps(1);
+            const u64 office = Construction::Find(*m_Scene)->Records.Last().Id;
+            const auto text = [this](const std::string& name)
+            { return m_Scene->FindEntityByName(name).GetComponent<UITextComponent>().m_Text; };
+            for (i32 theme = 0; theme < 4; ++theme)
+            {
+                for (const f32 scale : { 1.0f, 2.0f })
+                {
+                    SCOPED_TRACE(std::format("theme {} at {} %", theme, static_cast<int>(scale * 100)));
+                    SetTextSize(scale);
+                    ASSERT_NO_FATAL_FAILURE(Show(theme, 8, office));
+                    const auto panel = BoxOf("Lift Panel");
+                    ASSERT_TRUE(panel);
+                    ExpectOnScreen(*panel);
+                    std::vector<Box> rows;
+                    for (const char* name : { "Ticket Price 0 Name", "Ticket Price 0 Note", "Ticket Price 0 Fewer", "Ticket Price 0 More", "Ticket Price 1 Name", "Ticket Price 1 Note", "Ticket Price 1 Fewer", "Ticket Price 1 More", "Route Edit" })
+                    {
+                        const auto box = BoxOf(name);
+                        ASSERT_TRUE(box) << name;
+                        for (const Box& other : rows)
+                            ExpectApart(*box, other);
+                        rows.push_back(*box);
+                    }
+                }
+            }
+            SetTextSize(1.0f);
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8, office));
+            for (const i32 pass : { 0, 1 })
+            {
+                const std::string name = std::format("Ticket Price {} Name", pass), before = text(name);
+                ASSERT_NO_FATAL_FAILURE(Click(std::format("Ticket Price {} More", pass).c_str()));
+                const std::string dearer = text(name);
+                EXPECT_NE(dearer, before);
+                EXPECT_TRUE(text(std::format("Ticket Price {} Note", pass)).starts_with("Above the usual")) << text(std::format("Ticket Price {} Note", pass));
+                ASSERT_NO_FATAL_FAILURE(Click(std::format("Ticket Price {} Fewer", pass).c_str()));
+                EXPECT_EQ(text(name), before);
+            }
+            EXPECT_FALSE(BoxOf("Finance Panel"));
+            ASSERT_NO_FATAL_FAILURE(Click("Route Edit"));
+            EXPECT_TRUE(BoxOf("Finance Panel"));
+            EXPECT_TRUE(BoxOf("Finance Pass 0")) << "on the page with the prices";
+
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8)); // a lift sells no tickets
+            EXPECT_FALSE(BoxOf("Ticket Price 0 Name"));
+        }
+
+        // A price asked for while the other one is on its way was shown and never charged.
+        TEST_F(KestrelHudLayout, EveryPriceTheTicketOfficeShowsIsCharged)
+        {
+            auto& queue = m_Scene->GetGameState().Commands;
+            ASSERT_TRUE(queue.Submit(*m_Scene, Construction::kPlace, FirstDescent::Restaurant(*m_Scene, "kestrel.building.ticket_office")).Accepted);
+            Steps(1);
+            const u64 office = Construction::Find(*m_Scene)->Records.Last().Id;
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8, office));
+            const auto text = [this](const std::string& name)
+            { return m_Scene->FindEntityByName(name).GetComponent<UITextComponent>().m_Text; };
+            const auto charged = [this](const char* product)
+            { return Economy::EffectivePassPrice(*m_Scene, product); };
+            const auto day = charged("kestrel.pass.day_pass"), season = charged("kestrel.pass.season_pass");
+
+            // Both in one tick: the second click comes while the first one's command waits.
+            for (const auto state : { UIButtonState::Pressed, UIButtonState::Hovered, UIButtonState::Normal })
+            {
+                for (const char* name : { "Ticket Price 0 More", "Ticket Price 1 More" })
+                    m_Scene->FindEntityByName(name).GetComponent<UIButtonComponent>().m_State = state;
+                Steps(1);
+            }
+            Settle();
+            EXPECT_GT(charged("kestrel.pass.day_pass"), day);
+            EXPECT_GT(charged("kestrel.pass.season_pass"), season) << "shown as " << text("Ticket Price 1 Name");
+
+            // A refusal is said under the pass it is about, and is gone when the office is looked at anew.
+            ASSERT_TRUE(queue.Submit(*m_Scene, Economy::kSetPassPriceCommand, Economy::SetPassPriceCommand{ ContentRef::FromId("kestrel.pass.day_pass"), Economy::kMaxPassPrice }).Accepted);
+            Settle();
+            ASSERT_NO_FATAL_FAILURE(Click("Ticket Price 0 More"));
+            EXPECT_TRUE(text("Ticket Price 0 Note").starts_with("Pass price must be between")) << text("Ticket Price 0 Note");
+            EXPECT_TRUE(text("Ticket Price 1 Note").starts_with("Above the usual")) << text("Ticket Price 1 Note");
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8));
+            ASSERT_NO_FATAL_FAILURE(Show(1, 8, office));
+            EXPECT_TRUE(text("Ticket Price 0 Note").starts_with("Above the usual")) << text("Ticket Price 0 Note");
         }
 
         // The card at the pointer says why a thing does not work (#2177): whole and on the screen.
