@@ -86,7 +86,8 @@ TEST(PrecipitationVeil, ThreeStrengthsAreThreeDifferentPictures)
     EXPECT_GT(storm.GetSheets().x, 1.5f * steady.GetSheets().x);
     EXPECT_GT(storm.GetSheets().y, 5.0f * steady.GetSheets().y) << "the far sheet is the storm's";
     EXPECT_NEAR(storm.GetBanks().w, 2.5f, 0.01f);
-    EXPECT_LT(steady.GetBanks().w, 0.3f) << "the haze of a steady snowfall stays what the scene says";
+    EXPECT_EQ(steady.GetBanks().w, 0.0f) << "the haze of a steady snowfall stays what the scene says";
+    EXPECT_EQ(steady.GetBanks().z, 0.0f) << "and its flakes are blurred as they were";
 
     auto rain = Storm();
     rain.Type = PrecipitationType::Rain;
@@ -206,6 +207,33 @@ TEST(PrecipitationVeil, TheHazeBlowsWithTheWindAndEverythingStaysInItsPeriod)
     }
 }
 
+// A storm comes and goes without a jump, and its flakes are blurred the way they are blown.
+TEST(PrecipitationVeil, AStormClosesInStepByStepAndSlantsWithTheWind)
+{
+    const auto view = Look(glm::vec3(0.0f, 100.0f, 0.0f), 40.0f);
+    for (const f32 side : { 1.0f, -1.0f })
+    {
+        PrecipitationVeil veil;
+        auto moment = Blowing(1.0f, 1.0f / 30.0f);
+        moment.WindDirection = glm::vec3(side, 0.0f, 0.0f);
+        for (const f32 intensity : { 1.0f, 0.0f })
+        {
+            moment.Intensity = intensity;
+            for (int i = 0; i < 900; ++i)
+            {
+                const auto was = veil;
+                veil.Update(Storm(), view, view, moment);
+                EXPECT_LT(std::abs(veil.GetBanks().w - was.GetBanks().w), 0.25f) << "a tenth of the haze in a picture";
+                EXPECT_LT(std::abs(veil.GetBanks().z - was.GetBanks().z), 0.1f);
+            }
+            if (intensity > 0.0f)
+                EXPECT_GT(side * veil.GetBanks().z, 0.5f) << "blown to the side it is blurred to";
+            else
+                EXPECT_NEAR(veil.GetBanks().z, 0.0f, 1e-3f);
+        }
+    }
+}
+
 // A seam would jump over the picture when a sheet comes round, and a block that is laid out otherwise
 // would read the fog's colours as snow.
 TEST(PrecipitationVeil, TheShaderHasTheSamePeriodCellsAndBlock)
@@ -213,6 +241,8 @@ TEST(PrecipitationVeil, TheShaderHasTheSamePeriodCellsAndBlock)
     const std::string veil = ReadShader("SnowVeil.glsl");
     EXPECT_NE(veil.find("const int SNOW_VEIL_PERIOD = 256;"), std::string::npos);
     EXPECT_FLOAT_EQ(PrecipitationVeil::kPeriod, 256.0f);
+    EXPECT_NE(veil.find("const float SNOW_BANK_METRES = 900.0;"), std::string::npos);
+    EXPECT_FLOAT_EQ(PrecipitationVeil::kBankMetres, 900.0f);
     EXPECT_NE(veil.find("float cells = distanceToSheet / 1.5;"), std::string::npos);
     EXPECT_FLOAT_EQ(PrecipitationVeil::CellSize(30.0f), 1.5f / 30.0f);
 

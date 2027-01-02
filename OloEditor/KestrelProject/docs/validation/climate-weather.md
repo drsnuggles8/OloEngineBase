@@ -113,8 +113,8 @@ for it in the picture too.
 
 Snowfall has three strengths to the eye (#2308), by the water that falls in a day where the camera looks. Below about 6 mm
 there are a few flakes. Around 11 mm it snows steadily. From about 20 mm it is a storm: larger near flakes, blurred snow
-falling in the middle distance, and banks of haze that hide the mountain and let it out again. The haze outside the banks is
-the scene's own for snowfall. `KestrelStart.olo` and `KestrelShell.olo` set it (`StormFlakeSize`, `StormVeil`, `StormHaze`),
+blown past in the middle distance, and haze that closes in with the distance. The far mountains are almost gone; a lift, its
+piste and its guests stay readable from 300 m. Wind alone does not make a storm. Weaker snowfall keeps the scene's own haze. `KestrelStart.olo` and `KestrelShell.olo` set it (`StormFlakeSize`, `StormVeil`, `StormHaze`),
 and it changes nothing but the picture. `OLO_KESTREL_STORMS=gl` or `vulkan` makes a film strip of each strength.
 
 The mountains shade the valley at their true size. Around midwinter the

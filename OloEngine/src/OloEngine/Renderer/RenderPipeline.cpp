@@ -2934,7 +2934,7 @@ namespace OloEngine
                         // The veil counts up the picture, the shader along the rows of its texture, and Vulkan's run down.
                         const f32 up = RHI::RenderTargetRowsAreBottomUp() ? 1.0f : -1.0f;
                         gpu.SnowScroll = veil.GetScroll() * glm::vec4(1.0f, up, 1.0f, up);
-                        gpu.SnowBanks = veil.GetBanks();
+                        gpu.SnowBanks = veil.GetBanks() * glm::vec4(1.0f, 1.0f, up, 1.0f);
                         data.SceneEffectsGPU.Fog->SetData(&gpu, FogUBOData::GetSize());
                         data.SceneEffectsGPU.Fog->Bind();
                     }

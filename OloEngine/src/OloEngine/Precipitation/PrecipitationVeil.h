@@ -10,7 +10,7 @@ namespace OloEngine
     struct PrecipitationSettings;
 
     // What heavy snow adds to the picture beyond its flakes, without more particles (#2308): two sheets of
-    // blurred falling snow in the middle distance, and haze that thickens in banks as they blow through.
+    // blurred falling snow in the middle distance, and haze that closes in with the distance, thicker in banks that blow through.
     // The fog pass draws both (include/SnowVeil.glsl), so they need the scene's fog.
     //
     // A sheet is a pattern that lies over the picture and moves as a flake at its distance, in the middle of
@@ -22,11 +22,14 @@ namespace OloEngine
         static constexpr glm::vec2 kSheetDistance{ 30.0f, 55.0f }; // metres, the near sheet and the far one
         // A sheet repeats after this many of its cells, and so do the banks of haze after theirs. SnowVeil.glsl has the same.
         static constexpr f32 kPeriod = 256.0f;
-        static constexpr f32 kBankMetres = 900.0f; // from one bank of haze to the next, about
+        static constexpr f32 kBankMetres = 900.0f; // from one bank of haze to the next, about. SnowVeil.glsl has the same
 
         // How much of a storm a snowfall of this intensity (0-1) is: nothing for a few flakes, about a quarter
         // for a steady snowfall of half the intensity, 1 for the heaviest.
         [[nodiscard]] static f32 StormShare(f32 intensity);
+
+        // Of that share, what only a storm has: nothing up to a steady snowfall, 1 for the heaviest.
+        [[nodiscard]] static f32 StormAlone(f32 share);
 
         // How large a cell of a sheet is, in half heights of the picture. SnowVeil.glsl has the same.
         [[nodiscard]] static f32 CellSize(f32 distance)
@@ -65,9 +68,9 @@ namespace OloEngine
         }
 
       private:
-        f32 m_Strength = 0.0f;                                     // StormShare of what falls, 0 for what is no snow
-        glm::vec4 m_Sheets{ 0.0f, 0.0f, kSheetDistance };          // x, y = how thick the near and the far sheet are, zw = their distance
-        glm::vec4 m_Scroll{ 0.0f };                                // xy = how far the near sheet has moved, in half heights, zw = the far one
-        glm::vec4 m_Banks{ 0.0f, 0.0f, 1.0f / kBankMetres, 0.0f }; // xy = how far the haze has blown, in banks, z = banks a metre, w = how much thicker it is in one
+        f32 m_Strength = 0.0f;                            // StormShare of what falls, 0 for what is no snow
+        glm::vec4 m_Sheets{ 0.0f, 0.0f, kSheetDistance }; // x, y = how thick the near and the far sheet are, zw = their distance
+        glm::vec4 m_Scroll{ 0.0f };                       // xy = how far the near sheet has moved, in half heights, zw = the far one
+        glm::vec4 m_Banks{ 0.0f };                        // xy = how far the haze has blown, in banks, z = how far from straight down a storm's flakes go over the picture, in radians, w = how thick the haze is
     };
 } // namespace OloEngine

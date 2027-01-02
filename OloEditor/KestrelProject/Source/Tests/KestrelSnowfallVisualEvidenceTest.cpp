@@ -15,6 +15,7 @@
 // Three strengths of snowfall (#2308) are a run of their own, OLO_KESTREL_STORMS=gl or vulkan:
 //   OLO_KESTREL_STORMS_HOUR=<11>       the hour of the day; 16 for dusk
 //   OLO_KESTREL_STORMS_STILLS=1        only a picture of each strength and of a clear day, at 2560x1440
+//                                      2: of a snowfall and a storm alone, near and from 300 m
 //   OLO_KESTREL_STORMS_COST=1          only what a storm costs on the graphics card, with and without what #2308 added, and a clear day
 // Output: OloEditor/assets/tests/visual/storms/<backend>/.
 
@@ -937,7 +938,8 @@ namespace Kestrel::Tests
             ASSERT_TRUE(*mode == "vulkan" || *mode == "gl") << *mode;
             const u64 hour = std::strtoull(Env::Get("OLO_KESTREL_STORMS_HOUR").value_or("11").c_str(), nullptr, 10);
             ASSERT_TRUE(hour > 0 && hour < 24) << hour;
-            const bool stills = Env::Get("OLO_KESTREL_STORMS_STILLS").value_or("") == "1";
+            const std::string wantedStills = Env::Get("OLO_KESTREL_STORMS_STILLS").value_or("");
+            const bool stills = wantedStills == "1" || wantedStills == "2";
             const u32 width = stills ? 2560 : kCaptureWidth;
             const u32 height = stills ? 1440 : kCaptureHeight;
             const bool costOnly = Env::Get("OLO_KESTREL_STORMS_COST").value_or("") == "1";
@@ -1075,9 +1077,13 @@ namespace Kestrel::Tests
             {
                 for (const auto& place : kPlaces)
                 {
+                    if (wantedStills == "2" && place.Distance <= 0.0f)
+                        continue;
                     stand(place, 0.0f);
                     for (const auto& strength : { kClear, kStrengths[0], kStrengths[1], kStrengths[2] })
                     {
+                        if (wantedStills == "2" && strength.Millimetres < 5.0f)
+                            continue;
                         ASSERT_NO_FATAL_FAILURE(blow(strength));
                         settle(kLives);
                         frames(4, kStep);

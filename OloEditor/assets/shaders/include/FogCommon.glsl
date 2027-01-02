@@ -46,7 +46,7 @@ layout(std140, binding = 17) uniform FogData
     vec4 u_FogAirParams;                  // rgb = density of each colour over the density, w = they differ (0/1)
     vec4 u_FogSnowSheets;                 // xy = how many flakes the near and the far sheet of snow have, zw = their distance
     vec4 u_FogSnowScroll;                 // xy = how far the near sheet has moved over the picture, zw = the far one
-    vec4 u_FogSnowBanks;                  // xy = how far the banks of haze have blown, z = banks a metre, w = how much more haze
+    vec4 u_FogSnowBanks;                  // xy = how far the banks of haze have blown, z = the slant of a storm's flakes, w = how thick its haze is
 };
 
 // ---------------------------------------------------------------------------

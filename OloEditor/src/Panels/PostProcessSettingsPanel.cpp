@@ -2152,9 +2152,9 @@ namespace OloEngine
                 ImGui::SeparatorText("Storm (grows with the intensity of snow)");
                 ImGui::DragFloat("Flake Size##Storm", &settings.StormFlakeSize, 0.05f, 0.1f, 5.0f, "%.2f x");
                 ImGui::DragFloat("Falling Snow in the Distance##Storm", &settings.StormVeil, 0.01f, 0.0f, 1.0f, "%.2f");
-                ImGui::DragFloat("Banks of Haze##Storm", &settings.StormHaze, 0.05f, 0.0f, 10.0f, "%.2f x");
+                ImGui::DragFloat("Haze##Storm", &settings.StormHaze, 0.05f, 0.0f, 10.0f, "%.2f");
                 if (ImGui::IsItemHovered())
-                    ImGui::SetTooltip("How many times more haze a bank adds to the scene's fog. This and the snow in the distance need the fog switched on");
+                    ImGui::SetTooltip("How thick the haze is that closes in with the distance. This and the snow in the distance need the fog switched on");
 
                 ImGui::SeparatorText("Movement");
                 ImGui::DragFloat("Drag##Precip", &settings.DragCoefficient, 0.1f, 0.0f, 10.0f, "%.1f");

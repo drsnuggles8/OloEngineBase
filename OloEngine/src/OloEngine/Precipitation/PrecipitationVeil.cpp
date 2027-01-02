@@ -34,6 +34,13 @@ namespace OloEngine
         return t * t * (3.0f - 2.0f * t);
     }
 
+    f32 PrecipitationVeil::StormAlone(const f32 share)
+    {
+        constexpr f32 kFrom = 0.3f; // over StormShare(0.5)
+        const f32 t = Finite((share - kFrom) / (1.0f - kFrom), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    }
+
     void PrecipitationVeil::Update(const PrecipitationSettings& settings, const PrecipitationView& before, const PrecipitationView& now, const Moment& moment)
     {
         const f32 seconds = Finite(moment.Seconds, 0.0f, 1.0f);
@@ -50,16 +57,18 @@ namespace OloEngine
             m_Strength = 0.0f;
 
         // The near sheet comes first: half of it hangs in a steady snowfall, which a few flakes would look like
-        // otherwise. The far sheet and the haze are the storm's: a steady snowfall has little of them.
+        // otherwise. The far sheet is the storm's, a steady snowfall has little of it, and the haze is the storm's alone:
+        // the step from one to the other is seen at once.
+        const f32 alone = StormAlone(m_Strength);
         const f32 veil = now.TanHalfFov > 0.0f ? Finite(settings.StormVeil, 0.0f, 1.0f) : 0.0f;
-        m_Sheets.x = veil * std::sqrt(m_Strength);
-        m_Sheets.y = veil * m_Strength * m_Strength;
-        m_Banks.w = Finite(settings.StormHaze, 0.0f, 10.0f) * m_Strength * m_Strength;
+        m_Sheets.x = std::min(veil * (std::sqrt(m_Strength) + 0.4f * alone), 1.0f);
+        m_Sheets.y = std::min(veil * (m_Strength * m_Strength + 0.4f * alone), 1.0f);
+        m_Banks.w = Finite(settings.StormHaze, 0.0f, 10.0f) * alone;
 
         const f32 falling = moment.Standing ? 0.0f : seconds;
         // What stands before a camera that stands stays to the last bit: a rounding error a frame would stir it.
         const bool moved = before.Position != now.Position || before.Up != now.Up || before.Forward != now.Forward;
-        if (now.TanHalfFov > 0.0f && (moved || falling > 0.0f))
+        if (now.TanHalfFov > 0.0f && (moved || falling > 0.0f || moment.AtOnce))
         {
             glm::vec3 velocity = PrecipitationEmitter::SteadyVelocity(settings, moment.WindDirection, moment.WindSpeed);
             glm::vec3 passed = before.Position - now.Position;
@@ -74,7 +83,14 @@ namespace OloEngine
                     ahead = carry.Turn * ahead;
                 }
             }
-            for (glm::length_t sheet = 0; sheet < 2; ++sheet)
+            if (falling > 0.0f || moment.AtOnce)
+            {
+                // The way the flakes go over the picture: a storm's are blurred along it. Eased, for the wind turns.
+                constexpr f32 kMost = 1.1f;
+                const f32 slant = alone * Finite(std::atan2(glm::dot(velocity, now.Right), std::max(-glm::dot(velocity, now.Up), 1e-3f)), -kMost, kMost);
+                m_Banks.z += (slant - m_Banks.z) * (moment.AtOnce ? 1.0f : std::min(2.0f * falling, 1.0f));
+            }
+            for (glm::length_t sheet = 0; sheet < 2 && (moved || falling > 0.0f); ++sheet)
             {
                 // Where a flake in the middle of the last picture is now, from the camera.
                 const f32 distance = kSheetDistance[sheet];
