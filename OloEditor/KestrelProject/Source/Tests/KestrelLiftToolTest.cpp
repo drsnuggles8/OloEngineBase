@@ -774,39 +774,42 @@ namespace Kestrel::Tests
         }
     }
 
-    // Every height of a tower is a mesh of its own, made while the player places a lift. Putting its triangles in
-    // order again took most of that time; what the model found out holds for every height.
+    // Every height of a tower is a mesh of its own. It takes the order of its triangles and the triangles of its
+    // shadow from the model, and these must still be the tower's after it was stretched.
     TEST(KestrelLiftModels, AFittedTowerKeepsTheOrderOfItsModel)
     {
         const auto result = MeshImporterRegistry::Get().Import(ProjectDirectory() / "Assets/Models/Lifts/DoubleChair/DoubleChairTower.gltf");
         ASSERT_TRUE(result.Succeeded()) << result.Error;
-        auto& model = *result.Source;
-        if (!model.IsPreOptimized())
-        {
-            ASSERT_TRUE(MeshOptimization::OptimizeMesh(model));
-            model.SetPreOptimized(true);
-        }
+        Ref<MeshSource> imported = result.Source;
+        MeshSource& model = *imported.Raw();
+        ASSERT_TRUE(MeshOptimization::OptimizeMesh(model));
+        model.SetPreOptimized(true);
         ASSERT_TRUE(model.HasShadowIndices());
         const auto fitted = LiftVisuals::BuildFittedTowerMesh(model, 10.91f, 14.0f);
         EXPECT_TRUE(fitted->IsPreOptimized());
-        const auto& order = fitted->GetIndices();
-        const auto& shadow = fitted->GetShadowIndices();
-        const auto& vertices = fitted->GetVertices();
-        ASSERT_EQ(order.Num(), model.GetIndices().Num());
-        ASSERT_EQ(shadow.Num(), order.Num());
-        i32 moved = 0;
-        for (i32 i = 0; i < order.Num(); ++i)
+        EXPECT_TRUE(std::ranges::equal(fitted->GetIndices(), model.GetIndices()));
+        EXPECT_GT(fitted->GetBoundingBox().GetSize().y, model.GetBoundingBox().GetSize().y + 3.0f) << "the tower was not fitted";
+
+        using Corner = std::array<f32, 3>;
+        const auto triangles = [&](const TArray<u32>& indices)
         {
-            ASSERT_EQ(order[i], model.GetIndices()[i]);
-            // The codec may turn a triangle, so a corner is looked for in its whole triangle.
-            const glm::vec3 at = vertices[order[i]].Position;
-            const i32 first = i - i % 3;
-            const bool found = glm::distance(at, vertices[shadow[first]].Position) < 1e-5f || glm::distance(at, vertices[shadow[first + 1]].Position) < 1e-5f ||
-                               glm::distance(at, vertices[shadow[first + 2]].Position) < 1e-5f;
-            ASSERT_TRUE(found) << "the shadow's triangle " << i / 3 << " is another one";
-            moved += glm::distance(at, model.GetVertices()[order[i]].Position) > 0.5f ? 1 : 0;
-        }
-        EXPECT_GT(moved, 1000) << "the tower was not fitted";
+            std::vector<std::array<Corner, 3>> all;
+            for (i32 i = 0; i + 2 < indices.Num(); i += 3)
+            {
+                std::array<Corner, 3> triangle;
+                for (i32 k = 0; k < 3; ++k)
+                {
+                    const glm::vec3 at = fitted->GetVertices()[indices[i + k]].Position;
+                    triangle[static_cast<sizet>(k)] = { at.x, at.y, at.z };
+                }
+                std::ranges::sort(triangle);
+                all.push_back(triangle);
+            }
+            std::ranges::sort(all);
+            return all;
+        };
+        ASSERT_EQ(fitted->GetShadowIndices().Num(), fitted->GetIndices().Num());
+        EXPECT_TRUE(triangles(fitted->GetShadowIndices()) == triangles(fitted->GetIndices())) << "the shadow is another tower's";
     }
 
     TEST(KestrelLiftModels, TheTBarModelComesApartAtTheCable)

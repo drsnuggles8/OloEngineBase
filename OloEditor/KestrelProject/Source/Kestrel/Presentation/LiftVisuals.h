@@ -14,6 +14,7 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 namespace OloEngine
 {
@@ -249,6 +250,16 @@ namespace Kestrel::LiftVisuals
         // Who keeps the levels of detail of each batch's model (#2354), by asset and piece or height. They
         // outlast a repack, and those of the models themselves the last lift.
         std::map<std::pair<u64, f32>, u64> Levels;
+        // Towers whose levels are still to be fitted to their height, one mesh a frame: until then a new lift
+        // is drawn in full, and the frame that shows it costs what it cost without levels.
+        struct TowerFit
+        {
+            std::pair<u64, f32> Model; // the asset and the height to fit it to
+            f32 Nominal = 0;
+            std::vector<u64> Batches;
+            std::vector<OloEngine::Ref<OloEngine::MeshSource>> Fitted;
+        };
+        std::vector<TowerFit> Fits;
         std::unordered_map<u64, RiderPose> Riders; // guest or fixture rider ID
         // Where on its carrier each rider sat who came to the top a moment ago.
         struct Seat

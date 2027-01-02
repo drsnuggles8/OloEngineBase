@@ -1702,6 +1702,9 @@ namespace Kestrel::Tests
                 run.Configure(RenderingPath::Forward);
                 constexpr f64 instant = 45.0;
                 ASSERT_NO_FATAL_FAILURE(run.Show(instant));
+                for (i32 frame = 0; frame < 100 && !run.World.Fits.empty(); ++frame)
+                    LiftVisuals::Present(*scene, run.World, kStart + instant, true);
+                ASSERT_TRUE(run.World.Fits.empty());
 
                 std::map<std::string, i32> deepest;
                 for (const u64 owner : AllOwners(run.World))
@@ -1819,7 +1822,20 @@ namespace Kestrel::Tests
                         packed = since(began);
                         run.Draw(); });
                     std::cout << "[LiftHitch] " << lift.Name << (levels ? " levels" : " before") << " loading " << loading << " ms, lifts placed " << packed
-                              << " ms, whole frame " << since(began) << " ms, " << run.World.SharedOwners.Num() << " batches\n";
+                              << " ms, whole frame " << since(began) << " ms, " << run.World.SharedOwners.Num() << " batches";
+                    f64 longest = 0.0;
+                    i32 waiting = 0;
+                    for (i32 i = 0; i < 30; ++i)
+                    {
+                        waiting += run.World.Fits.empty() ? 0 : 1;
+                        began = std::chrono::steady_clock::now();
+                        LiftVisuals::Present(*scene, run.World, kStart + 1.0, true);
+                        longest = std::max(longest, since(began));
+                        gpu.Frame([&]
+                                  { run.Draw(); });
+                    }
+                    EXPECT_TRUE(run.World.Fits.empty());
+                    std::cout << ", longest step in the 30 frames after " << longest << " ms, towers waited " << waiting << " frames\n";
                     for (const u64 owner : AllOwners(run.World))
                     {
                         if (auto entity = scene->TryGetEntityWithUUID(OloEngine::UUID(owner)))

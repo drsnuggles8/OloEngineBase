@@ -801,41 +801,53 @@ namespace Kestrel::LiftVisuals
             world.Levels[key] = KeepLevels(scene, groups.IsEmpty() ? LODGroup{} : std::move(groups[0]));
         }
 
-        // The levels of a tower: those of the model, fitted to its height as the model is. Simplifying one
-        // takes 60 ms, and every height is a mesh of its own.
-        void MakeTowerLevels(Scene& scene, World& world, u64 asset, f32 nominal, f32 height, const Ref<MeshSource>& mesh)
+        // A tower's levels beyond the third would first be seen from 2 km.
+        constexpr sizet kFittedLevels = 3;
+
+        // One step for the towers that wait for their levels: those of the model, fitted to the tower's height as
+        // the tower is. Every height is a mesh of its own.
+        void FitTowerLevels(Scene& scene, World& world)
         {
-            const ModelKey key{ asset, height };
-            if (!mesh || KeeperOf(scene, world, key) || Levers::InstancedFullDetail())
+            if (world.Fits.empty() || Levers::InstancedFullDetail())
                 return;
-            const ModelKey model{ asset, nominal };
-            if (!KeeperOf(scene, world, model))
-                MakeLevels(scene, world, model, RigidPart(asset, true, nominal, nominal).Mesh);
-            if (model == key)
-                return;
-            LODGroup fitted;
+            auto& fit = world.Fits.front();
+            const auto [asset, height] = fit.Model;
+            const ModelKey model{ asset, fit.Nominal };
+            if (!KeeperOf(scene, world, model)) // a scene that did not prepare them
+                MakeLevels(scene, world, model, RigidPart(asset, true, fit.Nominal, fit.Nominal).Mesh);
+            LODGroup levels;
             const auto keeper = KeeperOf(scene, world, model);
             if (keeper && keeper->HasComponent<LODGroupComponent>())
+                levels = keeper->GetComponent<LODGroupComponent>().m_LODGroup;
+            // The first level is the tower itself.
+            const auto count = std::min(kFittedLevels, static_cast<sizet>(std::max(levels.Levels.Num() - 1, 0)));
+            if (fit.Fitted.size() < count)
             {
-                fitted = keeper->GetComponent<LODGroupComponent>().m_LODGroup;
-                // An error is a share of the tower's height. A taller tower stretches it along.
-                const f32 share = std::max(1.0f, nominal / height);
-                for (auto& level : fitted.Levels)
+                if (const auto source = AssetManager::GetAsset<Mesh>(levels.Levels[static_cast<i32>(fit.Fitted.size()) + 1].MeshHandle))
                 {
-                    if (level.MeshHandle == 0)
-                        continue; // the tower itself
-                    const auto source = AssetManager::GetAsset<Mesh>(level.MeshHandle);
-                    if (!source)
-                    {
-                        OLO_ERROR("A level of a lift tower is gone; towers {} m high keep their full detail", height);
-                        fitted = {};
-                        break;
-                    }
-                    level.MeshHandle = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(BuildFittedTowerMesh(*source->GetMeshSource(), nominal, height), 0));
+                    fit.Fitted.push_back(BuildFittedTowerMesh(*source->GetMeshSource(), fit.Nominal, height));
+                    return;
+                }
+                OLO_ERROR("A level of a lift tower is gone; towers {} m high keep their full detail", height);
+                levels = {};
+            }
+            else
+            {
+                // An error is a share of the tower's height. A taller tower stretches it along.
+                const f32 share = std::max(1.0f, fit.Nominal / height);
+                levels.Levels.SetNum(static_cast<i32>(count + 1));
+                for (sizet i = 0; i < count; ++i)
+                {
+                    auto& level = levels.Levels[static_cast<i32>(i) + 1];
+                    level.MeshHandle = AssetManager::AddMemoryOnlyAsset(Ref<Mesh>::Create(fit.Fitted[i], 0));
                     level.Error *= share;
                 }
             }
-            world.Levels[key] = KeepLevels(scene, std::move(fitted));
+            const u64 owner = KeepLevels(scene, std::move(levels));
+            world.Levels[fit.Model] = owner;
+            for (const u64 batch : fit.Batches)
+                LiftVisuals::ShareLevels(scene, owner, batch);
+            world.Fits.erase(world.Fits.begin());
         }
 
         // What a carrier is drawn from: the whole of it, or with a cable that pays out its drum (0), the cable
@@ -872,6 +884,8 @@ namespace Kestrel::LiftVisuals
         // The levels of towers no line draws any more. Those of the models stay for the next lift.
         void DropLevels(Scene& scene, World& world, const std::map<ModelKey, u64>& drawn)
         {
+            std::erase_if(world.Fits, [&](const World::TowerFit& fit)
+                          { return !drawn.contains(fit.Model); });
             for (auto it = world.Levels.begin(); it != world.Levels.end();)
             {
                 const auto& key = it->first;
@@ -894,6 +908,8 @@ namespace Kestrel::LiftVisuals
         {
             Clear(scene, world.SharedOwners);
             world.SharedOwners.Reset();
+            for (auto& fit : world.Fits)
+                fit.Batches.clear();
             std::map<ModelKey, u64> batches;
             if (world.Lines.empty())
             {
@@ -912,17 +928,29 @@ namespace Kestrel::LiftVisuals
                         return existing;
                 }
                 const Look look = source();
-                levels(key, look.Mesh);
                 Batch(scene, world.SharedOwners, name, look);
                 id = world.SharedOwners.Last();
+                levels(key, look.Mesh, id);
                 if (const auto keeper = KeeperOf(scene, world, key))
                     LiftVisuals::ShareLevels(scene, static_cast<u64>(keeper->GetUUID()), id);
                 return scene.TryGetEntityWithUUID(UUID(id))->GetComponent<InstancedMeshComponent>();
             };
-            const auto simplify = [&](ModelKey key, const Ref<MeshSource>& mesh)
+            const auto simplify = [&](ModelKey key, const Ref<MeshSource>& mesh, u64)
             { MakeLevels(scene, world, key, mesh); };
+            const auto towerLevels = [&](const Parts& parts)
+            {
+                return [&, nominal = parts.Height](ModelKey key, const Ref<MeshSource>& mesh, u64 batch)
+                {
+                    if (!mesh || KeeperOf(scene, world, key))
+                        return;
+                    auto fit = std::ranges::find(world.Fits, key, &World::TowerFit::Model);
+                    if (fit == world.Fits.end())
+                        fit = world.Fits.insert(fit, World::TowerFit{ .Model = key, .Nominal = nominal });
+                    fit->Batches.push_back(batch);
+                };
+            };
             // A station would take its first simpler level from 350 m to 5 km away.
-            const auto none = [](ModelKey, const Ref<MeshSource>&) {};
+            const auto none = [](ModelKey, const Ref<MeshSource>&, u64) {};
             std::map<u64, StationPieces> models;
             for (auto& [record, line] : world.Lines)
             {
@@ -960,8 +988,7 @@ namespace Kestrel::LiftVisuals
                     const auto& support = line.Layout.Supports[i];
                     const auto height = static_cast<f32>(support.Height);
                     auto& towers = group({ parts.TowerAsset, height }, 1, "Lift tower", [&]()
-                                         { return RigidPart(parts.TowerAsset, loadModels, parts.Height, height); }, [&](ModelKey, const Ref<MeshSource>& mesh)
-                                         { MakeTowerLevels(scene, world, parts.TowerAsset, parts.Height, height, mesh); });
+                                         { return RigidPart(parts.TowerAsset, loadModels, parts.Height, height); }, towerLevels(parts));
                     towers.CastShadows = true;
                     auto frame = SupportFrame(line, support);
                     frame[3] -= origin;
@@ -1686,7 +1713,7 @@ namespace Kestrel::LiftVisuals
         if (std::abs(nominal - height) >= 1e-4f)
             FitTowerVertices(vertices, nominal, height);
         // Fitting moves points and keeps those together that were, so the order of the triangles and the merged
-        // points of the shadow pass stay right. Finding them again took most of the time a new lift costs.
+        // points of the shadow pass stay right and need not be found again.
         const bool ordered = (source.IsBuilt() || source.IsPreOptimized()) && source.HasShadowIndices();
         return RigidMesh(std::move(vertices), source.GetIndices(), ordered ? &source : nullptr);
     }
@@ -2014,6 +2041,8 @@ namespace Kestrel::LiftVisuals
             return true; });
         if (repack)
             PackLines(scene, world, loadModels);
+        else
+            FitTowerLevels(scene, world);
         for (auto& entry : world.Lines)
             Publish(scene, entry.second);
         PlaceSymbols(scene, world);
